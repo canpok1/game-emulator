@@ -1,0 +1,136 @@
+// Package machine は、ハード（NES・GB など）に共通の interface と入出力の型を持つ。
+//
+// 各ハード（internal/domain/nes など）はこの interface を満たし、エミュレータの機能
+// （internal/domain/emulator）はこの interface だけを通してハードを使う
+// （docs/development/architecture.md）。
+package machine
+
+import (
+	"image"
+	"io"
+)
+
+// System はハードの種類を表す名前。ステートのファイルの system にも使う。
+type System string
+
+// 対応するハード。
+const (
+	SystemNES System = "nes"
+	SystemGB  System = "gb"
+)
+
+// Machine は電源が入った1台のハード。ROM を替えるときも電源を入れ直すときも、
+// Factory.New で作り直す。
+type Machine interface {
+	// RunFrame は入力を1フレームぶん受け取り、画面を1枚出し終えるまで進める。
+	// 返す Output の中身は次の RunFrame で上書きされる。
+	RunFrame(in Input) Output
+	// Info はハードの情報を返す。
+	Info() Info
+	// SaveState はいまの状態を JSON にする。外側の version・system・rom_sha256 は
+	// エミュレータの機能が付けるので、ここには含めない。
+	SaveState() ([]byte, error)
+	// LoadState は SaveState が作った JSON から状態を戻す。失敗したときは状態を変えない。
+	LoadState(data []byte) error
+}
+
+// Factory は ROM からハードを作る。ハードごとに1つあり、cmd/ が登録する。
+type Factory interface {
+	// System はこの Factory が作るハードの種類を返す。
+	System() System
+	// Detect は ROM がこのハードのものかを、ファイル名（拡張子）と中身から判定する。
+	Detect(name string, rom []byte) bool
+	// New は ROM の中身から電源を入れた直後のハードを作る。対応していない ROM ならエラーを返す。
+	New(rom []byte, opts Options) (Machine, error)
+}
+
+// Options は出力側の都合で決まる、ハードを作るときの設定。
+type Options struct {
+	// SampleRate は Output.Audio のサンプルレート（Hz）。
+	SampleRate int
+}
+
+// Info はハードの情報。
+type Info struct {
+	// System はハードの種類。
+	System System
+	// FPS は実機の1秒あたりのフレーム数。
+	FPS float64
+}
+
+// Input は1フレームぶんの入力。フレームの頭で1回受け取る。
+type Input struct {
+	// Pads はコントローラごとの押されているボタン。Pads[0] が1P。
+	Pads [4]Buttons
+}
+
+// Output は1フレームぶんの出力。
+type Output struct {
+	// Frame は画面。各ハードが自分のパレットを RGBA に直して入れる。大きさはハードと画面モードで決まる。
+	Frame *image.RGBA
+	// Audio はこのフレームのぶんの音。Options.SampleRate のサンプルレートで並ぶ。
+	Audio []StereoSample
+}
+
+// StereoSample は音の1サンプル。値は -1.0〜1.0。モノラルのハードは左右に同じ値を入れる。
+type StereoSample struct {
+	L, R float32
+}
+
+// Button は論理ボタン。ハードに無いボタンは無視される。
+type Button uint16
+
+// 論理ボタン。どのハードでも同じ名前で扱う。
+const (
+	ButtonUp Button = 1 << iota
+	ButtonDown
+	ButtonLeft
+	ButtonRight
+	ButtonA
+	ButtonB
+	ButtonX
+	ButtonY
+	ButtonL
+	ButtonR
+	ButtonStart
+	ButtonSelect
+)
+
+// Buttons は押されているボタンの組。Button の OR で作る。
+type Buttons uint16
+
+// Has は b が押されているかを返す。
+func (bs Buttons) Has(b Button) bool {
+	return uint16(bs)&uint16(b) != 0
+}
+
+// With は b を押した組を返す。
+func (bs Buttons) With(b Button) Buttons {
+	return bs | Buttons(b)
+}
+
+// 以下は全ハードに必須ではない機能。型アサーションで使う。
+
+// Tracer は CPU の実行ログを書き出せるハード。テストと headless で使う。
+type Tracer interface {
+	// SetTrace は実行ログの書き出し先を決める。nil で止める。
+	SetTrace(w io.Writer)
+}
+
+// MemoryReader は CPU から見たメモリを読めるハード。テストと headless で使い、MCP には出さない。
+type MemoryReader interface {
+	// ReadMemory は CPU のアドレス addr の値を、読み出しの副作用なしで返す。
+	ReadMemory(addr uint32) byte
+}
+
+// Battery はカートリッジの電池付き RAM を持つハード。
+type Battery interface {
+	// HasBattery は ROM が電池付き RAM を持つかを返す。
+	HasBattery() bool
+	// BatteryRAM は電池付き RAM の中身の写しを返す。
+	BatteryRAM() []byte
+	// LoadBatteryRAM は電池付き RAM の中身を戻す。大きさが合わなければエラーを返す。
+	LoadBatteryRAM(data []byte) error
+	// BatteryDirty は最後に BatteryRAM を呼んでから、電池付き RAM が書き換わったかを返す。
+	BatteryDirty() bool
+}
