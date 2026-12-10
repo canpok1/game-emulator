@@ -1,0 +1,18 @@
+---
+paths:
+  - "internal/domain/nes/bus*.go"
+---
+
+# NES のバス（メモリマップ）を触るときに読む仕様
+
+CPU・PPU のアドレス空間、ミラー、`$4000`〜`$4017` の I/O、OAMDMA を実装・修正・レビューするときは、次の仕様要約に従う。要約と食い違う実装にしない。要約で判断がつかないときは、要約の「出典」の NESdev Wiki を読んで確かめる。
+
+**作業を始める前に、Read ツールで [docs/spec/nes/memory-map.md](../../docs/spec/nes/memory-map.md) を読む。** 一度読んでいれば読み直さなくてよい。
+
+触るアドレスに応じて、次も読む。
+
+- `$2000`〜`$3FFF`（PPU のレジスタ）、PPU のアドレス空間：[docs/spec/nes/ppu.md](../../docs/spec/nes/ppu.md)
+- `$4000`〜`$4015`・`$4017` の書き込み（APU）：[docs/spec/nes/apu.md](../../docs/spec/nes/apu.md)
+- `$4016`・`$4017` の読み出し（コントローラ）：[docs/spec/nes/controller.md](../../docs/spec/nes/controller.md)
+- NMI の受け渡し（PPU → CPU）：[docs/spec/nes/cpu.md](../../docs/spec/nes/cpu.md#割り込み)、[docs/spec/nes/ppu.md](../../docs/spec/nes/ppu.md#vblank-と-nmi)
+- `$6000`〜`$FFFF`（カートリッジ）、ネームテーブルのミラーリング：[docs/spec/nes/cartridge.md](../../docs/spec/nes/cartridge.md)
