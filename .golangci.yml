@@ -1,0 +1,186 @@
+# golangci-lint の設定。どのルールをどの linter で守らせるかは docs/development/contributing.md の「開発ルールを強制するツール」
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    # 基本セット
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - misspell
+    # 層の依存の向き（docs/development/architecture.md）
+    - depguard
+    # 使ってはいけない関数（docs/development/coding-rules.md）
+    - forbidigo
+    # ログの書き方（docs/development/coding-rules.md）
+    - sloglint
+    # エラーの包み方（docs/development/coding-rules.md）
+    - wrapcheck
+    - errorlint
+    - gocritic
+    # 公開する識別子のコメント
+    - revive
+    # テストの書き方（docs/development/testing.md）
+    - thelper
+    - tparallel
+
+  settings:
+    depguard:
+      rules:
+        # 置き換え済み・使わないライブラリ
+        deprecated:
+          files:
+            - "$all"
+          deny:
+            - pkg: golang.org/x/xerrors
+              desc: 標準の errors と fmt.Errorf の %w を使う（docs/development/coding-rules.md）
+            - pkg: github.com/golang/mock
+              desc: go.uber.org/mock を使う（docs/development/testing.md）
+        # ebiten を import してよいのは internal/infra/desktop と cmd/ だけ
+        ebiten:
+          files:
+            - "$all"
+            - "!**/internal/infra/desktop/**"
+            - "!**/cmd/**"
+          deny:
+            - pkg: github.com/hajimehoshi/ebiten
+              desc: ebiten を使ってよいのは internal/infra/desktop と cmd/ だけ（docs/development/architecture.md）
+        # MCP の SDK を import してよいのは internal/infra/mcp と cmd/ だけ
+        mcp:
+          files:
+            - "$all"
+            - "!**/internal/infra/mcp/**"
+            - "!**/cmd/**"
+          deny:
+            - pkg: github.com/modelcontextprotocol/go-sdk
+              desc: MCP の SDK を使ってよいのは internal/infra/mcp と cmd/ だけ（docs/development/architecture.md）
+        # ドメイン層はインフラ層に依存しない
+        domain:
+          files:
+            - "**/internal/domain/**"
+          deny:
+            - pkg: github.com/canpok1/game-emulator/internal/infra
+              desc: internal/domain は internal/infra に依存しない。外のものはポートの interface を通して使う（docs/development/architecture.md）
+        # インフラ層は domain だけに依存する（インフラ同士で import しない）
+        infra:
+          files:
+            - "**/internal/infra/**"
+          deny:
+            - pkg: github.com/canpok1/game-emulator/internal/infra
+              desc: internal/infra のパッケージ同士は import しない。組み合わせるのは cmd/（docs/development/architecture.md）
+            - pkg: github.com/canpok1/game-emulator/internal/domain/nes
+              desc: internal/infra はハード（nes・gb）を直接使わない。machine・emulator を通して使う（docs/development/architecture.md）
+            - pkg: github.com/canpok1/game-emulator/internal/domain/gb
+              desc: internal/infra はハード（nes・gb）を直接使わない。machine・emulator を通して使う（docs/development/architecture.md）
+        # emulator（エミュレータの機能）は machine だけを見る。個々のハードは cmd/ から Factory で受け取る
+        emulator:
+          files:
+            - "**/internal/domain/emulator/**"
+          deny:
+            - pkg: github.com/canpok1/game-emulator/internal/domain/nes
+              desc: emulator はハードを直接使わない。machine の interface を通して使う（docs/development/architecture.md）
+            - pkg: github.com/canpok1/game-emulator/internal/domain/gb
+              desc: emulator はハードを直接使わない。machine の interface を通して使う（docs/development/architecture.md）
+        # machine（ハードの共通の interface）はどのハードにも、エミュレータの機能にも依存しない
+        machine:
+          files:
+            - "**/internal/domain/machine/**"
+          deny:
+            - pkg: github.com/canpok1/game-emulator/internal/domain/nes
+              desc: machine は個々のハードに依存しない（docs/development/architecture.md）
+            - pkg: github.com/canpok1/game-emulator/internal/domain/gb
+              desc: machine は個々のハードに依存しない（docs/development/architecture.md）
+            - pkg: github.com/canpok1/game-emulator/internal/domain/emulator
+              desc: machine は emulator に依存しない（docs/development/architecture.md）
+        # ハード同士は import しない。ハードは emulator に依存しない
+        nes:
+          files:
+            - "**/internal/domain/nes/**"
+          deny:
+            - pkg: github.com/canpok1/game-emulator/internal/domain/gb
+              desc: ハード同士は import しない（docs/development/architecture.md）
+            - pkg: github.com/canpok1/game-emulator/internal/domain/emulator
+              desc: ハードは emulator に依存しない（docs/development/architecture.md）
+        gb:
+          files:
+            - "**/internal/domain/gb/**"
+          deny:
+            - pkg: github.com/canpok1/game-emulator/internal/domain/nes
+              desc: ハード同士は import しない（docs/development/architecture.md）
+            - pkg: github.com/canpok1/game-emulator/internal/domain/emulator
+              desc: ハードは emulator に依存しない（docs/development/architecture.md）
+
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^fmt\.Print(f|ln)?$
+          msg: ログは log/slog、利用者への出力は io.Writer に fmt.Fprint* で書く（docs/development/coding-rules.md）
+        - pattern: ^log\..*$
+          pkg: ^log$
+          msg: ログは標準の log ではなく log/slog を使う（docs/development/coding-rules.md）
+        - pattern: ^panic$
+          msg: panic してよいのは cmd/ だけ。エラーを返す（docs/development/coding-rules.md）
+
+    sloglint:
+      # キーと値を並べる書き方と slog.Attr を混ぜない
+      no-mixed-args: true
+      # メッセージは固定の文字列にし、変わる値は属性に入れる
+      static-msg: true
+      # キーは snake_case
+      key-naming-case: snake
+
+    wrapcheck:
+      # 他のパッケージのエラーを包まずに返すと指摘する。errors.New・fmt.Errorf で作ったものは対象外（既定）
+
+    errorlint:
+      errorf: true
+      asserts: true
+      comparison: true
+
+    gocritic:
+      enabled-checks:
+        - ruleguard
+      settings:
+        ruleguard:
+          rules: "${base-path}/tools/ruleguard/rules.go"
+          failOn: all
+
+    revive:
+      rules:
+        - name: exported
+          arguments:
+            # パッケージのコメントの重複などの細かい指摘は出さない
+            - disableStutteringCheck
+
+  exclusions:
+    generated: lax
+    rules:
+      # panic は cmd/ でだけ使ってよい
+      - path: ^cmd/
+        text: "use of `panic` forbidden"
+        linters:
+          - forbidigo
+      - path: _test\.go
+        linters:
+          - errcheck
+          - wrapcheck
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/canpok1/game-emulator
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

@@ -1,0 +1,48 @@
+name: pr-title
+
+# PR のタイトルが「種別：内容」の形かを確かめる（docs/development/contributing.md）。
+# スカッシュマージでタイトルが main のコミットの件名になり、リリースノートはその件名から作るため。
+# 使える種別は .github/pr-title-types.txt に1行1つで書く
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  title:
+    runs-on: ubuntu-latest
+    steps:
+      # 種別の一覧は、PR 自身が書き換えて判定を緩められないよう、マージ先（base）のものを使う。
+      # base にまだ無いとき（一覧を最初に入れる PR）だけ、PR のものを使う
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+
+      - uses: actions/checkout@v7
+        with:
+          path: head
+
+      - name: Verify title
+        run: |
+          # タイトルは信頼できない入力なので、式展開せずイベントのファイルから読む
+          title=$(jq -r '.pull_request.title // ""' "$GITHUB_EVENT_PATH")
+          list=base/.github/pr-title-types.txt
+          if [ ! -f "$list" ]; then
+            echo "マージ先に種別の一覧が無いため、PR のものを使います"
+            list=head/.github/pr-title-types.txt
+          fi
+          types=$(grep -v -e '^\s*$' -e '^#' "$list" | paste -sd '|' -)
+          if printf '%s' "$title" | grep -qE "^(${types})：.+"; then
+            echo "OK: $title"
+            exit 0
+          fi
+          echo "PR のタイトルは「種別：内容」（全角コロン）にしてください: $title"
+          echo "使える種別: $(printf '%s' "$types" | tr '|' ' ')"
+          exit 1

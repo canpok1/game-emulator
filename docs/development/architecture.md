@@ -1,0 +1,52 @@
+# 構成
+
+## 層
+
+3つの層に分ける（Standard Package Layout と同じ形）。依存は **cmd → infra → domain** の向きだけ。
+
+| 層 | 場所 | 中身 |
+|---|---|---|
+| アプリケーション層 | `cmd/game-emulator/` | 組み立てだけ。インフラとハードを作って、エミュレータの機能に渡す。`internal/application` は作らない |
+| インフラ層 | `internal/infra/<名前>/` | 外部のライブラリや OS を包む。外部依存ごとに1パッケージ |
+| ドメイン層 | `internal/domain/<名前>/` | エミュレータの機能すべて。ハード（`machine`・`nes`・`gb`）と、エミュレータの機能（`emulator`） |
+
+いまあるのは骨組みだけ（`cmd/game-emulator` と `internal/infra/desktop`）。下の表のパッケージは、進め方（[roadmap.md](./roadmap.md)）に沿って足していく。
+
+### パッケージ
+
+| パッケージ | 中身 |
+|---|---|
+| `cmd/game-emulator` | バイナリは1つ。`main.go`（引数の振り分け）・`window.go`（ウィンドウ）・`headless.go`（`game-emulator headless`、画面なし）。`main` は `run()` を呼ぶだけにし、`main_test.go` から通しで動かす |
+| `internal/infra/desktop` | ebiten を包む。ウィンドウへの描画・入力・音。名前はライブラリ名と重ねない |
+| `internal/infra/headless` | 画面なしで動かすときの入出力（入力スクリプト・PNG・WAV・MP4） |
+| `internal/infra/storage` | ファイルの読み書き（ROM・セーブ・ステート・設定） |
+| `internal/infra/mcp` | MCP の SDK を包む（AI が人と同じ操作をする） |
+| `internal/domain/machine` | ハードに共通の interface（`Machine`・`Factory`）と入出力の型 |
+| `internal/domain/nes` | NES。CPU・PPU・APU・カートリッジはファイルで分ける |
+| `internal/domain/gb` | GB（白黒）。同じくファイルで分ける |
+| `internal/domain/emulator` | エミュレータの機能（実行・メニュー・ROM の一覧・設定・入力スクリプト・外からの操作）。ファイルで分ける |
+
+- 層の外に、開発用のパッケージが2つある。`tools/ruleguard`（golangci-lint の ruleguard のルール。ruleguard が dsl パッケージを go.mod から探すのでモジュールに含める）と `test/rules`（リポジトリの構成のテスト、[testing.md](./testing.md)）
+- パッケージは細かく分けない。`nes`・`gb`・`emulator` はそれぞれ1パッケージで、部品はファイルで分ける。分けるのはインフラ（外部依存ごと）だけ
+- ポート（ドメインが外のものを使うための interface。音の出力・ファイル・時計など）は、それを使うドメインのパッケージに置く。インフラはそれを実装する
+- ハード同士で無理に共通化しない
+
+## 依存の向き
+
+golangci-lint の depguard（`.golangci.yml`）で確かめている。
+
+| パッケージ | import してはいけないもの |
+|---|---|
+| `internal/domain/**` | `internal/infra/**` |
+| `internal/infra/**` | ほかの `internal/infra/**`（組み合わせるのは `cmd/`）、`internal/domain/nes`・`internal/domain/gb` |
+| `internal/domain/emulator` | `nes`・`gb`（`machine` の interface を通して使う。ハードは `cmd/` から `Factory` で受け取る） |
+| `internal/domain/machine` | `nes`・`gb`・`emulator` |
+| `internal/domain/nes`・`gb` | もう一方のハード、`emulator` |
+
+| ライブラリ | import してよい場所 |
+|---|---|
+| `github.com/hajimehoshi/ebiten/v2` | `internal/infra/desktop`・`cmd/` |
+| `github.com/modelcontextprotocol/go-sdk` | `internal/infra/mcp`・`cmd/` |
+
+- ebiten を使うパッケージは Linux で cgo（GL / X11）を要する。それ以外のパッケージは cgo なしでビルド・テストできるように保つ（`make test-core`）
+- `game-emulator headless` は ebiten を含むバイナリのまま、ウィンドウを開かずに動く（Linux の画面の無い環境で動くことを確かめてある）

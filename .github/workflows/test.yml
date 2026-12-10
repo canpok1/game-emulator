@@ -1,0 +1,46 @@
+name: test
+
+on:
+  push:
+    branches:
+      - "**"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # go.mod の toolchain 行の Go（またはそれより新しい安定版）を使う
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # ebiten は Linux では cgo で GL / X11 を使う。internal/infra/desktop と cmd/ の型検査・ビルドのために開発ライブラリを入れる
+      - name: Install GL / X11 libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev xorg-dev
+
+      # 開発ルールのチェック。手元でも同じ make ターゲットで実行できる（docs/development/contributing.md）
+      # golangci-lint（フォーマット・依存の向き・使ってはいけない関数・ログ・エラーの包み方など）。設定は .golangci.yml
+      - name: Lint
+        run: make lint
+
+      - name: Vulnerability check
+        run: make vuln
+
+      - name: Check go mod tidy
+        run: make check-tidy
+
+      # ebiten を使わないパッケージを cgo なしでテストし（ebiten に依存していないことの確認）、次に全体をテストする
+      - name: Test
+        run: make test

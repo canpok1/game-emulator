@@ -1,0 +1,59 @@
+# コーディング規約
+
+ここに書いたルールの多くは golangci-lint で確かめている（[contributing.md](./contributing.md#開発ルールを強制するツール)）。
+
+## フォーマット・静的解析
+
+- gofmt と goimports に従う（`make lint` で差分があれば失敗する。`make fmt` で直す）。import は標準ライブラリ・外部・このモジュールの順にまとめる
+- `make lint`（golangci-lint）を通す。設定は `.golangci.yml`
+- Claude Code で `.go` を編集すると、フックで自動的に gofmt がかかる
+
+## 文言の言語
+
+| 文言 | 言語 |
+|---|---|
+| エラーのメッセージ・ログのメッセージとキー | 英語 |
+| 画面に出す文言（メニュー・案内） | 日本語 |
+| コードのコメント・ドキュメント・PR | 日本語 |
+
+## エラー処理
+
+エラーは標準の `errors` / `fmt.Errorf` で作り、呼び出し元へ返すたびに **文脈を付けて** 包む。
+
+```go
+// 下位のエラーを返すとき：何に失敗したかを足して %w で包む
+if err != nil {
+	return fmt.Errorf("failed to load rom: %w", err)
+}
+
+// 新しいエラー：何に失敗したか + 理由 + 関係する値
+return fmt.Errorf("failed to parse header, magic number is wrong; got: %#v", magic)
+
+// 固定のメッセージ
+var ErrUnsupportedROM = errors.New("unsupported rom")
+```
+
+- メッセージは英語の小文字始まりで、`failed to <動詞>, <理由>; <名前>: <値>` の形
+- 文脈の無い包み方（`fmt.Errorf(": %w", err)`・`fmt.Errorf("%w", err)`）は使わない（ruleguard）
+- 他のパッケージのエラーを包まずに返さない（wrapcheck）。同じパッケージの中の `return err` は検査されないので、レビューで見る
+- エラーの比較は `errors.Is`・`errors.As` を使う（errorlint）
+- `golang.org/x/xerrors` は使わない（depguard）
+- `panic` してよいのは `cmd/` だけ（forbidigo）。それ以外はエラーを返す
+
+## ログ
+
+標準の `log/slog` を使う。標準の `log` や `fmt.Print*` を使わない（forbidigo）。利用者に見せる出力（`-version` など）は、`io.Writer` に `fmt.Fprint*` で書く。
+
+```go
+logger.Info("rom loaded", slog.String("path", path), slog.Int("size", len(rom)))
+```
+
+- メッセージは固定の文字列にし、変わる値は属性に入れる（sloglint）
+- キーと値を並べる書き方と `slog.Attr` を1つの呼び出しで混ぜない。キーは snake_case（sloglint）
+- 1命令ごとに出る細かいログには Trace レベルを使う。slog に無いので、エミュレータ本体を移植するときに `slog.LevelDebug - 4` として定義する
+- 1命令ごとに呼ばれる場所のログや、引数を作るのが重いログは `if logger.Enabled(ctx, level) { ... }` で囲む。ログを出さないときも引数の評価が走り、エミュレータが遅くなるため
+
+## 命名・コメント
+
+- 公開する識別子には `// 名前 ...` で始まるコメントを付ける（revive の exported）。コメントの本文は日本語でよい
+- パッケージにはパッケージコメント（`// Package 名前 は ...`）を付ける

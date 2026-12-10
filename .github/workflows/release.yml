@@ -1,0 +1,71 @@
+name: release
+
+# - v* タグの push: make check・make test を通してから、GoReleaser で GitHub Release にバイナリを登録する
+# - ブランチ（main・作業ブランチ）の push / 手動実行: スナップショットをビルドして Artifacts に添付する
+#   PR のチェックにも、PR ブランチへの push で走ったこの結果が表示される
+on:
+  push:
+    branches:
+      - "**"
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: write
+
+jobs:
+  goreleaser:
+    # ebiten v2 は macOS・Windows 向けに cgo が要らないため、ubuntu 1台からクロスビルドする（.goreleaser.yaml）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # リリースノートを前のタグからのコミットの件名で作るため、履歴をすべて取る
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # Linux 向けは ebiten v2 でも cgo で GL / X11 を使うため、開発ライブラリを入れる
+      - name: Install GL / X11 libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1-mesa-dev xorg-dev
+
+      # タグのときは、リリースする前にチェックとテストを通す（ブランチの push では test.yml が同じことをする）
+      - name: Check and test (tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: make check test
+
+      - name: Release (tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Snapshot build (branch push / manual)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --snapshot --clean
+
+      - name: Upload snapshot artifact
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: game-emulator
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
