@@ -1,0 +1,108 @@
+# GoReleaser の設定（docs/development/contributing.md の「リリース」）
+# ebiten v2 は macOS・Windows 向けに cgo が要らない（purego）ため、ubuntu ランナー1台からクロスビルドする。
+# Linux 向けは ebiten v2 でも cgo（GL / X11）が要るので、ランナーと同じ amd64 だけを作る
+# （arm64 はクロスコンパイラと arm64 の GL / X11 ライブラリが要るため作っていない）。
+version: 2
+
+project_name: game-emulator
+
+before:
+  hooks:
+    - go mod download
+
+builds:
+  - id: darwin
+    main: ./cmd/game-emulator
+    binary: game-emulator
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+
+  - id: windows
+    main: ./cmd/game-emulator
+    binary: game-emulator
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+
+  - id: linux
+    main: ./cmd/game-emulator
+    binary: game-emulator
+    env:
+      - CGO_ENABLED=1
+    goos:
+      - linux
+    goarch:
+      - amd64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+
+archives:
+  - id: game-emulator
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    # 例: game-emulator_0.1.0_macos_arm64.tar.gz、game-emulator_0.1.0_windows_x86_64.zip
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_
+      {{- if eq .Os "darwin" }}macos{{ else }}{{ .Os }}{{ end }}_
+      {{- if eq .Arch "amd64" }}x86_64{{ else }}{{ .Arch }}{{ end }}
+    files:
+      - README.md
+      - LICENSE
+
+checksum:
+  name_template: checksums.txt
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-snapshot-{{ .ShortCommit }}"
+
+# リリースノートは、前のタグからの main のコミットの件名（＝ PR タイトル「種別：内容」）から作る。
+# 種別の一覧は .github/pr-title-types.txt。ノートに載せるのは「機能追加」「改善」「バグ修正」だけ
+changelog:
+  use: git
+  sort: asc
+  filters:
+    include:
+      - "^(機能追加|改善|バグ修正)："
+  groups:
+    - title: 新しい機能
+      regexp: "^.*?機能追加："
+      order: 0
+    - title: 改善
+      regexp: "^.*?改善："
+      order: 1
+    - title: 不具合の修正
+      regexp: "^.*?バグ修正："
+      order: 2
+
+release:
+  # GitHub のリリースの画面で先に Release を作ったときも、本文を GoReleaser のノートで置き換える
+  mode: replace
+  footer: |
+    ## macOS での実行
+    署名していないため、初回は Gatekeeper にブロックされます。展開後に次を実行してください。
+
+    ```
+    xattr -d com.apple.quarantine ./game-emulator
+    ./game-emulator
+    ```

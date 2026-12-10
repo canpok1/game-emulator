@@ -1,0 +1,123 @@
+# 開発者向け情報
+
+## 前提条件
+
+- Go: `go.mod` の `toolchain` 行の版（いまは go1.27.5）。手元の Go が古くても 1.21 以上なら、ツールチェーンの自動切り替えでこの版が取得される。CI も `go.mod` から版を選ぶ
+- ebiten v2 は Linux では cgo で GL / X11 を使うため、Linux で `internal/infra/desktop` と `cmd/` をビルドするには C コンパイラと次のパッケージが要る（CI と同じ。macOS・Windows では cgo は要らない）
+
+  ```bash
+  sudo apt-get install -y libgl1-mesa-dev xorg-dev
+  ```
+
+- ebiten を使う `internal/infra/desktop` と `cmd/` 以外は、`make test-core` なら C コンパイラも上のパッケージも要らない
+
+## よく使うコマンド
+
+開発ルールのチェックは `Makefile` にまとめてあり、CI も同じターゲットを使う。golangci-lint と govulncheck は `go run パッケージ@バージョン` で動かすので、事前のインストールは要らない（初回だけビルドに時間がかかる）。
+
+```bash
+# 実行
+go run ./cmd/game-emulator              # ウィンドウを開く
+go run ./cmd/game-emulator headless     # 画面を出さずに動かす（ウィンドウも Xvfb も要らない）
+go run ./cmd/game-emulator -version     # 版を表示する
+
+make build       # ./game-emulator を作る
+
+# テスト以外のチェックをまとめて実行（lint・vuln・check-tidy）
+make check
+
+# チェックとテストをすべて
+make
+
+# 個別に
+make fmt         # gofmt・goimports で直す
+make lint        # golangci-lint（設定は .golangci.yml。フォーマットの崩れも失敗になる）
+make vuln        # govulncheck（使っている箇所に脆弱性があれば失敗）
+make check-tidy  # go mod tidy で差分が出たら失敗
+make test        # make test-core のあと go test ./...
+make test-core   # ebiten を使わないパッケージだけを cgo なしでテスト（GL / X11 が無くても動く）
+```
+
+- `check-tidy` は、整理した `go.mod` / `go.sum` を作業ツリーに残す。差分が出たら中身を確かめてコミットする
+- golangci-lint と govulncheck は、`go.mod` で選ばれる Go（`go env GOVERSION`）でビルドして動かす（`Makefile` の `TOOL_GO`）。`go run パッケージ@版` は既定ではツール側の `go.mod` の版を選ぶため、golangci-lint が「対象の Go より古い Go でビルドされた」と止まり、govulncheck は古い標準ライブラリの脆弱性を報告してしまう
+- `make vuln` は脆弱性のデータベース（vuln.go.dev）に接続する
+
+## 開発ルールを強制するツール
+
+ルールはできるだけ `make check`・`make test` と CI で機械的に確かめる。機械化できないもの（作品名を出さない、仕様要約に従う、テーブル駆動で書く、ドキュメントを更新する、日本語で書く）は自己レビューのエージェントが見る（[review.md](./review.md)）。
+
+| ルール | ツール | 設定 |
+|---|---|---|
+| 層の依存の向き、ハード同士の import 禁止、ebiten・MCP の SDK の使い場所、置き換え済みのライブラリ（[architecture.md](./architecture.md#依存の向き)） | golangci-lint の depguard | `.golangci.yml` |
+| `fmt.Print*`・標準の `log` を使わない。`panic` は `cmd/` だけ（[coding-rules.md](./coding-rules.md)） | golangci-lint の forbidigo | `.golangci.yml` |
+| ログは slog で書き方をそろえる（キーと値と `slog.Attr` を混ぜない、メッセージは固定の文字列、キーは snake_case） | golangci-lint の sloglint | `.golangci.yml` |
+| エラーは文脈を付けて包む | golangci-lint の wrapcheck・errorlint・gocritic の ruleguard（`fmt.Errorf(": %w", err)` のような文脈の無い書式を禁止） | `.golangci.yml`・`tools/ruleguard/rules.go` |
+| 公開する識別子にコメント | golangci-lint の revive（exported） | `.golangci.yml` |
+| バグの出やすい書き方 | golangci-lint の基本セット（govet・staticcheck・errcheck・unused・ineffassign・misspell） | `.golangci.yml` |
+| フォーマット | golangci-lint の formatters（gofmt・goimports） | `.golangci.yml` |
+| テストの補助関数の `t.Helper()`、並列実行の書き漏れ | golangci-lint の thelper・tparallel | `.golangci.yml` |
+| 依存ライブラリの脆弱性 | govulncheck | `Makefile` |
+| `go.mod` / `go.sum` を整理しておく | `make check-tidy` | `Makefile` |
+| ROM は `test/roms/` の下に、ライセンスのファイルと一緒に置く | `.gitignore` と Go のテスト（`test/rules/roms_test.go`） | [testing.md](./testing.md#テスト用-rom) |
+| PR タイトルは「種別：内容」 | GitHub Actions（`pr-title`） | `.github/workflows/pr-title.yml`・`.github/pr-title-types.txt` |
+| PR のチェックリスト | GitHub Actions（`pr-checklist`） | `.github/workflows/pr-checklist.yml` |
+| main に直接コミットしない | GitHub のルールセット・Claude Code のフック | 下記「ブランチと PR」・`.claude/settings.json` |
+| Claude が編集した `.go` に gofmt をかける | Claude Code のフック | `.claude/settings.json`・`.claude/hooks/` |
+
+- 手元でコミット前にチェックを自動で回す仕組み（lefthook など）は入れない。CI と Claude Code のフックで確かめる
+- Claude Code のフックは `jq` を使う（macOS 15 以降は標準で入っている）
+
+## CI
+
+`.github/workflows/` に4つある。
+
+| ワークフロー | ジョブ | 内容 |
+|---|---|---|
+| `test.yml` | `test` | 全ブランチの push で、`make lint` → `make vuln` → `make check-tidy` → `make test`（`make test-core` を含む） |
+| `pr-title.yml` | `title` | PR の作成・タイトルの編集・push・再オープン・ドラフト解除のたびに、タイトルが「種別：内容」の形か確かめる。外れたら使える種別をログに出して失敗する |
+| `pr-checklist.yml` | `checklist` | ドラフトでない PR の本文に、テンプレートの「PR作成者向けチェックリスト」の項目がすべてあり、すべてチェックされているか確かめる（[review.md](./review.md)） |
+| `release.yml` | `goreleaser` | ブランチの push ではスナップショットをビルドし Artifacts（`game-emulator`）に添付する。`v*` タグの push では `make check test` を通してから GitHub Release に登録する（下記「リリース」） |
+
+## ブランチと PR
+
+- デフォルトブランチは `main`
+- 作業ブランチを切って PR を出し、`main` へ **スカッシュマージ** する。PR はドラフトで作り、自己レビューと「PR作成者向けチェックリスト」をすべて済ませてからドラフトを解除する（[review.md](./review.md)）
+- 作業ブランチの中のコミットの書き方は問わない（main に入るのは PR タイトルの1コミットだけ）
+
+GitHub のリポジトリの設定（最初の1回だけ。管理者が画面で設定する）:
+
+1. Settings → General → Pull Requests で「Allow squash merging」だけを有効にし（merge commit と rebase は外す）、「Default commit message」を「Pull request title」にする。件名の末尾に ` (#番号)` が付く
+2. Settings → Rules → Rulesets で `main`（デフォルトブランチ）に、PR 必須・必須チェック（`test`・`checklist`・`title`）・履歴を一直線にする（Require linear history）・強制 push の禁止を設定する
+
+### PR のタイトルとコミットの件名
+
+PR のタイトルは `種別：内容`（全角コロン）にする。スカッシュマージでタイトルが main のコミットの件名になり、リリースノートはこの件名から作る。内容は日本語で、何をしたかを書く。
+
+| 種別 | 使いどころ | リリースノート |
+|---|---|---|
+| 機能追加 | 新しい機能・ハード・命令 | 「新しい機能」に載せる |
+| 改善 | 既存の機能を良くする（使い勝手・速さ・再現度） | 「改善」に載せる |
+| バグ修正 | 不具合の修正 | 「不具合の修正」に載せる |
+| リファクタ | 振る舞いを変えない整理 | 載せない |
+| テスト | テスト・テスト ROM だけの変更 | 載せない |
+| ドキュメント | ドキュメントだけの変更 | 載せない |
+| 設定修正 | リポジトリの設定・依存の更新 | 載せない |
+| CI | CI・リリースの仕組み | 載せない |
+
+- 種別の一覧の正本は `.github/pr-title-types.txt`（1行1つ）。`pr-title.yml` はこのファイルを読む。種別を変えるときは、このファイル・上の表・`.goreleaser.yaml` の `changelog` をそろえて変える
+- スカッシュマージの確認画面で件名を手で書き換えると、チェックを通らずに main に入る。そこでは書き換えない
+
+## リリース
+
+`v*` 形式のタグ（`v0.1.0` などのセマンティックバージョン）を push すると、`release.yml` が `make check test` を通してから GoReleaser（`.goreleaser.yaml`）でビルドし、GitHub Release に登録する。GitHub のリリースの画面で新しいタグを作ってリリースしても、タグが push されるので同じく動く。
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+- 作るのは macOS（amd64・arm64）・Windows（amd64・arm64）・Linux（amd64）。macOS と Windows は `CGO_ENABLED=0` で ubuntu からクロスビルドする。Linux は ebiten が cgo を要するため、ランナーと同じ amd64 だけ
+- OS ごとの tar.gz / zip に、`game-emulator` と README・LICENSE を入れる
+- 版は `-ldflags "-X main.version=..."` で埋め込み、`game-emulator -version` で表示する
+- リリースノートは、前のタグからの main のコミットの件名を `changelog.groups` で「新しい機能」「改善」「不具合の修正」に分ける。ほかの種別は載せない。画面で先に Release を作ったときも、`release.mode: replace` で本文を GoReleaser のノートに置き換える
+- macOS 版は署名していない。初回は `xattr -d com.apple.quarantine ./game-emulator` が要る（Release の本文と README に書いてある）

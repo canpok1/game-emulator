@@ -32,3 +32,26 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# game-emulator
+# ビルドしたもの（make build・GoReleaser）
+/game-emulator
+/dist/
+
+# ROM はリポジトリに入れない。置いてよいのは test/roms/ の下の、ライセンスを明記したものと自作のものだけ
+# （test/rules/roms_test.go でも確かめる。docs/development/testing.md）
+*.nes
+*.fds
+*.unf
+*.gb
+*.gbc
+*.gba
+*.sfc
+*.smc
+!/test/roms/**/*.nes
+!/test/roms/**/*.gb
+
+# ROM と同じフォルダに作るセーブデータ・ステート
+*.sav
+*.sav.bak
+*.state
