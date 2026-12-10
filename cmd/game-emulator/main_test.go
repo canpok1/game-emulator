@@ -34,6 +34,24 @@ func TestRun(t *testing.T) {
 			wantStdout: "",
 		},
 		{
+			name:       "when -version has extra arg, fail",
+			args:       []string{"-version", "extra"},
+			wantCode:   1,
+			wantStdout: "",
+		},
+		{
+			name:       "when headless -h, print usage and succeed",
+			args:       []string{"headless", "-h"},
+			wantCode:   0,
+			wantStdout: "",
+		},
+		{
+			name:       "when headless has unknown flag, fail with usage error",
+			args:       []string{"headless", "-unknown"},
+			wantCode:   2,
+			wantStdout: "",
+		},
+		{
 			name:       "when unknown subcommand, fail",
 			args:       []string{"unknown"},
 			wantCode:   1,
@@ -46,9 +64,9 @@ func TestRun(t *testing.T) {
 			wantStdout: "",
 		},
 		{
-			name:       "when unknown flag, fail",
+			name:       "when unknown flag, fail with usage error",
 			args:       []string{"-unknown"},
-			wantCode:   1,
+			wantCode:   2,
 			wantStdout: "",
 		},
 	}

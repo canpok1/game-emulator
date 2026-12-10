@@ -26,6 +26,7 @@
 | `internal/domain/gb` | GB（白黒）。同じくファイルで分ける |
 | `internal/domain/emulator` | エミュレータの機能（実行・メニュー・ROM の一覧・設定・入力スクリプト・外からの操作）。ファイルで分ける |
 
+- 層の外に、開発用のパッケージが2つある。`tools/ruleguard`（golangci-lint の ruleguard のルール。ruleguard が dsl パッケージを go.mod から探すのでモジュールに含める）と `test/rules`（リポジトリの構成のテスト、[testing.md](./testing.md)）
 - パッケージは細かく分けない。`nes`・`gb`・`emulator` はそれぞれ1パッケージで、部品はファイルで分ける。分けるのはインフラ（外部依存ごと）だけ
 - ポート（ドメインが外のものを使うための interface。音の出力・ファイル・時計など）は、それを使うドメインのパッケージに置く。インフラはそれを実装する
 - ハード同士で無理に共通化しない

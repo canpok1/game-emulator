@@ -49,7 +49,13 @@ go.work.sum
 *.sfc
 *.smc
 !/test/roms/**/*.nes
+!/test/roms/**/*.fds
+!/test/roms/**/*.unf
 !/test/roms/**/*.gb
+!/test/roms/**/*.gbc
+!/test/roms/**/*.gba
+!/test/roms/**/*.sfc
+!/test/roms/**/*.smc
 
 # ROM と同じフォルダに作るセーブデータ・ステート
 *.sav

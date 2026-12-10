@@ -10,7 +10,7 @@ GOVULNCHECK   := $(TOOL_GO) run golang.org/x/vuln/cmd/govulncheck@v1.11.0
 # ebiten を使わないパッケージ。cgo なし・画面なしでテストできる
 # ebiten を使ってよい internal/infra/desktop と cmd/ 以外のすべて（新しいパッケージは自動で含まれる）
 MODULE    := github.com/canpok1/game-emulator
-CORE_PKGS  = $(shell go list ./... | grep -v -e '^$(MODULE)/cmd/' -e '^$(MODULE)/internal/infra/desktop')
+CORE_PKGS  = $(shell go list ./... | grep -v -E -e '^$(MODULE)/cmd/' -e '^$(MODULE)/internal/infra/desktop($$|/)')
 
 .PHONY: all build check fmt lint vuln check-tidy test test-core
 

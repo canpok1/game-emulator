@@ -11,7 +11,7 @@ func runHeadless(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("game-emulator headless", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	if err := fs.Parse(args); err != nil {
-		return fmt.Errorf("failed to parse headless flags: %w", err)
+		return fmt.Errorf("%w: %w", errParseFlags, err)
 	}
 	if fs.NArg() > 0 {
 		return fmt.Errorf("failed to parse headless args, unexpected arg; arg: %q", fs.Arg(0))

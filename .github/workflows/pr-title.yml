@@ -18,13 +18,27 @@ jobs:
   title:
     runs-on: ubuntu-latest
     steps:
+      # 種別の一覧は、PR 自身が書き換えて判定を緩められないよう、マージ先（base）のものを使う。
+      # base にまだ無いとき（一覧を最初に入れる PR）だけ、PR のものを使う
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+
+      - uses: actions/checkout@v7
+        with:
+          path: head
 
       - name: Verify title
         run: |
           # タイトルは信頼できない入力なので、式展開せずイベントのファイルから読む
           title=$(jq -r '.pull_request.title // ""' "$GITHUB_EVENT_PATH")
-          types=$(grep -v -e '^\s*$' -e '^#' .github/pr-title-types.txt | paste -sd '|' -)
+          list=base/.github/pr-title-types.txt
+          if [ ! -f "$list" ]; then
+            echo "マージ先に種別の一覧が無いため、PR のものを使います"
+            list=head/.github/pr-title-types.txt
+          fi
+          types=$(grep -v -e '^\s*$' -e '^#' "$list" | paste -sd '|' -)
           if printf '%s' "$title" | grep -qE "^(${types})：.+"; then
             echo "OK: $title"
             exit 0

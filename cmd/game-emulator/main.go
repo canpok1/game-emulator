@@ -41,16 +41,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	showVersion := fs.Bool("version", false, "版を表示して終わる")
 	if err := fs.Parse(args); err != nil {
-		return exitCode(logger, fmt.Errorf("failed to parse flags: %w", err))
+		return parseErrorCode(err)
+	}
+	if fs.NArg() > 0 {
+		return exitCode(logger, fmt.Errorf("failed to parse args, unknown subcommand; arg: %q", fs.Arg(0)))
 	}
 	if *showVersion {
 		if _, err := fmt.Fprintln(stdout, version); err != nil {
 			return exitCode(logger, fmt.Errorf("failed to write version: %w", err))
 		}
 		return 0
-	}
-	if fs.NArg() > 0 {
-		return exitCode(logger, fmt.Errorf("failed to parse args, unknown subcommand; arg: %q", fs.Arg(0)))
 	}
 
 	if err := runWindow(); err != nil {
@@ -59,11 +59,22 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// exitCode はエラーをログに出して終了コードを返す。-h で使い方を出したときは成功とする。
+// errParseFlags はフラグの解析に失敗したことを表す。flag パッケージがエラーと使い方を出しているので、ログには出さない。
+var errParseFlags = errors.New("failed to parse flags")
+
+// exitCode はエラーをログに出して終了コードを返す。
 func exitCode(logger *slog.Logger, err error) int {
-	if errors.Is(err, flag.ErrHelp) {
-		return 0
+	if errors.Is(err, errParseFlags) {
+		return parseErrorCode(err)
 	}
 	logger.Error("failed to run", slog.Any("error", err))
 	return 1
+}
+
+// parseErrorCode はフラグの解析のエラーの終了コードを返す。-h で使い方を出したときは成功、それ以外は flag パッケージに合わせて 2。
+func parseErrorCode(err error) int {
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
+	return 2
 }

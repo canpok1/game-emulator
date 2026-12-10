@@ -23,8 +23,18 @@ jobs:
         if: github.event.pull_request.draft
         run: echo "ドラフトの PR なのでチェックリストは確かめません"
 
+      # 判定に使うテンプレートとスクリプトは、PR 自身が書き換えて判定を緩められないよう、マージ先（base）のものを使う。
+      # base にまだ無いとき（これらを最初に入れる PR）だけ、PR のものを使う
       - uses: actions/checkout@v7
         if: ${{ !github.event.pull_request.draft }}
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+
+      - uses: actions/checkout@v7
+        if: ${{ !github.event.pull_request.draft }}
+        with:
+          path: head
 
       # テンプレートのチェックリストの項目が本文にすべてあり、すべてチェックされているかを確かめる。
       # 節ごと消した・項目を消した・チェックし忘れた、のいずれも失敗になる
@@ -33,4 +43,9 @@ jobs:
         run: |
           # 本文は信頼できない入力なので、式展開せずイベントのファイルから読む
           jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/pr_body.md"
-          python3 -I .github/scripts/check_pr_checklist.py .github/pull_request_template.md "$RUNNER_TEMP/pr_body.md"
+          dir=base
+          if [ ! -f base/.github/scripts/check_pr_checklist.py ] || [ ! -f base/.github/pull_request_template.md ]; then
+            echo "マージ先にチェックリストの判定が無いため、PR のものを使います"
+            dir=head
+          fi
+          python3 -I "$dir/.github/scripts/check_pr_checklist.py" "$dir/.github/pull_request_template.md" "$RUNNER_TEMP/pr_body.md"
