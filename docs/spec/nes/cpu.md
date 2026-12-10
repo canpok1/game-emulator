@@ -144,9 +144,7 @@ H はオペランドのアドレスの上位バイト。インデックスを足
 - LAS a,Y（`$BB`、4 サイクル、ページをまたぐと +1）: A = X = S = M AND S。N・Z を更新する
 - STP（JAM、`$02`・`$12` など 12 個）: CPU が止まり、リセットまで動かない
 
-出典: [Programming with unofficial opcodes](https://www.nesdev.org/wiki/Programming_with_unofficial_opcodes)、[6502 "Illegal" Opcodes Demystified](https://www.masswerk.at/nowgobang/2021/6502-illegal-opcodes)
-
-出典: [CPU unofficial opcodes](https://www.nesdev.org/wiki/CPU_unofficial_opcodes)
+出典: [Programming with unofficial opcodes](https://www.nesdev.org/wiki/Programming_with_unofficial_opcodes)、[6502 "Illegal" Opcodes Demystified](https://www.masswerk.at/nowgobang/2021/6502-illegal-opcodes)、[CPU unofficial opcodes](https://www.nesdev.org/wiki/CPU_unofficial_opcodes)
 
 ## 実装メモ
 

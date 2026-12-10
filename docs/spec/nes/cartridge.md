@@ -60,7 +60,7 @@ flags 7：
 
 | CPU のアドレス | 内容 |
 |---|---|
-| `$6000`〜`$7FFF` | PRG-RAM（Family BASIC だけ。ふつうは無い） |
+| `$6000`〜`$7FFF` | PRG-RAM（ふつうは無い。積んでいるカートリッジもある） |
 | `$8000`〜`$BFFF` | PRG-ROM の先頭 16KB |
 | `$C000`〜`$FFFF` | PRG-ROM が 32KB（NROM-256）なら後半 16KB。16KB（NROM-128）なら `$8000`〜`$BFFF` のミラー |
 
