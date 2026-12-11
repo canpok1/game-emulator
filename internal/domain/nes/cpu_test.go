@@ -54,7 +54,8 @@ func TestCPUStep(t *testing.T) {
 		name       string
 		prog       []byte
 		setup      func(c *cpu, b *fakeCPUBus)
-		want       cpuRegs // s が 0 なら 0xFD とみなす
+		want       cpuRegs // s は wantS が false なら 0xFD（RESET 直後のまま）とみなす
+		wantS      bool
 		wantMem    map[uint16]byte
 		wantCycles int
 	}{
@@ -71,6 +72,9 @@ func TestCPUStep(t *testing.T) {
 		{name: "when LDX zero page Y, read memory", prog: []byte{0xB6, 0x10}, setup: func(c *cpu, b *fakeCPUBus) { c.y = 0x01; b.mem[0x11] = 0x02 }, want: cpuRegs{x: 0x02, y: 0x01, p: p0, pc: pc(2)}, wantCycles: 4},
 		{name: "when LDY absolute X crosses page, add 1 cycle", prog: []byte{0xBC, 0xFF, 0x02}, setup: func(c *cpu, b *fakeCPUBus) { c.x = 0x01; b.mem[0x0300] = 0x03 }, want: cpuRegs{x: 0x01, y: 0x03, p: p0, pc: pc(3)}, wantCycles: 5},
 		{name: "when STA absolute, write A", prog: []byte{0x8D, 0x00, 0x02}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0x9A }, want: cpuRegs{a: 0x9A, p: p0, pc: pc(3)}, wantMem: map[uint16]byte{0x0200: 0x9A}, wantCycles: 4},
+		{name: "when STA (zp),Y, write through pointer", prog: []byte{0x91, 0x10}, setup: func(c *cpu, b *fakeCPUBus) { c.a = 0x66; c.y = 0x01; b.mem[0x10] = 0x00; b.mem[0x11] = 0x03 }, want: cpuRegs{a: 0x66, y: 0x01, p: p0, pc: pc(2)}, wantMem: map[uint16]byte{0x0301: 0x66}, wantCycles: 6},
+		{name: "when STA absolute Y, write A", prog: []byte{0x99, 0x00, 0x03}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0x67; c.y = 0x02 }, want: cpuRegs{a: 0x67, y: 0x02, p: p0, pc: pc(3)}, wantMem: map[uint16]byte{0x0302: 0x67}, wantCycles: 5},
+		{name: "when LDX immediate, load X", prog: []byte{0xA2, 0x7F}, want: cpuRegs{x: 0x7F, p: p0, pc: pc(2)}, wantCycles: 2},
 		{name: "when STA absolute X crosses page, no extra cycle", prog: []byte{0x9D, 0xFF, 0x02}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0x01; c.x = 0x01 }, want: cpuRegs{a: 0x01, x: 0x01, p: p0, pc: pc(3)}, wantMem: map[uint16]byte{0x0300: 0x01}, wantCycles: 5},
 		{name: "when STX zero page Y, write X", prog: []byte{0x96, 0x10}, setup: func(c *cpu, _ *fakeCPUBus) { c.x = 0x05; c.y = 0x01 }, want: cpuRegs{x: 0x05, y: 0x01, p: p0, pc: pc(2)}, wantMem: map[uint16]byte{0x11: 0x05}, wantCycles: 4},
 		{name: "when STY zero page X, write Y", prog: []byte{0x94, 0x10}, setup: func(c *cpu, _ *fakeCPUBus) { c.y = 0x06; c.x = 0x02 }, want: cpuRegs{x: 0x02, y: 0x06, p: p0, pc: pc(2)}, wantMem: map[uint16]byte{0x12: 0x06}, wantCycles: 4},
@@ -78,11 +82,21 @@ func TestCPUStep(t *testing.T) {
 		{name: "when ADC with carry, add carry", prog: []byte{0x69, 0x01}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0x01; c.p |= flagC }, want: cpuRegs{a: 0x03, p: p0, pc: pc(2)}, wantCycles: 2},
 		{name: "when ADC overflows signed, set V and N", prog: []byte{0x69, 0x01}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0x7F }, want: cpuRegs{a: 0x80, p: p0 | flagV | flagN, pc: pc(2)}, wantCycles: 2},
 		{name: "when ADC carries out, set C and Z", prog: []byte{0x69, 0xFF}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0x01 }, want: cpuRegs{p: p0 | flagC | flagZ, pc: pc(2)}, wantCycles: 2},
-		{name: "when ADC absolute X crosses page, no extra cycle", prog: []byte{0x7D, 0xFF, 0x02}, setup: func(c *cpu, b *fakeCPUBus) { c.x = 0x01; b.mem[0x0300] = 0x02 }, want: cpuRegs{a: 0x02, x: 0x01, p: p0, pc: pc(3)}, wantCycles: 4},
+		{name: "when ADC absolute X crosses page, no extra cycle like nes-go", prog: []byte{0x7D, 0xFF, 0x02}, setup: func(c *cpu, b *fakeCPUBus) { c.x = 0x01; b.mem[0x0300] = 0x02 }, want: cpuRegs{a: 0x02, x: 0x01, p: p0, pc: pc(3)}, wantCycles: 4},
+		{name: "when ADC of two negatives overflows, clear V like nes-go", prog: []byte{0x69, 0x80}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0x80 }, want: cpuRegs{p: p0 | flagC | flagZ, pc: pc(2)}, wantCycles: 2},
 		{name: "when ADC with D set, do not use decimal mode", prog: []byte{0x69, 0x01}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0x09; c.p |= flagD }, want: cpuRegs{a: 0x0A, p: p0 | flagD, pc: pc(2)}, wantCycles: 2},
 		{name: "when SBC with carry, subtract", prog: []byte{0xE9, 0x01}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0x03; c.p |= flagC }, want: cpuRegs{a: 0x02, p: p0 | flagC, pc: pc(2)}, wantCycles: 2},
 		{name: "when SBC borrows, clear C", prog: []byte{0xE9, 0x01}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0x00; c.p |= flagC }, want: cpuRegs{a: 0xFF, p: p0 | flagN, pc: pc(2)}, wantCycles: 2},
 		{name: "when SBC overflows signed, set V", prog: []byte{0xE9, 0x01}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0x80; c.p |= flagC }, want: cpuRegs{a: 0x7F, p: p0 | flagC | flagV, pc: pc(2)}, wantCycles: 2},
+		{name: "when SBC absolute Y crosses page, no extra cycle like nes-go", prog: []byte{0xF9, 0xFF, 0x02}, setup: func(c *cpu, b *fakeCPUBus) { c.a = 0x05; c.y = 0x01; c.p |= flagC; b.mem[0x0300] = 0x01 }, want: cpuRegs{a: 0x04, y: 0x01, p: p0 | flagC, pc: pc(3)}, wantCycles: 4},
+		{name: "when AND (zp),Y crosses page, no extra cycle like nes-go", prog: []byte{0x31, 0x10}, setup: func(c *cpu, b *fakeCPUBus) {
+			c.a = 0xFF
+			c.y = 0x10
+			b.mem[0x10] = 0xF8
+			b.mem[0x11] = 0x12
+			b.mem[0x1308] = 0x0F
+		}, want: cpuRegs{a: 0x0F, y: 0x10, p: p0, pc: pc(2)}, wantCycles: 5},
+		{name: "when CMP absolute X crosses page, no extra cycle like nes-go", prog: []byte{0xDD, 0xFF, 0x02}, setup: func(c *cpu, b *fakeCPUBus) { c.a = 0x01; c.x = 0x01; b.mem[0x0300] = 0x01 }, want: cpuRegs{a: 0x01, x: 0x01, p: p0 | flagZ | flagC, pc: pc(3)}, wantCycles: 4},
 		{name: "when AND immediate, mask A", prog: []byte{0x29, 0x0F}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0xF3 }, want: cpuRegs{a: 0x03, p: p0, pc: pc(2)}, wantCycles: 2},
 		{name: "when ORA immediate, set bits", prog: []byte{0x09, 0x80}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0x01 }, want: cpuRegs{a: 0x81, p: p0 | flagN, pc: pc(2)}, wantCycles: 2},
 		{name: "when EOR immediate, flip bits", prog: []byte{0x49, 0xFF}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0xFF }, want: cpuRegs{p: p0 | flagZ, pc: pc(2)}, wantCycles: 2},
@@ -97,6 +111,7 @@ func TestCPUStep(t *testing.T) {
 		{name: "when ROL with carry, rotate carry in", prog: []byte{0x2A}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0x80; c.p |= flagC }, want: cpuRegs{a: 0x01, p: p0 | flagC, pc: pc(1)}, wantCycles: 2},
 		{name: "when ROR absolute with carry, rotate carry in", prog: []byte{0x6E, 0x00, 0x02}, setup: func(c *cpu, b *fakeCPUBus) { c.p |= flagC; b.mem[0x0200] = 0x02 }, want: cpuRegs{p: p0 | flagN, pc: pc(3)}, wantMem: map[uint16]byte{0x0200: 0x81}, wantCycles: 6},
 		// 増減
+		{name: "when INC, read memory without side effects like nes-go", prog: []byte{0xEE, 0x00, 0x02}, setup: func(_ *cpu, b *fakeCPUBus) { b.mem[0x0200] = 0x01 }, want: cpuRegs{p: p0, pc: pc(3)}, wantMem: map[uint16]byte{0x0200: 0x02}, wantCycles: 6},
 		{name: "when INC zero page, add 1", prog: []byte{0xE6, 0x10}, setup: func(_ *cpu, b *fakeCPUBus) { b.mem[0x10] = 0xFF }, want: cpuRegs{p: p0 | flagZ, pc: pc(2)}, wantMem: map[uint16]byte{0x10: 0x00}, wantCycles: 5},
 		{name: "when DEC absolute, subtract 1", prog: []byte{0xCE, 0x00, 0x02}, setup: func(_ *cpu, b *fakeCPUBus) { b.mem[0x0200] = 0x00 }, want: cpuRegs{p: p0 | flagN, pc: pc(3)}, wantMem: map[uint16]byte{0x0200: 0xFF}, wantCycles: 6},
 		{name: "when INX, wrap to 0", prog: []byte{0xE8}, setup: func(c *cpu, _ *fakeCPUBus) { c.x = 0xFF }, want: cpuRegs{p: p0 | flagZ, pc: pc(1)}, wantCycles: 2},
@@ -117,12 +132,12 @@ func TestCPUStep(t *testing.T) {
 		{name: "when TAY, copy A to Y", prog: []byte{0xA8}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0x01 }, want: cpuRegs{a: 0x01, y: 0x01, p: p0, pc: pc(1)}, wantCycles: 2},
 		{name: "when TYA, copy Y to A", prog: []byte{0x98}, want: cpuRegs{p: p0 | flagZ, pc: pc(1)}, wantCycles: 2},
 		{name: "when TSX, copy S to X", prog: []byte{0xBA}, want: cpuRegs{x: 0xFD, p: p0 | flagN, pc: pc(1)}, wantCycles: 2},
-		{name: "when TXS, copy X to S without flags", prog: []byte{0x9A}, setup: func(c *cpu, _ *fakeCPUBus) { c.x = 0x00 }, want: cpuRegs{s: 0x00, p: p0, pc: pc(1)}, wantCycles: 2},
+		{name: "when TXS, copy X to S without flags", prog: []byte{0x9A}, setup: func(c *cpu, _ *fakeCPUBus) { c.x = 0x00 }, wantS: true, want: cpuRegs{s: 0x00, p: p0, pc: pc(1)}, wantCycles: 2},
 		// スタック
-		{name: "when PHA, push A", prog: []byte{0x48}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0x12 }, want: cpuRegs{a: 0x12, s: 0xFC, p: p0, pc: pc(1)}, wantMem: map[uint16]byte{0x01FD: 0x12}, wantCycles: 3},
+		{name: "when PHA, push A", prog: []byte{0x48}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0x12 }, wantS: true, want: cpuRegs{a: 0x12, s: 0xFC, p: p0, pc: pc(1)}, wantMem: map[uint16]byte{0x01FD: 0x12}, wantCycles: 3},
 		{name: "when PLA, pull A", prog: []byte{0x68}, setup: func(c *cpu, b *fakeCPUBus) { c.s = 0xFC; b.mem[0x01FD] = 0x00 }, want: cpuRegs{p: p0 | flagZ, pc: pc(1)}, wantCycles: 4},
-		{name: "when PHP, push P with B set", prog: []byte{0x08}, want: cpuRegs{s: 0xFC, p: p0, pc: pc(1)}, wantMem: map[uint16]byte{0x01FD: p0 | flagB}, wantCycles: 3},
-		{name: "when PLP, pull all bits of P", prog: []byte{0x28}, setup: func(c *cpu, b *fakeCPUBus) { c.s = 0xFC; b.mem[0x01FD] = 0xFF }, want: cpuRegs{p: 0xFF, pc: pc(1)}, wantCycles: 4},
+		{name: "when PHP, push P with B set", prog: []byte{0x08}, wantS: true, want: cpuRegs{s: 0xFC, p: p0, pc: pc(1)}, wantMem: map[uint16]byte{0x01FD: p0 | flagB}, wantCycles: 3},
+		{name: "when PLP, pull all bits of P including B and bit 5 like nes-go", prog: []byte{0x28}, setup: func(c *cpu, b *fakeCPUBus) { c.s = 0xFC; b.mem[0x01FD] = 0xFF }, want: cpuRegs{p: 0xFF, pc: pc(1)}, wantCycles: 4},
 		// 分岐・ジャンプ
 		{name: "when BCC not taken, go next", prog: []byte{0x90, 0x10}, setup: func(c *cpu, _ *fakeCPUBus) { c.p |= flagC }, want: cpuRegs{p: p0 | flagC, pc: pc(2)}, wantCycles: 2},
 		{name: "when BCC taken, add 1 cycle", prog: []byte{0x90, 0x10}, want: cpuRegs{p: p0, pc: pc(0x12)}, wantCycles: 3},
@@ -135,10 +150,10 @@ func TestCPUStep(t *testing.T) {
 		{name: "when BMI taken, jump", prog: []byte{0x30, 0x02}, setup: func(c *cpu, _ *fakeCPUBus) { c.p |= flagN }, want: cpuRegs{p: p0 | flagN, pc: pc(4)}, wantCycles: 3},
 		{name: "when JMP absolute, jump", prog: []byte{0x4C, 0x34, 0x12}, want: cpuRegs{p: p0, pc: 0x1234}, wantCycles: 3},
 		{name: "when JMP indirect at page end, read high byte from page start", prog: []byte{0x6C, 0xFF, 0x02}, setup: func(_ *cpu, b *fakeCPUBus) { b.mem[0x02FF] = 0x34; b.mem[0x0200] = 0x12; b.mem[0x0300] = 0x56 }, want: cpuRegs{p: p0, pc: 0x1234}, wantCycles: 5},
-		{name: "when JSR, push return address minus 1", prog: []byte{0x20, 0x34, 0x12}, want: cpuRegs{s: 0xFB, p: p0, pc: 0x1234}, wantMem: map[uint16]byte{0x01FD: 0x80, 0x01FC: 0x02}, wantCycles: 6},
+		{name: "when JSR, push return address minus 1", prog: []byte{0x20, 0x34, 0x12}, wantS: true, want: cpuRegs{s: 0xFB, p: p0, pc: 0x1234}, wantMem: map[uint16]byte{0x01FD: 0x80, 0x01FC: 0x02}, wantCycles: 6},
 		{name: "when RTS, return to pulled address plus 1", prog: []byte{0x60}, setup: func(c *cpu, b *fakeCPUBus) { c.s = 0xFB; b.mem[0x01FC] = 0x33; b.mem[0x01FD] = 0x12 }, want: cpuRegs{p: p0, pc: 0x1234}, wantCycles: 6},
-		{name: "when BRK, push PC+2 and P with B and jump to IRQ vector", prog: []byte{0x00, 0xEA}, setup: func(c *cpu, b *fakeCPUBus) { c.p = flagR; b.mem[vectorIRQ] = 0x00; b.mem[vectorIRQ+1] = 0x90 }, want: cpuRegs{s: 0xFA, p: p0, pc: 0x9000}, wantMem: map[uint16]byte{0x01FD: 0x80, 0x01FC: 0x02, 0x01FB: flagR | flagB}, wantCycles: 7},
-		{name: "when RTI, pull P and PC", prog: []byte{0x40}, setup: func(c *cpu, b *fakeCPUBus) {
+		{name: "when BRK, push PC+2 and P with B and jump to IRQ vector", prog: []byte{0x00, 0xEA}, setup: func(c *cpu, b *fakeCPUBus) { c.p = flagR; b.mem[vectorIRQ] = 0x00; b.mem[vectorIRQ+1] = 0x90 }, wantS: true, want: cpuRegs{s: 0xFA, p: p0, pc: 0x9000}, wantMem: map[uint16]byte{0x01FD: 0x80, 0x01FC: 0x02, 0x01FB: flagR | flagB}, wantCycles: 7},
+		{name: "when RTI, pull P including B and bit 5 like nes-go, and PC", prog: []byte{0x40}, setup: func(c *cpu, b *fakeCPUBus) {
 			c.s = 0xFA
 			b.mem[0x01FB] = 0xC3
 			b.mem[0x01FC] = 0x34
@@ -163,7 +178,7 @@ func TestCPUStep(t *testing.T) {
 			}
 
 			want := tt.want
-			if want.s == 0 && tt.name != "when TXS, copy X to S without flags" {
+			if !tt.wantS {
 				want.s = 0xFD
 			}
 			if got := regsOf(c); got != want {
@@ -190,6 +205,7 @@ func TestCPUInterrupts(t *testing.T) {
 		wantPC     uint16
 		wantS      byte
 		wantPushed byte // スタックに積んだ P（積まなければ 0）
+		wantCycles int
 	}{
 		{
 			name:       "when NMI rises, jump to NMI vector and push P without B",
@@ -197,18 +213,29 @@ func TestCPUInterrupts(t *testing.T) {
 			wantPC:     0x9100,
 			wantS:      0xFA,
 			wantPushed: flagR | flagI,
+			wantCycles: interruptCycles,
 		},
 		{
-			name:   "when NMI stays high, do not interrupt again",
-			act:    func(c *cpu) { c.nmiLine = true; c.receiveNMI(true) },
-			wantPC: testProgramStart + 1,
-			wantS:  0xFD,
+			name:       "when NMI and IRQ come together, take NMI first",
+			act:        func(c *cpu) { c.p = flagR; c.receiveIRQ(true); c.receiveNMI(true) },
+			wantPC:     0x9100,
+			wantS:      0xFA,
+			wantPushed: flagR,
+			wantCycles: interruptCycles,
 		},
 		{
-			name:   "when IRQ is high and I is set, ignore it",
-			act:    func(c *cpu) { c.receiveIRQ(true) },
-			wantPC: testProgramStart + 1,
-			wantS:  0xFD,
+			name:       "when NMI stays high, do not interrupt again",
+			act:        func(c *cpu) { c.nmiLine = true; c.receiveNMI(true) },
+			wantPC:     testProgramStart + 1,
+			wantS:      0xFD,
+			wantCycles: 2,
+		},
+		{
+			name:       "when IRQ is high and I is set, ignore it",
+			act:        func(c *cpu) { c.receiveIRQ(true) },
+			wantPC:     testProgramStart + 1,
+			wantS:      0xFD,
+			wantCycles: 2,
 		},
 		{
 			name:       "when IRQ is high and I is clear, jump to IRQ vector",
@@ -216,6 +243,7 @@ func TestCPUInterrupts(t *testing.T) {
 			wantPC:     0x9200,
 			wantS:      0xFA,
 			wantPushed: flagR,
+			wantCycles: interruptCycles,
 		},
 	}
 
@@ -234,13 +262,13 @@ func TestCPUInterrupts(t *testing.T) {
 			if c.pc != tt.wantPC || c.s != tt.wantS {
 				t.Errorf("wrong pc or s\nwant:%#04x %#02x\ngot :%#04x %#02x", tt.wantPC, tt.wantS, c.pc, c.s)
 			}
+			if cycles != tt.wantCycles {
+				t.Errorf("wrong cycles\nwant:%d\ngot :%d", tt.wantCycles, cycles)
+			}
+			if got := bus.mem[0x01FB]; got != tt.wantPushed {
+				t.Errorf("wrong pushed p\nwant:%#02x\ngot :%#02x", tt.wantPushed, got)
+			}
 			if tt.wantPushed != 0 {
-				if cycles != interruptCycles {
-					t.Errorf("wrong cycles\nwant:%d\ngot :%d", interruptCycles, cycles)
-				}
-				if got := bus.mem[0x01FB]; got != tt.wantPushed {
-					t.Errorf("wrong pushed p\nwant:%#02x\ngot :%#02x", tt.wantPushed, got)
-				}
 				if c.p&flagI == 0 {
 					t.Errorf("wrong i flag\nwant:set\ngot :clear")
 				}
