@@ -60,7 +60,7 @@ func (o Options) Validate() error {
 	return nil
 }
 
-// Run は s を opts.Frames 回 Step し、指定のフレームで PNG と状態を保存する。入力は入力スクリプトだけを使う（手の入力は無い）。
+// Run は s を opts.Frames 回 Step し、指定のフレームで PNG と状態を保存する。入力は自動操作スクリプトだけを使う（手の入力は無い）。
 func Run(s *emulator.Session, opts Options) error {
 	if err := opts.Validate(); err != nil {
 		return err

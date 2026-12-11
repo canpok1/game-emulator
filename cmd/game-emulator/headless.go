@@ -34,15 +34,15 @@ func runHeadless(args []string, stdout, stderr io.Writer) error {
 		_, _ = fmt.Fprintln(fs.Output(), "使い方: game-emulator headless [フラグ] <ROM>")
 		fs.PrintDefaults()
 	}
-	frames := fs.Int("frames", 0, "実行するフレーム数（0 なら入力スクリプトの長さ + 1。-input が無く -save-state があれば、動かさずに保存する）")
-	input := fs.String("input", "", "入力スクリプトのパス（書式は README）。-load-state があれば読み込んだ直後のフレームから効く")
+	stopFrame := fs.Int("stop-frame", 0, "このフレームまで動かして止める（0 なら自動操作スクリプトの長さ + 1。-autoplay が無く -save-state があれば、動かさずに保存する）")
+	autoplay := fs.String("autoplay", "", "自動操作スクリプトのパス（書式は README）。-load-state があれば読み込んだ直後のフレームから効く")
 	loadState := fs.String("load-state", "", "電源を入れる代わりに、この状態のファイル（.state、または nes-go の状態のファイル）から始める")
-	saveState := fs.String("save-state", "", "状態のファイルの保存先。-save-frame のフレームのあとに保存する")
-	saveFrame := fs.Int("save-frame", 0, "-save-state で保存するフレーム番号（0 なら最後のフレーム）")
-	shots := fs.String("shots", "", "PNG を保存するフレーム番号（カンマ区切り）")
-	shotEvery := fs.Int("shot-every", 0, "このフレーム数ごとに PNG を保存する（0 なら保存しない）")
-	out := fs.String("out", ".", "PNG の保存先ディレクトリ")
-	watch := fs.String("watch", "", "PNG を保存するときと最後に値を表示する CPU のアドレス（16進、カンマ区切り。例: 0x0770,0x075F）")
+	saveState := fs.String("save-state", "", "状態のファイルの保存先。-save-state-frame のフレームのあとに保存する")
+	saveFrame := fs.Int("save-state-frame", 0, "-save-state で保存するフレーム番号（0 なら最後のフレーム）")
+	shots := fs.String("screenshot-frames", "", "PNG を保存するフレーム番号（カンマ区切り）")
+	shotEvery := fs.Int("screenshot-every", 0, "このフレーム数ごとに PNG を保存する（0 なら保存しない）")
+	out := fs.String("screenshot-dir", ".", "PNG の保存先ディレクトリ")
+	watch := fs.String("print-memory", "", "PNG を保存するときと最後に値を表示する CPU のアドレス（16進、カンマ区切り。例: 0x0770,0x075F）")
 	if err := fs.Parse(args); err != nil {
 		return fmt.Errorf("%w: %w", errParseFlags, err)
 	}
@@ -50,7 +50,7 @@ func runHeadless(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("failed to parse headless args, want one ROM; args: %q: %w", fs.Args(), errHeadlessArgs)
 	}
 	romPath := fs.Arg(0)
-	// ファイルの読み込み（ROM・状態・入力スクリプト）は、internal/infra/storage を作るまでここで行う
+	// ファイルの読み込み（ROM・状態・自動操作スクリプト）は、internal/infra/storage を作るまでここで行う
 
 	opts := headless.Options{ShotEvery: *shotEvery, OutDir: *out, SaveStatePath: *saveState, SaveStateFrame: *saveFrame, Log: stdout}
 	var err error
@@ -81,9 +81,9 @@ func runHeadless(args []string, stdout, stderr io.Writer) error {
 		}
 	}
 
-	opts.Frames = *frames
-	if *input != "" {
-		script, err := readScript(*input)
+	opts.Frames = *stopFrame
+	if *autoplay != "" {
+		script, err := readScript(*autoplay)
 		if err != nil {
 			return err
 		}
@@ -93,7 +93,7 @@ func runHeadless(args []string, stdout, stderr io.Writer) error {
 		}
 	}
 	if err := opts.Validate(); err != nil {
-		return fmt.Errorf("failed to parse headless args, check -frames, -input, -save-state, -save-frame, -shots and -out: %w: %w", errHeadlessArgs, err)
+		return fmt.Errorf("failed to parse headless args, check -stop-frame, -autoplay, -save-state, -save-state-frame, -screenshot-frames and -screenshot-dir: %w: %w", errHeadlessArgs, err)
 	}
 
 	if err := headless.Run(session, opts); err != nil {
@@ -105,12 +105,12 @@ func runHeadless(args []string, stdout, stderr io.Writer) error {
 func readScript(path string) (*emulator.Script, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("failed to open input script; path: %v: %w", path, err)
+		return nil, fmt.Errorf("failed to open autoplay script; path: %v: %w", path, err)
 	}
 	defer func() { _ = f.Close() }()
 	script, err := emulator.ParseScript(f)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read input script; path: %v: %w", path, err)
+		return nil, fmt.Errorf("failed to read autoplay script; path: %v: %w", path, err)
 	}
 	return script, nil
 }

@@ -17,7 +17,7 @@ game-emulator は Go で書く、複数のゲーム機に対応したエミュ�
 |---|---|
 | よく使うコマンド・開発ルールを強制するツール・CI・ブランチと PR タイトル・リリース | [docs/development/contributing.md](../docs/development/contributing.md) |
 | 層とパッケージの構成・依存の向き | [docs/development/architecture.md](../docs/development/architecture.md) |
-| コーディング規約（エラー・ログ・命名・文言の言語） | [docs/development/coding-rules.md](../docs/development/coding-rules.md) |
+| コーディング規約（エラー・ログ・命名・文言の言語・コマンドのオプション名） | [docs/development/coding-rules.md](../docs/development/coding-rules.md) |
 | テストの書き方（テーブル駆動・テスト用 ROM） | [docs/development/testing.md](../docs/development/testing.md) |
 | 状態のファイル（ステート）の形式 | [docs/development/state-format.md](../docs/development/state-format.md) |
 | 自己レビューと PR を出すときのルール | [docs/development/review.md](../docs/development/review.md) |

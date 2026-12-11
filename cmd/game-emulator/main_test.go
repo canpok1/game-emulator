@@ -23,97 +23,97 @@ func TestRun(t *testing.T) {
 	}{
 		{
 			name:       "when headless runs frames, print last frame and watch values",
-			args:       []string{"headless", "-frames", "3", "-watch", "0x0000,37", testROM},
+			args:       []string{"headless", "-stop-frame", "3", "-print-memory", "0x0000,37", testROM},
 			wantCode:   0,
 			wantStdout: "frame 3: done 0000=3D 0037=00\n",
 		},
 		{
 			name:       "when headless has no ROM, fail",
-			args:       []string{"headless", "-frames", "3"},
+			args:       []string{"headless", "-stop-frame", "3"},
 			wantCode:   2,
 			wantStdout: "",
 		},
 		{
-			name:       "when headless has neither frames nor input, fail",
+			name:       "when headless has neither stop-frame nor autoplay, fail",
 			args:       []string{"headless", testROM},
 			wantCode:   2,
 			wantStdout: "",
 		},
 		{
 			name:       "when headless ROM does not exist, fail",
-			args:       []string{"headless", "-frames", "1", "missing.nes"},
+			args:       []string{"headless", "-stop-frame", "1", "missing.nes"},
 			wantCode:   1,
 			wantStdout: "",
 		},
 		{
 			name:       "when headless ROM is unknown, fail",
-			args:       []string{"headless", "-frames", "1", "main.go"},
+			args:       []string{"headless", "-stop-frame", "1", "main.go"},
 			wantCode:   1,
 			wantStdout: "",
 		},
 		{
 			name:       "when headless frames is negative, fail with usage error",
-			args:       []string{"headless", "-frames", "-1", testROM},
+			args:       []string{"headless", "-stop-frame", "-1", testROM},
 			wantCode:   2,
 			wantStdout: "",
 		},
 		{
 			name:       "when headless save frame is after last frame, fail with usage error",
-			args:       []string{"headless", "-frames", "3", "-save-state", "x.state", "-save-frame", "4", testROM},
+			args:       []string{"headless", "-stop-frame", "3", "-save-state", "x.state", "-save-state-frame", "4", testROM},
 			wantCode:   2,
 			wantStdout: "",
 		},
 		{
 			name:       "when headless shot frame is after last frame, fail with usage error",
-			args:       []string{"headless", "-frames", "3", "-shots", "4", testROM},
+			args:       []string{"headless", "-stop-frame", "3", "-screenshot-frames", "4", testROM},
 			wantCode:   2,
 			wantStdout: "",
 		},
 		{
 			name:       "when headless out dir does not exist, fail with usage error",
-			args:       []string{"headless", "-frames", "3", "-shots", "1", "-out", "missing-dir", testROM},
+			args:       []string{"headless", "-stop-frame", "3", "-screenshot-frames", "1", "-screenshot-dir", "missing-dir", testROM},
 			wantCode:   2,
 			wantStdout: "",
 		},
 		{
 			name:       "when headless watch address is over 16 bits, fail with usage error",
-			args:       []string{"headless", "-frames", "1", "-watch", "0x10000", testROM},
+			args:       []string{"headless", "-stop-frame", "1", "-print-memory", "0x10000", testROM},
 			wantCode:   2,
 			wantStdout: "",
 		},
 		{
-			name:       "when headless input script does not exist, fail",
-			args:       []string{"headless", "-input", "missing.txt", testROM},
+			name:       "when headless autoplay script does not exist, fail",
+			args:       []string{"headless", "-autoplay", "missing.txt", testROM},
 			wantCode:   1,
 			wantStdout: "",
 		},
 		{
-			name:       "when headless input script is broken, fail",
-			args:       []string{"headless", "-input", "main.go", testROM},
+			name:       "when headless autoplay script is broken, fail",
+			args:       []string{"headless", "-autoplay", "main.go", testROM},
 			wantCode:   1,
 			wantStdout: "",
 		},
 		{
 			name:       "when headless state does not exist, fail",
-			args:       []string{"headless", "-load-state", "missing.state", "-frames", "1", testROM},
+			args:       []string{"headless", "-load-state", "missing.state", "-stop-frame", "1", testROM},
 			wantCode:   1,
 			wantStdout: "",
 		},
 		{
 			name:       "when headless state is not a state file, fail",
-			args:       []string{"headless", "-load-state", "main.go", "-frames", "1", testROM},
+			args:       []string{"headless", "-load-state", "main.go", "-stop-frame", "1", testROM},
 			wantCode:   1,
 			wantStdout: "",
 		},
 		{
 			name:       "when headless watch address is invalid, fail",
-			args:       []string{"headless", "-frames", "1", "-watch", "xyz", testROM},
+			args:       []string{"headless", "-stop-frame", "1", "-print-memory", "xyz", testROM},
 			wantCode:   2,
 			wantStdout: "",
 		},
 		{
 			name:       "when headless shot frame is invalid, fail",
-			args:       []string{"headless", "-frames", "1", "-shots", "0", testROM},
+			args:       []string{"headless", "-stop-frame", "1", "-screenshot-frames", "0", testROM},
 			wantCode:   2,
 			wantStdout: "",
 		},
@@ -155,7 +155,7 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name:       "when headless has extra arg, fail",
-			args:       []string{"headless", "-frames", "1", testROM, "extra"},
+			args:       []string{"headless", "-stop-frame", "1", testROM, "extra"},
 			wantCode:   2,
 			wantStdout: "",
 		},
@@ -183,7 +183,7 @@ func TestRun(t *testing.T) {
 	}
 }
 
-// TestRunHeadlessFiles は、headless で入力スクリプトを再生して PNG と状態を保存し、その状態から続きを動かせるかを確かめる。
+// TestRunHeadlessFiles は、headless で自動操作スクリプトを再生して PNG と状態を保存し、その状態から続きを動かせるかを確かめる。
 // 後の手順は前の手順が保存した状態を使う通しのテストなので、テーブルの手順を t.Run に分けずに順に動かす。
 func TestRunHeadlessFiles(t *testing.T) {
 	t.Parallel()
@@ -204,7 +204,7 @@ func TestRunHeadlessFiles(t *testing.T) {
 	}{
 		{
 			name: "when script is played, save PNG and state at given frames",
-			args: []string{"headless", "-input", script, "-shots", "1,200", "-out", dir, "-save-state", state, "-save-frame", "150", testROM},
+			args: []string{"headless", "-autoplay", script, "-screenshot-frames", "1,200", "-screenshot-dir", dir, "-save-state", state, "-save-state-frame", "150", testROM},
 			wantStdout: []string{
 				"frame 1: <dir>/frame000001.png",
 				"frame 150: state saved: " + state,
@@ -215,7 +215,7 @@ func TestRunHeadlessFiles(t *testing.T) {
 		},
 		{
 			name:       "when state is loaded, count frames from it",
-			args:       []string{"headless", "-load-state", state, "-frames", "2", testROM},
+			args:       []string{"headless", "-load-state", state, "-stop-frame", "2", testROM},
 			wantStdout: []string{"frame 2: done"},
 		},
 		{
