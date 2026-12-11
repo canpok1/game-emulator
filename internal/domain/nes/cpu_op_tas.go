@@ -1,6 +1,6 @@
 package nes
 
-// opTAS は TAS。非公式。A AND X を S に入れ、S AND (アドレスの上位 + 1) を書く。
+// opTAS は TAS。非公式。A AND X を S に入れ、A AND X AND (アドレスの上位 + 1) を書く。
 func opTAS(c *cpu, o *opcode, operand []byte) int {
 	ax := c.a & c.x
 	c.s = ax

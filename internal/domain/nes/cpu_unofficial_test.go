@@ -29,6 +29,11 @@ func TestCPUUnofficial(t *testing.T) {
 		{name: "when SAX zero page, write A AND X", prog: []byte{0x87, 0x10}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0x0F; c.x = 0x3C }, want: cpuRegs{a: 0x0F, x: 0x3C, p: p0, pc: pc(2)}, wantMem: map[uint16]byte{0x10: 0x0C}, wantCycles: 3},
 		{name: "when DCP, decrement and compare with C from the old value like nes-go", prog: []byte{0xC7, 0x10}, setup: func(c *cpu, b *fakeCPUBus) { c.a = 0x01; b.mem[0x10] = 0x02 }, want: cpuRegs{a: 0x01, p: p0 | flagZ, pc: pc(2)}, wantMem: map[uint16]byte{0x10: 0x01}, wantCycles: 5},
 		{name: "when ISC, increment and subtract", prog: []byte{0xE7, 0x10}, setup: func(c *cpu, b *fakeCPUBus) { c.a = 0x05; c.p |= flagC; b.mem[0x10] = 0x01 }, want: cpuRegs{a: 0x03, p: p0 | flagC, pc: pc(2)}, wantMem: map[uint16]byte{0x10: 0x02}, wantCycles: 5},
+		{name: "when ISC makes M negative, take V from the old M like nes-go", prog: []byte{0xE7, 0x10}, setup: func(c *cpu, b *fakeCPUBus) { c.a = 0x00; c.p |= flagC; b.mem[0x10] = 0x7F }, want: cpuRegs{a: 0x80, p: p0 | flagN, pc: pc(2)}, wantMem: map[uint16]byte{0x10: 0x80}, wantCycles: 5},
+		{name: "when RRA rotates carry into bit 7, take V from the old M like nes-go", prog: []byte{0x67, 0x10}, setup: func(c *cpu, b *fakeCPUBus) { c.a = 0x40; c.p |= flagC; b.mem[0x10] = 0x01 }, want: cpuRegs{a: 0xC1, p: p0 | flagN | flagV, pc: pc(2)}, wantMem: map[uint16]byte{0x10: 0x80}, wantCycles: 5},
+		{name: "when RRA with old M bit 7 set, clear V like nes-go", prog: []byte{0x67, 0x10}, setup: func(c *cpu, b *fakeCPUBus) { c.a = 0x7F; b.mem[0x10] = 0x80; c.p |= flagV }, want: cpuRegs{a: 0xBF, p: p0 | flagN, pc: pc(2)}, wantMem: map[uint16]byte{0x10: 0x40}, wantCycles: 5},
+		{name: "when LAX immediate, load the operand without the magic constant like nes-go", prog: []byte{0xAB, 0x0F}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0x00 }, want: cpuRegs{a: 0x0F, x: 0x0F, p: p0, pc: pc(2)}, wantCycles: 2},
+		{name: "when SLO (zp),Y, shift memory through the pointer", prog: []byte{0x13, 0x10}, setup: func(c *cpu, b *fakeCPUBus) { c.y = 0x01; b.mem[0x10] = 0x00; b.mem[0x11] = 0x03; b.mem[0x0301] = 0x01 }, want: cpuRegs{a: 0x02, y: 0x01, p: p0, pc: pc(2)}, wantMem: map[uint16]byte{0x0301: 0x02}, wantCycles: 8},
 		{name: "when SLO, shift left and OR", prog: []byte{0x07, 0x10}, setup: func(c *cpu, b *fakeCPUBus) { c.a = 0x01; b.mem[0x10] = 0x81 }, want: cpuRegs{a: 0x03, p: p0 | flagC, pc: pc(2)}, wantMem: map[uint16]byte{0x10: 0x02}, wantCycles: 5},
 		{name: "when RLA, rotate left and AND", prog: []byte{0x27, 0x10}, setup: func(c *cpu, b *fakeCPUBus) { c.a = 0xFF; c.p |= flagC; b.mem[0x10] = 0x80 }, want: cpuRegs{a: 0x01, p: p0 | flagC, pc: pc(2)}, wantMem: map[uint16]byte{0x10: 0x01}, wantCycles: 5},
 		{name: "when SRE, shift right and XOR", prog: []byte{0x47, 0x10}, setup: func(c *cpu, b *fakeCPUBus) { c.a = 0x01; b.mem[0x10] = 0x03 }, want: cpuRegs{a: 0x00, p: p0 | flagZ | flagC, pc: pc(2)}, wantMem: map[uint16]byte{0x10: 0x01}, wantCycles: 5},
@@ -37,6 +42,7 @@ func TestCPUUnofficial(t *testing.T) {
 		{name: "when SHY crosses page, replace the high byte of the address", prog: []byte{0x9C, 0xFF, 0x02}, setup: func(c *cpu, _ *fakeCPUBus) { c.y = 0x01; c.x = 0x01 }, want: cpuRegs{x: 0x01, y: 0x01, p: p0, pc: pc(3)}, wantMem: map[uint16]byte{0x0100: 0x01}, wantCycles: 5},
 		{name: "when AHX, write A AND X AND (high + 1)", prog: []byte{0x9F, 0x00, 0x02}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0xFF; c.x = 0x07 }, want: cpuRegs{a: 0xFF, x: 0x07, p: p0, pc: pc(3)}, wantMem: map[uint16]byte{0x0200: 0x03}, wantCycles: 5},
 		{name: "when TAS, set S to A AND X and write it AND (high + 1)", prog: []byte{0x9B, 0x00, 0x02}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0xF7; c.x = 0x7F }, want: cpuRegs{a: 0xF7, x: 0x7F, s: 0x77, p: p0, pc: pc(3)}, wantS: true, wantMem: map[uint16]byte{0x0200: 0x03}, wantCycles: 5},
+		{name: "when STP $F2, stay on the same instruction", prog: []byte{0xF2}, want: cpuRegs{p: p0, pc: pc(0)}, wantCycles: 4},
 		{name: "when STP, stay on the same instruction", prog: []byte{0x02}, want: cpuRegs{p: p0, pc: pc(0)}, wantCycles: 4},
 		{name: "when unofficial SBC, subtract like SBC", prog: []byte{0xEB, 0x01}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0x03; c.p |= flagC }, want: cpuRegs{a: 0x02, p: p0 | flagC, pc: pc(2)}, wantCycles: 2},
 		{name: "when NOP immediate, skip the operand", prog: []byte{0x80, 0x55}, want: cpuRegs{p: p0, pc: pc(2)}, wantCycles: 2},
@@ -80,7 +86,7 @@ func TestOpcodesTable(t *testing.T) {
 		name           string
 		wantDocumented int
 	}{
-		{name: "when the table is complete, every opcode has a body and 151 are documented", wantDocumented: 151},
+		{name: "when the table is complete, every opcode has a mnemonic, cycles and a body, and 151 are documented", wantDocumented: 151},
 	}
 
 	for _, tt := range tests {
@@ -90,7 +96,7 @@ func TestOpcodesTable(t *testing.T) {
 			documented := 0
 			for code, o := range opcodes {
 				if o.exec == nil || o.cycles == 0 || o.mnemonic == "" {
-					t.Errorf("wrong table entry\nwant:filled\ngot :%#02x %#v", code, o.mnemonic)
+					t.Errorf("wrong table entry at %#02x\nwant:mnemonic, cycles and body\ngot :mnemonic=%q cycles=%d body=%v", code, o.mnemonic, o.cycles, o.exec != nil)
 				}
 				if o.documented {
 					documented++
