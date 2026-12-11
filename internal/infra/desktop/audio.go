@@ -95,8 +95,9 @@ func (q *audioQueue) Read(p []byte) (int, error) {
 }
 
 // startAudio は queue のサンプルを鳴らし始める。audio.Context はプロセスに 1 つしか作れないので、1 回だけ呼ぶ。
-// オーディオデバイスはゲームループが始まってから開かれる。開けなくても queue の Playing が false のままになり、
-// emulator.Pacer が経過時間で速さを合わせる。
+// オーディオデバイスはゲームループが始まってから開かれる。開けなかったときは ebiten がゲームループをエラーで止める
+// （そのときは Options.DisableSound で音を止めて動かす）。デバイスが開けてもサンプルを取りに来ないあいだは
+// queue の Playing が false になり、emulator.Pacer が経過時間で速さを合わせる。
 func startAudio(queue *audioQueue) (*audio.Player, error) {
 	ctx := audio.NewContext(SampleRate)
 	player, err := ctx.NewPlayerF32(queue)

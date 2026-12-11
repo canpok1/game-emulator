@@ -1,6 +1,7 @@
 package emulator
 
 import (
+	"image"
 	"time"
 
 	"github.com/canpok1/game-emulator/internal/domain/machine"
@@ -37,7 +38,7 @@ const maxFramesPerTick = 2
 const owedEpsilon = 1e-6
 
 // Pacer は、ウィンドウ版のティック（ebiten の Update。1 秒に 60 回）ごとに何フレーム進めるかを決め、
-// ハードの実機の fps に速さを合わせる（docs/development/architecture.md の「実行ループと速さ合わせ」）。
+// ハードの実機の fps に速さを合わせる。
 //   - 音を鳴らしているとき: 音の再生を時計にする。列にたまっている量が少なければ 2、多すぎれば 0、そのほかは 1 フレーム
 //   - 音を鳴らしていないとき（オーディオデバイスが動いていない）: 経過時間と fps から決める
 type Pacer struct {
@@ -68,7 +69,7 @@ func (p *Pacer) Frames() int {
 		buffered := float64(p.audio.Buffered()) / p.samplesPerFrame
 		switch {
 		case buffered < audioLowFrames:
-			return 2
+			return maxFramesPerTick
 		case buffered > audioHighFrames:
 			return 0
 		default:
@@ -102,4 +103,23 @@ func (p *Pacer) framesByClock() int {
 	}
 	p.owed -= float64(n)
 	return n
+}
+
+// Tick は Frames が決めた回数だけ step（Session.Step を包んだもの）を呼び、各フレームの音を AudioOut に渡す。
+// 最後のフレームの画面を返す。1 フレームも進めなかったときと、ハードが画面を返さなかったときは nil を返す。
+//
+// 音は再生が進んでいるときだけ渡す。止まっているあいだに渡すと列にたまり、再生が戻ったときにたまった分を鳴らし終えるまで
+// 進めなくなる（画面が止まり、音も遅れる）ため。
+func (p *Pacer) Tick(step func() machine.Output) *image.RGBA {
+	var frame *image.RGBA
+	for range p.Frames() {
+		out := step()
+		if p.audio != nil && p.audio.Playing() {
+			p.audio.Write(out.Audio)
+		}
+		if out.Frame != nil {
+			frame = out.Frame
+		}
+	}
+	return frame
 }

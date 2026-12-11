@@ -11,6 +11,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/audio"
 
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
+	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
 // 最初のフレームを描くまでの論理画面の大きさ（NES の画面）。最初のフレームからはハードの画面の大きさに合わせる。
@@ -64,7 +65,7 @@ func Run(s *emulator.Session, opts Options) error {
 // game は ebiten.Game の実装。Update・Draw・Layout は ebiten が同じ goroutine から順に呼ぶ。
 type game struct {
 	session *emulator.Session
-	audio   *audioQueue   // nil なら音を鳴らさない
+	audio   *audioQueue   // nil なら音を鳴らさない。音は pacer が渡す
 	player  *audio.Player // 鳴らしている Player。参照を持ち続けて止まらないようにする
 	pacer   *emulator.Pacer
 	scale   int
@@ -77,15 +78,9 @@ type game struct {
 
 func (g *game) Update() error {
 	hand := pressedButtons(defaultKeyBindings, ebiten.IsKeyPressed)
-	for range g.pacer.Frames() {
-		out := g.session.Step(hand)
-		if g.audio != nil {
-			g.audio.Write(out.Audio)
-		}
-		if out.Frame != nil {
-			// 画面が来なかったときは前の画面を出し続ける
-			g.frame = out.Frame
-		}
+	if frame := g.pacer.Tick(func() machine.Output { return g.session.Step(hand) }); frame != nil {
+		// 画面が来なかったときは前の画面を出し続ける
+		g.frame = frame
 	}
 	if g.frame == nil {
 		return nil

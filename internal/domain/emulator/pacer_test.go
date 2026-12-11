@@ -37,10 +37,11 @@ func TestPacerFramesByAudio(t *testing.T) {
 
 	// 60fps・6000Hz なら 1 フレームは 100 サンプル
 	tests := []struct {
-		name     string
-		buffered int
-		playing  bool
-		want     int
+		name       string
+		sampleRate int
+		buffered   int
+		playing    bool
+		want       int
 	}{
 		{
 			name:     "when audio buffer is below low mark, run 2 frames",
@@ -67,6 +68,13 @@ func TestPacerFramesByAudio(t *testing.T) {
 			want:     0,
 		},
 		{
+			name:       "when sample rate is 0, decide by clock even if audio is playing",
+			sampleRate: -1,
+			buffered:   1000,
+			playing:    true,
+			want:       1,
+		},
+		{
 			name:     "when audio is not playing, run 1 frame on first tick by clock",
 			buffered: 0,
 			playing:  false,
@@ -79,7 +87,11 @@ func TestPacerFramesByAudio(t *testing.T) {
 			t.Parallel()
 
 			audio := &fakeAudio{buffered: tt.buffered, playing: tt.playing}
-			p := NewPacer(60, 6000, audio, &fakeClock{})
+			rate := 6000
+			if tt.sampleRate < 0 {
+				rate = 0
+			}
+			p := NewPacer(60, rate, audio, &fakeClock{})
 			got := p.Frames()
 			if got != tt.want {
 				t.Errorf("wrong frames\nwant:%d\ngot :%d", tt.want, got)
@@ -161,5 +173,69 @@ func TestPacerSwitchesFromAudioToClock(t *testing.T) {
 			t.Errorf("wrong frames\nwant:%v\ngot :%v", want, got)
 			break
 		}
+	}
+}
+
+func TestPacerTick(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		buffered    int
+		playing     bool
+		wantSteps   int
+		wantWritten int
+		wantFrame   bool
+	}{
+		{
+			name:        "when audio buffer is low, step 2 frames and write their audio",
+			buffered:    0,
+			playing:     true,
+			wantSteps:   2,
+			wantWritten: 200,
+			wantFrame:   true,
+		},
+		{
+			name:        "when audio buffer is full, step no frame and return no frame",
+			buffered:    1000,
+			playing:     true,
+			wantSteps:   0,
+			wantWritten: 0,
+			wantFrame:   false,
+		},
+		{
+			name:        "when audio is not playing, step by clock and do not write audio",
+			buffered:    0,
+			playing:     false,
+			wantSteps:   1,
+			wantWritten: 0,
+			wantFrame:   true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			audio := &fakeAudio{buffered: tt.buffered, playing: tt.playing}
+			p := NewPacer(60, 6000, audio, &fakeClock{})
+			m := &fakeMachine{}
+			steps := 0
+			frame := p.Tick(func() machine.Output {
+				steps++
+				out := m.RunFrame(machine.Input{})
+				out.Audio = make([]machine.StereoSample, 100)
+				return out
+			})
+			if steps != tt.wantSteps {
+				t.Errorf("wrong steps\nwant:%d\ngot :%d", tt.wantSteps, steps)
+			}
+			if audio.written != tt.wantWritten {
+				t.Errorf("wrong written samples\nwant:%d\ngot :%d", tt.wantWritten, audio.written)
+			}
+			if (frame != nil) != tt.wantFrame {
+				t.Errorf("wrong frame\nwant:%v\ngot :%v", tt.wantFrame, frame != nil)
+			}
+		})
 	}
 }

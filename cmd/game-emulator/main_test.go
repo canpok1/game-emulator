@@ -154,6 +154,12 @@ func TestRun(t *testing.T) {
 			wantStdout: "",
 		},
 		{
+			name:       "when window ROM does not exist with -disable-sound, fail",
+			args:       []string{"-disable-sound", "missing.nes"},
+			wantCode:   1,
+			wantStdout: "",
+		},
+		{
 			name:       "when window ROM is unknown, fail",
 			args:       []string{"main.go"},
 			wantCode:   1,
