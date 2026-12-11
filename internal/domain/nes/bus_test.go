@@ -39,6 +39,8 @@ func (a *fakeAPU) readStatus() byte {
 	return a.status
 }
 
+func (a *fakeAPU) peekStatus() byte { return a.status }
+
 func (a *fakeAPU) writeRegister(addr uint16, data byte) {
 	if a.writes == nil {
 		a.writes = map[uint16]byte{}
@@ -77,9 +79,13 @@ func TestBusRead(t *testing.T) {
 		{name: "when $2002 is read, read from ppu", addr: 0x2002, want: 0x5A},
 		{name: "when $3FFF is read, read from ppu", addr: 0x3FFF, want: 0x5A},
 		{name: "when $4015 is read, read apu status", addr: 0x4015, want: 0x40},
-		{name: "when $4000 is read, return the last written value", setup: func(b *bus) { b.io[0x00] = 0x33 }, addr: 0x4000, want: 0x33},
-		{name: "when $4004 is read after power on, return FF like nes-go", addr: 0x4004, want: 0xFF},
-		{name: "when $5000 is read, return 0", addr: 0x5000, want: 0x00},
+		{name: "when $4015 is read, take bit 5 from open bus", setup: func(b *bus) { b.openBus = 0xFF }, addr: 0x4015, want: 0x60},
+		{name: "when $4000 is read, return open bus instead of the last written value", setup: func(b *bus) { b.io[0x00] = 0x33; b.openBus = 0x40 }, addr: 0x4000, want: 0x40},
+		{name: "when $4014 is read, return open bus", setup: func(b *bus) { b.openBus = 0x40 }, addr: 0x4014, want: 0x40},
+		{name: "when $4018 is read, return open bus", setup: func(b *bus) { b.openBus = 0x40 }, addr: 0x4018, want: 0x40},
+		{name: "when $5000 is read, return open bus", setup: func(b *bus) { b.openBus = 0x50 }, addr: 0x5000, want: 0x50},
+		{name: "when $4016 is read, take bits 7-5 from open bus", setup: func(b *bus) { b.openBus = 0x5F; b.pads[0].load(machine.Buttons(machine.ButtonA)) }, addr: 0x4016, want: 0x41},
+		{name: "when $4017 is read, take bits 7-5 from open bus", setup: func(b *bus) { b.openBus = 0xE0 }, addr: 0x4017, want: 0xE0},
 		{name: "when $6000 is read, read prg-ram", setup: func(b *bus) { b.cart.prgRAM[0] = 0x44 }, addr: 0x6000, want: 0x44},
 		{name: "when $8001 is read, read prg-rom", addr: 0x8001, want: 0x01},
 	}
@@ -103,14 +109,18 @@ func TestBusPeek(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
-		addr uint16
-		want []byte // 3回 peek した値
+		name    string
+		openBus byte
+		addr    uint16
+		want    []byte // 3回 peek した値
 	}{
 		{name: "when ppu register is peeked, return 0 without reading ppu", addr: 0x2002, want: []byte{0, 0, 0}},
-		{name: "when $4015 is peeked, return the last written value without reading apu", addr: 0x4015, want: []byte{0xFF, 0xFF, 0xFF}},
+		{name: "when $4015 is peeked, return the status without reading apu", addr: 0x4015, want: []byte{0x40, 0x40, 0x40}},
 		{name: "when $4016 is peeked, keep returning the next bit", addr: 0x4016, want: []byte{1, 1, 1}},
 		{name: "when $4017 is peeked, keep returning the next bit", addr: 0x4017, want: []byte{0, 0, 0}},
+		{name: "when $4015 is peeked, take bit 5 from open bus", openBus: 0xFF, addr: 0x4015, want: []byte{0x60, 0x60, 0x60}},
+		{name: "when $4016 is peeked, take bits 7-5 from open bus", openBus: 0xFF, addr: 0x4016, want: []byte{0xE1, 0xE1, 0xE1}},
+		{name: "when $5000 is peeked, return open bus", openBus: 0x50, addr: 0x5000, want: []byte{0x50, 0x50, 0x50}},
 	}
 
 	for _, tt := range tests {
@@ -120,12 +130,83 @@ func TestBusPeek(t *testing.T) {
 			b, p, a := newTestBus(t, 0)
 			b.pads[0].load(machine.Buttons(machine.ButtonA))
 			b.pads[1].load(machine.Buttons(machine.ButtonB))
+			b.openBus = tt.openBus
 			got := []byte{b.peek(tt.addr), b.peek(tt.addr), b.peek(tt.addr)}
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("wrong values\nwant:%#v\ngot :%#v", tt.want, got)
 			}
 			if len(p.reads) != 0 || a.statusReads != 0 || b.pads[0].readCount != 0 || b.pads[1].readCount != 0 {
 				t.Errorf("wrong side effects\nwant:none\ngot :ppu=%d apu=%d pad1=%d pad2=%d", len(p.reads), a.statusReads, b.pads[0].readCount, b.pads[1].readCount)
+			}
+		})
+	}
+}
+
+func TestBusOpenBus(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		act  func(b *bus)
+		want byte // act のあとに $5000（何もつながっていない）を読んだ値
+	}{
+		{name: "when RAM is read, leave the value on the bus", act: func(b *bus) { b.ram[0x10] = 0x12; b.read(0x0010) }, want: 0x12},
+		{name: "when PRG-ROM is read, leave the value on the bus", act: func(b *bus) { b.read(0x8001) }, want: 0x01},
+		{name: "when a value is written, leave it on the bus", act: func(b *bus) { b.write(0x0000, 0x34) }, want: 0x34},
+		{name: "when $4015 is read, keep the bus unchanged", act: func(b *bus) { b.write(0x0000, 0x56); b.read(0x4015) }, want: 0x56},
+		{name: "when $4016 is read, leave the read value on the bus", act: func(b *bus) {
+			b.pads[0].load(machine.Buttons(machine.ButtonA))
+			b.write(0x0000, 0xFF)
+			b.read(0x4016)
+		}, want: 0xE1},
+		{name: "when an address is peeked, keep the bus unchanged", act: func(b *bus) { b.write(0x0000, 0x56); b.peek(0x8001); b.peek(0x4016) }, want: 0x56},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b, _, _ := newTestBus(t, 0)
+			tt.act(b)
+			if got := b.read(0x5000); got != tt.want {
+				t.Errorf("wrong open bus\nwant:%#02x\ngot :%#02x", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestBusDummyWrite(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		addr      uint16
+		wantPPU   map[uint16]byte
+		wantRAM0  byte
+		wantStall int
+	}{
+		{name: "when $4014 is dummy-written, do not start OAMDMA", addr: 0x4014, wantPPU: nil, wantStall: 0},
+		{name: "when RAM is dummy-written, write it", addr: 0x0000, wantRAM0: 0xAB},
+		{name: "when $2007 is dummy-written, write to ppu", addr: 0x2007, wantPPU: map[uint16]byte{0x2007: 0xAB}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b, p, _ := newTestBus(t, 0)
+			b.dummyWrite(tt.addr, 0xAB)
+			if !reflect.DeepEqual(p.writes, tt.wantPPU) {
+				t.Errorf("wrong ppu writes\nwant:%#v\ngot :%#v", tt.wantPPU, p.writes)
+			}
+			if b.ram[0] != tt.wantRAM0 {
+				t.Errorf("wrong ram $0000\nwant:%#02x\ngot :%#02x", tt.wantRAM0, b.ram[0])
+			}
+			if got := b.takeStallCycles(); got != tt.wantStall {
+				t.Errorf("wrong stall cycles\nwant:%d\ngot :%d", tt.wantStall, got)
+			}
+			if got := b.read(0x5000); got != 0xAB {
+				t.Errorf("wrong open bus\nwant:%#02x\ngot :%#02x", 0xAB, got)
 			}
 		})
 	}

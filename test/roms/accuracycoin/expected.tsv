@@ -6,9 +6,9 @@ $0403	CPUBehavior	RAM Mirroring	PASS
 $044D	CPUBehavior	PC Wraparound	PASS
 $0474	CPUBehavior	The Decimal Flag	PASS
 $0475	CPUBehavior	The B Flag	PASS
-$0406	CPUBehavior	Dummy read cycles	FAIL(1)
-$0407	CPUBehavior	Dummy write cycles	FAIL(2)
-$0408	CPUBehavior	Open Bus	FAIL(1)
+$0406	CPUBehavior	Dummy read cycles	PASS
+$0407	CPUBehavior	Dummy write cycles	PASS
+$0408	CPUBehavior	Open Bus	PASS
 $047D	CPUBehavior	All NOP instructions	PASS
 $046E	CPUInstructions	Absolute Indexed	PASS
 $046F	CPUInstructions	Zero Page Indexed	PASS
@@ -85,29 +85,29 @@ $0417	UnofficialOps_Immediates	$EB SBC #Immediate	PASS
 $0461	CPUInterrupts	Interrupt flag latency	FAIL(10)
 $0462	CPUInterrupts	NMI Overlap BRK	FAIL(2)
 $0463	CPUInterrupts	NMI Overlap IRQ	FAIL(1)
-$046C	DMATests	DMA + Open Bus	FAIL(1)
+$046C	DMATests	DMA + Open Bus	FAIL(2)
 $0488	DMATests	DMA + $2002 Read	FAIL(2)
 $044C	DMATests	DMA + $2007 Read	FAIL(2)
 $044F	DMATests	DMA + $2007 Write	FAIL(1)
 $045D	DMATests	DMA + $4015 Read	FAIL(2)
 $045E	DMATests	DMA + $4016 Read	FAIL(1)
-$046B	DMATests	DMC DMA Bus Conflicts	FAIL(2)
+$046B	DMATests	DMC DMA Bus Conflicts	FAIL(1)
 $0477	DMATests	DMC DMA + OAM DMA	FAIL(1)
 $0479	DMATests	Explicit DMA Abort	FAIL(1)
 $0478	DMATests	Implicit DMA Abort	FAIL(1)
 $0465	APUTiming	Length Counter	PASS
 $0466	APUTiming	Length Table	PASS
-$0467	APUTiming	Frame Counter IRQ	FAIL(6)
+$0467	APUTiming	Frame Counter IRQ	FAIL(7)
 $0468	APUTiming	Frame Counter 4-step	PASS
 $0469	APUTiming	Frame Counter 5-step	PASS
 $046A	APUTiming	Delta Modulation Channel	FAIL(19)
 $045C	APUTiming	APU Register Activation	FAIL(1)
-$045F	APUTiming	Controller Strobing	FAIL(3)
-$047A	APUTiming	Controller Clocking	FAIL(6)
+$045F	APUTiming	Controller Strobing	FAIL(4)
+$047A	APUTiming	Controller Clocking	PASS
 $0460	CPUBehavior2	Instruction Timing	FAIL(1)
-$046D	CPUBehavior2	Implied Dummy Reads	FAIL(2)
+$046D	CPUBehavior2	Implied Dummy Reads	FAIL(3)
 $048B	CPUBehavior2	Branch Dummy Reads	FAIL(4)
-$047C	CPUBehavior2	JSR Edge Cases	FAIL(2)
+$047C	CPUBehavior2	JSR Edge Cases	PASS
 $0490	CPUBehavior2	Internal Data Bus	FAIL(1)
 $0496	CPUBehavior2	DMA Landing on Write	FAIL(2)
 $0497	CPUBehavior2	DMC Reload Timing	FAIL(1)

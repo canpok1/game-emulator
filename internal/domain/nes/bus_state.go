@@ -16,7 +16,8 @@ type busState struct {
 	Palette     hexBytes   `json:"palettes"`          // $3F00〜$3F1F
 	StallCycles int        `json:"stall_cycles"`
 	PadStrobe   bool       `json:"pad_strobe"`
-	PadReads    []int      `json:"pad_read_counts"` // 1P・2P
+	PadReads    []int      `json:"pad_read_counts"`    // 1P・2P
+	OpenBus     byte       `json:"open_bus,omitempty"` // CPU のデータバスに最後に載った値（nes-go には無い）
 }
 
 func (b *bus) state() busState {
@@ -28,6 +29,7 @@ func (b *bus) state() busState {
 		StallCycles: b.stallCycles,
 		PadStrobe:   b.padStrobe,
 		PadReads:    []int{b.pads[0].readCount, b.pads[1].readCount},
+		OpenBus:     b.openBus,
 	}
 	if b.cart.chrWritable {
 		s.CHRRAM = hexBytes(append([]byte(nil), b.cart.chr...))
@@ -86,6 +88,7 @@ func (b *bus) setState(s busState) {
 	copy(b.palette[:], s.Palette)
 	b.stallCycles = s.StallCycles
 	b.padStrobe = s.PadStrobe
+	b.openBus = s.OpenBus
 	b.pads[0].readCount = s.PadReads[0]
 	b.pads[1].readCount = s.PadReads[1]
 }

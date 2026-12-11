@@ -9,8 +9,8 @@ func opLSR(c *cpu, o *opcode, operand []byte) int {
 		ans = b >> 1
 		c.a = ans
 	} else {
-		addr, _ := c.address(o.mode, operand)
-		b = c.bus.read(addr)
+		addr, _ := c.writeAddress(o.mode, operand)
+		b = c.readForModify(addr)
 		c.traceData(b)
 		ans = b >> 1
 		c.bus.write(addr, ans)

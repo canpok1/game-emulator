@@ -12,8 +12,10 @@ type busPPU interface {
 
 // busAPU はバスから見た APU。
 type busAPU interface {
-	// readStatus は $4015 を読む（読むとフレーム割り込みフラグが下りる）。
+	// readStatus は $4015 を読む（読むとフレーム割り込みフラグが下りる）。bit 5 は 0。
 	readStatus() byte
+	// peekStatus は $4015 の値を、フレーム割り込みフラグを下ろさずに返す。
+	peekStatus() byte
 	// writeRegister は $4000〜$4013・$4015・$4017 に書く。
 	writeRegister(addr uint16, data byte)
 	// cpuCycles は電源投入から進めた CPU サイクル数を返す。
@@ -34,7 +36,7 @@ const oamDMABaseCycles = 513
 // bus は CPU と PPU のアドレス空間をつなぐ。
 type bus struct {
 	ram  [0x0800]byte // $0000〜$07FF（$1FFF までミラー）
-	io   [0x0020]byte // $4000〜$401F に最後に書いた値
+	io   [0x0020]byte // $4000〜$401F に最後に書いた値。読み出しには使わない（読むとオープンバス）が、nes-go の状態のファイルと同じ形にするため持つ
 	cart *cartridge
 
 	nametables [4][0x0400]byte // ネームテーブルと属性テーブル。2面を使うか4面を使うかはカートリッジのミラーリングで決まる
@@ -46,44 +48,53 @@ type bus struct {
 	pads [2]controller
 
 	padStrobe   bool // $4016 の bit 0。1 のあいだは A ボタンの状態を返し続ける
+	openBus     byte // CPU のデータバスに最後に載った値。何もつながっていないアドレスを読むとこれが返る
 	stallCycles int  // OAMDMA などで CPU が止まるサイクル数（CPU が takeStallCycles で受け取る）
 }
 
 // newBus は電源を入れた直後のバスを作る。cpu・ppu・apu はあとからつなぐ（つなぐ前に読み書きしない）。
 func newBus(cart *cartridge) *bus {
-	b := &bus{cart: cart}
-	// nes-go と同じく、APU のレジスタの最後に書いた値の初期値を $FF にする（nestest.log に合わせたもの）
-	for _, a := range []uint16{0x4004, 0x4005, 0x4006, 0x4007, 0x4015} {
-		b.io[a-0x4000] = 0xFF
-	}
-	return b
+	return &bus{cart: cart}
 }
 
-// read は CPU のアドレス addr を読む。
+// read は CPU のアドレス addr を読み、読んだ値をデータバスに残す。
 func (b *bus) read(addr uint16) byte {
+	var data byte
 	switch {
 	case addr >= 0x2000 && addr <= 0x3FFF:
-		return b.ppu.readRegister(addr)
+		data = b.ppu.readRegister(addr)
 	case addr == 0x4015:
-		return b.apu.readStatus()
+		// $4015 は CPU の中のレジスタで、読むあいだ外のデータバスは切り離される。データバスの値は変わらず、bit 5 はその値
+		return b.apu.readStatus() | b.openBus&apuStatusOpenBusMask
 	case addr == 0x4016:
-		return b.pads[0].read(b.padStrobe, true)
+		data = b.pads[0].read(b.padStrobe, true) | b.openBus&padOpenBusMask
 	case addr == 0x4017:
-		return b.pads[1].read(b.padStrobe, true)
+		data = b.pads[1].read(b.padStrobe, true) | b.openBus&padOpenBusMask
+	default:
+		data = b.readMemory(addr)
 	}
-	return b.readMemory(addr)
+	b.openBus = data
+	return data
 }
 
+// apuStatusOpenBusMask は $4015 の読み出しでオープンバスになるビット（bit 5）。
+const apuStatusOpenBusMask byte = 0x20
+
+// padOpenBusMask は $4016・$4017 の読み出しでオープンバスになるビット（bit 7〜5）。
+const padOpenBusMask byte = 0xE0
+
 // peek は CPU のアドレス addr を、状態を変えずに読む（実行ログ用）。
-// PPU のレジスタは 0、コントローラは次に返す値、APU のレジスタは最後に書いた値を返す。
+// PPU のレジスタは 0、$4015 はフラグを下ろさない値、コントローラは次に返す値を返す。
 func (b *bus) peek(addr uint16) byte {
 	switch {
 	case addr >= 0x2000 && addr <= 0x3FFF:
 		return 0
+	case addr == 0x4015:
+		return b.apu.peekStatus() | b.openBus&apuStatusOpenBusMask
 	case addr == 0x4016:
-		return b.pads[0].read(b.padStrobe, false)
+		return b.pads[0].read(b.padStrobe, false) | b.openBus&padOpenBusMask
 	case addr == 0x4017:
-		return b.pads[1].read(b.padStrobe, false)
+		return b.pads[1].read(b.padStrobe, false) | b.openBus&padOpenBusMask
 	}
 	return b.readMemory(addr)
 }
@@ -93,17 +104,16 @@ func (b *bus) readMemory(addr uint16) byte {
 	switch {
 	case addr <= 0x1FFF:
 		return b.ram[addr&0x07FF]
-	case addr >= 0x4000 && addr <= 0x401F:
-		return b.io[addr-0x4000]
 	case addr >= 0x6000:
 		return b.cart.readPRG(addr)
 	}
-	// $4020〜$5FFF は拡張 ROM。マッパー0 には何もつながっていない
-	return 0
+	// $4000〜$4014・$4018〜$5FFF の読み出しは何もつながっていないので、オープンバス（データバスに最後に載った値）
+	return b.openBus
 }
 
-// write は CPU のアドレス addr に書く。
+// write は CPU のアドレス addr に書く。書いた値はデータバスに残る。
 func (b *bus) write(addr uint16, data byte) {
+	b.openBus = data
 	switch {
 	case addr <= 0x1FFF:
 		b.ram[addr&0x07FF] = data
@@ -131,6 +141,16 @@ func (b *bus) write(addr uint16, data byte) {
 		b.cart.writePRG(addr, data)
 	}
 	// $4020〜$5FFF は拡張 ROM。マッパー0 には何もつながっていないので無視する
+}
+
+// dummyWrite は読み書きする命令のダミーの書き込み（元の値の書き戻し）。$4014 では OAMDMA を始めない。
+// DMA は書き込みのサイクルでは始まらず、すぐあとの本当の書き込みのあとに、その値のページで1回だけ行われるため。
+func (b *bus) dummyWrite(addr uint16, data byte) {
+	if addr == 0x4014 {
+		b.openBus = data
+		return
+	}
+	b.write(addr, data)
 }
 
 // oamDMACycles は OAMDMA で CPU が止まるサイクル数。止まるのは書き込みの次のサイクルで、そこが get サイクルなら

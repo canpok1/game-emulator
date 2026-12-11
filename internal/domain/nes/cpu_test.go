@@ -7,18 +7,29 @@ import (
 
 // fakeCPUBus は 64KB の RAM だけのバス。
 type fakeCPUBus struct {
-	mem   [0x10000]byte
-	stall int
-	reads []uint16 // read で読んだアドレス（peek は含めない）
+	mem    [0x10000]byte
+	stall  int
+	reads  []uint16    // read で読んだアドレス（peek は含めない）
+	writes []busAccess // write で書いたアドレスと値
+}
+
+// busAccess はバスへの書き込み1回。
+type busAccess struct {
+	addr uint16
+	data byte
 }
 
 func (b *fakeCPUBus) read(addr uint16) byte {
 	b.reads = append(b.reads, addr)
 	return b.mem[addr]
 }
-func (b *fakeCPUBus) write(addr uint16, data byte)  { b.mem[addr] = data }
-func (b *fakeCPUBus) peek(addr uint16) byte         { return b.mem[addr] }
-func (b *fakeCPUBus) takeStallCycles() (cycles int) { cycles, b.stall = b.stall, 0; return cycles }
+func (b *fakeCPUBus) write(addr uint16, data byte) {
+	b.writes = append(b.writes, busAccess{addr: addr, data: data})
+	b.mem[addr] = data
+}
+func (b *fakeCPUBus) dummyWrite(addr uint16, data byte) { b.write(addr, data) }
+func (b *fakeCPUBus) peek(addr uint16) byte             { return b.mem[addr] }
+func (b *fakeCPUBus) takeStallCycles() (cycles int)     { cycles, b.stall = b.stall, 0; return cycles }
 
 // testProgramStart はテストのプログラムを置くアドレス。
 const testProgramStart uint16 = 0x8000
@@ -152,6 +163,11 @@ func TestCPUStep(t *testing.T) {
 		{name: "when BMI taken, jump", prog: []byte{0x30, 0x02}, setup: func(c *cpu, _ *fakeCPUBus) { c.p |= flagN }, want: cpuRegs{p: p0 | flagN, pc: pc(4)}, wantCycles: 3},
 		{name: "when JMP absolute, jump", prog: []byte{0x4C, 0x34, 0x12}, want: cpuRegs{p: p0, pc: 0x1234}, wantCycles: 3},
 		{name: "when JMP indirect at page end, read high byte from page start", prog: []byte{0x6C, 0xFF, 0x02}, setup: func(_ *cpu, b *fakeCPUBus) { b.mem[0x02FF] = 0x34; b.mem[0x0200] = 0x12; b.mem[0x0300] = 0x56 }, want: cpuRegs{p: p0, pc: 0x1234}, wantCycles: 5},
+		{name: "when JSR runs in the stack page, read the high byte after pushing the return address", prog: []byte{0xEA}, setup: func(c *cpu, b *fakeCPUBus) {
+			c.pc = 0x01FC
+			c.s = 0xFF
+			copy(b.mem[0x01FC:], []byte{0x20, 0x34, 0x12})
+		}, wantS: true, want: cpuRegs{s: 0xFD, p: p0, pc: 0xFE34}, wantMem: map[uint16]byte{0x01FF: 0x01, 0x01FE: 0xFE}, wantCycles: 6},
 		{name: "when JSR, push return address minus 1", prog: []byte{0x20, 0x34, 0x12}, wantS: true, want: cpuRegs{s: 0xFB, p: p0, pc: 0x1234}, wantMem: map[uint16]byte{0x01FD: 0x80, 0x01FC: 0x02}, wantCycles: 6},
 		{name: "when RTS, return to pulled address plus 1", prog: []byte{0x60}, setup: func(c *cpu, b *fakeCPUBus) { c.s = 0xFB; b.mem[0x01FC] = 0x33; b.mem[0x01FD] = 0x12 }, want: cpuRegs{p: p0, pc: 0x1234}, wantCycles: 6},
 		{name: "when BRK, push PC+2 and P with B and jump to IRQ vector", prog: []byte{0x00, 0xEA}, setup: func(c *cpu, b *fakeCPUBus) { c.p = flagR; b.mem[vectorIRQ] = 0x00; b.mem[vectorIRQ+1] = 0x90 }, wantS: true, want: cpuRegs{s: 0xFA, p: p0, pc: 0x9000}, wantMem: map[uint16]byte{0x01FD: 0x80, 0x01FC: 0x02, 0x01FB: flagR | flagB}, wantCycles: 7},
@@ -289,6 +305,18 @@ func TestCPUBusReads(t *testing.T) {
 		{name: "when DEC absolute, read the address through the bus", prog: []byte{0xCE, 0x02, 0x20}, wantReads: []uint16{0x2002}},
 		{name: "when DCP absolute, read the address through the bus", prog: []byte{0xCF, 0x02, 0x20}, wantReads: []uint16{0x2002}},
 		{name: "when LDA (zp),Y, read the pointer low byte first", prog: []byte{0xB1, 0x10}, setup: func(_ *cpu, b *fakeCPUBus) { b.mem[0x11] = 0x03 }, wantReads: []uint16{0x0010, 0x0011, 0x0300}},
+		{name: "when LDA absolute X does not cross page, read only the target", prog: []byte{0xBD, 0xF2, 0x20}, setup: func(c *cpu, _ *fakeCPUBus) { c.x = 0x01 }, wantReads: []uint16{0x20F3}},
+		{name: "when LDA absolute X crosses page, read the address in the old page first", prog: []byte{0xBD, 0xF2, 0x20}, setup: func(c *cpu, _ *fakeCPUBus) { c.x = 0x10 }, wantReads: []uint16{0x2002, 0x2102}},
+		{name: "when LDA (zp),Y crosses page, read the address in the old page first", prog: []byte{0xB1, 0x10}, setup: func(c *cpu, b *fakeCPUBus) { c.y = 0x3E; b.mem[0x10] = 0xF0; b.mem[0x11] = 0x3F }, wantReads: []uint16{0x0010, 0x0011, 0x3F2E, 0x402E}},
+		{name: "when LDA absolute Y crosses page, read the address in the old page first", prog: []byte{0xB9, 0xF2, 0x20}, setup: func(c *cpu, _ *fakeCPUBus) { c.y = 0x10 }, wantReads: []uint16{0x2002, 0x2102}},
+		{name: "when STA absolute Y does not cross page, read the target before writing", prog: []byte{0x99, 0x02, 0x20}, wantReads: []uint16{0x2002}},
+		{name: "when STA (zp),Y crosses page, read the address in the old page only", prog: []byte{0x91, 0x10}, setup: func(c *cpu, b *fakeCPUBus) { c.y = 0x3E; b.mem[0x10] = 0xF0; b.mem[0x11] = 0x3F }, wantReads: []uint16{0x0010, 0x0011, 0x3F2E}},
+		{name: "when INC absolute X crosses page, read the old page and then the target", prog: []byte{0xFE, 0xF2, 0x20}, setup: func(c *cpu, _ *fakeCPUBus) { c.x = 0x10 }, wantReads: []uint16{0x2002, 0x2102}},
+		{name: "when STA absolute X does not cross page, read the target before writing", prog: []byte{0x9D, 0x02, 0x20}, wantReads: []uint16{0x2002}},
+		{name: "when STA absolute X crosses page, read the address in the old page only", prog: []byte{0x9D, 0xF2, 0x20}, setup: func(c *cpu, _ *fakeCPUBus) { c.x = 0x10 }, wantReads: []uint16{0x2002}},
+		{name: "when STA (zp),Y does not cross page, read the target before writing", prog: []byte{0x91, 0x10}, setup: func(c *cpu, b *fakeCPUBus) { c.y = 0x01; b.mem[0x11] = 0x20 }, wantReads: []uint16{0x0010, 0x0011, 0x2001}},
+		{name: "when STA absolute, do not read the target", prog: []byte{0x8D, 0x02, 0x20}, wantReads: []uint16{}},
+		{name: "when INC absolute X does not cross page, read the target twice", prog: []byte{0xFE, 0x02, 0x20}, wantReads: []uint16{0x2002, 0x2002}},
 	}
 
 	for _, tt := range tests {
@@ -301,9 +329,51 @@ func TestCPUBusReads(t *testing.T) {
 			}
 			bus.reads = nil
 			c.step()
-			got := bus.reads[1+len(tt.prog)-1:]
+			got := bus.reads[len(tt.prog):]
 			if !slices.Equal(got, tt.wantReads) {
 				t.Errorf("wrong reads\nwant:%#04x\ngot :%#04x", tt.wantReads, got)
+			}
+		})
+	}
+}
+
+func TestCPUBusWrites(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		prog       []byte
+		setup      func(c *cpu, b *fakeCPUBus)
+		wantWrites []busAccess
+	}{
+		{name: "when INC, write the old value back before the new value", prog: []byte{0xEE, 0x00, 0x02}, setup: func(_ *cpu, b *fakeCPUBus) { b.mem[0x0200] = 0x41 }, wantWrites: []busAccess{{0x0200, 0x41}, {0x0200, 0x42}}},
+		{name: "when ASL zero page, write the old value back before the new value", prog: []byte{0x06, 0x10}, setup: func(_ *cpu, b *fakeCPUBus) { b.mem[0x10] = 0x41 }, wantWrites: []busAccess{{0x0010, 0x41}, {0x0010, 0x82}}},
+		{name: "when DCP, write the old value back before the new value", prog: []byte{0xC7, 0x10}, setup: func(_ *cpu, b *fakeCPUBus) { b.mem[0x10] = 0x41 }, wantWrites: []busAccess{{0x0010, 0x41}, {0x0010, 0x40}}},
+		{name: "when LSR, write the old value back before the new value", prog: []byte{0x46, 0x10}, setup: func(_ *cpu, b *fakeCPUBus) { b.mem[0x10] = 0x42 }, wantWrites: []busAccess{{0x0010, 0x42}, {0x0010, 0x21}}},
+		{name: "when ROL, write the old value back before the new value", prog: []byte{0x26, 0x10}, setup: func(_ *cpu, b *fakeCPUBus) { b.mem[0x10] = 0x41 }, wantWrites: []busAccess{{0x0010, 0x41}, {0x0010, 0x82}}},
+		{name: "when ROR, write the old value back before the new value", prog: []byte{0x66, 0x10}, setup: func(_ *cpu, b *fakeCPUBus) { b.mem[0x10] = 0x42 }, wantWrites: []busAccess{{0x0010, 0x42}, {0x0010, 0x21}}},
+		{name: "when DEC, write the old value back before the new value", prog: []byte{0xC6, 0x10}, setup: func(_ *cpu, b *fakeCPUBus) { b.mem[0x10] = 0x41 }, wantWrites: []busAccess{{0x0010, 0x41}, {0x0010, 0x40}}},
+		{name: "when SLO, write the old value back before the new value", prog: []byte{0x07, 0x10}, setup: func(_ *cpu, b *fakeCPUBus) { b.mem[0x10] = 0x41 }, wantWrites: []busAccess{{0x0010, 0x41}, {0x0010, 0x82}}},
+		{name: "when RLA, write the old value back before the new value", prog: []byte{0x27, 0x10}, setup: func(_ *cpu, b *fakeCPUBus) { b.mem[0x10] = 0x41 }, wantWrites: []busAccess{{0x0010, 0x41}, {0x0010, 0x82}}},
+		{name: "when SRE, write the old value back before the new value", prog: []byte{0x47, 0x10}, setup: func(_ *cpu, b *fakeCPUBus) { b.mem[0x10] = 0x42 }, wantWrites: []busAccess{{0x0010, 0x42}, {0x0010, 0x21}}},
+		{name: "when RRA, write the old value back before the new value", prog: []byte{0x67, 0x10}, setup: func(_ *cpu, b *fakeCPUBus) { b.mem[0x10] = 0x42 }, wantWrites: []busAccess{{0x0010, 0x42}, {0x0010, 0x21}}},
+		{name: "when ISC, write the old value back before the new value", prog: []byte{0xE7, 0x10}, setup: func(_ *cpu, b *fakeCPUBus) { b.mem[0x10] = 0x41 }, wantWrites: []busAccess{{0x0010, 0x41}, {0x0010, 0x42}}},
+		{name: "when ASL accumulator, do not write memory", prog: []byte{0x0A}, wantWrites: nil},
+		{name: "when STA, write once", prog: []byte{0x85, 0x10}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0x55 }, wantWrites: []busAccess{{0x0010, 0x55}}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c, bus := newTestCPU(t, tt.prog)
+			if tt.setup != nil {
+				tt.setup(c, bus)
+			}
+			bus.writes = nil
+			c.step()
+			if !slices.Equal(bus.writes, tt.wantWrites) {
+				t.Errorf("wrong writes\nwant:%#v\ngot :%#v", tt.wantWrites, bus.writes)
 			}
 		})
 	}

@@ -204,6 +204,35 @@ func TestAPUReadStatus(t *testing.T) {
 	}
 }
 
+func TestAPUPeekStatus(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		read     func(a *apu) byte
+		want     byte
+		wantFlag bool // 読んだあとにフレーム割り込みフラグが立っているか
+	}{
+		{name: "when status is peeked, keep the frame IRQ flag", read: (*apu).peekStatus, want: 0x40, wantFlag: true},
+		{name: "when status is read, clear the frame IRQ flag", read: (*apu).readStatus, want: 0x40, wantFlag: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := newAPU(&fakeAPUBus{}, 0)
+			a.run(29828)
+			if got := tt.read(a); got != tt.want {
+				t.Errorf("wrong status\nwant:%#v\ngot :%#v", tt.want, got)
+			}
+			if got := a.frameCounter.irqRaised(); got != tt.wantFlag {
+				t.Errorf("wrong frame IRQ flag\nwant:%v\ngot :%v", tt.wantFlag, got)
+			}
+		})
+	}
+}
+
 func TestAPUFrameIRQ(t *testing.T) {
 	t.Parallel()
 

@@ -43,7 +43,7 @@ nes-go の状態のファイル（`format` が `"nes-go-state"`）も読める�
 
 ## NES
 
-`machine` の中身。キーは nes-go の状態のファイル（`format` が `nes-go-state`、`version` 1）の中身と同じにしてあり、それに省略できるキー（`cpu` の `irq_poll_i`・`jammed`）を足している。nes-go のファイルの `format` は知らないキーとして無視し、`rom_sha256` はあればカートリッジの PRG-ROM と CHR-ROM の SHA-256 と比べる（違えば断る）。そのため nes-go のファイルもそのまま読める（`test/it/state_test.go` が nes-go で保存したファイルで確かめる）。
+`machine` の中身。キーは nes-go の状態のファイル（`format` が `nes-go-state`、`version` 1）の中身と同じにしてあり、それに省略できるキー（`cpu` の `irq_poll_i`・`jammed`、`bus` の `open_bus`）を足している。nes-go のファイルの `format` は知らないキーとして無視し、`rom_sha256` はあればカートリッジの PRG-ROM と CHR-ROM の SHA-256 と比べる（違えば断る）。そのため nes-go のファイルもそのまま読める（`test/it/state_test.go` が nes-go で保存したファイルで確かめる）。
 
 ```json
 {
@@ -120,7 +120,7 @@ nes-go の状態のファイル（`format` が `"nes-go-state"`）も読める�
 | キー | 値 |
 |---|---|
 | `wram` | CPU の RAM（$0000〜$07FF、2KB） |
-| `io` | $4000〜$401F に最後に書いた値（32 バイト） |
+| `io` | $4000〜$401F に最後に書いた値（32 バイト）。読み出しには使わない（$4000〜$4014・$4018〜$401F を読むとオープンバス） |
 | `exram` | カートリッジの RAM（$6000〜$7FFF、8KB。マッパー0 でも常に持つ） |
 | `chr_ram` | CHR-RAM（8KB）。CHR-RAM のカートリッジのときだけ書く。CHR-ROM のカートリッジに `chr_ram` のある状態を読み込もうとしたら断る |
 | `name_tables` | ネームテーブル $2000・$2400・$2800・$2C00 の4面（属性テーブルを含めて 1KB ずつ）。ミラーリングで使われない面も書く |
@@ -128,6 +128,7 @@ nes-go の状態のファイル（`format` が `"nes-go-state"`）も読める�
 | `stall_cycles` | OAMDMA などで CPU を止める残りのサイクル数 |
 | `pad_strobe` | コントローラのストローブ（$4016 の bit 0） |
 | `pad_read_counts` | 1P・2P のコントローラを、ストローブのあと何回読んだか |
+| `open_bus` | CPU のデータバスに最後に載った値（オープンバス）。0 なら省く |
 
 バイト列の大きさが違うとき、値が範囲外（パッドの読み出し回数が 0〜8 でない、矩形波の `duty` が 3 を超えるなど、使うと表の範囲を外れる値）のときは断る。`nes` の `cpu_before_cycle`・`bus` の `stall_cycles` は 0〜1024、`ppu_delay_cycle` は 0〜7。範囲の一覧は `internal/domain/nes/*_state.go` の `validate`。パッドのボタンの状態は保存しない（フレームの区切りで保存すると、読み込んだ直後にパッドを読み込み直すため）。
 

@@ -61,6 +61,7 @@ func (c *cpu) address(mode addressingMode, op []byte) (addr uint16, pageCrossed 
 		addr = base + uint16(index)
 		c.traceAddress(addr)
 		pageCrossed = addr&0xFF00 != base&0xFF00
+		c.dummyReadIfPageCrossed(base, addr)
 	case modeRelative:
 		addr = c.pc + uint16(int8(op[0]))
 		c.traceAddress(addr)
@@ -81,6 +82,7 @@ func (c *cpu) address(mode addressingMode, op []byte) (addr uint16, pageCrossed 
 		addr = base + uint16(c.y)
 		c.traceAddress(addr)
 		pageCrossed = addr&0xFF00 != base&0xFF00
+		c.dummyReadIfPageCrossed(base, addr)
 	case modeIndirect:
 		ptr := uint16(op[1])<<8 | uint16(op[0])
 		// 6502 のバグ：上位バイトを読むアドレスは、下位バイトだけが繰り上がらずに1つ進む
@@ -91,6 +93,24 @@ func (c *cpu) address(mode addressingMode, op []byte) (addr uint16, pageCrossed 
 		addr = uint16(h)<<8 | uint16(l)
 		c.traceAddress(addr)
 	case modeImplied, modeAccumulator, modeImmediate:
+	}
+	return addr, pageCrossed
+}
+
+// dummyReadIfPageCrossed は、インデックスを足してページをまたいだとき、実機と同じく先に「下位バイトだけ足したアドレス」
+// （上位バイトが base のまま）を読んで捨てる。PPU などのレジスタなら読んだ副作用が起き、データバスの値も変わる。
+func (c *cpu) dummyReadIfPageCrossed(base, addr uint16) {
+	if addr&0xFF00 != base&0xFF00 {
+		c.bus.read(base&0xFF00 | addr&0x00FF)
+	}
+}
+
+// writeAddress は書き込み・読み書きする命令の実効アドレスを作る。絶対,X・絶対,Y・間接,Y では、ページをまたがなくても
+// 実機と同じく、書く前に実効アドレスを一度読んで捨てる（ページをまたいだときは address が別のアドレスを読む）。
+func (c *cpu) writeAddress(mode addressingMode, op []byte) (addr uint16, pageCrossed bool) {
+	addr, pageCrossed = c.address(mode, op)
+	if !pageCrossed && (mode == modeAbsoluteX || mode == modeAbsoluteY || mode == modeIndirectY) {
+		c.bus.read(addr)
 	}
 	return addr, pageCrossed
 }
@@ -151,4 +171,12 @@ func (c *cpu) branch(o *opcode, op []byte, taken bool) int {
 		return o.cycles + 2
 	}
 	return o.cycles + 1
+}
+
+// readForModify は読み書きする命令（ASL・INC など）の読み出し。実機と同じく、読んだ値をそのまま一度書き戻してから（ダミーの書き込み）返す。
+// 命令は返した値を変えて、もう一度書く。
+func (c *cpu) readForModify(addr uint16) byte {
+	b := c.bus.read(addr)
+	c.bus.dummyWrite(addr, b)
+	return b
 }
