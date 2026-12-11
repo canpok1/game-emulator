@@ -82,8 +82,8 @@ git fetch origin main
 
 | 段階 | ねらい | 主な材料 |
 |---|---|---|
-| 0. 動かしてみる | 手元でビルド・テスト・実行ができる | contributing.md の前提条件とコマンド、README、`test/roms/` の同梱 ROM |
-| 1. 全体像 | 何ができるソフトか、どこに何があるか | README、roadmap.md、調査結果のパッケージ一覧 |
+| 0. 動かしてみる | 手元でビルド・テスト・実行ができる | contributing.md の前提条件とコマンド、README と `docs/usage/`（使い方）、`test/roms/` の同梱 ROM |
+| 1. 全体像 | 何ができるソフトか、どこに何があるか | README、`docs/usage/`、roadmap.md、調査結果のパッケージ一覧 |
 | 2. 層と依存の向き | なぜこの分け方か、どこに何を置くか | architecture.md、`.golangci.yml` の depguard、調査結果の内部の依存 |
 | 3. ハードの境目 | どのハードも同じ interface で扱う仕組み | `internal/domain/machine`、各ハードの `Factory` |
 | 4. 1 フレームの流れ | 入力から画面と音が出るまで | `cmd/` → インフラ → `emulator` → ハードと呼び出しをたどる |

@@ -24,8 +24,8 @@
 ```bash
 # 実行
 go run ./cmd/game-emulator [ROM かフォルダ]  # ウィンドウで動かす（省略すると ROM を選ぶ画面から始まる）
-go run ./cmd/game-emulator -mcp-listen-addr localhost:8765 [ROM かフォルダ]  # ウィンドウで動かし、AI が MCP で操作できるようにする（README の「AI に操作させる」）
-go run ./cmd/game-emulator headless -stop-frame 60 <ROM>  # 画面を出さずに動かす（ウィンドウも Xvfb も要らない。使い方は README）
+go run ./cmd/game-emulator -mcp-listen-addr localhost:8765 [ROM かフォルダ]  # ウィンドウで動かし、AI が MCP で操作できるようにする（docs/usage/mcp.md）
+go run ./cmd/game-emulator headless -stop-frame 60 <ROM>  # 画面を出さずに動かす（ウィンドウも Xvfb も要らない。使い方は docs/usage/headless.md）
 go run ./cmd/game-emulator -version     # 版を表示する
 
 make build       # ./game-emulator を作る
@@ -124,7 +124,7 @@ git push origin v0.1.0
 ```
 
 - 作るのは macOS（amd64・arm64）・Windows（amd64・arm64）・Linux（amd64）。macOS と Windows は `CGO_ENABLED=0` で ubuntu からクロスビルドする。Linux は ebiten が cgo を要するため、ランナーと同じ amd64 だけ
-- OS ごとの tar.gz / zip に、`game-emulator` と README・LICENSE を入れる
+- OS ごとの tar.gz / zip に、`game-emulator` と README・LICENSE・利用者向けのドキュメント（`docs/usage/`）と、そこから相対リンクしている画像・`state-format.md`・`roadmap.md` を入れる（`.goreleaser.yaml` の `archives.files`）
 - 版は `-ldflags "-X main.version=..."` で埋め込み、`game-emulator -version` で表示する
 - リリースノートは、前のタグからの main のコミットの件名を `changelog.groups` で「新しい機能」「改善」「不具合の修正」に分ける。ほかの種別は載せない。画面で先に Release を作ったときも、`release.mode: replace` で本文を GoReleaser のノートに置き換える
-- macOS 版は署名していない。初回は `xattr -d com.apple.quarantine ./game-emulator` が要る（Release の本文と README に書いてある）
+- macOS 版は署名していない。初回は `xattr -d com.apple.quarantine ./game-emulator` が要る（Release の本文と README の「はじめかた」に書いてある）

@@ -1,6 +1,6 @@
 ---
 name: doc-sync-reviewer
-description: 変更に合わせて docs/development/・docs/spec/README.md・.claude/rules/・.claude/CLAUDE.md・REVIEW.md・README.md が更新されているか（ルール・構成・コマンド・PR タイトルの種別の一覧の食い違い）をレビューするエージェント。 自己レビュー（docs/development/review.md）で /code-review と同時に呼ぶ。指摘のみを行い、修正はしない。
+description: 変更に合わせて docs/development/・docs/spec/README.md・.claude/rules/・.claude/CLAUDE.md・REVIEW.md・README.md・docs/usage/ が更新されているか（ルール・構成・コマンド・PR タイトルの種別の一覧の食い違い）をレビューするエージェント。 自己レビュー（docs/development/review.md）で /code-review と同時に呼ぶ。指摘のみを行い、修正はしない。
 tools: Read, Glob, Grep, Bash
 model: sonnet
 ---
@@ -14,7 +14,7 @@ model: sonnet
 1. `git fetch origin main` のうえ、`git diff origin/main...HEAD` と `git diff`（未コミットの変更）で差分を取得する
 2. 次を読む
    - `REVIEW.md`（リポジトリのルート）の「重要度」「報告しないもの」「ドキュメントの観点」「指摘の書き方」
-   - `docs/development/` 配下のすべて、`.claude/CLAUDE.md`、`.claude/rules/`、`README.md`
+   - `docs/development/` 配下のすべて、`.claude/CLAUDE.md`、`.claude/rules/`、`README.md`、`docs/usage/`
    - `.github/pr-title-types.txt` と `.goreleaser.yaml` の `changelog`（種別の一覧）
    - `docs/spec/README.md` と `.claude/rules/spec-*.md`（コードのファイルと仕様要約の対応）
 3. 差分で変わったもの（パッケージ構成、依存の向き、コマンド・Makefile・CI、ルール、種別の一覧）を挙げ、それぞれについてドキュメントの記述が今のコードと食い違っていないかを確かめる。ドキュメント同士の食い違い（リンク切れを含む）も確かめる。コードのファイルを足した・移したときは、`.claude/rules/spec-*.md` の `paths` が新しい置き場所に一致するかも確かめる
