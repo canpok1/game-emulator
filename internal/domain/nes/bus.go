@@ -8,6 +8,8 @@ type busPPU interface {
 	readRegister(addr uint16) byte
 	// writeRegister は $2000〜$3FFF に書く（OAMDMA は $2004 に書く）。
 	writeRegister(addr uint16, data byte)
+	// latchSpriteFlags は、読み出しサイクルの終わりに PPUSTATUS の読み出し値のスプライトのフラグをいまの値に置き換える。
+	latchSpriteFlags(data byte) byte
 }
 
 // busAPU はバスから見た APU。
@@ -80,6 +82,11 @@ func (b *bus) read(addr uint16) byte {
 	b.tick()
 	data := b.cpuRead(addr)
 	b.tickEnd()
+	if addr >= 0x2000 && addr <= 0x3FFF && addr%8 == 2 {
+		// PPUSTATUS のスプライトのフラグは、読み出しの終わり（VBlank フラグより 2 ドットほどあと）の値が返る
+		data = b.ppu.latchSpriteFlags(data)
+		b.openBus = data
+	}
 	// 続けて読む判定は DMA で止まっているあいだの読み直しだけに使う。ふつうの命令が同じポートを続けて読むことは無い
 	b.lastCycleRead = false
 	return data

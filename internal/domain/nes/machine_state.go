@@ -92,6 +92,7 @@ func (n *nes) LoadState(data []byte) error {
 	s.PPU.IOLatchDecay = nil
 	// sprite_evaluation が無い状態は、スプライト評価を始める前として扱う（ppu.setState）
 	s.PPU.SpriteEvaluation = nil
+	s.PPU.SpriteFetch = nil
 	if err := json.Unmarshal(data, &s); err != nil {
 		return fmt.Errorf("failed to load NES state: %w: %w", errStateFormat, err)
 	}

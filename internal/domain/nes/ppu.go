@@ -37,6 +37,15 @@ const (
 	// 描画が有効なとき、可視ラインとプリレンダーラインで OAMADDR を 0 にする範囲
 	ppuDotOAMAddrResetFirst = 257
 	ppuDotOAMAddrResetLast  = 320
+	// スプライトのパターンを取得する範囲（スプライト 1 個 8 ドット）
+	ppuDotSpriteFetchFirst = 257
+	ppuDotSpriteFetchLast  = 320
+	// 描画が有効なら、セカンダリ OAM のアドレスを戻す準備をするドット
+	ppuDotSecondaryResetBeforeEvaluation = 63
+	ppuDotSecondaryResetBeforeFetch      = 255
+	ppuDotSecondaryResetBeforeClear      = 339
+	// ppuDotSpriteCounterHalt は、描画が無効ならスプライトの X のカウンタを 0 にするドット
+	ppuDotSpriteCounterHalt = 339
 
 	// ioLatchDecayFrames は、I/O ラッチのビットが入れ直されないまま 0 に消えるまでのフレーム数。
 	// 実機はアナログな動きで温度などで変わる（Wiki は 3〜30ms で少なくとも 1 ビット消える）。
@@ -68,8 +77,10 @@ type ppu struct {
 	status ppuStatus
 	// vblankSuppressed は VBlank フラグが立つ直前のドットで $2002 を読んだか。そのフレームはフラグを立てない（NMI も出ない）
 	vblankSuppressed bool
-	oamAddr          byte // $2003
-	oam              [256]byte
+	// spriteZeroHitPending は、前のドットでスプライト0ヒットが起きたか（フラグは次のドットで立つ）
+	spriteZeroHitPending bool
+	oamAddr              byte // $2003
+	oam                  [256]byte
 
 	scroll  ppuScroll        // 内部レジスタ v・t・x・w
 	bg      ppuBackground    // BG のシフトレジスタ
@@ -125,7 +136,7 @@ func (p *ppu) readRegister(addr uint16) byte {
 	case 4:
 		// OAMDATA: 読んでも OAMADDR は増えない。描画中の可視ラインでは、そのドットでスプライトの回路が使っている値が読める
 		if p.mask.renderingEnabled() && p.scanline < screenHeight {
-			data = p.eval.oamDataWhileRendering(p.dot)
+			data = p.eval.buffer
 		} else {
 			data = p.oam[p.oamAddr]
 		}
@@ -177,6 +188,17 @@ func (p *ppu) decayIOLatch() {
 			p.ioLatch &^= 1 << i
 		}
 	}
+}
+
+// latchSpriteFlags は、CPU の読み出しサイクルの終わりに PPUSTATUS の読み出し値 data のスプライトのフラグ（bit 6・5）を
+// いまの値に置き換え、I/O ラッチにも入れ直す。
+//
+// 実機は VBlank フラグを読み出しの始め（M2 が上がったとき）に取り、スプライトのフラグは終わり（M2 が下がったとき）の値が返る。
+func (p *ppu) latchSpriteFlags(data byte) byte {
+	const spriteFlags = 0x60
+	data = data&^spriteFlags | p.status.toByte()&spriteFlags
+	p.ioLatch = p.ioLatch&^spriteFlags | data&spriteFlags
+	return data
 }
 
 // writeRegister は $2000〜$3FFF に書く。
@@ -267,6 +289,11 @@ func (p *ppu) run(dots int) bool {
 // 次の仕様にしたがって更新する（docs/spec/nes/ppu.md）
 // https://www.nesdev.org/wiki/PPU_rendering
 func (p *ppu) step() {
+	if p.spriteZeroHitPending {
+		p.spriteZeroHitPending = false
+		p.status.spriteZeroHit = true
+	}
+
 	renderingEnabled := p.mask.renderingEnabled()
 	visibleLine := p.scanline < screenHeight
 	preRenderLine := p.scanline == ppuPreRenderLine
@@ -287,8 +314,8 @@ func (p *ppu) step() {
 		}
 	}
 
-	if renderingEnabled && visibleLine && visibleDot {
-		p.evaluateSprites()
+	if renderLine {
+		p.stepSprites(renderingEnabled, visibleLine, visibleDot)
 	}
 
 	if renderingEnabled && renderLine {
@@ -302,13 +329,6 @@ func (p *ppu) step() {
 		}
 		if p.dot == ppuDotCopyHorizontal {
 			p.scroll.copyHorizontal()
-
-			// 次のラインのスプライトを選ぶ。プリレンダーラインではスプライト評価をしない
-			if visibleLine {
-				p.sprites.fetch(&p.eval, p.scanline, p.ctrl.spriteHeight(), p.ctrl.spritePatternTable(), p.bus.readPPU)
-			} else {
-				p.sprites.clear()
-			}
 		}
 		if preRenderLine && p.dot >= ppuDotCopyVerticalFirst && p.dot <= ppuDotCopyVerticalLast {
 			p.scroll.copyVertical()
@@ -317,6 +337,8 @@ func (p *ppu) step() {
 			p.oamAddr = 0
 		}
 	}
+
+	p.eval.tick()
 
 	if p.scanline == ppuVBlankLine && p.dot == 1 {
 		if p.vblankSuppressed {
@@ -335,6 +357,41 @@ func (p *ppu) step() {
 		p.status.spriteOverflow = false
 		p.rendered = false
 		p.sendNMI()
+	}
+}
+
+// stepSprites は可視ラインとプリレンダーラインで、スプライトの回路を 1 ドットぶん進める。
+func (p *ppu) stepSprites(renderingEnabled, visibleLine, visibleDot bool) {
+	if visibleDot {
+		// 描いたドットのぶん、X のカウンタかシフトレジスタを進める
+		p.sprites.shift(renderingEnabled)
+	}
+
+	switch {
+	case p.dot >= ppuDotSpriteFetchFirst && p.dot <= ppuDotSpriteFetchLast:
+		// このラインの評価でスプライト0が見つかったかを、次のラインへ渡す（プリレンダーラインでは前の評価のまま）
+		p.sprites.zero = p.eval.zeroFound
+		if renderingEnabled {
+			p.sprites.fetch(&p.eval, p.dot, p.scanline, p.ctrl.spriteHeight(), p.ctrl.spritePatternTable(), p.bus.readPPU)
+		}
+	case visibleDot:
+		// プリレンダーラインではスプライト評価をしない
+		if renderingEnabled && visibleLine {
+			p.evaluateSprites()
+		}
+	case renderingEnabled:
+		// dot 0 と 321〜340
+		p.eval.idle()
+	}
+
+	switch p.dot {
+	case ppuDotSecondaryResetBeforeEvaluation, ppuDotSecondaryResetBeforeFetch, ppuDotSecondaryResetBeforeClear:
+		if renderingEnabled {
+			p.eval.scheduleReset()
+		}
+	}
+	if p.dot == ppuDotSpriteCounterHalt && !renderingEnabled {
+		p.sprites.haltCounters()
 	}
 }
 
@@ -388,12 +445,13 @@ func (p *ppu) renderPixel() {
 	var spPalette, spPixel byte
 	var behind, isZero bool
 	if p.mask.spriteEnabled() && (x >= 8 || p.mask.spriteLeftEnabled()) {
-		spPalette, spPixel, behind, isZero = p.sprites.pixel(x)
+		spPalette, spPixel, behind, isZero = p.sprites.pixel()
 	}
 
 	// スプライト0ヒット: 0 番のスプライトと BG の不透明なドットが重なった（X = 255 は除く）
 	if isZero && bgPixel != 0 && spPixel != 0 && x != 255 {
-		p.status.spriteZeroHit = true
+		// フラグが立つのは次のドット
+		p.spriteZeroHitPending = true
 	}
 
 	// パレットのアドレス（$3F00 からのオフセット）

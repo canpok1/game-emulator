@@ -25,6 +25,8 @@ type ppuState struct {
 	// SpriteEvaluation はスプライト評価の途中の状態（nes-go には無い）。
 	// 無ければセカンダリ OAM が $FF で埋まり、評価を始める前とする。そうして決まる値と同じなら書かない
 	SpriteEvaluation *spriteEvaluationState `json:"sprite_evaluation,omitempty"`
+	// SpriteFetch はスプライトのパターンの取得の途中の値（nes-go には無い）。無ければすべて 0 とし、すべて 0 なら書かない
+	SpriteFetch *spriteFetchState `json:"sprite_fetch,omitempty"`
 }
 
 // spriteEvaluationState はスプライト評価の途中の状態。
@@ -37,6 +39,15 @@ type spriteEvaluationState struct {
 	NinthFound   bool     `json:"ninth_found"`
 	Wrapped      bool     `json:"oamaddr_wrapped"`
 	ZeroFound    bool     `json:"sprite_zero_found"`
+	// ResetDelay はセカンダリ OAM のアドレスを戻すまでの残りドット数（0〜2）
+	ResetDelay byte `json:"reset_delay,omitempty"`
+}
+
+// spriteFetchState はスプライトのパターンの取得で読んだ Y・タイル・属性。
+type spriteFetchState struct {
+	Y         byte `json:"y"`
+	Tile      byte `json:"tile"`
+	Attribute byte `json:"attribute"`
 }
 
 // ppuRegistersState は $2000〜$2003 のレジスタ。nes-go の oamdma（最後に $4014 へ書いた値）は使わないので持たない。
@@ -107,7 +118,7 @@ func (p *ppu) state() ppuState {
 		},
 		Sprite: ppuSpriteState{
 			OAM:   hexBytes(append([]byte(nil), p.oam[:]...)),
-			Lines: make([]lineSpriteState, 0, p.sprites.count),
+			Lines: make([]lineSpriteState, 0, maxLineSprites),
 		},
 		Dot:          p.dot,
 		Scanline:     p.scanline,
@@ -133,10 +144,19 @@ func (p *ppu) state() ppuState {
 			NinthFound:   e.ninthFound,
 			Wrapped:      e.wrapped,
 			ZeroFound:    e.zeroFound,
+			ResetDelay:   e.resetDelay,
 		}
 	}
-	for _, l := range p.sprites.lines[:p.sprites.count] {
-		s.Sprite.Lines = append(s.Sprite.Lines, lineSpriteState{X: l.x, Attribute: l.attribute, PatternL: l.patternL, PatternH: l.patternH, IsZero: l.isZero})
+	if f := (spriteFetchState{Y: p.sprites.fetchY, Tile: p.sprites.fetchTile, Attribute: p.sprites.fetchAttribute}); f != (spriteFetchState{}) {
+		s.SpriteFetch = &f
+	}
+	// 後ろの空きの枠（すべて 0）は書かない。nes-go のファイルと同じく、描くスプライトの数だけ並ぶ
+	n := len(p.sprites.lines)
+	for n > 0 && p.sprites.lines[n-1] == (lineSprite{}) && (n > 1 || !p.sprites.zero) {
+		n--
+	}
+	for i, l := range p.sprites.lines[:n] {
+		s.Sprite.Lines = append(s.Sprite.Lines, lineSpriteState{X: l.counter, Attribute: l.attribute, PatternL: l.patternL, PatternH: l.patternH, IsZero: i == 0 && p.sprites.zero})
 	}
 	return s
 }
@@ -167,6 +187,7 @@ func (s *ppuState) validate() error {
 			checkStateSize("ppu.sprite_evaluation.secondary_oam", e.SecondaryOAM, secondaryOAMSize),
 			checkStateRange("ppu.sprite_evaluation.secondary_oam_address", int(e.Address), secondaryOAMSize-1),
 			checkStateRange("ppu.sprite_evaluation.step", int(e.Step), 3),
+			checkStateRange("ppu.sprite_evaluation.reset_delay", int(e.ResetDelay), 2),
 		)
 	}
 	if len(s.Sprite.Lines) > maxLineSprites {
@@ -189,9 +210,13 @@ func (p *ppu) setState(s ppuState) {
 		nextTile: b.NextTile, nextAttribute: b.NextAttribute, nextPatternL: b.NextPatternL, nextPatternH: b.NextPatternH,
 	}
 	copy(p.oam[:], s.Sprite.OAM)
-	p.sprites = ppuSprites{count: len(s.Sprite.Lines)}
+	// nes-go の line_sprites は次のラインに描くスプライト（最大 8 個）。x を X のカウンタとして入れ、残りの枠は空き（透明）にする
+	p.sprites = ppuSprites{zero: len(s.Sprite.Lines) > 0 && s.Sprite.Lines[0].IsZero}
 	for i, l := range s.Sprite.Lines {
-		p.sprites.lines[i] = lineSprite{x: l.X, attribute: l.Attribute, patternL: l.PatternL, patternH: l.PatternH, isZero: l.IsZero}
+		p.sprites.lines[i] = lineSprite{counter: l.X, attribute: l.Attribute, patternL: l.PatternL, patternH: l.PatternH}
+	}
+	if f := s.SpriteFetch; f != nil {
+		p.sprites.fetchY, p.sprites.fetchTile, p.sprites.fetchAttribute = f.Y, f.Tile, f.Attribute
 	}
 	p.eval = initialSpriteEvaluation()
 	if e := s.SpriteEvaluation; e != nil {
@@ -203,6 +228,7 @@ func (p *ppu) setState(s ppuState) {
 		p.eval.ninthFound = e.NinthFound
 		p.eval.wrapped = e.Wrapped
 		p.eval.zeroFound = e.ZeroFound
+		p.eval.resetDelay = e.ResetDelay
 	}
 	p.dot = s.Dot
 	p.scanline = s.Scanline

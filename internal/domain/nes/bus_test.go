@@ -13,11 +13,20 @@ type fakePPU struct {
 	reads       []uint16
 	writes      map[uint16]byte // アドレスごとの最後に書いた値
 	writeCounts map[uint16]int  // アドレスごとの書いた回数
+	// lateSpriteFlags は読み出しサイクルの終わりに返すスプライトのフラグ、latches は latchSpriteFlags を呼んだ回数
+	lateSpriteFlags byte
+	latches         int
 }
 
 func (p *fakePPU) readRegister(addr uint16) byte {
 	p.reads = append(p.reads, addr)
 	return p.readValue
+}
+
+// latchSpriteFlags は lateSpriteFlags をスプライトのフラグ（bit 6・5）に入れる。
+func (p *fakePPU) latchSpriteFlags(data byte) byte {
+	p.latches++
+	return data&^0x60 | p.lateSpriteFlags
 }
 
 func (p *fakePPU) writeRegister(addr uint16, data byte) {
@@ -90,7 +99,9 @@ func TestBusRead(t *testing.T) {
 	}{
 		{name: "when $0800 is read, mirror $0000", setup: func(b *bus) { b.ram[0x0000] = 0x11 }, addr: 0x0800, want: 0x11},
 		{name: "when $1FFF is read, mirror $07FF", setup: func(b *bus) { b.ram[0x07FF] = 0x22 }, addr: 0x1FFF, want: 0x22},
-		{name: "when $2002 is read, read from ppu", addr: 0x2002, want: 0x5A},
+		// スプライトのフラグ（bit 6・5）は読み出しサイクルの終わりの値に置き換わる
+		{name: "when $2002 is read, read from ppu and take sprite flags at end of the cycle", setup: func(b *bus) { b.ppu.(*fakePPU).lateSpriteFlags = 0x20 }, addr: 0x2002, want: 0x3A},
+		{name: "when $200A is read, take sprite flags at end of the cycle as $2002", setup: func(b *bus) { b.ppu.(*fakePPU).lateSpriteFlags = 0x60 }, addr: 0x200A, want: 0x7A},
 		{name: "when $3FFF is read, read from ppu", addr: 0x3FFF, want: 0x5A},
 		{name: "when $4015 is read, read apu status", addr: 0x4015, want: 0x40},
 		{name: "when $4015 is read, take bit 5 from open bus", setup: func(b *bus) { b.openBus = 0xFF }, addr: 0x4015, want: 0x60},

@@ -798,18 +798,18 @@ func TestPPUOAMDuringRendering(t *testing.T) {
 		wantOAMAddr  byte
 		wantOAMValue byte // OAM[$10]
 	}{
-		{name: "when OAMDATA is read on dot 30 of a rendering line, return FF", mask: 0x18, scanline: 10, dot: 30, act: func(p *ppu) byte { return p.readRegister(0x2004) }, want: 0xFF, wantOAMAddr: 0x10, wantOAMValue: 0x55},
-		{name: "when OAMDATA is read on dot 1 of a rendering line, return FF", mask: 0x18, scanline: 10, dot: 1, act: func(p *ppu) byte { return p.readRegister(0x2004) }, want: 0xFF, wantOAMAddr: 0x10, wantOAMValue: 0x55},
-		{name: "when OAMDATA is read on dot 64 of a rendering line, return FF", mask: 0x18, scanline: 10, dot: 64, act: func(p *ppu) byte { return p.readRegister(0x2004) }, want: 0xFF, wantOAMAddr: 0x10, wantOAMValue: 0x55},
+		// 描画中の可視ラインの $2004 は、最後に進めたドットでスプライトの回路が読んだ値
+		{name: "when OAMDATA is read after dots 1-29 of a rendering line, return FF", mask: 0x18, scanline: 10, dot: 1, act: func(p *ppu) byte { p.run(29); return p.readRegister(0x2004) }, want: 0xFF, wantOAMAddr: 0x10, wantOAMValue: 0x55},
+		{name: "when OAMDATA is read after dots 1-64 of a rendering line, return FF", mask: 0x18, scanline: 10, dot: 1, act: func(p *ppu) byte { p.run(64); return p.readRegister(0x2004) }, want: 0xFF, wantOAMAddr: 0x10, wantOAMValue: 0x55},
 		{name: "when OAMDATA is read on dot 30 of pre-render line, return OAM", mask: 0x18, scanline: ppuPreRenderLine, dot: 30, act: func(p *ppu) byte { return p.readRegister(0x2004) }, want: 0x55, wantOAMAddr: 0x10, wantOAMValue: 0x55},
-		{name: "when OAMDATA is read on dot 65 of a rendering line, return value read by sprite evaluation", mask: 0x18, scanline: 10, dot: 65, act: func(p *ppu) byte { p.eval.buffer = 0x99; return p.readRegister(0x2004) }, want: 0x99, wantOAMAddr: 0x10, wantOAMValue: 0x55},
-		{name: "when OAMDATA is read on dot 259 of a rendering line, return attribute of first sprite in secondary OAM", mask: 0x18, scanline: 10, dot: 259, act: func(p *ppu) byte { p.eval.secondary[2] = 0x23; return p.readRegister(0x2004) }, want: 0x23, wantOAMAddr: 0x10, wantOAMValue: 0x55},
-		{name: "when OAMDATA is read on dot 270 of a rendering line, return X of second sprite in secondary OAM", mask: 0x18, scanline: 10, dot: 270, act: func(p *ppu) byte { p.eval.secondary[7] = 0x47; return p.readRegister(0x2004) }, want: 0x47, wantOAMAddr: 0x10, wantOAMValue: 0x55},
-		{name: "when OAMDATA is read on dot 256 of a rendering line, return value read by sprite evaluation", mask: 0x18, scanline: 10, dot: 256, act: func(p *ppu) byte { p.eval.buffer = 0x98; return p.readRegister(0x2004) }, want: 0x98, wantOAMAddr: 0x10, wantOAMValue: 0x55},
-		{name: "when OAMDATA is read on dot 257 of a rendering line, return Y of first sprite in secondary OAM", mask: 0x18, scanline: 10, dot: 257, act: func(p *ppu) byte { p.eval.secondary[0] = 0x31; return p.readRegister(0x2004) }, want: 0x31, wantOAMAddr: 0x10, wantOAMValue: 0x55},
-		{name: "when OAMDATA is read on dot 320 of a rendering line, return X of last sprite in secondary OAM", mask: 0x18, scanline: 10, dot: 320, act: func(p *ppu) byte { p.eval.secondary[31] = 0x32; return p.readRegister(0x2004) }, want: 0x32, wantOAMAddr: 0x10, wantOAMValue: 0x55},
-		{name: "when OAMDATA is read on dot 0 of a rendering line, return first byte of secondary OAM", mask: 0x18, scanline: 10, dot: 0, act: func(p *ppu) byte { p.eval.secondary[0] = 0x33; return p.readRegister(0x2004) }, want: 0x33, wantOAMAddr: 0x10, wantOAMValue: 0x55},
-		{name: "when OAMDATA is read on dot 330 of a rendering line, return first byte of secondary OAM", mask: 0x18, scanline: 10, dot: 330, act: func(p *ppu) byte { p.eval.secondary[0] = 0x5A; return p.readRegister(0x2004) }, want: 0x5A, wantOAMAddr: 0x10, wantOAMValue: 0x55},
+		{name: "when OAMDATA is read after dot 65 of a rendering line, return OAM read by sprite evaluation", mask: 0x18, scanline: 10, dot: 65, act: func(p *ppu) byte { p.run(1); return p.readRegister(0x2004) }, want: 0x55, wantOAMAddr: 0x10, wantOAMValue: 0x55},
+		{name: "when OAMDATA is read after dot 257 of a rendering line, return Y of first sprite in secondary OAM", mask: 0x18, scanline: 10, dot: 257, act: func(p *ppu) byte { p.eval.secondary[0] = 0x31; p.run(1); return p.readRegister(0x2004) }, want: 0x31, wantOAMAddr: 0x00, wantOAMValue: 0x55},
+		{name: "when OAMDATA is read after dots 257-259 of a rendering line, return attribute of first sprite", mask: 0x18, scanline: 10, dot: 257, act: func(p *ppu) byte { p.eval.secondary[2] = 0x23; p.run(3); return p.readRegister(0x2004) }, want: 0x23, wantOAMAddr: 0x00, wantOAMValue: 0x55},
+		{name: "when OAMDATA is read after dots 257-270 of a rendering line, return X of second sprite", mask: 0x18, scanline: 10, dot: 257, act: func(p *ppu) byte { p.eval.secondary[7] = 0x47; p.run(14); return p.readRegister(0x2004) }, want: 0x47, wantOAMAddr: 0x00, wantOAMValue: 0x55},
+		{name: "when OAMDATA is read after dots 257-320 of a rendering line, return X of last sprite", mask: 0x18, scanline: 10, dot: 257, act: func(p *ppu) byte { p.eval.secondary[31] = 0x32; p.run(64); return p.readRegister(0x2004) }, want: 0x32, wantOAMAddr: 0x00, wantOAMValue: 0x55},
+		// dot 320 でセカンダリ OAM のアドレスが一周するので、dot 321〜340 と 0 は先頭を読む
+		{name: "when OAMDATA is read after dots 257-330 of a rendering line, return first byte of secondary OAM", mask: 0x18, scanline: 10, dot: 257, act: func(p *ppu) byte { p.eval.secondary[0] = 0x5A; p.run(74); return p.readRegister(0x2004) }, want: 0x5A, wantOAMAddr: 0x00, wantOAMValue: 0x55},
+		{name: "when OAMDATA is read after dot 0 of a rendering line, return first byte of secondary OAM", mask: 0x18, scanline: 10, dot: 0, act: func(p *ppu) byte { p.eval.secondary[0] = 0x33; p.run(1); return p.readRegister(0x2004) }, want: 0x33, wantOAMAddr: 0x10, wantOAMValue: 0x55},
 		{name: "when OAMDATA is read on dot 30 with rendering disabled, return OAM", mask: 0x00, scanline: 10, dot: 30, act: func(p *ppu) byte { return p.readRegister(0x2004) }, want: 0x55, wantOAMAddr: 0x10, wantOAMValue: 0x55},
 		{name: "when OAMDATA is written during rendering, keep OAM and bump OAMADDR by 4", mask: 0x18, scanline: 10, dot: 100, act: func(p *ppu) byte { p.writeRegister(0x2004, 0xAA); return 0 }, wantOAMAddr: 0x14, wantOAMValue: 0x55},
 		{name: "when OAMDATA is written during rendering with misaligned OAMADDR, bump OAMADDR by 4 and clear low 2 bits", mask: 0x18, scanline: 10, dot: 100, act: func(p *ppu) byte { p.oamAddr = 0x11; p.writeRegister(0x2004, 0xAA); return 0 }, wantOAMAddr: 0x14, wantOAMValue: 0x55},
@@ -976,4 +976,28 @@ func TestPPUIOLatchDecay(t *testing.T) {
 			checkEqual(t, "latch", tt.want, p.readRegister(0x2000))
 		})
 	}
+}
+
+func TestPPULatchSpriteFlags(t *testing.T) {
+	t.Parallel()
+
+	// 読み出しの始めの値（VBlank とスプライト0ヒット）を、終わりの値（スプライトオーバーフローだけ）で置き換える
+	p, _ := newTestPPU(t)
+	p.ioLatch = 0x4F
+	p.status = ppuStatus{spriteOverflow: true}
+	got := p.latchSpriteFlags(0xCF)
+	checkEqual(t, "value", byte(0xAF), got)
+	checkEqual(t, "I/O latch", byte(0x2F), p.ioLatch)
+}
+
+func TestPPUSpriteZeroHitDelay(t *testing.T) {
+	t.Parallel()
+
+	// スプライト0ヒットのフラグは、重なったドットの次のドットで立つ
+	p, _ := newTestPPU(t)
+	p.spriteZeroHitPending = true
+	p.scanline, p.dot = 10, 300
+	checkEqual(t, "before", false, p.status.spriteZeroHit)
+	p.run(1)
+	checkEqual(t, "after", true, p.status.spriteZeroHit)
 }
