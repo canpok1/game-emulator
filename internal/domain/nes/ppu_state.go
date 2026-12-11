@@ -27,6 +27,11 @@ type ppuState struct {
 	SpriteEvaluation *spriteEvaluationState `json:"sprite_evaluation,omitempty"`
 	// SpriteFetch はスプライトのパターンの取得の途中の値（nes-go には無い）。無ければすべて 0 とし、すべて 0 なら書かない
 	SpriteFetch *spriteFetchState `json:"sprite_fetch,omitempty"`
+	// AddressBus は PPU のアドレスバスとオクタルラッチ（nes-go には無い）。
+	// 無ければ、BG とスプライトの取得が前のドットで出したアドレスとする（取得していないドットでは 0）。そうして決まる値と同じなら書かない
+	AddressBus *ppuAddressBusState `json:"address_bus,omitempty"`
+	// DataAccess は PPUDATA の読み書きと、$2006 から v へ写すまでの途中の状態（nes-go には無い）。無ければ途中のものは無い
+	DataAccess *ppuDataAccessState `json:"data_access,omitempty"`
 	// SpriteZeroHitPending は前のドットでスプライト0ヒットが起き、次のドットでフラグが立つところなら true（nes-go には無い）
 	SpriteZeroHitPending bool `json:"sprite_zero_hit_pending,omitempty"`
 }
@@ -43,6 +48,23 @@ type spriteEvaluationState struct {
 	ZeroFound    bool     `json:"sprite_zero_found"`
 	// ResetDelay はセカンダリ OAM のアドレスを戻すまでの残りドット数（0〜2）
 	ResetDelay byte `json:"reset_delay,omitempty"`
+}
+
+// ppuAddressBusState は PPU のアドレスバスとオクタルラッチ。
+type ppuAddressBusState struct {
+	Address    uint16 `json:"address"`
+	OctalLatch byte   `json:"octal_latch"`
+}
+
+// ppuDataAccessState は PPUDATA の読み書きと、$2006 から v へ写すまでの途中の状態。
+type ppuDataAccessState struct {
+	// Read・Write は途中の読み出し・書き込み。bit n は残り n ドットのもの
+	Read  byte `json:"read"`
+	Write byte `json:"write"`
+	// Value は書く値
+	Value byte `json:"value"`
+	// VUpdateDelay は $2006 の 2 回目の書き込みから t を v へ写すまでの残りドット数
+	VUpdateDelay byte `json:"v_update_delay"`
 }
 
 // spriteFetchState はスプライトのパターンの取得で読んだ Y・タイル・属性。
@@ -97,7 +119,28 @@ type lineSpriteState struct {
 	IsZero    bool `json:"sprite_zero"`
 }
 
+// attributeShiftsSinceLoad は、属性のラッチを最後に入れてから BG のシフトレジスタをシフトした回数
+// （ラッチは 8 ドットごとに入れ直す。状態のファイルの attribute_shift の下位 8 ビットを nes-go と同じ値にするのに使う）。
+func (p *ppu) attributeShiftsSinceLoad() uint16 {
+	if !p.renderingLine() {
+		return 0
+	}
+	last := p.dot - 1 // 最後に進めたドット
+	switch {
+	case p.dot == 0:
+		return 0
+	case last <= screenWidth:
+		return last % 8
+	case last < ppuDotPrefetchFirst:
+		return 1 // dot 257 の 1 回
+	case last <= ppuDotPrefetchLast:
+		return last % 8
+	}
+	return 0
+}
+
 func (p *ppu) state() ppuState {
+	attributeL, attributeH := p.bg.attributeState(p.attributeShiftsSinceLoad())
 	s := ppuState{
 		Registers: ppuRegistersState{
 			Ctrl:           byte(p.ctrl),
@@ -111,8 +154,8 @@ func (p *ppu) state() ppuState {
 		Background: ppuBackgroundState{
 			PatternL:      p.bg.patternL,
 			PatternH:      p.bg.patternH,
-			AttributeL:    p.bg.attributeL,
-			AttributeH:    p.bg.attributeH,
+			AttributeL:    attributeL,
+			AttributeH:    attributeH,
 			NextTile:      p.bg.nextTile,
 			NextAttribute: p.bg.nextAttribute,
 			NextPatternL:  p.bg.nextPatternL,
@@ -150,6 +193,12 @@ func (p *ppu) state() ppuState {
 			ZeroFound:    e.zeroFound,
 			ResetDelay:   e.resetDelay,
 		}
+	}
+	if addr, octal := p.restoredAddressBus(); addr != p.addressBus || octal != p.octalLatch {
+		s.AddressBus = &ppuAddressBusState{Address: p.addressBus, OctalLatch: p.octalLatch}
+	}
+	if d := (ppuDataAccessState{Read: p.data.read, Write: p.data.write, Value: p.data.value, VUpdateDelay: p.vUpdateDelay}); d != (ppuDataAccessState{}) {
+		s.DataAccess = &d
 	}
 	if f := (spriteFetchState{Y: p.sprites.fetchY, Tile: p.sprites.fetchTile, Attribute: p.sprites.fetchAttribute}); f != (spriteFetchState{}) {
 		s.SpriteFetch = &f
@@ -194,6 +243,16 @@ func (s *ppuState) validate() error {
 			checkStateRange("ppu.sprite_evaluation.reset_delay", int(e.ResetDelay), 2),
 		)
 	}
+	if a := s.AddressBus; a != nil {
+		errs = append(errs, checkStateRange("ppu.address_bus.address", int(a.Address), 0x3FFF))
+	}
+	if d := s.DataAccess; d != nil {
+		errs = append(errs,
+			checkStateRange("ppu.data_access.read", int(d.Read), 1<<(ppuDataAccessDots+1)-1),
+			checkStateRange("ppu.data_access.write", int(d.Write), 1<<(ppuDataAccessDots+1)-1),
+			checkStateRange("ppu.data_access.v_update_delay", int(d.VUpdateDelay), ppuVUpdateDots),
+		)
+	}
 	if len(s.Sprite.Lines) > maxLineSprites {
 		errs = append(errs, fmt.Errorf("failed to validate NES state, too many line sprites; key: ppu.sprite.line_sprites, max: %v, got: %v", maxLineSprites, len(s.Sprite.Lines)))
 	}
@@ -210,9 +269,10 @@ func (p *ppu) setState(s ppuState) {
 	p.scroll = ppuScroll{v: s.InternalRegisters.V, t: s.InternalRegisters.T, x: s.InternalRegisters.X, w: s.InternalRegisters.W}
 	b := s.Background
 	p.bg = ppuBackground{
-		patternL: b.PatternL, patternH: b.PatternH, attributeL: b.AttributeL, attributeH: b.AttributeH,
+		patternL: b.PatternL, patternH: b.PatternH,
 		nextTile: b.NextTile, nextAttribute: b.NextAttribute, nextPatternL: b.NextPatternL, nextPatternH: b.NextPatternH,
 	}
+	p.bg.setAttributeState(b.AttributeL, b.AttributeH)
 	copy(p.oam[:], s.Sprite.OAM)
 	// nes-go の line_sprites は次のラインに描くスプライト（最大 8 個）。x を X のカウンタとして入れ、残りの枠は空き（透明）にする
 	p.sprites = ppuSprites{zero: len(s.Sprite.Lines) > 0 && s.Sprite.Lines[0].IsZero}
@@ -242,6 +302,16 @@ func (p *ppu) setState(s ppuState) {
 	p.rendered = s.Rendered
 	p.ignoreWrites = s.IgnoreWrites
 	p.spriteZeroHitPending = s.SpriteZeroHitPending
+	p.data, p.vUpdateDelay = ppuDataAccess{}, 0
+	if d := s.DataAccess; d != nil {
+		p.data = ppuDataAccess{read: d.Read, write: d.Write, value: d.Value}
+		p.vUpdateDelay = d.VUpdateDelay
+	}
+	if a := s.AddressBus; a != nil {
+		p.addressBus, p.octalLatch = a.Address, a.OctalLatch
+	} else {
+		p.restoreAddressBus()
+	}
 	p.ioLatchDecay = fullIOLatchDecay()
 	for i, d := range s.IOLatchDecay {
 		p.ioLatchDecay[i] = uint8(d)

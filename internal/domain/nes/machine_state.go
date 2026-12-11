@@ -93,6 +93,10 @@ func (n *nes) LoadState(data []byte) error {
 	// sprite_evaluation が無い状態は、スプライト評価を始める前として扱う（ppu.setState）
 	s.PPU.SpriteEvaluation = nil
 	s.PPU.SpriteFetch = nil
+	s.PPU.SpriteZeroHitPending = false
+	// address_bus が無い状態は、取得が前のドットで出したアドレスとする（ppu.setState）。data_access が無い状態は途中のものが無い
+	s.PPU.AddressBus = nil
+	s.PPU.DataAccess = nil
 	if err := json.Unmarshal(data, &s); err != nil {
 		return fmt.Errorf("failed to load NES state: %w: %w", errStateFormat, err)
 	}

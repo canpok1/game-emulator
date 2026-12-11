@@ -43,7 +43,7 @@ nes-go の状態のファイル（`format` が `"nes-go-state"`）も読める�
 
 ## NES
 
-`machine` の中身。キーは nes-go の状態のファイル（`format` が `nes-go-state`、`version` 1）の中身と同じにしてあり、それに省略できるキー（`cpu` の `irq_poll_i`・`jammed`・`interrupt_poll`、`bus` の `open_bus`・`oam_dma_pending`・`oam_dma_page`、`ppu` の `ignore_writes`・`io_latch_decay`・`sprite_evaluation`・`sprite_fetch`・`sprite_zero_hit_pending`）を足している。nes-go のファイルの `format` は知らないキーとして無視し、`rom_sha256` はあればカートリッジの PRG-ROM と CHR-ROM の SHA-256 と比べる（違えば断る）。そのため nes-go のファイルもそのまま読める（`test/it/state_test.go` が nes-go で保存したファイルで確かめる）。
+`machine` の中身。キーは nes-go の状態のファイル（`format` が `nes-go-state`、`version` 1）の中身と同じにしてあり、それに省略できるキー（`cpu` の `irq_poll_i`・`jammed`・`interrupt_poll`、`bus` の `open_bus`・`oam_dma_pending`・`oam_dma_page`、`ppu` の `ignore_writes`・`io_latch_decay`・`sprite_evaluation`・`sprite_fetch`・`sprite_zero_hit_pending`・`address_bus`・`data_access`）を足している。nes-go のファイルの `format` は知らないキーとして無視し、`rom_sha256` はあればカートリッジの PRG-ROM と CHR-ROM の SHA-256 と比べる（違えば断る）。そのため nes-go のファイルもそのまま読める（`test/it/state_test.go` が nes-go で保存したファイルで確かめる）。
 
 ```json
 {
@@ -92,7 +92,7 @@ nes-go の状態のファイル（`format` が `"nes-go-state"`）も読める�
 |---|---|
 | `registers` | `ppuctrl`・`ppumask`（$2000・$2001 に書いた値）、`vblank`・`sprite_zero_hit`・`sprite_overflow`（PPUSTATUS の各ビット）、`oamaddr`。nes-go の `oamdma`（最後に $4014 に書いた値）は使わないので書かず、あっても読まない |
 | `internal_registers` | `v`・`t`（15 ビット）・`x`（fine X、3 ビット）・`w`（書き込みトグル） |
-| `background` | BG のシフトレジスタ `pattern_shift_low`・`pattern_shift_high`・`attribute_shift_low`・`attribute_shift_high`（16 ビット）と、次のタイル `next_tile_index`・`next_attribute`（パレット番号 0〜3）・`next_pattern_low`・`next_pattern_high` |
+| `background` | BG のシフトレジスタ `pattern_shift_low`・`pattern_shift_high`・`attribute_shift_low`・`attribute_shift_high`（16 ビット）と、次のタイル `next_tile_index`・`next_attribute`（パレット番号 0〜3）・`next_pattern_low`・`next_pattern_high`。属性は、上位 8 ビットが 8 ビットのシフトレジスタ、下位 8 ビットが属性のラッチのビットを 8 個並べ、ラッチを入れてからシフトした回数だけ 0 を入れながら左へずらしたもの（nes-go の形と同じ値。読むときは bit 7 をラッチとする。シフトは多くて 7 回なので bit 7 は次のタイルの属性のまま残る） |
 | `sprite` | `oam`（256 バイト）と `line_sprites`（描画の回路のスプライト 8 個ぶん。セカンダリ OAM の順に最大 8 個で、後ろの空きの枠（すべて 0）は書かない。`x`（X のカウンタ）・`attribute`・`pattern_low`・`pattern_high`（シフトレジスタ。いまのドットが bit 7、左右反転は済ませたもの）・`sprite_zero`（先頭のスプライトだけ。スプライト0か））。nes-go のファイルの `line_sprites` は次のラインに描くスプライトで、フレームの区切りで保存したものならそのまま同じ意味になる |
 | `dot`・`scanline` | いまの位置（dot 0〜340、scanline 0〜261）。範囲外なら断る |
 | `odd_frame` | 奇数フレームか |
@@ -104,6 +104,8 @@ nes-go の状態のファイル（`format` が `"nes-go-state"`）も読める�
 | `sprite_evaluation` | スプライト評価の途中の状態。`secondary_oam`（32 バイト）・`buffer`（OAM から読んだ値）・`secondary_oam_address`（0〜31）・`secondary_oam_full`・`step`（いま調べているバイト 0〜3）・`ninth_found`・`oamaddr_wrapped`・`sprite_zero_found`・`reset_delay`（セカンダリ OAM のアドレスを戻すまでの残りドット 0〜2。0 なら書かない）。無いときはセカンダリ OAM が `$FF` で埋まり評価を始める前とし、そうして決まる値と同じときは書かない。そのため、可視ラインの dot 65〜256 で保存した nes-go のファイルを読むと、次のラインのスプライトが欠ける（nes-go のステートはふつうフレームの区切りで保存されるので影響しない） |
 | `sprite_fetch` | スプライトのパターンの取得で読んだ `y`・`tile`・`attribute`。無いときはすべて 0 とし、すべて 0 なら書かない |
 | `sprite_zero_hit_pending` | 前のドットでスプライト0ヒットが起き、次のドットで PPUSTATUS のフラグが立つところなら `true`。無いときは `false` とし、`false` なら書かない |
+| `address_bus` | PPU のアドレスバス `address`（14 ビット）とオクタルラッチ `octal_latch`（アドレスの下位 8 ビット）。無いときは、BG とスプライトの取得が前のドットで出したアドレスとする（取得していないドットでは 0）。そうして決まる値と同じなら書かない |
+| `data_access` | PPUDATA の読み書きの途中 `read`・`write`（bit n は残り n ドットのもの）と書く値 `value`、`$2006` の 2 回目から t を v へ写すまでの残りドット数 `v_update_delay`。無いときは途中のものは無いとし、すべて 0 なら書かない |
 
 ### `apu`
 

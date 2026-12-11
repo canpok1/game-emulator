@@ -204,13 +204,13 @@ func (e *spriteEvaluation) covers(scanline uint16, height int) bool {
 	return row >= 0 && row < height
 }
 
-// fetch は描画中の可視ラインとプリレンダーラインの dot 257〜320 で、1 ドットぶんのパターンの取得をする。
+// fetch は描画中の可視ラインとプリレンダーラインの dot 257〜320 で、1 ドットぶんのスプライトの取得をする。
 //
 // スプライト 1 個につき 8 ドット。セカンダリ OAM のアドレスの位置から Y・タイル・属性・X を読み（アドレスは Y・タイル・属性と
-// 8 ドット目で進む）、5・7 ドット目にパターンのアドレスを出し、6 ドット目と 8 ドット目に下位・上位を読む。次のラインに掛からないスプライト（空きの枠など）の
-// パターンは 0（透明）にする。プリレンダーラインはスキャンラインの下位 8 ビット（5）で掛かるかを調べる。
-// table は 8×8 のときに使うパターンテーブル（PPUCTRL の S）。
-func (s *ppuSprites) fetch(e *spriteEvaluation, dot, scanline uint16, height int, table byte, readPPU func(uint16) byte) {
+// 8 ドット目で進む）、6 ドット目と 8 ドット目に呼ぶ側が読んだパターンの下位・上位 pattern を入れる（PPU のアドレスバスは呼ぶ側が動かす）。
+// 次のラインに掛からないスプライト（空きの枠など）のパターンは 0（透明）にする。
+// プリレンダーラインはスキャンラインの下位 8 ビット（5）で掛かるかを調べる。
+func (s *ppuSprites) fetch(e *spriteEvaluation, dot, scanline uint16, height int, pattern byte) {
 	sp := &s.lines[(dot-ppuDotSpriteFetchFirst)/8]
 	v := e.secondary[e.addr]
 	e.buffer = v
@@ -230,34 +230,34 @@ func (s *ppuSprites) fetch(e *spriteEvaluation, dot, scanline uint16, height int
 	case 4:
 		sp.counter = v
 	case 5:
-		sp.patternL = s.fetchPattern(scanline, height, table, 0, readPPU)
+		sp.patternL = s.decodePattern(scanline, height, pattern)
 	case 7:
-		sp.patternH = s.fetchPattern(scanline, height, table, 0x08, readPPU)
+		sp.patternH = s.decodePattern(scanline, height, pattern)
 		e.nextSecondary()
 	}
 }
 
-// fetchPattern はパターンの下位（plane が 0）か上位（$08）を読む。次のラインに掛からなければ 0 を返す。
-func (s *ppuSprites) fetchPattern(scanline uint16, height int, table byte, plane uint16, readPPU func(uint16) byte) byte {
+// patternAddress は取得中のスプライトのパターンの下位（plane が 0）か上位（$08）のアドレス。
+// table は 8×8 のときに使うパターンテーブル（PPUCTRL の S）。
+func (s *ppuSprites) patternAddress(scanline uint16, height int, table byte, plane uint16) uint16 {
 	// 行は下位ビットだけを使う（OAMADDR がずれて、Y が掛からない値のまま写っていることもある）
 	row := uint16(byte(scanline)) - uint16(s.fetchY)
-	inRange := row < uint16(height)
 	if s.fetchAttribute&0x80 != 0 {
 		// 上下反転
 		row = ^row
 	}
 
 	tile := uint16(s.fetchTile)
-	var addr uint16
 	if height == 16 {
 		// 8×16: タイル番号の bit 0 がパターンテーブル、bit 1〜7 が上半分のタイル（下半分は次のタイル）
-		addr = (tile&0x01)<<12 | (tile&0xFE|row>>3&0x01)<<4 | row&0x07
-	} else {
-		addr = uint16(table)<<12 | tile<<4 | row&0x07
+		return (tile&0x01)<<12 | (tile&0xFE|row>>3&0x01)<<4 | row&0x07 | plane
 	}
+	return uint16(table)<<12 | tile<<4 | row&0x07 | plane
+}
 
-	pattern := readPPU(addr | plane)
-	if !inRange {
+// decodePattern は読んだパターンを、取得中のスプライトのシフトレジスタに入れる値にする。次のラインに掛からなければ 0 を返す。
+func (s *ppuSprites) decodePattern(scanline uint16, height int, pattern byte) byte {
+	if row := uint16(byte(scanline)) - uint16(s.fetchY); row >= uint16(height) {
 		return 0
 	}
 	if s.fetchAttribute&0x40 != 0 {
