@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
@@ -15,7 +16,7 @@ var testControls = []string{"■ キーボード", "十字: 矢印キー"}
 func newTestApp(t *testing.T, open bool) *App {
 	t.Helper()
 	st := newFakeStorage(map[string]string{"/r/fake.nes": "rom"})
-	a := NewApp(NewCatalog(fakeFactory{system: machine.SystemNES, ext: ".nes"}), st, AppOptions{Controls: testControls})
+	a := NewApp(NewCatalog(fakeFactory{system: machine.SystemNES, ext: ".nes"}), st, AppOptions{Controls: testControls, Clock: testClock()})
 	if open {
 		if err := a.Open("/r/fake.nes"); err != nil {
 			t.Fatalf("failed to open ROM: %v", err)
@@ -106,21 +107,21 @@ func TestAppMenu(t *testing.T) {
 		},
 		{
 			name:        "when controls is chosen, controls page opens",
-			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
+			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
 			wantVisible: true,
 			wantFrames:  3,
 			wantTitle:   "操作方法",
 		},
 		{
 			name:        "when back key is pressed on controls page, first page shows again",
-			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyBack},
+			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyBack},
 			wantVisible: true,
 			wantFrames:  3,
 			wantTitle:   "メニュー - fake.nes",
 		},
 		{
 			name:        "when quit is chosen, quit is requested",
-			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
+			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
 			wantVisible: true,
 			wantQuit:    true,
 			wantFrames:  3,
@@ -203,9 +204,9 @@ func TestAppMenuMouse(t *testing.T) {
 			wantRunning: true,
 		},
 		{
-			name:       "when fourth row is clicked, controls page opens",
+			name:       "when sixth row is clicked, controls page opens",
 			point:      -1,
-			click:      3,
+			click:      5,
 			wantCursor: 2,
 			wantTitle:  "操作方法",
 		},
@@ -377,7 +378,7 @@ func TestAppPowerCycleFailure(t *testing.T) {
 
 	st := newFakeStorage(map[string]string{"/r/fake.nes": "rom"})
 	factory := &switchableFactory{}
-	a := NewApp(NewCatalog(factory), st, AppOptions{Controls: testControls})
+	a := NewApp(NewCatalog(factory), st, AppOptions{Controls: testControls, Clock: testClock()})
 	if err := a.Open("/r/fake.nes"); err != nil {
 		t.Fatalf("failed to open ROM: %v", err)
 	}
@@ -487,4 +488,9 @@ func TestMenuPageMoveEdges(t *testing.T) {
 			}
 		})
 	}
+}
+
+// testClock は 2026-12-11 12:03:04（UTC）で止まった時計。
+func testClock() *fakeClock {
+	return &fakeClock{now: time.Date(2026, 12, 11, 12, 3, 4, 0, time.UTC)}
 }

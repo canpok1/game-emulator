@@ -11,9 +11,11 @@ import (
 
 // fakeStorage はテスト用の、メモリに置くファイル。パスは / 区切りで、/ で終わらない。
 type fakeStorage struct {
-	files    map[string][]byte
-	readErr  error // あれば ReadFile で返す
-	writeErr error // あれば WriteFile で返す
+	files      map[string][]byte
+	readErr    error // あれば ReadFile で返す
+	readDirErr error // あれば ReadDir で返す
+	isDirErr   error // あれば IsDir で返す
+	writeErr   error // あれば WriteFile で返す
 }
 
 func newFakeStorage(files map[string]string) *fakeStorage {
@@ -44,6 +46,9 @@ func (st *fakeStorage) WriteFile(p string, data []byte) error {
 }
 
 func (st *fakeStorage) ReadDir(dir string) ([]DirEntry, error) {
+	if st.readDirErr != nil {
+		return nil, st.readDirErr
+	}
 	seen := map[string]bool{}
 	var entries []DirEntry
 	for p := range st.files {
@@ -65,6 +70,9 @@ func (st *fakeStorage) ReadDir(dir string) ([]DirEntry, error) {
 }
 
 func (st *fakeStorage) IsDir(p string) (bool, error) {
+	if st.isDirErr != nil {
+		return false, st.isDirErr
+	}
 	if _, ok := st.files[p]; ok {
 		return false, nil
 	}

@@ -81,6 +81,7 @@ type game struct {
 	player   *audio.Player     // 鳴らしている Player。参照を持ち続けて止まらないようにする
 	pacer    *emulator.Pacer   // session の速さ合わせ。ROM を開き直したら作り直す
 	session  *emulator.Session // pacer を作ったときの Session
+	hintLeft int               // 画面の下にメニューの開き方を出しておく残りのティック数。電源を入れたときに hintFrames にする
 	romPath  string            // ウィンドウのタイトルに出している ROM
 	title    string
 	gamepads gamepads
@@ -129,6 +130,7 @@ func (g *game) Update() error {
 		}
 	}
 
+	g.hintLeft = max(0, g.hintLeft-1)
 	session := g.session
 	if frame := g.pacer.Tick(func() machine.Output { return session.Step(hand) }); frame != nil {
 		// 画面が来なかったときは前の画面を出し続ける
@@ -156,6 +158,8 @@ func (g *game) followROM() {
 	if g.audio != nil {
 		g.audio.Clear()
 	}
+	// ステートを読み込んでも Session は変わらないので、案内は電源を入れたとき（ROM を開いた・入れ直した）だけ出す
+	g.hintLeft = hintFrames
 	if s == nil {
 		g.pacer = nil
 		return
@@ -164,7 +168,7 @@ func (g *game) followROM() {
 	if g.audio != nil {
 		out = g.audio
 	}
-	g.pacer = emulator.NewPacer(s.Machine().Info().FPS, SampleRate, out, systemClock{})
+	g.pacer = emulator.NewPacer(s.Machine().Info().FPS, SampleRate, out, SystemClock{})
 	if p := g.app.ROMPath(); p != g.romPath {
 		g.romPath = p
 		ebiten.SetWindowTitle(g.title + " - " + filepath.Base(p))
@@ -179,7 +183,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 		g.drawMenu(screen)
 		return
 	}
-	if s := g.app.Session(); s != nil && s.Frames() < hintFrames {
+	if g.app.Session() != nil && g.hintLeft > 0 {
 		g.drawHint(screen)
 	}
 }
@@ -227,10 +231,11 @@ func (g *game) LayoutF(outsideWidth, outsideHeight float64) (float64, float64) {
 	return g.screenW, g.screenH
 }
 
-// systemClock は OS の時計（emulator.Clock の実装）。
-type systemClock struct{}
+// SystemClock は OS の時計（emulator.Clock の実装）。
+type SystemClock struct{}
 
-func (systemClock) Now() time.Time { return time.Now() }
+// Now は今の時刻を返す。
+func (SystemClock) Now() time.Time { return time.Now() }
 
 // packedPixels は、img の画素を行の間に隙間なく並べたバイト列を返す（WritePixels が求める形）。
 // NewRGBA で作った (0,0) から始まる画像なら Pix をそのまま返し、SubImage などで行の間に隙間があれば詰め直す。

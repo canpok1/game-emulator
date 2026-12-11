@@ -1,0 +1,223 @@
+package emulator
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/canpok1/game-emulator/internal/domain/machine"
+)
+
+// stateExt はステートのファイルの拡張子。
+const stateExt = ".state"
+
+// stateTimeLayout はステートのファイル名に付ける日時の形（ROM名-20261211-120304.state）。名前の順が日時の順になる。
+const stateTimeLayout = "20060102-150405"
+
+// statePrefix は romPath の ROM のステートのファイル名の、日時の前まで（ROM名-）。
+func statePrefix(romPath string) string {
+	base := filepath.Base(romPath)
+	return strings.TrimSuffix(base, filepath.Ext(base)) + "-"
+}
+
+// SaveState はいまの状態を、ROM と同じフォルダの「ROM名-日時.state」に保存し、そのパスを返す。
+// 同じ名前のファイルがあれば「ROM名-日時-2.state」のように番号を付けて、上書きしない。
+// ROM を開いていないか、時計が無ければ何もしない（空のパスを返す）。
+func (a *App) SaveState() (string, error) {
+	if a.session == nil || a.opts.Clock == nil {
+		return "", nil
+	}
+	data, err := a.session.SaveState()
+	if err != nil {
+		return "", fmt.Errorf("failed to save state from app: %w", err)
+	}
+	path, err := a.newStatePath()
+	if err != nil {
+		return "", err
+	}
+	if err := a.st.WriteFile(path, data); err != nil {
+		return "", fmt.Errorf("failed to write state file; path: %v: %w", path, err)
+	}
+	return path, nil
+}
+
+// maxStateNumber は同じ日時のステートに付ける番号の上限。
+const maxStateNumber = 100
+
+// errStateNameTaken は同じ日時のステートが多すぎて、ファイル名を決められないときのエラー。
+var errStateNameTaken = errors.New("too many state files of same time")
+
+// newStatePath はまだ無いステートのファイルのパス（ROM名-日時.state、あれば ROM名-日時-番号.state）を返す。
+// ファイルがあるかを確かめられないとき（権限が無い・名前が長すぎるなど）は、上書きしないようにエラーを返す。
+func (a *App) newStatePath() (string, error) {
+	base := filepath.Join(filepath.Dir(a.romPath), statePrefix(a.romPath)+a.opts.Clock.Now().Format(stateTimeLayout))
+	for n := 1; n <= maxStateNumber; n++ {
+		path := base + stateExt
+		if n > 1 {
+			path = base + "-" + strconv.Itoa(n) + stateExt
+		}
+		_, err := a.st.IsDir(path)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return path, nil
+		case err != nil:
+			return "", fmt.Errorf("failed to check state file; path: %v: %w", path, err)
+		}
+	}
+	return "", fmt.Errorf("failed to name state file; base: %v: %w", base, errStateNameTaken)
+}
+
+// LoadState は path のステートを読み込み、メニューを閉じる。失敗したときは状態を変えない。ROM を開いていなければ何もしない。
+func (a *App) LoadState(path string) error {
+	if a.session == nil {
+		return nil
+	}
+	data, err := a.st.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("failed to read state file for app: %w", err)
+	}
+	if err := a.session.LoadState(data); err != nil {
+		return fmt.Errorf("failed to load state from app; path: %v: %w", path, err)
+	}
+	a.menu.close()
+	return nil
+}
+
+// states は開いている ROM のステートのファイル名を、新しい順に返す。
+func (a *App) states() ([]string, error) {
+	entries, err := a.st.ReadDir(filepath.Dir(a.romPath))
+	if err != nil {
+		return nil, fmt.Errorf("failed to list states: %w", err)
+	}
+	prefix := statePrefix(a.romPath)
+	type stateName struct {
+		name string
+		at   time.Time
+		n    int
+	}
+	var found []stateName
+	for _, e := range entries {
+		if e.IsDir {
+			continue
+		}
+		if at, n, ok := parseStateName(e.Name, prefix); ok {
+			found = append(found, stateName{name: e.Name, at: at, n: n})
+		}
+	}
+	// 日時が新しい順、同じ日時なら番号の大きい（後で保存した）順
+	slices.SortFunc(found, func(x, y stateName) int {
+		if c := y.at.Compare(x.at); c != 0 {
+			return c
+		}
+		return y.n - x.n
+	})
+	names := make([]string, len(found))
+	for i, f := range found {
+		names[i] = f.name
+	}
+	return names, nil
+}
+
+// parseStateName は name が prefix（ROM名-）で始まるステートのファイル名（ROM名-日時.state か ROM名-日時-番号.state）なら、
+// その日時と番号（無ければ 1）を返す。「a.nes」のステートを探すときに「a-b.nes」のステート（a-b-日時.state）を拾わないように、
+// 日時の形まで確かめる。
+func parseStateName(name, prefix string) (at time.Time, n int, ok bool) {
+	rest, ok := strings.CutPrefix(name, prefix)
+	if !ok {
+		return time.Time{}, 0, false
+	}
+	rest, ok = strings.CutSuffix(rest, stateExt)
+	if !ok || len(rest) < len(stateTimeLayout) {
+		return time.Time{}, 0, false
+	}
+	at, err := time.Parse(stateTimeLayout, rest[:len(stateTimeLayout)])
+	if err != nil {
+		return time.Time{}, 0, false
+	}
+	tail := rest[len(stateTimeLayout):]
+	if tail == "" {
+		return at, 1, true
+	}
+	num, hasNum := strings.CutPrefix(tail, "-")
+	n, err = strconv.Atoi(num)
+	if !hasNum || err != nil || n < 2 {
+		return time.Time{}, 0, false
+	}
+	return at, n, true
+}
+
+// saveStateAction は「ステートを保存する」の動作。メニューは開いたまま、保存したファイル名か失敗の理由を出す。
+func (a *App) saveStateAction() {
+	path, err := a.SaveState()
+	if err != nil {
+		a.message = "ステートを保存できません: " + fileErrorReason(err)
+		a.err = err
+		return
+	}
+	a.message = "ステートを保存しました: " + filepath.Base(path)
+}
+
+// statesPage は開いている ROM のステートの一覧（新しい順）。選ぶと読み込むかを確かめる。
+func (a *App) statesPage() *menuPage {
+	return &menuPage{title: "ステートを読み込む", build: func(p *menuPage) {
+		names, err := a.states()
+		switch {
+		case err != nil:
+			p.add("フォルダを開けません", nil)
+			a.err = err
+		case len(names) == 0:
+			p.add("ステートがありません", nil)
+		}
+		dir := filepath.Dir(a.romPath)
+		for _, name := range names {
+			path := filepath.Join(dir, name)
+			p.add(name, func() { a.menu.push(a.confirmLoadPage(path)) })
+		}
+		p.add("戻る", a.menu.back)
+	}}
+}
+
+// confirmLoadPage は path のステートを読み込むかを確かめるページ。読み込むと、いまの進み具合は消える。
+func (a *App) confirmLoadPage(path string) *menuPage {
+	return &menuPage{title: "読み込みますか: " + filepath.Base(path), build: func(p *menuPage) {
+		p.add("いまの進み具合は消えます", nil)
+		p.add("読み込む", func() {
+			if err := a.LoadState(path); err != nil {
+				a.message = filepath.Base(path) + " を読み込めません: " + stateErrorReason(err)
+				a.err = err
+			}
+		})
+		p.add("やめる", a.menu.back)
+	}}
+}
+
+// stateErrorReason はステートを読み込めない理由を、画面に出す文にする。
+func stateErrorReason(err error) string {
+	switch {
+	case errors.Is(err, machine.ErrStateForAnotherROM), errors.Is(err, errStateForAnotherSystem):
+		return "別の ROM のステートです"
+	case errors.Is(err, errStateVersion):
+		return "新しい版のプログラムで保存したステートです"
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, fs.ErrPermission):
+		return fileErrorReason(err)
+	default:
+		return "ステートのファイルではないか、壊れています"
+	}
+}
+
+// fileErrorReason はファイルを読み書きできない理由を、画面に出す文にする。
+func fileErrorReason(err error) string {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "ファイルがありません"
+	case errors.Is(err, fs.ErrPermission):
+		return "権限がありません"
+	default:
+		return "読み書きに失敗しました"
+	}
+}
