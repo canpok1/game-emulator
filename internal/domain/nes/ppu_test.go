@@ -25,10 +25,13 @@ func (b *fakePPUBus) sendNMI(active bool) {
 	b.nmi = active
 }
 
+// newTestPPU は、電源投入直後に書き込みを無視する期間を過ぎた PPU を作る。
 func newTestPPU(t *testing.T) (*ppu, *fakePPUBus) {
 	t.Helper()
 	b := &fakePPUBus{}
-	return newPPU(b), b
+	p := newPPU(b)
+	p.ignoreWrites = false
+	return p, b
 }
 
 // checkEqual は want と got が違えば what の名前で報告する。
@@ -65,7 +68,7 @@ func TestPPUReadRegister(t *testing.T) {
 			},
 		},
 		{
-			name: "when PPUSTATUS is read during VBlank with NMI enabled, leave NMI line as it is like nes-go",
+			name: "when PPUSTATUS is read during VBlank with NMI enabled, lower NMI line",
 			setup: func(p *ppu, _ *fakePPUBus) {
 				p.status.vblank = true
 				p.writeRegister(0x2000, 0x80)
@@ -73,7 +76,8 @@ func TestPPUReadRegister(t *testing.T) {
 			addr: 0x2002, reads: 1, want: 0x80,
 			check: func(t *testing.T, _ *ppu, b *fakePPUBus) {
 				t.Helper()
-				checkEqual(t, "NMI line", true, b.nmi)
+				checkEqual(t, "NMI line", false, b.nmi)
+				checkEqual(t, "NMI count", 1, b.nmiRises)
 			},
 		},
 		{
@@ -722,6 +726,143 @@ func TestPPURenderBackground(t *testing.T) {
 			for _, pt := range tt.points {
 				checkEqual(t, fmt.Sprintf("color at (%d, %d)", pt.x, pt.y), colorOf(pt.want), p.frame.RGBAAt(pt.x, pt.y))
 			}
+		})
+	}
+}
+
+func TestPPUPowerOnWrites(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		setup func(p *ppu)
+		addr  uint16
+		check func(t *testing.T, p *ppu, b *fakePPUBus)
+	}{
+		{name: "when PPUCTRL is written right after power-on, ignore it", addr: 0x2000, check: func(t *testing.T, p *ppu, _ *fakePPUBus) {
+			t.Helper()
+			checkEqual(t, "PPUCTRL", ppuCtrl(0), p.ctrl)
+		}},
+		{name: "when PPUMASK is written right after power-on, ignore it", addr: 0x2001, check: func(t *testing.T, p *ppu, _ *fakePPUBus) {
+			t.Helper()
+			checkEqual(t, "PPUMASK", ppuMask(0), p.mask)
+		}},
+		{name: "when PPUSCROLL is written right after power-on, ignore it", addr: 0x2005, check: func(t *testing.T, p *ppu, _ *fakePPUBus) {
+			t.Helper()
+			checkEqual(t, "t", uint16(0), p.scroll.t)
+			checkEqual(t, "w", byte(0), p.scroll.w)
+		}},
+		{name: "when PPUADDR is written right after power-on, ignore it", addr: 0x2006, check: func(t *testing.T, p *ppu, _ *fakePPUBus) {
+			t.Helper()
+			checkEqual(t, "t", uint16(0), p.scroll.t)
+		}},
+		{name: "when OAMADDR is written right after power-on, apply it", addr: 0x2003, check: func(t *testing.T, p *ppu, _ *fakePPUBus) {
+			t.Helper()
+			checkEqual(t, "OAMADDR", byte(0x81), p.oamAddr)
+		}},
+		{name: "when PPUDATA is written right after power-on, apply it", addr: 0x2007, check: func(t *testing.T, _ *ppu, b *fakePPUBus) {
+			t.Helper()
+			checkEqual(t, "VRAM[$0000]", byte(0x81), b.vram[0])
+		}},
+		{
+			name: "when pre-render line has started, apply PPUMASK",
+			setup: func(p *ppu) {
+				p.scanline, p.dot = ppuPreRenderLine, 1
+				p.run(1)
+			},
+			addr: 0x2001,
+			check: func(t *testing.T, p *ppu, _ *fakePPUBus) {
+				t.Helper()
+				checkEqual(t, "PPUMASK", ppuMask(0x81), p.mask)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := &fakePPUBus{}
+			p := newPPU(b)
+			if tt.setup != nil {
+				tt.setup(p)
+			}
+			p.writeRegister(tt.addr, 0x81)
+			tt.check(t, p, b)
+		})
+	}
+}
+
+func TestPPUOAMDuringRendering(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		mask         byte
+		scanline     uint16
+		dot          uint16
+		act          func(p *ppu) byte // 読んだ値（読まないなら 0）
+		want         byte
+		wantOAMAddr  byte
+		wantOAMValue byte // OAM[$10]
+	}{
+		{name: "when OAMDATA is read on dot 30 of a rendering line, return FF", mask: 0x18, scanline: 10, dot: 30, act: func(p *ppu) byte { return p.readRegister(0x2004) }, want: 0xFF, wantOAMAddr: 0x10, wantOAMValue: 0x55},
+		{name: "when OAMDATA is read on dot 65 of a rendering line, return OAM", mask: 0x18, scanline: 10, dot: 65, act: func(p *ppu) byte { return p.readRegister(0x2004) }, want: 0x55, wantOAMAddr: 0x10, wantOAMValue: 0x55},
+		{name: "when OAMDATA is read on dot 30 with rendering disabled, return OAM", mask: 0x00, scanline: 10, dot: 30, act: func(p *ppu) byte { return p.readRegister(0x2004) }, want: 0x55, wantOAMAddr: 0x10, wantOAMValue: 0x55},
+		{name: "when OAMDATA is written during rendering, keep OAM and bump OAMADDR by 4", mask: 0x18, scanline: 10, dot: 100, act: func(p *ppu) byte { p.writeRegister(0x2004, 0xAA); return 0 }, wantOAMAddr: 0x14, wantOAMValue: 0x55},
+		{name: "when OAMDATA is written in VBlank, write OAM and increment OAMADDR", mask: 0x18, scanline: ppuVBlankLine, dot: 100, act: func(p *ppu) byte { p.writeRegister(0x2004, 0xAA); return 0 }, wantOAMAddr: 0x11, wantOAMValue: 0xAA},
+		{name: "when rendering on dot 257, set OAMADDR to 0", mask: 0x08, scanline: 10, dot: 257, act: func(p *ppu) byte { p.run(1); return 0 }, wantOAMAddr: 0x00, wantOAMValue: 0x55},
+		{name: "when rendering on dot 320 of pre-render line, set OAMADDR to 0", mask: 0x08, scanline: ppuPreRenderLine, dot: 320, act: func(p *ppu) byte { p.run(1); return 0 }, wantOAMAddr: 0x00, wantOAMValue: 0x55},
+		{name: "when rendering on dot 321, keep OAMADDR", mask: 0x08, scanline: 10, dot: 321, act: func(p *ppu) byte { p.run(1); return 0 }, wantOAMAddr: 0x10, wantOAMValue: 0x55},
+		{name: "when rendering is disabled on dot 257, keep OAMADDR", mask: 0x00, scanline: 10, dot: 257, act: func(p *ppu) byte { p.run(1); return 0 }, wantOAMAddr: 0x10, wantOAMValue: 0x55},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p, _ := newTestPPU(t)
+			p.mask = ppuMask(tt.mask)
+			p.scanline, p.dot = tt.scanline, tt.dot
+			p.oamAddr = 0x10
+			p.oam[0x10] = 0x55
+			checkEqual(t, "value", tt.want, tt.act(p))
+			checkEqual(t, "OAMADDR", tt.wantOAMAddr, p.oamAddr)
+			checkEqual(t, "OAM[$10]", tt.wantOAMValue, p.oam[0x10])
+		})
+	}
+}
+
+func TestPPUBackdropColor(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		mask byte
+		v    uint16
+		want byte // (0, 10) のドットの色（パレットに書く値）
+	}{
+		{name: "when rendering is disabled and v points to VRAM, show the backdrop color", v: 0x2000, want: 0x0F},
+		{name: "when rendering is disabled and v points to a palette, show that color", v: 0x3F05, want: 0x21},
+		{name: "when rendering is disabled and v points to a palette mirror, show that color", v: 0x3F25, want: 0x21},
+		{name: "when grayscale is set, AND the color with 30", mask: 0x01, v: 0x3F05, want: 0x20},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p, b := newTestPPU(t)
+			b.vram[0x3F00] = 0x0F
+			b.vram[0x3F05] = 0x21
+			b.vram[0x3F25] = 0x21 // fakePPUBus はパレットをミラーしない
+			p.mask = ppuMask(tt.mask)
+			p.scanline, p.dot = 10, 1
+			p.scroll.v = tt.v
+			p.run(1)
+			i := p.frame.PixOffset(0, 10)
+			got := [3]byte(p.frame.Pix[i : i+3])
+			checkEqual(t, "color", systemColors[tt.want], got)
 		})
 	}
 }

@@ -40,11 +40,12 @@ NTSC 版の PPU の要約。PPU は CPU とは別のアドレス空間（14 ビ�
 
 ### 読み書きの副作用
 
-- **`$2002` を読むと、VBlank フラグ（bit 7）が下り、w ラッチが 0 に戻る**
+- **`$2002` を読むと、VBlank フラグ（bit 7）が下り、w ラッチが 0 に戻る**。フラグが下りるので、NMI の条件（後述の「VBlank と NMI」）も偽になる
 - PPUCTRL の V を 0 → 1 にしたとき、VBlank フラグが立っていれば **すぐに NMI が出る**
 - 書き込み専用のレジスタを読むと、オープンバス（PPU の I/O ラッチに残っている値）が返る。ラッチは PPU のどのポートへの書き込みでも、読めるポートの読み出しでも更新される
-- 描画中の OAMDATA への書き込みは OAM を変えず、OAMADDR がおかしな増え方をする。OAM は VBlank 中に OAMDMA で書くのがふつう
+- 描画中の OAMDATA への書き込みは OAM を変えず、OAMADDR がおかしな増え方をする（上位 6 ビットだけが増える。つまり +4）。OAM は VBlank 中に OAMDMA で書くのがふつう
 - 描画が有効（PPUMASK の bit 3 か bit 4 が 1）なとき、可視ラインとプリレンダーラインの dot 257〜320 では、OAMADDR が 0 に設定される
+- グレースケール（PPUMASK の G）は、出す色の値を `$30` と AND する。色の強調は、強調しない 2 つの色の成分を暗くする
 
 出典: [PPU registers](https://www.nesdev.org/wiki/PPU_registers)
 

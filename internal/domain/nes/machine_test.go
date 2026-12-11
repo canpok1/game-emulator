@@ -11,7 +11,7 @@ import (
 // $0011 へ写し続けるプログラム。NMI のたびに $0020 を 1 増やす。
 var testProgram = []byte{
 	0xA9, 0x80, // $8000 LDA #$80
-	0x8D, 0x00, 0x20, // STA $2000（NMI を有効にする）
+	0x8D, 0x00, 0x20, // STA $2000（NMI を有効にする。電源投入直後は無視されるので、ループのたびに書く）
 	0xA9, 0x01, // $8005 LDA #$01
 	0x8D, 0x16, 0x40, // STA $4016（ストローブ）
 	0xA9, 0x00, // LDA #$00
@@ -22,7 +22,7 @@ var testProgram = []byte{
 	0xAD, 0x17, 0x40, // LDA $4017（コントローラ 2 の A ボタン）
 	0x29, 0x01, // AND #$01
 	0x8D, 0x11, 0x00, // STA $0011
-	0x4C, 0x05, 0x80, // JMP $8005
+	0x4C, 0x00, 0x80, // JMP $8000
 }
 
 // testNMIHandler は $0020 を 1 増やして戻る（$8100 に置く）。
@@ -131,11 +131,12 @@ func TestNESRunFrame(t *testing.T) {
 	}{
 		// 最初の RunFrame は前のフレームが無いので入力を使わない
 		{name: "when A is pressed only in first frame, ignore it", inputs: [][2]machine.Buttons{{a, a}}, wantA: [2]byte{0, 0}, wantNMIs: 0},
-		{name: "when pad 1 A is pressed in second frame, program reads it", inputs: [][2]machine.Buttons{{}, {a, 0}}, wantA: [2]byte{1, 0}, wantNMIs: 1},
-		{name: "when pad 2 A is pressed in second frame, program reads it", inputs: [][2]machine.Buttons{{}, {0, a}}, wantA: [2]byte{0, 1}, wantNMIs: 1},
-		{name: "when A is released in third frame, program reads it", inputs: [][2]machine.Buttons{{a, a}, {a, a}, {}}, wantA: [2]byte{0, 0}, wantNMIs: 2},
+		// 電源投入直後の $2000 への書き込みは最初のプリレンダーラインまで無視されるので、最初の VBlank では NMI が出ない
+		{name: "when pad 1 A is pressed in second frame, program reads it", inputs: [][2]machine.Buttons{{}, {a, 0}}, wantA: [2]byte{1, 0}, wantNMIs: 0},
+		{name: "when pad 2 A is pressed in second frame, program reads it", inputs: [][2]machine.Buttons{{}, {0, a}}, wantA: [2]byte{0, 1}, wantNMIs: 0},
+		{name: "when A is released in third frame, program reads it", inputs: [][2]machine.Buttons{{a, a}, {a, a}, {}}, wantA: [2]byte{0, 0}, wantNMIs: 1},
 		// VBlank の NMI はスキャンライン 241 なので、画面を返した（ライン 240）あとの次の RunFrame の中で起きる
-		{name: "when run 10 frames, NMI occurs once per frame", inputs: make([][2]machine.Buttons, 10), wantA: [2]byte{0, 0}, wantNMIs: 9},
+		{name: "when run 10 frames, NMI occurs once per frame after the first VBlank", inputs: make([][2]machine.Buttons, 10), wantA: [2]byte{0, 0}, wantNMIs: 8},
 	}
 
 	for _, tt := range tests {
@@ -315,6 +316,7 @@ func TestNESInterruptWiring(t *testing.T) {
 			// PPU の NMI はバスを通して CPU の NMI の線に届く
 			name: "when NMI is enabled during VBlank, CPU receives NMI via bus",
 			operate: func(n *nes) {
+				n.ppu.ignoreWrites = false
 				n.ppu.status.vblank = true
 				n.bus.write(0x2000, 0x80)
 			},
