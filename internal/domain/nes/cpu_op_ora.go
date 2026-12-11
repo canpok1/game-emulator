@@ -1,8 +1,0 @@
-package nes
-
-// opORA は ORA。A OR M を A に入れる。
-func opORA(c *cpu, o *opcode, operand []byte) {
-	b := c.operandValue(o.mode, operand)
-	c.a |= b
-	c.setNZ(c.a)
-}
