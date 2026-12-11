@@ -56,8 +56,8 @@ type nes struct {
 	apu *apu
 
 	ppuDelayCycles int // PPU を止めておく残りの CPU サイクル数
-	// cpuBeforeCycles は、まだ PPU・APU を進めていない CPU のサイクル数。命令のあとでまとめて進めていたころ
-	// （nes-go と前の版）の状態のファイルにだけ残っていて、読み込んだら次の step の頭で進める。いまの step は常に 0 にする
+	// cpuBeforeCycles は、まだ PPU・APU を進めていない CPU のサイクル数（状態のファイルの互換用）。
+	// nes-go と前の版の状態のファイルを読み込んだときだけ値が入り、次の step の頭で進めて 0 にする
 	cpuBeforeCycles int
 	cycles          int // 電源投入から進めた CPU のサイクル数の合計（実行ログ用）
 

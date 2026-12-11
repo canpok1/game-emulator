@@ -335,3 +335,130 @@ func TestNESInterruptWiring(t *testing.T) {
 		})
 	}
 }
+
+// ppuPosition は PPU の位置（スキャンライン・ドット）をフレームの頭からのドット数にする（比べるため）。
+func ppuPosition(p *ppu) int {
+	return int(p.scanline)*(ppuDotsPerLine) + int(p.dot)
+}
+
+func TestNESTick(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		ppuDelayCycles int
+		wantPPUDots    int
+		wantDelay      int
+	}{
+		{name: "when PPU is running, advance PPU 3 dots and APU 1 cycle", ppuDelayCycles: 0, wantPPUDots: 3, wantDelay: 0},
+		{name: "when PPU is delayed after power-on, advance only APU and count down the delay", ppuDelayCycles: 2, wantPPUDots: 0, wantDelay: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			n := newTestNESInternal(t)
+			n.ppuDelayCycles = tt.ppuDelayCycles
+			n.ppu.scanline, n.ppu.dot = 10, 0
+			before, apuBefore, cyclesBefore := ppuPosition(n.ppu), n.apu.cycles, n.cycles
+			n.tick()
+			checkEqual(t, "PPU dots", tt.wantPPUDots, ppuPosition(n.ppu)-before)
+			checkEqual(t, "APU cycles", uint64(1), n.apu.cycles-apuBefore)
+			checkEqual(t, "cycles", 1, n.cycles-cyclesBefore)
+			checkEqual(t, "PPU delay", tt.wantDelay, n.ppuDelayCycles)
+		})
+	}
+}
+
+func TestNESStepCycles(t *testing.T) {
+	t.Parallel()
+
+	// 電源投入の RESET を済ませ、PC が LDA #$80（2 サイクル）を指す NES で 1 命令進める
+	tests := []struct {
+		name            string
+		cpuBeforeCycles int  // 前の版の状態のファイルに残っていた、まだ PPU・APU を進めていないサイクル数
+		frameEnded      bool // 画面を描き終えたところで保存した状態か
+		wantPPUDots     int
+		wantAPUCycles   uint64
+	}{
+		{name: "when no cycles are pending, advance PPU and APU by the instruction cycles", wantPPUDots: 2 * 3, wantAPUCycles: 2},
+		{name: "when cycles are pending from an older state, advance PPU and APU by them before the instruction", cpuBeforeCycles: 10, wantPPUDots: (10 + 2) * 3, wantAPUCycles: 10 + 2},
+		{name: "when cycles are pending at frame end, advance only APU by them", cpuBeforeCycles: 10, frameEnded: true, wantPPUDots: 2 * 3, wantAPUCycles: 10 + 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			n := newTestNESInternal(t)
+			n.step(machine.Input{})
+			n.ppu.scanline, n.ppu.dot = 10, 0
+			n.cpuBeforeCycles, n.frameEnded = tt.cpuBeforeCycles, tt.frameEnded
+			before, apuBefore := ppuPosition(n.ppu), n.apu.cycles
+			if n.step(machine.Input{}) {
+				t.Fatalf("wrong frame end\nwant:false\ngot :true")
+			}
+			checkEqual(t, "PPU dots", tt.wantPPUDots, ppuPosition(n.ppu)-before)
+			checkEqual(t, "APU cycles", tt.wantAPUCycles, n.apu.cycles-apuBefore)
+			checkEqual(t, "pending cycles", 0, n.cpuBeforeCycles)
+			checkEqual(t, "PC", uint16(0x8002), n.cpu.pc)
+		})
+	}
+}
+
+func TestNESFrameEndInInstruction(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		dot  uint16 // ライン 239 のこのドットから LDA #$80（2 サイクル = 6 ドット）を始める
+	}{
+		{name: "when frame ends in the first cycle of an instruction, finish the instruction and return", dot: 340},
+		{name: "when frame ends in the last cycle of an instruction, return after the instruction", dot: 335},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			n := newTestNESInternal(t)
+			n.step(machine.Input{})
+			n.ppu.scanline, n.ppu.dot, n.ppu.rendered = ppuPostRenderLine-1, tt.dot, false
+			if !n.step(machine.Input{}) {
+				t.Fatalf("wrong frame end\nwant:true\ngot :false")
+			}
+			checkEqual(t, "PC", uint16(0x8002), n.cpu.pc)
+			checkEqual(t, "frame ended", true, n.frameEnded)
+			checkEqual(t, "frame ready", false, n.frameReady)
+		})
+	}
+}
+
+func TestNESOAMDMAStall(t *testing.T) {
+	t.Parallel()
+
+	// RAM に置いた STA $4014（4 サイクル目に書く）を実行し、止まるサイクルを含めたサイクル数を見る
+	tests := []struct {
+		name      string
+		apuCycles uint64 // 命令を始める前の APU のサイクル数
+		want      int
+	}{
+		{name: "when the cycle after the write is a get cycle, take 4 + 514 cycles", apuCycles: 100, want: 4 + 514},
+		{name: "when the cycle after the write is a put cycle, take 4 + 513 cycles", apuCycles: 101, want: 4 + 513},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			n := newTestNESInternal(t)
+			n.step(machine.Input{})
+			copy(n.bus.ram[0x0300:], []byte{0x8D, 0x14, 0x40}) // STA $4014
+			n.cpu.pc = 0x0300
+			n.cpu.a = 0x02
+			n.apu.cycles = tt.apuCycles
+			checkEqual(t, "cycles", tt.want, n.cpu.step())
+		})
+	}
+}

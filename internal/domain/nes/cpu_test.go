@@ -609,3 +609,67 @@ func TestCPUBusAccessPerCycle(t *testing.T) {
 		})
 	}
 }
+
+func TestCPUCycleAccesses(t *testing.T) {
+	t.Parallel()
+
+	// 分岐・割り込み・RESET・止まっている CPU・DMA で止まるサイクルで、バスの読み書きと idle の回数を見る
+	tests := []struct {
+		name      string
+		prog      []byte
+		setup     func(c *cpu, b *fakeCPUBus)
+		wantReads []uint16
+		wantIdles int
+		want      int
+	}{
+		{name: "when branch is not taken, read opcode and operand", prog: []byte{0xF0, 0x10}, setup: func(c *cpu, _ *fakeCPUBus) { c.p = flagR }, wantReads: []uint16{0x8000, 0x8001}, want: 2},
+		{name: "when branch is taken, read the next opcode", prog: []byte{0xF0, 0x10}, setup: func(c *cpu, _ *fakeCPUBus) { c.p = flagR | flagZ }, wantReads: []uint16{0x8000, 0x8001, 0x8002}, want: 3},
+		{name: "when branch is taken across a page, also read the address before fixing the high byte", prog: []byte{0xF0, 0x80}, setup: func(c *cpu, _ *fakeCPUBus) { c.p = flagR | flagZ }, wantReads: []uint16{0x8000, 0x8001, 0x8002, 0x8082}, want: 4},
+		{name: "when ($nn,X), read the pointer before adding X", prog: []byte{0xA1, 0x10}, setup: func(c *cpu, _ *fakeCPUBus) { c.x = 0x02 }, wantReads: []uint16{0x8000, 0x8001, 0x0010, 0x0012, 0x0013, 0x0000}, want: 6},
+		{name: "when LDX $nn,Y, read the address before adding Y", prog: []byte{0xB6, 0x10}, setup: func(c *cpu, _ *fakeCPUBus) { c.y = 0x02 }, wantReads: []uint16{0x8000, 0x8001, 0x0010, 0x0012}, want: 4},
+		{
+			name: "when NMI is taken, read PC twice and the vector",
+			prog: []byte{0xEA},
+			setup: func(c *cpu, _ *fakeCPUBus) {
+				c.receiveNMI(true)
+			},
+			wantReads: []uint16{0x8000, 0x8000, vectorNMI, vectorNMI + 1},
+			want:      interruptCycles,
+		},
+		{
+			name: "when IRQ is taken, read PC twice and the vector",
+			prog: []byte{0xEA},
+			setup: func(c *cpu, _ *fakeCPUBus) {
+				c.p = flagR
+				c.receiveIRQ(true)
+			},
+			wantReads: []uint16{0x8000, 0x8000, vectorIRQ, vectorIRQ + 1},
+			want:      interruptCycles,
+		},
+		{
+			name:      "when reset, read PC twice, the stack three times and the vector",
+			prog:      []byte{0xEA},
+			setup:     func(c *cpu, _ *fakeCPUBus) { c.shouldReset = true },
+			wantReads: []uint16{0x8000, 0x8000, 0x0100, 0x01FF, 0x01FE, vectorReset, vectorReset + 1},
+			want:      interruptCycles,
+		},
+		{name: "when jammed, take one idle cycle", prog: []byte{0x02}, setup: func(c *cpu, _ *fakeCPUBus) { c.jammed = true }, wantIdles: 1, want: 1},
+		{name: "when DMA stalls the CPU, take the stall as idle cycles after the instruction", prog: []byte{0xEA}, setup: func(_ *cpu, b *fakeCPUBus) { b.stall = 3 }, wantReads: []uint16{0x8000, 0x8001}, wantIdles: 3, want: 2 + 3},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c, b := newTestCPU(t, tt.prog)
+			tt.setup(c, b)
+			b.reads, b.writes = nil, nil
+			got := c.step()
+			checkEqual(t, "cycles", tt.want, got)
+			checkEqual(t, "idles", tt.wantIdles, b.idles)
+			if tt.wantReads != nil && !slices.Equal(b.reads, tt.wantReads) {
+				t.Errorf("wrong reads\nwant:%#04x\ngot :%#04x", tt.wantReads, b.reads)
+			}
+		})
+	}
+}

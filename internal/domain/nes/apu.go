@@ -122,9 +122,8 @@ func (a *apu) writeRegister(addr uint16, data byte) {
 		_, a.dmcLoadPending = a.dmc.needsFetch()
 		a.updateIRQ()
 	case 0x4017:
-		// APU は命令単位で進むので、いまの a.cycles は書き込んだ命令の頭のサイクル。
-		// 書き込みのサイクルは、いちばん使われる STA $4017（abs、4 サイクル目に書く）を想定して、頭から 3 サイクル後とする
-		a.frameCounter.write(data, isGetCycle(a.cycles+3))
+		// バスは書き込みの前に APU を 1 サイクル進めるので、書き込んだサイクルは a.cycles - 1
+		a.frameCounter.write(data, isGetCycle(a.cycles-1))
 		a.updateIRQ()
 	}
 }
@@ -226,7 +225,7 @@ func (a *apu) updateIRQ() {
 	a.bus.sendIRQ(active)
 }
 
-// cpuCycles は電源投入から進めた CPU サイクル数。APU は命令単位で進むので、いま実行している命令の頭のサイクルにあたる。
+// cpuCycles は電源投入から進めた CPU サイクル数。バスは読み書きの前に APU を進めるので、読み書きの最中は次のサイクルの番号にあたる。
 // $4017 の書き込みの遅れ・APU サイクルの区切り・バスの OAMDMA の get / put の判定に使う。
 func (a *apu) cpuCycles() uint64 {
 	return a.cycles
