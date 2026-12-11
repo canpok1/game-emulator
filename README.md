@@ -1,16 +1,50 @@
 # game-emulator
 
-Go で書く、複数のゲーム機に対応したエミュレータ。NES（ファミコン）と GB（ゲームボーイ、白黒）を動かすことを目指している。いまは骨組み（ハローワールド）の段階。
+Go で書く、複数のゲーム機に対応したエミュレータ。NES（ファミコン）と GB（ゲームボーイ、白黒）を動かすことを目指している。いまは NES を画面なし（`game-emulator headless`）で動かせる。ウィンドウはまだハローワールドの段階。
 
 ## 使い方
 
 [Releases](https://github.com/canpok1/game-emulator/releases) から OS に合ったファイルを取得して展開する。
 
 ```bash
-./game-emulator              # ウィンドウを開く
-./game-emulator headless     # 画面を出さずに動かす
-./game-emulator -version     # 版を表示する
+./game-emulator                          # ウィンドウを開く（まだハローワールド）
+./game-emulator headless [フラグ] <ROM>  # 画面を出さずに動かす
+./game-emulator -version                 # 版を表示する
 ```
+
+### 画面なしで動かす
+
+ROM を全速で動かし、指定のフレームの画面を PNG に、状態（ステート）をファイルに保存する。フラグの一覧は `game-emulator headless -h`。フレームの番号は 1 から数える（n フレーム目＝n 回目のフレームを描き終えたところ）。
+
+| フラグ | 中身 |
+|---|---|
+| `-frames N` | 動かすフレーム数。省略すると入力スクリプトの長さ + 1。入力スクリプトが無く `-save-state` があれば、動かさずに保存する |
+| `-input FILE` | 入力スクリプト（下記）を再生する |
+| `-load-state FILE` | 電源を入れる代わりに、状態のファイル（`.state`、または nes-go の `.json`）から始める |
+| `-save-state FILE`・`-save-frame N` | N フレーム目（省略すると最後）のあとに状態を保存する |
+| `-shots N,N,...`・`-shot-every N`・`-out DIR` | 指定のフレームの画面を `DIR/frame000123.png` に保存する（`DIR` は既にあるもの） |
+| `-watch ADDR,...` | PNG を保存するときと最後に、CPU のメモリの値を表示する（16 進） |
+
+```bash
+# 600 フレーム動かしながら入力スクリプトを電源投入から再生し、600 フレーム目の画面を PNG に保存する
+./game-emulator headless -frames 600 -input play.txt -shots 600 game.nes
+
+# 保存した状態から入力スクリプトを再生し、最後に CPU のメモリの値を表示する
+./game-emulator headless -load-state start.state -input play.txt -watch 0x0770,0x075F game.nes
+
+# nes-go の状態のファイル（.json）を、この形式（.state）に移す
+./game-emulator headless -load-state old.json -save-state new.state game.nes
+```
+
+入力スクリプトは 1 行に「フレーム数 ボタン...」を書く。ボタンは `A` `B` `X` `Y` `L` `R` `SELECT` `START` `UP` `DOWN` `LEFT` `RIGHT`（大文字小文字は問わない。ハードに無いボタンは無視される）。何も押さないときはボタンの代わりに `-` だけを書く。`#` 以降はコメント。nes-go の入力スクリプトはそのまま使える。
+
+```text
+120 -          # 120 フレーム何もしない
+2   START      # 2 フレーム START を押す
+60  RIGHT B    # 60 フレーム右と B を押す
+```
+
+スクリプトのフレームは、`-load-state` で読み込んだ直後から数える。電源投入から再生するときは、ハードが最初のフレームでは入力を読まないので、2 フレーム目から数える（nes-go と同じ）。状態のファイルの形式は [docs/development/state-format.md](docs/development/state-format.md)。
 
 macOS 版は署名していないため、初回は Gatekeeper にブロックされる。展開後に次を実行する。
 

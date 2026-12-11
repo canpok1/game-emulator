@@ -18,7 +18,7 @@
 ```bash
 # 実行
 go run ./cmd/game-emulator              # ウィンドウを開く
-go run ./cmd/game-emulator headless     # 画面を出さずに動かす（ウィンドウも Xvfb も要らない）
+go run ./cmd/game-emulator headless -frames 60 <ROM>  # 画面を出さずに動かす（ウィンドウも Xvfb も要らない。使い方は README）
 go run ./cmd/game-emulator -version     # 版を表示する
 
 make build       # ./game-emulator を作る
