@@ -79,7 +79,7 @@ type game struct {
 
 func (g *game) Update() error {
 	// キーボードとゲームパッドのどちらで押しても 1P のボタンになる
-	hand := pressedButtons(defaultKeyBindings, ebiten.IsKeyPressed) | g.gamepads.pressedButtons()
+	hand := withoutOpposites(pressedButtons(defaultKeyBindings, ebiten.IsKeyPressed) | g.gamepads.pressedButtons())
 	if frame := g.pacer.Tick(func() machine.Output { return g.session.Step(hand) }); frame != nil {
 		// 画面が来なかったときは前の画面を出し続ける
 		g.frame = frame

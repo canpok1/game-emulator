@@ -33,6 +33,11 @@ func TestGamepadButtons(t *testing.T) {
 			want:    machine.Buttons(0).With(machine.ButtonUp).With(machine.ButtonRight).With(machine.ButtonL).With(machine.ButtonR).With(machine.ButtonStart).With(machine.ButtonSelect),
 		},
 		{
+			name:    "when d-pad down and left are pressed, return down and left",
+			pressed: []ebiten.StandardGamepadButton{ebiten.StandardGamepadButtonLeftBottom, ebiten.StandardGamepadButtonLeftLeft},
+			want:    machine.Buttons(0).With(machine.ButtonDown).With(machine.ButtonLeft),
+		},
+		{
 			name:   "when left stick is tilted up left over threshold, return up and left",
 			stickX: -stickThreshold,
 			stickY: -0.9,

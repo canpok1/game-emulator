@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"log/slog"
+
 	"github.com/hajimehoshi/ebiten/v2"
 
 	"github.com/canpok1/game-emulator/internal/domain/machine"
@@ -13,7 +15,7 @@ type gamepadBinding struct {
 }
 
 // defaultGamepadBindings はゲームパッドの既定の割り当て。右側の 4 つのボタンは、刻印ではなく位置で割り当てる
-// （右＝A・下＝B・上＝X・左＝Y。SFC のコントローラと同じ並び）。Xbox 系のパッドでは刻印の A・B と入れ替わる。
+// （右＝A・下＝B・上＝X・左＝Y。SFC のコントローラと同じ並び）。Xbox 系のパッドでは刻印の A と B、X と Y がそれぞれ入れ替わる。
 var defaultGamepadBindings = []gamepadBinding{
 	{button: machine.ButtonUp, gamepad: ebiten.StandardGamepadButtonLeftTop},
 	{button: machine.ButtonDown, gamepad: ebiten.StandardGamepadButtonLeftBottom},
@@ -62,6 +64,8 @@ func gamepadButtons(bindings []gamepadBinding, pressed func(ebiten.StandardGamep
 // gamepads はゲームパッドの一覧を毎ティック取り直すときに使い回す、ID の入れ物。
 type gamepads struct {
 	ids []ebiten.GamepadID
+	// ignored は標準配置として認識できず、使わないことをログに出したゲームパッド。同じパッドで何度も出さない
+	ignored map[ebiten.GamepadID]bool
 }
 
 // pressedButtons は、つながっているゲームパッドすべてで押されている論理ボタンの組を返す（どれで押しても 1P になる）。
@@ -71,6 +75,7 @@ func (g *gamepads) pressedButtons() machine.Buttons {
 	var bs machine.Buttons
 	for _, id := range g.ids {
 		if !ebiten.IsStandardGamepadLayoutAvailable(id) {
+			g.logIgnored(id)
 			continue
 		}
 		pressed := func(b ebiten.StandardGamepadButton) bool { return ebiten.IsStandardGamepadButtonPressed(id, b) }
@@ -78,4 +83,16 @@ func (g *gamepads) pressedButtons() machine.Buttons {
 		bs |= gamepadButtons(defaultGamepadBindings, pressed, axis)
 	}
 	return bs
+}
+
+// logIgnored は、標準配置として認識できないゲームパッドを使わないことを、パッドごとに 1 回だけログに出す。
+func (g *gamepads) logIgnored(id ebiten.GamepadID) {
+	if g.ignored[id] {
+		return
+	}
+	if g.ignored == nil {
+		g.ignored = map[ebiten.GamepadID]bool{}
+	}
+	g.ignored[id] = true
+	slog.Info("gamepad is ignored, standard layout is not available", slog.String("name", ebiten.GamepadName(id)), slog.String("sdl_id", ebiten.GamepadSDLID(id)))
 }
