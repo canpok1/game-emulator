@@ -24,8 +24,8 @@ const (
 
 // apuBus は APU から見たバス。
 type apuBus interface {
-	// read は CPU のアドレス空間を読む（DMC のサンプル）。
-	read(addr uint16) byte
+	// readDMA は CPU のアドレス空間を、時間を進めずに読む（DMC のサンプル）。
+	readDMA(addr uint16) byte
 	// addStallCycles は CPU を止めるサイクル数を足す（DMC の DMA）。
 	addStallCycles(cycles int)
 	// sendIRQ は IRQ の線の状態を CPU へ伝える。
@@ -122,9 +122,8 @@ func (a *apu) writeRegister(addr uint16, data byte) {
 		_, a.dmcLoadPending = a.dmc.needsFetch()
 		a.updateIRQ()
 	case 0x4017:
-		// APU は命令単位で進むので、いまの a.cycles は書き込んだ命令の頭のサイクル。
-		// 書き込みのサイクルは、いちばん使われる STA $4017（abs、4 サイクル目に書く）を想定して、頭から 3 サイクル後とする
-		a.frameCounter.write(data, isGetCycle(a.cycles+3))
+		// バスは書き込みの前に APU を 1 サイクル進めるので、書き込んだサイクルは a.cycles - 1
+		a.frameCounter.write(data, isGetCycle(a.cycles-1))
 		a.updateIRQ()
 	}
 }
@@ -206,7 +205,7 @@ func (a *apu) fetchDMCSample() {
 	if !ok {
 		return
 	}
-	a.dmc.fill(a.bus.read(addr))
+	a.dmc.fill(a.bus.readDMA(addr))
 
 	cycles := dmcReloadDMACycles
 	if a.dmcLoadPending {
@@ -226,7 +225,7 @@ func (a *apu) updateIRQ() {
 	a.bus.sendIRQ(active)
 }
 
-// cpuCycles は電源投入から進めた CPU サイクル数。APU は命令単位で進むので、いま実行している命令の頭のサイクルにあたる。
+// cpuCycles は電源投入から進めた CPU サイクル数。バスは読み書きの前に APU を進めるので、読み書きの最中は次のサイクルの番号にあたる。
 // $4017 の書き込みの遅れ・APU サイクルの区切り・バスの OAMDMA の get / put の判定に使う。
 func (a *apu) cpuCycles() uint64 {
 	return a.cycles

@@ -378,3 +378,57 @@ func TestBusPPUSpace(t *testing.T) {
 		})
 	}
 }
+
+func TestBusTick(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		access    func(b *bus)
+		wantTicks int
+	}{
+		{name: "when read, tick once", access: func(b *bus) { b.read(0x0000) }, wantTicks: 1},
+		{name: "when write, tick once", access: func(b *bus) { b.write(0x0000, 0x01) }, wantTicks: 1},
+		{name: "when dummy write to $4014, tick once", access: func(b *bus) { b.dummyWrite(0x4014, 0x02) }, wantTicks: 1},
+		{name: "when idle, tick once", access: func(b *bus) { b.idle() }, wantTicks: 1},
+		{name: "when read for DMA, do not tick", access: func(b *bus) { b.readDMA(0x0000) }, wantTicks: 0},
+		{name: "when peek, do not tick", access: func(b *bus) { b.peek(0x0000) }, wantTicks: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b, _, _ := newTestBus(t, 0)
+			ticks := 0
+			b.clock = func() { ticks++ }
+			tt.access(b)
+			if ticks != tt.wantTicks {
+				t.Errorf("wrong ticks\nwant:%d\ngot :%d", tt.wantTicks, ticks)
+			}
+		})
+	}
+}
+
+func TestBusWithoutClock(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		want byte
+	}{
+		{name: "when clock is not connected, read and write still work", want: 0x5A},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b, _, _ := newTestBus(t, 0)
+			b.write(0x0000, tt.want)
+			if got := b.read(0x0000); got != tt.want {
+				t.Errorf("wrong value\nwant:%#02x\ngot :%#02x", tt.want, got)
+			}
+		})
+	}
+}

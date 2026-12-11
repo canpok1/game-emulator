@@ -11,6 +11,7 @@ type fakeCPUBus struct {
 	stall  int
 	reads  []uint16    // read で読んだアドレス（peek は含めない）
 	writes []busAccess // write で書いたアドレスと値
+	idles  int         // idle で進めたサイクル数
 }
 
 // busAccess はバスへの書き込み1回。
@@ -30,6 +31,10 @@ func (b *fakeCPUBus) write(addr uint16, data byte) {
 func (b *fakeCPUBus) dummyWrite(addr uint16, data byte) { b.write(addr, data) }
 func (b *fakeCPUBus) peek(addr uint16) byte             { return b.mem[addr] }
 func (b *fakeCPUBus) takeStallCycles() (cycles int)     { cycles, b.stall = b.stall, 0; return cycles }
+func (b *fakeCPUBus) idle()                             { b.idles++ }
+
+// interruptCycles は割り込み（RESET・NMI・IRQ）の受け付けにかかるサイクル数。
+const interruptCycles = 7
 
 // testProgramStart はテストのプログラムを置くアドレス。
 const testProgramStart uint16 = 0x8000
@@ -300,7 +305,7 @@ func TestCPUBusReads(t *testing.T) {
 		wantReads []uint16 // オペコードとオペランドを読んだあとの読み出し
 	}{
 		{name: "when NOP absolute, read the operand address", prog: []byte{0x0C, 0x02, 0x20}, wantReads: []uint16{0x2002}},
-		{name: "when NOP zero page X, read the operand address", prog: []byte{0x14, 0x10}, setup: func(c *cpu, _ *fakeCPUBus) { c.x = 0x01 }, wantReads: []uint16{0x0011}},
+		{name: "when NOP zero page X, read the operand address", prog: []byte{0x14, 0x10}, setup: func(c *cpu, _ *fakeCPUBus) { c.x = 0x01 }, wantReads: []uint16{0x0010, 0x0011}},
 		{name: "when INC absolute, read the address through the bus", prog: []byte{0xEE, 0x02, 0x20}, wantReads: []uint16{0x2002}},
 		{name: "when DEC absolute, read the address through the bus", prog: []byte{0xCE, 0x02, 0x20}, wantReads: []uint16{0x2002}},
 		{name: "when DCP absolute, read the address through the bus", prog: []byte{0xCF, 0x02, 0x20}, wantReads: []uint16{0x2002}},
@@ -562,6 +567,108 @@ func TestCPUTrace(t *testing.T) {
 			c.step()
 			if got := c.trace.String(); got != tt.want {
 				t.Errorf("wrong trace\nwant:%s\ngot :%s", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestCPUBusAccessPerCycle(t *testing.T) {
+	t.Parallel()
+
+	// どの命令も、バスの読み書きの回数がかかったサイクル数と同じになる（何もしないサイクルもダミーの読み書きをするため）。
+	// バスは読み書きのたびに PPU・APU を 1 サイクル進めるので、ここがずれると命令の中のサイクルの位置がずれる。
+	// STP は止まったあとバスに触らずに進めるので除く
+	tests := []struct {
+		name  string
+		index byte // X・Y の値。$FF ならインデックスを足すとページをまたぐ
+		p     byte
+	}{
+		{name: "when index does not cross page and flags are clear, access the bus once per cycle", index: 0x00, p: flagR},
+		{name: "when index crosses page and flags are set, access the bus once per cycle", index: 0xFF, p: 0xFF},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			for code := range 256 {
+				if opcodes[code].mnemonic == "STP" {
+					continue
+				}
+				// オペランドは $80FF（絶対）と $FF（ゼロページ・間接）。($FF),Y の指す先も $80FF にする
+				c, b := newTestCPU(t, []byte{byte(code), 0xFF, 0x80})
+				b.mem[0x00FF] = 0xFF
+				b.mem[0x0000] = 0x80
+				c.x, c.y, c.p = tt.index, tt.index, tt.p
+				b.reads, b.writes = nil, nil
+				cycles := c.step()
+				if got := len(b.reads) + len(b.writes); got != cycles || b.idles != 0 {
+					t.Errorf("wrong bus access count at %#02x %v\nwant:%d accesses, 0 idles\ngot :%d accesses, %d idles", code, opcodes[code].mnemonic, cycles, got, b.idles)
+				}
+			}
+		})
+	}
+}
+
+func TestCPUCycleAccesses(t *testing.T) {
+	t.Parallel()
+
+	// 分岐・割り込み・RESET・止まっている CPU・DMA で止まるサイクルで、バスの読み書きと idle の回数を見る
+	tests := []struct {
+		name      string
+		prog      []byte
+		setup     func(c *cpu, b *fakeCPUBus)
+		wantReads []uint16
+		wantIdles int
+		want      int
+	}{
+		{name: "when branch is not taken, read opcode and operand", prog: []byte{0xF0, 0x10}, setup: func(c *cpu, _ *fakeCPUBus) { c.p = flagR }, wantReads: []uint16{0x8000, 0x8001}, want: 2},
+		{name: "when branch is taken, read the next opcode", prog: []byte{0xF0, 0x10}, setup: func(c *cpu, _ *fakeCPUBus) { c.p = flagR | flagZ }, wantReads: []uint16{0x8000, 0x8001, 0x8002}, want: 3},
+		{name: "when branch is taken across a page, also read the address before fixing the high byte", prog: []byte{0xF0, 0x80}, setup: func(c *cpu, _ *fakeCPUBus) { c.p = flagR | flagZ }, wantReads: []uint16{0x8000, 0x8001, 0x8002, 0x8082}, want: 4},
+		{name: "when ($nn,X), read the pointer before adding X", prog: []byte{0xA1, 0x10}, setup: func(c *cpu, _ *fakeCPUBus) { c.x = 0x02 }, wantReads: []uint16{0x8000, 0x8001, 0x0010, 0x0012, 0x0013, 0x0000}, want: 6},
+		{name: "when LDX $nn,Y, read the address before adding Y", prog: []byte{0xB6, 0x10}, setup: func(c *cpu, _ *fakeCPUBus) { c.y = 0x02 }, wantReads: []uint16{0x8000, 0x8001, 0x0010, 0x0012}, want: 4},
+		{
+			name: "when NMI is taken, read PC twice and the vector",
+			prog: []byte{0xEA},
+			setup: func(c *cpu, _ *fakeCPUBus) {
+				c.receiveNMI(true)
+			},
+			wantReads: []uint16{0x8000, 0x8000, vectorNMI, vectorNMI + 1},
+			want:      interruptCycles,
+		},
+		{
+			name: "when IRQ is taken, read PC twice and the vector",
+			prog: []byte{0xEA},
+			setup: func(c *cpu, _ *fakeCPUBus) {
+				c.p = flagR
+				c.receiveIRQ(true)
+			},
+			wantReads: []uint16{0x8000, 0x8000, vectorIRQ, vectorIRQ + 1},
+			want:      interruptCycles,
+		},
+		{
+			name:      "when reset, read PC twice, the stack three times and the vector",
+			prog:      []byte{0xEA},
+			setup:     func(c *cpu, _ *fakeCPUBus) { c.shouldReset = true },
+			wantReads: []uint16{0x8000, 0x8000, 0x0100, 0x01FF, 0x01FE, vectorReset, vectorReset + 1},
+			want:      interruptCycles,
+		},
+		{name: "when jammed, take one idle cycle", prog: []byte{0x02}, setup: func(c *cpu, _ *fakeCPUBus) { c.jammed = true }, wantIdles: 1, want: 1},
+		{name: "when DMA stalls the CPU, take the stall as idle cycles after the instruction", prog: []byte{0xEA}, setup: func(_ *cpu, b *fakeCPUBus) { b.stall = 3 }, wantReads: []uint16{0x8000, 0x8001}, wantIdles: 3, want: 2 + 3},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c, b := newTestCPU(t, tt.prog)
+			tt.setup(c, b)
+			b.reads, b.writes = nil, nil
+			got := c.step()
+			checkEqual(t, "cycles", tt.want, got)
+			checkEqual(t, "idles", tt.wantIdles, b.idles)
+			if tt.wantReads != nil && !slices.Equal(b.reads, tt.wantReads) {
+				t.Errorf("wrong reads\nwant:%#04x\ngot :%#04x", tt.wantReads, b.reads)
 			}
 		})
 	}

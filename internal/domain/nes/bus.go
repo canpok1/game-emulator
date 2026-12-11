@@ -50,6 +50,9 @@ type bus struct {
 	padStrobe   bool // $4016 の bit 0。1 のあいだは A ボタンの状態を返し続ける
 	openBus     byte // CPU のデータバスに最後に載った値。何もつながっていないアドレスを読むとこれが返る
 	stallCycles int  // OAMDMA などで CPU が止まるサイクル数（CPU が takeStallCycles で受け取る）
+
+	// clock は CPU の 1 サイクルぶん PPU・APU を進める。CPU の読み書きのたびに、読み書きの前に呼ぶ。nil なら何もしない（バスだけのテスト）
+	clock func()
 }
 
 // newBus は電源を入れた直後のバスを作る。cpu・ppu・apu はあとからつなぐ（つなぐ前に読み書きしない）。
@@ -57,8 +60,14 @@ func newBus(cart *cartridge) *bus {
 	return &bus{cart: cart}
 }
 
-// read は CPU のアドレス addr を読み、読んだ値をデータバスに残す。
+// read は CPU のアドレス addr を読み、読んだ値をデータバスに残す。読む前に 1 サイクルぶん時間を進める。
 func (b *bus) read(addr uint16) byte {
+	b.tick()
+	return b.readDMA(addr)
+}
+
+// readDMA は時間を進めずに addr を読む（read の中身）。DMA のサイクルは CPU を止めるサイクルとして別に数えるので、DMC の読み出しはこれを使う。
+func (b *bus) readDMA(addr uint16) byte {
 	var data byte
 	switch {
 	case addr >= 0x2000 && addr <= 0x3FFF:
@@ -113,6 +122,12 @@ func (b *bus) readMemory(addr uint16) byte {
 
 // write は CPU のアドレス addr に書く。書いた値はデータバスに残る。
 func (b *bus) write(addr uint16, data byte) {
+	b.tick()
+	b.writeNoTick(addr, data)
+}
+
+// writeNoTick は時間を進めずに addr に書く（write と dummyWrite の中身）。
+func (b *bus) writeNoTick(addr uint16, data byte) {
 	b.openBus = data
 	switch {
 	case addr <= 0x1FFF:
@@ -146,18 +161,31 @@ func (b *bus) write(addr uint16, data byte) {
 // dummyWrite は読み書きする命令のダミーの書き込み（元の値の書き戻し）。$4014 では OAMDMA を始めない。
 // DMA は書き込みのサイクルでは始まらず、すぐあとの本当の書き込みのあとに、その値のページで1回だけ行われるため。
 func (b *bus) dummyWrite(addr uint16, data byte) {
+	b.tick()
 	if addr == 0x4014 {
 		b.openBus = data
 		return
 	}
-	b.write(addr, data)
+	b.writeNoTick(addr, data)
+}
+
+// idle は読み書きせずに CPU の 1 サイクルぶん時間を進める。
+func (b *bus) idle() {
+	b.tick()
+}
+
+// tick は CPU の 1 サイクルぶん PPU・APU を進める。
+func (b *bus) tick() {
+	if b.clock != nil {
+		b.clock()
+	}
 }
 
 // oamDMACycles は OAMDMA で CPU が止まるサイクル数。止まるのは書き込みの次のサイクルで、そこが get サイクルなら
 // 読み出しを get サイクルにそろえる 1 サイクルが入って 514、put サイクルなら 513。
-// 書き込みは STA $4014（abs、4 サイクル目に書く）を想定し、命令の頭から 3 サイクル後とする（nes-go と同じ）。
+// 書き込みのサイクルはもう APU に数えてあるので、APU のサイクル数が次のサイクルの番号になる。
 func (b *bus) oamDMACycles() int {
-	if isGetCycle(b.apu.cpuCycles() + 4) {
+	if isGetCycle(b.apu.cpuCycles()) {
 		return oamDMABaseCycles + 1
 	}
 	return oamDMABaseCycles

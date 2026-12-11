@@ -4,6 +4,6 @@ package nes
 func opSTA(c *cpu, o *opcode, operand []byte) int {
 	addr, _ := c.writeAddress(o.mode, operand)
 	c.tracePeek(addr)
-	c.bus.write(addr, c.a)
+	c.write(addr, c.a)
 	return o.cycles
 }

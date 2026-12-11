@@ -48,15 +48,20 @@ func (Factory) New(rom []byte, opts machine.Options) (machine.Machine, error) {
 }
 
 // nes は電源が入った NES。CPU・PPU・APU をバスでつなぎ、CPU 1 命令ずつ進める。
+// PPU・APU は、CPU がバスを読み書きするたびに 1 サイクルぶん進む（tick）。
 type nes struct {
 	bus *bus
 	cpu *cpu
 	ppu *ppu
 	apu *apu
 
-	ppuDelayCycles  int // PPU を止めておく残りの CPU サイクル数
-	cpuBeforeCycles int // 前の命令のサイクル数。PPU・APU はこのぶんだけ進めてから次の命令を実行する
-	cycles          int // 電源投入から実行した命令のサイクル数の合計（実行ログ用）
+	ppuDelayCycles int // PPU を止めておく残りの CPU サイクル数
+	// cpuBeforeCycles は、まだ PPU・APU を進めていない CPU のサイクル数（状態のファイルの互換用）。
+	// nes-go と前の版の状態のファイルを読み込んだときだけ値が入り、次の step の頭で進めて 0 にする
+	cpuBeforeCycles int
+	cycles          int // 電源投入から進めた CPU のサイクル数の合計（実行ログ用）
+
+	frameReady bool // PPU が画面を描き終えた。いまの命令を終えたら RunFrame から返す
 
 	// frameEnded は画面を描き終えたところで RunFrame から返したか。次の RunFrame は続き（入力・APU・CPU）から始める
 	frameEnded bool
@@ -75,6 +80,7 @@ func newNES(cart *cartridge, sampleRate int) *nes {
 	b.ppu = n.ppu
 	n.apu = newAPU(b, sampleRate)
 	b.apu = n.apu
+	b.clock = n.tick
 	return n
 }
 
@@ -88,34 +94,57 @@ func (n *nes) RunFrame(in machine.Input) machine.Output {
 	return machine.Output{Frame: n.ppu.frame, Audio: n.takeAudio()}
 }
 
-// step は CPU を 1 命令ぶん進める。その前に、前の命令のサイクル数だけ PPU・APU を進める。
-// PPU が画面を描き終えたら、APU・CPU を進めずに true を返す（続きは次の step から）。
+// step は CPU を 1 命令ぶん進める。PPU・APU は命令の中で読み書きのたびに進む（tick）。
+// 命令の途中で PPU が画面を描き終えたら、その命令を終えて true を返す（続きは次の step から）。
 func (n *nes) step(in machine.Input) bool {
-	switch {
-	case n.frameEnded:
+	if n.frameEnded {
 		n.frameEnded = false
 		n.bus.pads[0].load(in.Pads[0])
 		n.bus.pads[1].load(in.Pads[1])
-	case n.ppuDelayCycles <= 0:
-		if n.ppu.run(n.cpuBeforeCycles * 3) {
-			n.frameEnded = true
+		// 前の版の状態のファイルでは、画面を描き終えた時点で APU だけがまだ進んでいない
+		n.apu.run(n.cpuBeforeCycles)
+		n.cycles += n.cpuBeforeCycles
+		n.cpuBeforeCycles = 0
+	} else if n.cpuBeforeCycles > 0 {
+		pending := n.cpuBeforeCycles
+		n.cpuBeforeCycles = 0
+		for range pending {
+			n.tick()
+		}
+		if n.takeFrameReady() {
 			return true
 		}
-	default:
-		n.ppuDelayCycles -= n.cpuBeforeCycles
 	}
 
-	// APU は CPU のクロックで進む。PPU と同じく、前の命令のサイクル数だけ進める
-	n.apu.run(n.cpuBeforeCycles)
-	n.cycles += n.cpuBeforeCycles
 	if t := n.cpu.trace; t != nil {
 		// 命令を実行する前の PPU の位置と、それまでのサイクル数を実行ログに残す（nes-go の Recorder と同じ）
 		t.dot = n.ppu.dot
 		t.scanline = n.ppu.scanline
 		t.cycle = n.cycles
 	}
-	n.cpuBeforeCycles = n.cpu.step()
-	return false
+	n.cpu.step()
+	return n.takeFrameReady()
+}
+
+// tick は CPU の 1 サイクルぶん PPU（3 ドット）と APU を進める。バスが CPU の読み書きのたびに呼ぶ。
+func (n *nes) tick() {
+	if n.ppuDelayCycles > 0 {
+		n.ppuDelayCycles--
+	} else if n.ppu.run(3) {
+		n.frameReady = true
+	}
+	n.apu.run(1)
+	n.cycles++
+}
+
+// takeFrameReady は PPU が画面を描き終えていれば、次の step で入力を入れるようにして true を返す。
+func (n *nes) takeFrameReady() bool {
+	if !n.frameReady {
+		return false
+	}
+	n.frameReady = false
+	n.frameEnded = true
+	return true
 }
 
 // takeAudio は APU が作ったサンプルを左右同じ値の StereoSample にする。

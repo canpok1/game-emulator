@@ -6,6 +6,8 @@ package nes
 func opJSR(c *cpu, o *opcode, operand []byte) int {
 	// 6502 の仕様：戻り先の1つ前のアドレス（いま PC が指している、上位バイトのアドレス）を積む
 	pc := c.pc
+	// 積む前に、スタックを読んで捨てるサイクルが1つある
+	c.readStack()
 	c.push(byte(pc >> 8))
 	c.push(byte(pc))
 	h := c.fetch()

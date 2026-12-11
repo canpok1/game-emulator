@@ -16,5 +16,5 @@ func (c *cpu) storeANDedWithHigh(mode addressingMode, operand []byte, value, ind
 		addr = uint16(data)<<8 | addr&0x00FF
 	}
 	c.traceData(data)
-	c.bus.write(addr, data)
+	c.write(addr, data)
 }

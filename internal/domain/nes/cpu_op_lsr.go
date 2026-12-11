@@ -13,7 +13,7 @@ func opLSR(c *cpu, o *opcode, operand []byte) int {
 		b = c.readForModify(addr)
 		c.traceData(b)
 		ans = b >> 1
-		c.bus.write(addr, ans)
+		c.write(addr, ans)
 	}
 	c.setNZ(ans)
 	c.setFlag(flagC, b&0x01 != 0)

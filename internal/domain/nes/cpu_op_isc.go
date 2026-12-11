@@ -6,7 +6,7 @@ func opISC(c *cpu, o *opcode, operand []byte) int {
 	b := c.readForModify(addr)
 	c.traceData(b)
 	inc := b + 1
-	c.bus.write(addr, inc)
+	c.write(addr, inc)
 	c.addWithCarry(^inc)
 	return o.cycles
 }

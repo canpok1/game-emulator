@@ -85,33 +85,33 @@ $0417	UnofficialOps_Immediates	$EB SBC #Immediate	PASS
 $0461	CPUInterrupts	Interrupt flag latency	FAIL(10)
 $0462	CPUInterrupts	NMI Overlap BRK	FAIL(2)
 $0463	CPUInterrupts	NMI Overlap IRQ	FAIL(1)
-$046C	DMATests	DMA + Open Bus	FAIL(2)
+$046C	DMATests	DMA + Open Bus	PASS
 $0488	DMATests	DMA + $2002 Read	FAIL(2)
 $044C	DMATests	DMA + $2007 Read	FAIL(2)
 $044F	DMATests	DMA + $2007 Write	FAIL(1)
 $045D	DMATests	DMA + $4015 Read	FAIL(2)
 $045E	DMATests	DMA + $4016 Read	FAIL(1)
-$046B	DMATests	DMC DMA Bus Conflicts	FAIL(1)
-$0477	DMATests	DMC DMA + OAM DMA	FAIL(1)
-$0479	DMATests	Explicit DMA Abort	FAIL(1)
-$0478	DMATests	Implicit DMA Abort	FAIL(1)
+$046B	DMATests	DMC DMA Bus Conflicts	FAIL(2)
+$0477	DMATests	DMC DMA + OAM DMA	FAIL(2)
+$0479	DMATests	Explicit DMA Abort	FAIL(2)
+$0478	DMATests	Implicit DMA Abort	FAIL(2)
 $0465	APUTiming	Length Counter	PASS
 $0466	APUTiming	Length Table	PASS
 $0467	APUTiming	Frame Counter IRQ	FAIL(7)
 $0468	APUTiming	Frame Counter 4-step	PASS
 $0469	APUTiming	Frame Counter 5-step	PASS
-$046A	APUTiming	Delta Modulation Channel	FAIL(19)
+$046A	APUTiming	Delta Modulation Channel	FAIL(21)
 $045C	APUTiming	APU Register Activation	FAIL(1)
 $045F	APUTiming	Controller Strobing	FAIL(4)
 $047A	APUTiming	Controller Clocking	PASS
-$0460	CPUBehavior2	Instruction Timing	FAIL(1)
+$0460	CPUBehavior2	Instruction Timing	PASS
 $046D	CPUBehavior2	Implied Dummy Reads	FAIL(3)
-$048B	CPUBehavior2	Branch Dummy Reads	FAIL(4)
+$048B	CPUBehavior2	Branch Dummy Reads	PASS
 $047C	CPUBehavior2	JSR Edge Cases	PASS
-$0490	CPUBehavior2	Internal Data Bus	FAIL(1)
-$0496	CPUBehavior2	DMA Landing on Write	FAIL(2)
-$0497	CPUBehavior2	DMC Reload Timing	FAIL(1)
-$0498	CPUBehavior2	DMC Playback Rate	FAIL(1)
+$0490	CPUBehavior2	Internal Data Bus	FAIL(2)
+$0496	CPUBehavior2	DMA Landing on Write	FAIL(6)
+$0497	CPUBehavior2	DMC Reload Timing	PASS
+$0498	CPUBehavior2	DMC Playback Rate	PASS
 $0485	PPUBehavior	CHR ROM is not writable	PASS
 $0404	PPUBehavior	PPU Register Mirroring	PASS
 $044E	PPUBehavior	PPU Register Open Bus	FAIL(5)
@@ -134,7 +134,7 @@ $045A	SpriteZeroHits	Misaligned OAM behavior	FAIL(1)
 $047B	SpriteZeroHits	OAM Corruption	FAIL(2)
 $0482	PPUMisc	t Register Quirks	PASS
 $045B	PPUMisc	Address $2004 behavior	FAIL(8)
-$0480	PPUMisc	INC $4014	FAIL(1)
+$0480	PPUMisc	INC $4014	PASS
 $0486	PPUMisc	Rendering Flag Behavior	PASS
 $048A	PPUMisc	$2007 read w/ rendering	FAIL(2)
 $048C	PPUMisc	$2004 Stress Test	FAIL(2)

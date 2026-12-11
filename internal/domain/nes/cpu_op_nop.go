@@ -9,7 +9,7 @@ func opNOP(c *cpu, o *opcode, operand []byte) int {
 	case modeImplied, modeAccumulator:
 	default:
 		addr, pageCrossed := c.address(o.mode, operand)
-		c.traceData(c.bus.read(addr))
+		c.traceData(c.read(addr))
 		if o.mode == modeAbsoluteX && pageCrossed {
 			cycles++
 		}

@@ -6,7 +6,7 @@ func opDCP(c *cpu, o *opcode, operand []byte) int {
 	b := c.readForModify(addr)
 	c.traceData(b)
 	ans := b - 1
-	c.bus.write(addr, ans)
+	c.write(addr, ans)
 	c.setNZ(c.a - ans)
 	c.setFlag(flagC, c.a >= ans)
 	return o.cycles

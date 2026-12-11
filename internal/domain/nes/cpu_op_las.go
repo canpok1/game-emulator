@@ -4,7 +4,7 @@ package nes
 func opLAS(c *cpu, o *opcode, operand []byte) int {
 	cycles := o.cycles
 	addr, pageCrossed := c.address(o.mode, operand)
-	b := c.bus.read(addr)
+	b := c.read(addr)
 	c.traceData(b)
 	if pageCrossed {
 		cycles++

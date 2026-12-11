@@ -4,6 +4,6 @@ package nes
 func opSAX(c *cpu, o *opcode, operand []byte) int {
 	addr, _ := c.writeAddress(o.mode, operand)
 	c.tracePeek(addr)
-	c.bus.write(addr, c.a&c.x)
+	c.write(addr, c.a&c.x)
 	return o.cycles
 }

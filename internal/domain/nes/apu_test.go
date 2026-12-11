@@ -22,7 +22,7 @@ type fakeAPUBus struct {
 	calls  []string
 }
 
-func (b *fakeAPUBus) read(addr uint16) byte {
+func (b *fakeAPUBus) readDMA(addr uint16) byte {
 	b.calls = append(b.calls, fmt.Sprintf("read $%04X", addr))
 	return b.sample
 }
@@ -35,7 +35,7 @@ func (b *fakeAPUBus) sendIRQ(active bool) {
 	b.calls = append(b.calls, fmt.Sprintf("irq %v", active))
 }
 
-// runAPUAudio は命令単位で進むのに近づけるため 4 サイクルずつ cycles サイクル進め、作ったサンプルを返す。
+// runAPUAudio は 4 サイクルずつ cycles サイクル進め、作ったサンプルを返す。
 func runAPUAudio(a *apu, cycles float64) []float32 {
 	for c := 0.0; c < cycles; c += 4 {
 		a.run(4)
