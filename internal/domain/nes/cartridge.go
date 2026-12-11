@@ -53,6 +53,7 @@ type cartridge struct {
 	chr         []byte // CHR-ROM。CHR-RAM のときは書き込める
 	chrWritable bool
 	prgRAM      [prgRAMSize]byte // $6000〜$7FFF
+	prgRAMDirty bool             // 最後に BatteryRAM で写すか LoadBatteryRAM で戻してから、prgRAM が書き換わったか（ステートの読み込みも含む）
 	hash        [32]byte         // PRG-ROM と CHR-ROM の SHA-256
 }
 
@@ -149,6 +150,7 @@ func (c *cartridge) readPRG(addr uint16) byte {
 func (c *cartridge) writePRG(addr uint16, data byte) {
 	if addr < 0x8000 {
 		c.prgRAM[addr&(prgRAMSize-1)] = data
+		c.prgRAMDirty = true
 	}
 }
 

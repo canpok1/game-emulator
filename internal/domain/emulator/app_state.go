@@ -36,7 +36,7 @@ func (a *App) SaveState() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("failed to save state from app: %w", err)
 	}
-	path, err := a.newStatePath()
+	path, err := a.newDatedPath(stateExt)
 	if err != nil {
 		return "", err
 	}
@@ -46,30 +46,31 @@ func (a *App) SaveState() (string, error) {
 	return path, nil
 }
 
-// maxStateNumber は同じ日時のステートに付ける番号の上限。
-const maxStateNumber = 100
+// maxDatedNumber は同じ日時のファイルに付ける番号の上限。
+const maxDatedNumber = 100
 
-// errStateNameTaken は同じ日時のステートが多すぎて、ファイル名を決められないときのエラー。
-var errStateNameTaken = errors.New("too many state files of same time")
+// errDatedNameTaken は同じ日時のファイルが多すぎて、ファイル名を決められないときのエラー。
+var errDatedNameTaken = errors.New("too many files of same time")
 
-// newStatePath はまだ無いステートのファイルのパス（ROM名-日時.state、あれば ROM名-日時-番号.state）を返す。
-// ファイルがあるかを確かめられないとき（権限が無い・名前が長すぎるなど）は、上書きしないようにエラーを返す。
-func (a *App) newStatePath() (string, error) {
+// newDatedPath は ROM と同じフォルダの、まだ無いファイルのパス（ROM名-日時<ext>、あれば ROM名-日時-番号<ext>）を返す。
+// ステートと .sav の控えに使う。ファイルがあるかを確かめられないとき（権限が無い・名前が長すぎるなど）は、
+// 上書きしないようにエラーを返す。
+func (a *App) newDatedPath(ext string) (string, error) {
 	base := filepath.Join(filepath.Dir(a.romPath), statePrefix(a.romPath)+a.opts.Clock.Now().Format(stateTimeLayout))
-	for n := 1; n <= maxStateNumber; n++ {
-		path := base + stateExt
+	for n := 1; n <= maxDatedNumber; n++ {
+		path := base + ext
 		if n > 1 {
-			path = base + "-" + strconv.Itoa(n) + stateExt
+			path = base + "-" + strconv.Itoa(n) + ext
 		}
 		_, err := a.st.IsDir(path)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			return path, nil
 		case err != nil:
-			return "", fmt.Errorf("failed to check state file; path: %v: %w", path, err)
+			return "", fmt.Errorf("failed to check file; path: %v: %w", path, err)
 		}
 	}
-	return "", fmt.Errorf("failed to name state file; base: %v: %w", base, errStateNameTaken)
+	return "", fmt.Errorf("failed to name file; base: %v, ext: %v: %w", base, ext, errDatedNameTaken)
 }
 
 // LoadState は path のステートを読み込み、再生中の自動操作スクリプトを止め、メニューを閉じる。失敗したときは状態を変えない。ROM を開いていなければ何もしない。
@@ -81,8 +82,25 @@ func (a *App) LoadState(path string) error {
 	if err != nil {
 		return fmt.Errorf("failed to read state file; path: %v: %w", path, err)
 	}
+	// 電池付き RAM もステートの中身に変わる。いまの電池付き RAM を .sav に書いてから読み込み、読み込めたら
+	// .sav の控えを作る（ステートが壊れていて読み込めなかったときに、控えを作らないように）。控えを作れなければ元に戻す
+	if err := a.flushBattery(); err != nil {
+		return fmt.Errorf("failed to load state, battery file is not saved; path: %v: %w: %w", path, errBatteryBackup, err)
+	}
+	var before []byte
+	if a.batteryActive() {
+		if before, err = a.session.SaveState(); err != nil {
+			return fmt.Errorf("failed to keep state before loading; path: %v: %w", path, err)
+		}
+	}
 	if err := a.session.LoadState(data); err != nil {
 		return fmt.Errorf("failed to load state from app; path: %v: %w", path, err)
+	}
+	if err := a.backupBattery(); err != nil {
+		if rerr := a.session.LoadState(before); rerr != nil {
+			err = errors.Join(err, fmt.Errorf("failed to restore state: %w", rerr))
+		}
+		return fmt.Errorf("failed to load state, battery file is not backed up; path: %v: %w", path, err)
 	}
 	// 再生中の自動操作スクリプトは、読み込んだ状態には合わないので止める（電源を入れ直したときと同じ）
 	a.session.StopScript()
@@ -158,7 +176,7 @@ func (a *App) saveStateAction() {
 	path, err := a.SaveState()
 	if err != nil {
 		a.message = "ステートを保存できません: " + fileErrorReason(err)
-		a.err = err
+		a.addErr(err)
 		return
 	}
 	a.message = "ステートを保存しました: " + filepath.Base(path)
@@ -171,7 +189,7 @@ func (a *App) statesPage() *menuPage {
 		switch {
 		case err != nil:
 			p.add("フォルダを開けません", nil)
-			a.err = err
+			a.addErr(err)
 		case len(names) == 0:
 			p.add("ステートがありません", nil)
 		}
@@ -187,11 +205,15 @@ func (a *App) statesPage() *menuPage {
 // confirmLoadPage は path のステートを読み込むかを確かめるページ。読み込むと、いまの進み具合は消える。
 func (a *App) confirmLoadPage(path string) *menuPage {
 	return &menuPage{title: "読み込みますか: " + filepath.Base(path), build: func(p *menuPage) {
-		p.add("いまの進み具合は消えます", nil)
+		if a.batteryActive() {
+			p.add("いまの進み具合は消えます（.sav は控えを作ります）", nil)
+		} else {
+			p.add("いまの進み具合は消えます", nil)
+		}
 		p.add("読み込む", func() {
 			if err := a.LoadState(path); err != nil {
 				a.message = filepath.Base(path) + " を読み込めません: " + stateErrorReason(err)
-				a.err = err
+				a.addErr(err)
 			}
 		})
 		p.add("やめる", a.menu.back)
@@ -201,6 +223,8 @@ func (a *App) confirmLoadPage(path string) *menuPage {
 // stateErrorReason はステートを読み込めない理由を、画面に出す文にする。
 func stateErrorReason(err error) string {
 	switch {
+	case errors.Is(err, errBatteryBackup):
+		return ".sav の控えを作れません"
 	case errors.Is(err, machine.ErrStateForAnotherROM), errors.Is(err, errStateForAnotherSystem):
 		return "別の ROM のステートです"
 	case errors.Is(err, errStateVersion):
