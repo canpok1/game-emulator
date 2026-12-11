@@ -5,7 +5,7 @@
 | 種類 | 置き場所 | 例 |
 |---|---|---|
 | 単体テスト | 対象と同じディレクトリに `<対象>_test.go` | `cmd/game-emulator/main_test.go`（`run()` を引数ごとに通しで動かす） |
-| 結合テスト | `test/it/` | （NES の移植で AccuracyCoin の結果の照合などを置く） |
+| 結合テスト | `test/it/` | `test/it/accuracycoin_test.go`（精度テスト ROM の AccuracyCoin を `nes.Factory` から動かし、項目ごとの結果が `test/roms/accuracycoin/expected.tsv` と同じか） |
 | リポジトリの構成のテスト | `test/rules/` | `test/rules/roms_test.go`（ROM が `test/roms/` の下にライセンスのファイルと一緒にあるか） |
 
 - テストのパッケージ名は、同じディレクトリの既存テストに合わせる。非公開の関数を直接確かめたいときは同じパッケージ、そうでなければ `_test` パッケージ
@@ -53,4 +53,6 @@ func TestRun(t *testing.T) {
 - 市販ゲームの ROM はリポジトリに入れない。テストやドキュメントにも中身を貼らない。市販 ROM が要る確認は、リポジトリの外（手元）で行う
 - 同梱してよいのは、配布条件（ライセンス）が明記されている ROM と、自作の ROM だけ。`test/roms/<名前>/` に ROM とライセンスのファイル（`LICENSE` などで始まる名前）を一緒に置く
 - 自作の ROM はソースも置き、ソースから作り直せるようにする（NES は cc65、GB は RGBDS）
+- 同梱している ROM は `test/roms/accuracycoin/`（AccuracyCoin、MIT。入手先とハッシュは同じフォルダの README.md）
+- AccuracyCoin のテストは、不合格の項目も含めて今の結果を `expected.tsv` に固定している。エミュレータを直して結果が変わったら `go test ./test/it/ -run TestAccuracyCoin -update-accuracycoin` で書き直し、差分（合格が増えた・落ちた項目）を PR に書く。実行に十数秒かかる
 - ROM の拡張子（`.nes`・`.gb` など）は `.gitignore` で `test/roms/` の外を除外し、`test/rules/roms_test.go` が `git ls-files` で、`test/roms/` の外に無いこと・同じフォルダにライセンスのファイルがあることを確かめる
