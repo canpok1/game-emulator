@@ -18,7 +18,7 @@ ROM を全速で動かし、指定のフレームの画面を PNG に、状態�
 
 | フラグ | 中身 |
 |---|---|
-| `-frames N` | 動かすフレーム数。省略すると自動操作スクリプトの長さ + 1。自動操作スクリプトが無く `-save-state` があれば、動かさずに保存する |
+| `-stop-frame N` | N フレーム目まで動かして止める。省略すると自動操作スクリプトの長さ + 1。自動操作スクリプトが無く `-save-state` があれば、動かさずに保存する |
 | `-autoplay FILE` | 自動操作スクリプト（下記）でボタンを自動で押す |
 | `-load-state FILE` | 電源を入れる代わりに、状態のファイル（`.state`、または nes-go の `.json`）から始める |
 | `-save-state FILE`・`-save-frame N` | N フレーム目（省略すると最後）のあとに状態を保存する |
@@ -26,8 +26,8 @@ ROM を全速で動かし、指定のフレームの画面を PNG に、状態�
 | `-watch ADDR,...` | PNG を保存するときと最後に、CPU のメモリの値を表示する（16 進） |
 
 ```bash
-# 600 フレーム動かしながら自動操作スクリプトを電源投入から再生し、600 フレーム目の画面を PNG に保存する
-./game-emulator headless -frames 600 -autoplay play.txt -shots 600 game.nes
+# 600 フレーム目まで動かしながら自動操作スクリプトを電源投入から再生し、600 フレーム目の画面を PNG に保存する
+./game-emulator headless -stop-frame 600 -autoplay play.txt -shots 600 game.nes
 
 # 保存した状態から自動操作スクリプトを再生し、最後に CPU のメモリの値を表示する
 ./game-emulator headless -load-state start.state -autoplay play.txt -watch 0x0770,0x075F game.nes

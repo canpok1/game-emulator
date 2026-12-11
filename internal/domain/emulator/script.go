@@ -13,7 +13,7 @@ import (
 )
 
 // errScriptFormat は自動操作スクリプトの書式が正しくないときのエラー。
-var errScriptFormat = errors.New("invalid input script")
+var errScriptFormat = errors.New("invalid autoplay script")
 
 // scriptButtons は自動操作スクリプトに書けるボタンの名前（大文字小文字は問わない）。
 var scriptButtons = map[string]machine.Button{
@@ -47,7 +47,7 @@ type scriptStep struct {
 	buttons machine.Buttons
 }
 
-// ParseScript は自動操作スクリプトを読む。書式は nes-go の自動操作スクリプトに X・Y・L・R を足したもので、
+// ParseScript は自動操作スクリプトを読む。書式は nes-go の入力スクリプトに X・Y・L・R を足したもので、
 // nes-go のスクリプトはそのまま読める。
 //
 // 1 行に「フレーム数 ボタン...」を書く。ボタンは A B X Y L R SELECT START UP DOWN LEFT RIGHT（大文字小文字は問わない）。

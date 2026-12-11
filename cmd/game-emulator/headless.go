@@ -34,7 +34,7 @@ func runHeadless(args []string, stdout, stderr io.Writer) error {
 		_, _ = fmt.Fprintln(fs.Output(), "使い方: game-emulator headless [フラグ] <ROM>")
 		fs.PrintDefaults()
 	}
-	frames := fs.Int("frames", 0, "実行するフレーム数（0 なら自動操作スクリプトの長さ + 1。-autoplay が無く -save-state があれば、動かさずに保存する）")
+	stopFrame := fs.Int("stop-frame", 0, "このフレームまで動かして止める（0 なら自動操作スクリプトの長さ + 1。-autoplay が無く -save-state があれば、動かさずに保存する）")
 	autoplay := fs.String("autoplay", "", "自動操作スクリプトのパス（書式は README）。-load-state があれば読み込んだ直後のフレームから効く")
 	loadState := fs.String("load-state", "", "電源を入れる代わりに、この状態のファイル（.state、または nes-go の状態のファイル）から始める")
 	saveState := fs.String("save-state", "", "状態のファイルの保存先。-save-frame のフレームのあとに保存する")
@@ -81,7 +81,7 @@ func runHeadless(args []string, stdout, stderr io.Writer) error {
 		}
 	}
 
-	opts.Frames = *frames
+	opts.Frames = *stopFrame
 	if *autoplay != "" {
 		script, err := readScript(*autoplay)
 		if err != nil {
@@ -93,7 +93,7 @@ func runHeadless(args []string, stdout, stderr io.Writer) error {
 		}
 	}
 	if err := opts.Validate(); err != nil {
-		return fmt.Errorf("failed to parse headless args, check -frames, -autoplay, -save-state, -save-frame, -shots and -out: %w: %w", errHeadlessArgs, err)
+		return fmt.Errorf("failed to parse headless args, check -stop-frame, -autoplay, -save-state, -save-frame, -shots and -out: %w: %w", errHeadlessArgs, err)
 	}
 
 	if err := headless.Run(session, opts); err != nil {
