@@ -17,6 +17,7 @@ type fakeMachine struct {
 	system   machine.System // 空なら nes
 	frames   int
 	lastIn   machine.Input
+	pads     []machine.Buttons // RunFrame ごとの 1P のボタン
 	saveErr  error
 	loadData []byte // 最後に LoadState に渡されたもの
 }
@@ -24,6 +25,7 @@ type fakeMachine struct {
 func (f *fakeMachine) RunFrame(in machine.Input) machine.Output {
 	f.frames++
 	f.lastIn = in
+	f.pads = append(f.pads, in.Pads[0])
 	return machine.Output{Frame: image.NewRGBA(image.Rect(0, 0, 2, 2))}
 }
 

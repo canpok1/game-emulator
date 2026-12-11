@@ -1,0 +1,287 @@
+// Package mcp は MCP（Model Context Protocol）の SDK を包み、AI（Claude など）が、人がウィンドウを見てキーボードやメニューで
+// するのと同じ操作を行うためのサーバーを作る（docs/development/architecture.md）。人にできない操作（メモリを読む・1 フレームずつ進める・
+// 速さを変える）と、ウィンドウを閉じる操作は出さない。それらは headless で行う。
+// MCP の SDK を import してよいのはこのパッケージと cmd/ だけ。
+package mcp
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"image"
+	"image/png"
+	"net/http"
+	"strings"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/canpok1/game-emulator/internal/domain/emulator"
+	"github.com/canpok1/game-emulator/internal/domain/machine"
+)
+
+// Controller は MCP のツールから行う操作。emulator.Remote が満たす。
+type Controller interface {
+	Status(ctx context.Context) (emulator.WindowStatus, error)
+	Screenshot() *image.RGBA
+	Hold(ctx context.Context, bs machine.Buttons) error
+	Press(ctx context.Context, bs machine.Buttons, d time.Duration) error
+	Pause(ctx context.Context) error
+	Resume(ctx context.Context) error
+	OpenPath(ctx context.Context, path string) error
+	ListROMs(ctx context.Context) (emulator.ROMList, error)
+	PowerCycle(ctx context.Context) error
+	PlayScript(ctx context.Context, path string, fromPowerOn bool) error
+	StopScript(ctx context.Context) error
+	SaveState(ctx context.Context) (string, error)
+	ListStates(ctx context.Context) ([]string, error)
+	LoadState(ctx context.Context, path, scriptPath string) error
+}
+
+// buttonsSchema はボタンの引数の説明。
+const buttonsSchema = "button names: UP, DOWN, LEFT, RIGHT, A, B, X, Y, L, R, START, SELECT (buttons the console does not have are ignored; NES has A, B, START, SELECT and the d-pad)"
+
+// noInput は引数の無いツールの引数。
+type noInput struct{}
+
+// pressInput は press_buttons の引数。
+type pressInput struct {
+	Buttons  []string `json:"buttons" jsonschema:"buttons to press together. button names: UP, DOWN, LEFT, RIGHT, A, B, X, Y, L, R, START, SELECT"`
+	Duration int      `json:"duration_ms" jsonschema:"how long to keep the buttons pressed in milliseconds (1 to 10000)"`
+}
+
+// holdInput は hold_buttons の引数。
+type holdInput struct {
+	Buttons []string `json:"buttons" jsonschema:"buttons to keep pressed. an empty list releases all buttons"`
+}
+
+// pathInput は open_rom の引数。
+type pathInput struct {
+	Path string `json:"path" jsonschema:"path of a ROM file or a folder of ROMs on this computer"`
+}
+
+// scriptInput は play_script の引数。
+type scriptInput struct {
+	Path        string `json:"path" jsonschema:"path of the autoplay script (.txt) on this computer"`
+	FromPowerOn bool   `json:"from_power_on,omitempty" jsonschema:"true to turn the ROM off and on and play from power-on, false to play from the current game"`
+}
+
+// loadStateInput は load_state の引数。
+type loadStateInput struct {
+	Path       string `json:"path" jsonschema:"path of the state file (.state) on this computer"`
+	ScriptPath string `json:"script_path,omitempty" jsonschema:"optional autoplay script (.txt) to play right after loading"`
+}
+
+// NewServer は c を操作する MCP サーバーを作る。version はアプリの版。
+func NewServer(c Controller, version string) *sdk.Server {
+	s := sdk.NewServer(&sdk.Implementation{Name: "game-emulator", Version: version}, &sdk.ServerOptions{
+		Instructions: "game-emulator is a game console emulator window that a person is watching. " +
+			"These tools do only what a person can do with the window: look at the screen, press controller buttons, and use the menu. " +
+			"The game keeps running in real time while you think; use pause to stop it. " + buttonsSchema + ".",
+	})
+	h := &handlers{c: c}
+	sdk.AddTool(s, &sdk.Tool{Name: "screenshot", Description: "Look at the window: the current game screen (PNG) and what the window shows (ROM, paused or not, menu items, message, autoplay script progress)."}, h.screenshot)
+	sdk.AddTool(s, &sdk.Tool{Name: "press_buttons", Description: "Press controller buttons together for a while, then release them. Returns the screen after releasing. Fails while the game is paused or an autoplay script is playing."}, h.press)
+	sdk.AddTool(s, &sdk.Tool{Name: "hold_buttons", Description: "Keep controller buttons pressed until the next hold_buttons or press_buttons. An empty list releases all buttons."}, h.hold)
+	sdk.AddTool(s, &sdk.Tool{Name: "pause", Description: "Open the menu and pause the game (same as pressing Esc)."}, h.pause)
+	sdk.AddTool(s, &sdk.Tool{Name: "resume", Description: "Close the menu and resume the game."}, h.resume)
+	sdk.AddTool(s, &sdk.Tool{Name: "open_rom", Description: "Open a ROM file and run it from power-on, or open a folder of ROMs (same as dropping it on the window)."}, h.openROM)
+	sdk.AddTool(s, &sdk.Tool{Name: "list_roms", Description: "List the recently used ROMs and the ROMs in the ROM folder, as the menu shows them."}, h.listROMs)
+	sdk.AddTool(s, &sdk.Tool{Name: "power_cycle", Description: "Turn the running ROM off and on again."}, h.powerCycle)
+	sdk.AddTool(s, &sdk.Tool{Name: "play_script", Description: "Play an autoplay script file. After it ends, the controller goes back to manual input."}, h.playScript)
+	sdk.AddTool(s, &sdk.Tool{Name: "stop_script", Description: "Stop playing the autoplay script."}, h.stopScript)
+	sdk.AddTool(s, &sdk.Tool{Name: "save_state", Description: "Save the game state to a file next to the ROM. Returns the path."}, h.saveState)
+	sdk.AddTool(s, &sdk.Tool{Name: "list_states", Description: "List the state files of the running ROM, newest first."}, h.listStates)
+	sdk.AddTool(s, &sdk.Tool{Name: "load_state", Description: "Load a state file and continue the game, optionally playing an autoplay script right after loading."}, h.loadState)
+	return s
+}
+
+// Handler は s を HTTP（Streamable HTTP）で受け付ける http.Handler を返す。
+func Handler(s *sdk.Server) http.Handler {
+	return sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return s }, nil)
+}
+
+type handlers struct {
+	c Controller
+}
+
+// screenResult はいまの画面とウィンドウの様子を返す。
+func (h *handlers) screenResult(ctx context.Context) (*sdk.CallToolResult, error) {
+	st, err := h.c.Status(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get window status: %w", err)
+	}
+	res := &sdk.CallToolResult{}
+	if st.Running {
+		if img := h.c.Screenshot(); img != nil {
+			var buf bytes.Buffer
+			if err := png.Encode(&buf, img); err != nil {
+				return nil, fmt.Errorf("failed to encode screenshot: %w", err)
+			}
+			res.Content = append(res.Content, &sdk.ImageContent{Data: buf.Bytes(), MIMEType: "image/png"})
+		}
+	}
+	res.Content = append(res.Content, &sdk.TextContent{Text: FormatStatus(st)})
+	return res, nil
+}
+
+// FormatStatus はウィンドウを見て分かることを文にする。
+func FormatStatus(st emulator.WindowStatus) string {
+	var sb strings.Builder
+	if st.Running {
+		fmt.Fprintf(&sb, "ROM: %v\n", st.ROM)
+		if st.Paused {
+			sb.WriteString("game: paused (menu is open)\n")
+		} else {
+			sb.WriteString("game: running\n")
+		}
+	} else {
+		sb.WriteString("ROM: none (no ROM is running)\n")
+	}
+	if st.Script {
+		fmt.Fprintf(&sb, "autoplay script: playing (%v/%v frames)\n", st.ScriptFrame, st.ScriptTotal)
+	}
+	if st.MenuVisible {
+		fmt.Fprintf(&sb, "menu: %v\n", st.MenuTitle)
+		for _, it := range st.MenuItems {
+			fmt.Fprintf(&sb, "  - %v\n", it)
+		}
+	}
+	if st.Message != "" {
+		fmt.Fprintf(&sb, "message: %v\n", st.Message)
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+func textResult(format string, args ...any) *sdk.CallToolResult {
+	return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: fmt.Sprintf(format, args...)}}}
+}
+
+func (h *handlers) screenshot(ctx context.Context, _ *sdk.CallToolRequest, _ noInput) (*sdk.CallToolResult, any, error) {
+	res, err := h.screenResult(ctx)
+	return res, nil, err
+}
+
+func (h *handlers) press(ctx context.Context, _ *sdk.CallToolRequest, in pressInput) (*sdk.CallToolResult, any, error) {
+	bs, err := emulator.ParseButtons(in.Buttons)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to run tool; tool: press_buttons: %w", err)
+	}
+	if err := h.c.Press(ctx, bs, time.Duration(in.Duration)*time.Millisecond); err != nil {
+		return nil, nil, fmt.Errorf("failed to run tool; tool: press_buttons: %w", err)
+	}
+	res, err := h.screenResult(ctx)
+	return res, nil, err
+}
+
+func (h *handlers) hold(ctx context.Context, _ *sdk.CallToolRequest, in holdInput) (*sdk.CallToolResult, any, error) {
+	bs, err := emulator.ParseButtons(in.Buttons)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to run tool; tool: hold_buttons: %w", err)
+	}
+	if err := h.c.Hold(ctx, bs); err != nil {
+		return nil, nil, fmt.Errorf("failed to run tool; tool: hold_buttons: %w", err)
+	}
+	if bs == 0 {
+		return textResult("released all buttons"), nil, nil
+	}
+	return textResult("holding: %v", strings.Join(emulator.ButtonNames(bs), " ")), nil, nil
+}
+
+func (h *handlers) pause(ctx context.Context, _ *sdk.CallToolRequest, _ noInput) (*sdk.CallToolResult, any, error) {
+	if err := h.c.Pause(ctx); err != nil {
+		return nil, nil, fmt.Errorf("failed to run tool; tool: pause: %w", err)
+	}
+	return textResult("paused"), nil, nil
+}
+
+func (h *handlers) resume(ctx context.Context, _ *sdk.CallToolRequest, _ noInput) (*sdk.CallToolResult, any, error) {
+	if err := h.c.Resume(ctx); err != nil {
+		return nil, nil, fmt.Errorf("failed to run tool; tool: resume: %w", err)
+	}
+	return textResult("resumed"), nil, nil
+}
+
+func (h *handlers) openROM(ctx context.Context, _ *sdk.CallToolRequest, in pathInput) (*sdk.CallToolResult, any, error) {
+	if err := h.c.OpenPath(ctx, in.Path); err != nil {
+		return nil, nil, fmt.Errorf("failed to run tool; tool: open_rom: %w", err)
+	}
+	return textResult("opened: %v", in.Path), nil, nil
+}
+
+func (h *handlers) listROMs(ctx context.Context, _ *sdk.CallToolRequest, _ noInput) (*sdk.CallToolResult, any, error) {
+	list, err := h.c.ListROMs(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to run tool; tool: list_roms: %w", err)
+	}
+	var sb strings.Builder
+	sb.WriteString("recent ROMs:\n")
+	writeList(&sb, list.Recent)
+	if list.Folder == "" {
+		sb.WriteString("ROM folder: not set")
+	} else {
+		fmt.Fprintf(&sb, "ROM folder: %v\n", list.Folder)
+		writeList(&sb, list.FolderROMs)
+	}
+	return textResult("%v", strings.TrimRight(sb.String(), "\n")), nil, nil
+}
+
+func writeList(sb *strings.Builder, items []string) {
+	if len(items) == 0 {
+		sb.WriteString("  (none)\n")
+		return
+	}
+	for _, it := range items {
+		fmt.Fprintf(sb, "  - %v\n", it)
+	}
+}
+
+func (h *handlers) powerCycle(ctx context.Context, _ *sdk.CallToolRequest, _ noInput) (*sdk.CallToolResult, any, error) {
+	if err := h.c.PowerCycle(ctx); err != nil {
+		return nil, nil, fmt.Errorf("failed to run tool; tool: power_cycle: %w", err)
+	}
+	return textResult("power cycled"), nil, nil
+}
+
+func (h *handlers) playScript(ctx context.Context, _ *sdk.CallToolRequest, in scriptInput) (*sdk.CallToolResult, any, error) {
+	if err := h.c.PlayScript(ctx, in.Path, in.FromPowerOn); err != nil {
+		return nil, nil, fmt.Errorf("failed to run tool; tool: play_script: %w", err)
+	}
+	return textResult("playing: %v", in.Path), nil, nil
+}
+
+func (h *handlers) stopScript(ctx context.Context, _ *sdk.CallToolRequest, _ noInput) (*sdk.CallToolResult, any, error) {
+	if err := h.c.StopScript(ctx); err != nil {
+		return nil, nil, fmt.Errorf("failed to run tool; tool: stop_script: %w", err)
+	}
+	return textResult("stopped the autoplay script"), nil, nil
+}
+
+func (h *handlers) saveState(ctx context.Context, _ *sdk.CallToolRequest, _ noInput) (*sdk.CallToolResult, any, error) {
+	path, err := h.c.SaveState(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to run tool; tool: save_state: %w", err)
+	}
+	return textResult("saved: %v", path), nil, nil
+}
+
+func (h *handlers) listStates(ctx context.Context, _ *sdk.CallToolRequest, _ noInput) (*sdk.CallToolResult, any, error) {
+	paths, err := h.c.ListStates(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to run tool; tool: list_states: %w", err)
+	}
+	var sb strings.Builder
+	sb.WriteString("state files:\n")
+	writeList(&sb, paths)
+	return textResult("%v", strings.TrimRight(sb.String(), "\n")), nil, nil
+}
+
+func (h *handlers) loadState(ctx context.Context, _ *sdk.CallToolRequest, in loadStateInput) (*sdk.CallToolResult, any, error) {
+	if err := h.c.LoadState(ctx, in.Path, in.ScriptPath); err != nil {
+		return nil, nil, fmt.Errorf("failed to run tool; tool: load_state: %w", err)
+	}
+	if in.ScriptPath != "" {
+		return textResult("loaded: %v, playing: %v", in.Path, in.ScriptPath), nil, nil
+	}
+	return textResult("loaded: %v", in.Path), nil, nil
+}

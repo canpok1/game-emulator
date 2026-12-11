@@ -19,6 +19,7 @@ var errWindowArgs = errors.New("invalid window args")
 // windowOptions はウィンドウで動かすときのフラグ。
 type windowOptions struct {
 	disableSound bool
+	mcpAddr      string // 空でなければ、このアドレスで MCP のサーバーを立てる
 }
 
 // runWindow はウィンドウを開き、ウィンドウが閉じられるか、メニューで終了するまで戻らない。
@@ -50,6 +51,13 @@ func runWindow(st emulator.Storage, path string, wo windowOptions, logger *slog.
 	}
 	if err := app.TakeError(); err != nil {
 		logger.Warn("failed to prepare window", slog.Any("error", err))
+	}
+	if wo.mcpAddr != "" {
+		stop, err := startMCP(wo.mcpAddr, app.Remote(), logger)
+		if err != nil {
+			return fmt.Errorf("failed to start window: %w", err)
+		}
+		defer stop()
 	}
 
 	opts := desktop.Options{Title: "game-emulator", DisableSound: wo.disableSound}

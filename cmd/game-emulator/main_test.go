@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -207,6 +208,30 @@ func TestRun(t *testing.T) {
 			wantStdout: "",
 		},
 		{
+			name:       "when mcp address is not localhost, fail with usage error",
+			args:       []string{"-mcp", "example.com:8765", testROM},
+			wantCode:   2,
+			wantStdout: "",
+		},
+		{
+			name:       "when mcp address has no port, fail with usage error",
+			args:       []string{"-mcp", "localhost", testROM},
+			wantCode:   2,
+			wantStdout: "",
+		},
+		{
+			name:       "when flag comes after ROM, fail with usage error",
+			args:       []string{testROM, "-mcp", "localhost:8765"},
+			wantCode:   2,
+			wantStdout: "",
+		},
+		{
+			name:       "when window ROM does not exist with -mcp, fail before listening",
+			args:       []string{"-mcp", "127.0.0.1:0", "missing.nes"},
+			wantCode:   1,
+			wantStdout: "",
+		},
+		{
 			name:       "when unknown flag, fail with usage error",
 			args:       []string{"-unknown"},
 			wantCode:   2,
@@ -227,6 +252,24 @@ func TestRun(t *testing.T) {
 				t.Errorf("wrong stdout\nwant:%q\ngot :%q", tt.wantStdout, stdout.String())
 			}
 		})
+	}
+}
+
+// TestRunMCPPortInUse は、-mcp のポートを使えないときに、ウィンドウを開く前に失敗するかを確かめる。
+func TestRunMCPPortInUse(t *testing.T) {
+	t.Parallel()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to listen: %v", err)
+	}
+	defer func() { _ = ln.Close() }()
+	var stdout, stderr bytes.Buffer
+	if got := run([]string{"-mcp", ln.Addr().String(), testROM}, &stdout, &stderr); got != 1 {
+		t.Errorf("wrong exit code\nwant:%d\ngot :%d\nstderr:%s", 1, got, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "failed to listen for mcp") {
+		t.Errorf("wrong stderr\nwant:%q in it\ngot :%s", "failed to listen for mcp", stderr.String())
 	}
 }
 

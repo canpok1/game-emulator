@@ -104,8 +104,9 @@ func (a *App) SaveBattery() {
 }
 
 // Close は終わるとき（ウィンドウを閉じた・メニューで終了した）に呼ぶ。書き換わった電池付き RAM を .sav に書く。
-// 何度呼んでもよい（書き換わっていなければ何もしない）。
+// 外からの操作（Remote）も、これからは断る。何度呼んでもよい（書き換わっていなければ何もしない）。
 func (a *App) Close() {
+	a.remote.close()
 	a.flushBatteryOrLog()
 }
 

@@ -50,6 +50,8 @@ type App struct {
 
 	battery batteryFile // 開いている ROM の電池付き RAM と .sav
 
+	remote *Remote // 外（MCP など）から操作する窓口
+
 	// configErr は最後に設定を読めなかったときのエラーの文。メニューを作り直すたびに同じエラーをログに出さないように使う
 	configErr string
 }
@@ -57,6 +59,7 @@ type App struct {
 // NewApp は App を作る。ROM を開いていないので、メニュー（ROM を選ぶ画面）を開いた状態で始まる。
 func NewApp(catalog *Catalog, st Storage, opts AppOptions) *App {
 	a := &App{catalog: catalog, st: st, opts: opts}
+	a.remote = newRemote(a)
 	a.menu.closable = func() bool { return a.session != nil }
 	a.display = displayFromConfig(a.config())
 	a.OpenMenu()

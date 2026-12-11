@@ -1,6 +1,10 @@
 package desktop
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/canpok1/game-emulator/internal/domain/machine"
+)
 
 func TestMenuLayoutRow(t *testing.T) {
 	t.Parallel()
@@ -80,6 +84,33 @@ func TestIsRepeat(t *testing.T) {
 
 			if got := isRepeat(tt.d); got != tt.want {
 				t.Errorf("wrong repeat\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestRemoteLabel(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		buttons machine.Buttons
+		want    string
+	}{
+		{name: "when no button is pressed, show label only", buttons: 0, want: "AI 操作中"},
+		{
+			name:    "when buttons are pressed, show them with arrows",
+			buttons: machine.Buttons(machine.ButtonRight | machine.ButtonUp | machine.ButtonA),
+			want:    "AI 操作中 ↑ → A",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := remoteLabel(tt.buttons); got != tt.want {
+				t.Errorf("wrong label\nwant:%q\ngot :%q", tt.want, got)
 			}
 		})
 	}
