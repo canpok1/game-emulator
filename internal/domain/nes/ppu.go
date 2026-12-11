@@ -1,0 +1,294 @@
+package nes
+
+import (
+	"image"
+)
+
+// 仕様: docs/spec/nes/ppu.md
+
+const (
+	// screenWidth・screenHeight は画面の大きさ（ドット）。
+	screenWidth  = 256
+	screenHeight = 240
+
+	// ppuDotsPerLine は1スキャンラインのドット数。
+	ppuDotsPerLine = 341
+	// ppuPostRenderLine はポストレンダーライン。ここに入ったら1フレームぶんの画面ができている。
+	ppuPostRenderLine = 240
+	// ppuVBlankLine は VBlank が始まるライン。
+	ppuVBlankLine = 241
+	// ppuPreRenderLine はプリレンダーライン。
+	ppuPreRenderLine = 261
+)
+
+// ppuBus は PPU から見たバス。
+type ppuBus interface {
+	// readPPU・writePPU は PPU のアドレス空間（14 ビット）を読み書きする。
+	readPPU(addr uint16) byte
+	writePPU(addr uint16, data byte)
+	// read は CPU のアドレス空間を読む（OAMDMA の転送元）。
+	read(addr uint16) byte
+	// sendNMI は NMI の線の状態（VBlank かつ NMI 有効）を CPU へ伝える。
+	sendNMI(active bool)
+}
+
+// ppu は PPU（2C02）。
+type ppu struct {
+	bus ppuBus
+
+	ctrl    ppuCtrl // $2000 に書いた値
+	mask    ppuMask // $2001 に書いた値
+	status  ppuStatus
+	oamAddr byte // $2003
+	oam     [256]byte
+
+	scroll ppuScroll     // 内部レジスタ v・t・x・w
+	bg     ppuBackground // BG のシフトレジスタ
+
+	frame *image.RGBA // 描いている画面。フレームをまたいで同じものを使う
+
+	dot      uint16
+	scanline uint16
+	oddFrame bool
+
+	readBuffer byte // PPUDATA の読み出しバッファ
+	ioLatch    byte // I/O ラッチ（書き込み専用のレジスタを読んだときに返る値）
+
+	rendered bool // このフレームの画面をもう返したか
+}
+
+// newPPU は電源を入れた直後の PPU を作る。
+func newPPU(bus ppuBus) *ppu {
+	return &ppu{
+		bus:   bus,
+		frame: image.NewRGBA(image.Rect(0, 0, screenWidth, screenHeight)),
+	}
+}
+
+// readRegister は $2000〜$3FFF（8バイトごとのミラー）を読む。
+func (p *ppu) readRegister(addr uint16) byte {
+	var data byte
+	switch addr % 8 {
+	case 2:
+		// PPUSTATUS: 下位5ビットはオープンバス
+		data = p.status.toByte() | (p.ioLatch & 0x1F)
+		p.scroll.clearW()
+		p.status.vblank = false
+	case 4:
+		// OAMDATA: 読んでも OAMADDR は増えない
+		data = p.oam[p.oamAddr]
+	case 7:
+		// PPUDATA: パレット以外は1回遅れて読める
+		vramAddr := p.scroll.vramAddress()
+		v := p.bus.readPPU(vramAddr)
+		if vramAddr >= 0x3F00 {
+			// パレットはすぐに返す（上位2ビットはオープンバス）。バッファにはパレットの「下」のネームテーブルの値が入る
+			data = (v & 0x3F) | (p.ioLatch & 0xC0)
+			p.readBuffer = p.bus.readPPU(vramAddr - 0x1000)
+		} else {
+			data = p.readBuffer
+			p.readBuffer = v
+		}
+		p.scroll.incrementV(p.ctrl)
+	default:
+		// 書き込み専用のレジスタはオープンバス
+		return p.ioLatch
+	}
+
+	p.ioLatch = data
+	return data
+}
+
+// writeRegister は $2000〜$3FFF と $4014（OAMDMA）に書く。
+func (p *ppu) writeRegister(addr uint16, data byte) {
+	if addr == 0x4014 {
+		p.execOAMDMA(data)
+		return
+	}
+
+	p.ioLatch = data
+
+	switch addr % 8 {
+	case 0:
+		p.ctrl = ppuCtrl(data)
+		p.scroll.writeCtrl(data)
+		// VBlank 中に NMI を有効にすると、すぐに NMI が出る
+		p.sendNMI()
+	case 1:
+		p.mask = ppuMask(data)
+	case 2:
+		// PPUSTATUS は読み出し専用。書いても I/O ラッチが変わるだけ
+	case 3:
+		p.oamAddr = data
+	case 4:
+		p.writeOAM(p.oamAddr, data)
+		p.oamAddr++
+	case 5:
+		p.scroll.writeScroll(data)
+	case 6:
+		p.scroll.writeAddr(data)
+	case 7:
+		p.bus.writePPU(p.scroll.vramAddress(), data)
+		p.scroll.incrementV(p.ctrl)
+	}
+}
+
+// writeOAM は OAM の addr に書く。属性の bit 2〜4 は存在しない（読むと 0）。
+func (p *ppu) writeOAM(addr, data byte) {
+	if addr%4 == 2 {
+		data &= 0xE3
+	}
+	p.oam[addr] = data
+}
+
+// execOAMDMA は CPU のアドレス空間の $XX00〜$XXFF を OAM へ転送する（OAMADDR から書き始める）。
+// 転送のあいだ CPU が止まるサイクル数はバスが数える。
+func (p *ppu) execOAMDMA(page byte) {
+	base := uint16(page) << 8
+	for low := uint16(0); low <= 0xFF; low++ {
+		p.writeOAM(p.oamAddr, p.bus.read(base|low))
+		p.oamAddr++
+	}
+}
+
+// sendNMI は NMI の線の状態（VBlank かつ NMI 有効）を CPU へ伝える。
+func (p *ppu) sendNMI() {
+	p.bus.sendNMI(p.ctrl.nmiEnabled() && p.status.vblank)
+}
+
+// run は dots ドット進める。ポストレンダーラインに入ったら（1フレームに1回）true を返す。
+// OAMDMA などで dots が大きいと、1回の呼び出しの中でポストレンダーラインを通り過ぎることがあるので、
+// ループの中で見る。
+func (p *ppu) run(dots int) bool {
+	frameReady := false
+	for range dots {
+		p.step()
+		p.nextDot()
+
+		if p.scanline == ppuPostRenderLine && !p.rendered {
+			p.rendered = true
+			frameReady = true
+		}
+	}
+	return frameReady
+}
+
+// step は今のドットの処理をする。
+//
+// 次の仕様にしたがって更新する（docs/spec/nes/ppu.md）
+// https://www.nesdev.org/wiki/PPU_rendering
+func (p *ppu) step() {
+	renderingEnabled := p.mask.renderingEnabled()
+	visibleLine := p.scanline < screenHeight
+	preRenderLine := p.scanline == ppuPreRenderLine
+	renderLine := visibleLine || preRenderLine
+	visibleDot := p.dot >= 1 && p.dot <= screenWidth
+	prefetchDot := p.dot >= 321 && p.dot <= 336
+
+	if visibleLine && visibleDot {
+		if renderingEnabled {
+			p.renderPixel()
+		} else {
+			// 描画が無効なときは背景色を出す
+			p.setPixel(int(p.dot)-1, int(p.scanline), p.bus.readPPU(0x3F00))
+		}
+	}
+
+	if renderingEnabled && renderLine {
+		if visibleDot || prefetchDot {
+			p.bg.shift()
+			p.fetchBackground()
+		}
+
+		if p.dot == 256 {
+			p.scroll.incrementVertical()
+		}
+		if p.dot == 257 {
+			p.scroll.copyHorizontal()
+		}
+		if preRenderLine && p.dot >= 280 && p.dot <= 304 {
+			p.scroll.copyVertical()
+		}
+	}
+
+	if p.scanline == ppuVBlankLine && p.dot == 1 {
+		p.status.vblank = true
+		p.sendNMI()
+	}
+
+	if preRenderLine && p.dot == 1 {
+		p.status.vblank = false
+		p.status.spriteZeroHit = false
+		p.status.spriteOverflow = false
+		p.rendered = false
+		p.sendNMI()
+	}
+}
+
+// fetchBackground は 8 ドット周期の BG のタイル取得をする。
+func (p *ppu) fetchBackground() {
+	switch p.dot % 8 {
+	case 1:
+		p.bg.nextTile = p.bus.readPPU(p.scroll.tileAddress())
+	case 3:
+		attr := p.bus.readPPU(p.scroll.attributeAddress())
+		p.bg.nextAttribute = (attr >> p.scroll.attributeShift()) & 0x03
+	case 5:
+		p.bg.nextPatternL = p.bus.readPPU(p.scroll.patternAddress(p.ctrl.bgPatternTable(), p.bg.nextTile))
+	case 7:
+		p.bg.nextPatternH = p.bus.readPPU(p.scroll.patternAddress(p.ctrl.bgPatternTable(), p.bg.nextTile) | 0x0008)
+	case 0:
+		p.bg.load()
+		p.scroll.incrementHorizontal()
+	}
+}
+
+// renderPixel は今のドット（x = dot - 1）の色を決める。
+func (p *ppu) renderPixel() {
+	x := int(p.dot) - 1
+	y := int(p.scanline)
+
+	var bgPalette, bgPixel byte
+	if p.mask.bgEnabled() && (x >= 8 || p.mask.bgLeftEnabled()) {
+		bgPalette, bgPixel = p.bg.pixel(p.scroll.x)
+	}
+
+	// パレットのアドレス（$3F00 からのオフセット）。BG が透明なら背景色
+	var paletteAddr byte
+	if bgPixel != 0 {
+		paletteAddr = bgPalette<<2 | bgPixel
+	}
+
+	p.setPixel(x, y, p.bus.readPPU(0x3F00|uint16(paletteAddr)))
+}
+
+// setPixel は (x, y) のドットを、パレットに書く値 c（$00〜$3F）が表す色にする。
+func (p *ppu) setPixel(x, y int, c byte) {
+	rgb := systemColors[c&0x3F]
+	i := p.frame.PixOffset(x, y)
+	p.frame.Pix[i+0] = rgb[0]
+	p.frame.Pix[i+1] = rgb[1]
+	p.frame.Pix[i+2] = rgb[2]
+	p.frame.Pix[i+3] = 0xFF
+}
+
+// nextDot は dot・scanline を1つ進める。
+func (p *ppu) nextDot() {
+	// 描画が有効なとき、奇数フレームはプリレンダーラインの dot 339 の次が (0, 0) になる
+	if p.scanline == ppuPreRenderLine && p.dot == 339 && p.oddFrame && p.mask.renderingEnabled() {
+		p.dot = ppuDotsPerLine - 1
+	}
+
+	p.dot++
+	if p.dot < ppuDotsPerLine {
+		return
+	}
+	p.dot = 0
+
+	p.scanline++
+	if p.scanline <= ppuPreRenderLine {
+		return
+	}
+	p.scanline = 0
+	p.oddFrame = !p.oddFrame
+}
