@@ -90,6 +90,8 @@ func (n *nes) LoadState(data []byte) error {
 	s.CPU.InterruptPoll = nil
 	// io_latch_decay が無い状態は、I/O ラッチの全ビットを入れ直した直後として扱う（ppu.setState）
 	s.PPU.IOLatchDecay = nil
+	// sprite_evaluation が無い状態は、スプライト評価を始める前として扱う（ppu.setState）
+	s.PPU.SpriteEvaluation = nil
 	if err := json.Unmarshal(data, &s); err != nil {
 		return fmt.Errorf("failed to load NES state: %w: %w", errStateFormat, err)
 	}

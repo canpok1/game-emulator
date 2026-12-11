@@ -22,6 +22,21 @@ type ppuState struct {
 	// IOLatchDecay は I/O ラッチの bit 0〜7 が 0 に消えるまでの残りフレーム数（nes-go には無い）。
 	// 無ければ全ビットを入れ直した直後とする。そうして決まる値と同じなら書かない
 	IOLatchDecay []int `json:"io_latch_decay,omitempty"`
+	// SpriteEvaluation はスプライト評価の途中の状態（nes-go には無い）。
+	// 無ければセカンダリ OAM が $FF で埋まり、評価を始める前とする。そうして決まる値と同じなら書かない
+	SpriteEvaluation *spriteEvaluationState `json:"sprite_evaluation,omitempty"`
+}
+
+// spriteEvaluationState はスプライト評価の途中の状態。
+type spriteEvaluationState struct {
+	SecondaryOAM hexBytes `json:"secondary_oam"`
+	Buffer       byte     `json:"buffer"`
+	Address      byte     `json:"secondary_oam_address"`
+	Full         bool     `json:"secondary_oam_full"`
+	Step         byte     `json:"step"`
+	NinthFound   bool     `json:"ninth_found"`
+	Wrapped      bool     `json:"oamaddr_wrapped"`
+	ZeroFound    bool     `json:"sprite_zero_found"`
 }
 
 // ppuRegistersState は $2000〜$2003 のレジスタ。nes-go の oamdma（最後に $4014 へ書いた値）は使わないので持たない。
@@ -107,6 +122,19 @@ func (p *ppu) state() ppuState {
 			s.IOLatchDecay = append(s.IOLatchDecay, int(d))
 		}
 	}
+	if p.eval != initialSpriteEvaluation() {
+		e := p.eval
+		s.SpriteEvaluation = &spriteEvaluationState{
+			SecondaryOAM: hexBytes(append([]byte(nil), e.secondary[:]...)),
+			Buffer:       e.buffer,
+			Address:      e.addr,
+			Full:         e.full,
+			Step:         e.step,
+			NinthFound:   e.ninthFound,
+			Wrapped:      e.wrapped,
+			ZeroFound:    e.zeroFound,
+		}
+	}
 	for _, l := range p.sprites.lines[:p.sprites.count] {
 		s.Sprite.Lines = append(s.Sprite.Lines, lineSpriteState{X: l.x, Attribute: l.attribute, PatternL: l.patternL, PatternH: l.patternH, IsZero: l.isZero})
 	}
@@ -134,6 +162,13 @@ func (s *ppuState) validate() error {
 			}
 		}
 	}
+	if e := s.SpriteEvaluation; e != nil {
+		errs = append(errs,
+			checkStateSize("ppu.sprite_evaluation.secondary_oam", e.SecondaryOAM, secondaryOAMSize),
+			checkStateRange("ppu.sprite_evaluation.secondary_oam_address", int(e.Address), secondaryOAMSize-1),
+			checkStateRange("ppu.sprite_evaluation.step", int(e.Step), 3),
+		)
+	}
 	if len(s.Sprite.Lines) > maxLineSprites {
 		errs = append(errs, fmt.Errorf("failed to validate NES state, too many line sprites; key: ppu.sprite.line_sprites, max: %v, got: %v", maxLineSprites, len(s.Sprite.Lines)))
 	}
@@ -157,6 +192,17 @@ func (p *ppu) setState(s ppuState) {
 	p.sprites = ppuSprites{count: len(s.Sprite.Lines)}
 	for i, l := range s.Sprite.Lines {
 		p.sprites.lines[i] = lineSprite{x: l.X, attribute: l.Attribute, patternL: l.PatternL, patternH: l.PatternH, isZero: l.IsZero}
+	}
+	p.eval = initialSpriteEvaluation()
+	if e := s.SpriteEvaluation; e != nil {
+		copy(p.eval.secondary[:], e.SecondaryOAM)
+		p.eval.buffer = e.Buffer
+		p.eval.addr = e.Address
+		p.eval.full = e.Full
+		p.eval.step = e.Step
+		p.eval.ninthFound = e.NinthFound
+		p.eval.wrapped = e.Wrapped
+		p.eval.zeroFound = e.ZeroFound
 	}
 	p.dot = s.Dot
 	p.scanline = s.Scanline
@@ -182,4 +228,13 @@ func fullIOLatchDecay() [8]uint8 {
 		d[i] = ioLatchDecayFrames
 	}
 	return d
+}
+
+// initialSpriteEvaluation は、状態のファイルにスプライト評価の状態が無いときの値（セカンダリ OAM が $FF で埋まり、評価を始める前）。
+func initialSpriteEvaluation() spriteEvaluation {
+	var e spriteEvaluation
+	for i := range e.secondary {
+		e.secondary[i] = 0xFF
+	}
+	return e
 }
