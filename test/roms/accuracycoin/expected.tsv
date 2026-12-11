@@ -129,11 +129,11 @@ $0457	SpriteZeroHits	Sprite 0 Hit behavior	PASS
 $048D	SpriteZeroHits	$2002 flag timing	FAIL(1)
 $0489	SpriteZeroHits	Suddenly Resize Sprite	PASS
 $0494	SpriteZeroHits	Misaligned OAM DMA	PASS
-$0458	SpriteZeroHits	Arbitrary Sprite zero	FAIL(2)
-$045A	SpriteZeroHits	Misaligned OAM behavior	FAIL(1)
+$0458	SpriteZeroHits	Arbitrary Sprite zero	PASS
+$045A	SpriteZeroHits	Misaligned OAM behavior	PASS
 $047B	SpriteZeroHits	OAM Corruption	FAIL(2)
 $0482	PPUMisc	t Register Quirks	PASS
-$045B	PPUMisc	Address $2004 behavior	FAIL(8)
+$045B	PPUMisc	Address $2004 behavior	PASS
 $0480	PPUMisc	INC $4014	PASS
 $0486	PPUMisc	Rendering Flag Behavior	PASS
 $048A	PPUMisc	$2007 read w/ rendering	FAIL(2)

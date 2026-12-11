@@ -31,6 +31,8 @@ const (
 	ppuDotOddFrameSkip = 339
 	// ppuDotSecondaryOAMClearLast はセカンダリ OAM を $FF で埋める範囲（dot 1〜）の最後
 	ppuDotSecondaryOAMClearLast = 64
+	// ppuDotSpriteEvaluationFirst はスプライト評価（dot 〜256）の最初のドット
+	ppuDotSpriteEvaluationFirst = 65
 	// 描画が有効なとき、可視ラインとプリレンダーラインで OAMADDR を 0 にする範囲
 	ppuDotOAMAddrResetFirst = 257
 	ppuDotOAMAddrResetLast  = 320
@@ -68,9 +70,10 @@ type ppu struct {
 	oamAddr          byte // $2003
 	oam              [256]byte
 
-	scroll  ppuScroll     // 内部レジスタ v・t・x・w
-	bg      ppuBackground // BG のシフトレジスタ
-	sprites ppuSprites    // 次のラインに描くスプライト
+	scroll  ppuScroll        // 内部レジスタ v・t・x・w
+	bg      ppuBackground    // BG のシフトレジスタ
+	eval    spriteEvaluation // スプライト評価（次のラインのスプライトを選ぶ）
+	sprites ppuSprites       // 次のラインに描くスプライト
 
 	frame *image.RGBA // 描いている画面。フレームをまたいで同じものを使う
 
@@ -97,6 +100,7 @@ func newPPU(bus ppuBus) *ppu {
 		frame:        image.NewRGBA(image.Rect(0, 0, screenWidth, screenHeight)),
 		ignoreWrites: true,
 		ioLatchDecay: fullIOLatchDecay(),
+		eval:         initialSpriteEvaluation(),
 	}
 }
 
@@ -118,9 +122,9 @@ func (p *ppu) readRegister(addr uint16) byte {
 		// VBlank フラグが下りたので、NMI の線も下ろす
 		p.sendNMI()
 	case 4:
-		// OAMDATA: 読んでも OAMADDR は増えない。描画中の可視ラインの dot 1〜64 はセカンダリ OAM を $FF で埋めているので $FF
-		if p.clearingSecondaryOAM() {
-			data = 0xFF
+		// OAMDATA: 読んでも OAMADDR は増えない。描画中の可視ラインでは、そのドットでスプライトの回路が使っている値が読める
+		if p.mask.renderingEnabled() && p.scanline < screenHeight {
+			data = p.eval.oamDataWhileRendering(p.dot)
 		} else {
 			data = p.oam[p.oamAddr]
 		}
@@ -197,8 +201,8 @@ func (p *ppu) writeRegister(addr uint16, data byte) {
 		p.oamAddr = data
 	case 4:
 		if p.renderingLine() {
-			// 描画中は OAM を変えず、OAMADDR の上位 6 ビットだけが増える
-			p.oamAddr += 4
+			// 描画中は OAM を変えず、OAMADDR の上位 6 ビットだけが増え、下位 2 ビットは 0 になる
+			p.oamAddr = (p.oamAddr + 4) &^ 0x03
 			return
 		}
 		p.writeOAM(p.oamAddr, data)
@@ -233,11 +237,6 @@ func ignoredAfterPowerOn(addr uint16) bool {
 // renderingLine は描画が有効で、可視ラインかプリレンダーラインにいるか（描画中か）。
 func (p *ppu) renderingLine() bool {
 	return p.mask.renderingEnabled() && (p.scanline < screenHeight || p.scanline == ppuPreRenderLine)
-}
-
-// clearingSecondaryOAM は、描画中の可視ラインの dot 1〜64（セカンダリ OAM を $FF で埋めている）か。
-func (p *ppu) clearingSecondaryOAM() bool {
-	return p.mask.renderingEnabled() && p.scanline < screenHeight && p.dot >= 1 && p.dot <= ppuDotSecondaryOAMClearLast
 }
 
 // sendNMI は NMI の線の状態（VBlank かつ NMI 有効）を CPU へ伝える。
@@ -287,6 +286,10 @@ func (p *ppu) step() {
 		}
 	}
 
+	if renderingEnabled && visibleLine && visibleDot {
+		p.evaluateSprites()
+	}
+
 	if renderingEnabled && renderLine {
 		if visibleDot || prefetchDot {
 			p.bg.shift()
@@ -301,9 +304,7 @@ func (p *ppu) step() {
 
 			// 次のラインのスプライトを選ぶ。プリレンダーラインではスプライト評価をしない
 			if visibleLine {
-				if p.sprites.evaluate(&p.oam, p.scanline, p.ctrl.spriteHeight(), p.ctrl.spritePatternTable(), p.bus.readPPU) {
-					p.status.spriteOverflow = true
-				}
+				p.sprites.fetch(&p.eval, p.scanline, p.ctrl.spriteHeight(), p.ctrl.spritePatternTable(), p.bus.readPPU)
 			} else {
 				p.sprites.clear()
 			}
@@ -333,6 +334,25 @@ func (p *ppu) step() {
 		p.status.spriteOverflow = false
 		p.rendered = false
 		p.sendNMI()
+	}
+}
+
+// evaluateSprites は描画中の可視ラインの dot 1〜256 で、スプライト評価を 1 ドットぶん進める。
+func (p *ppu) evaluateSprites() {
+	switch {
+	case p.dot <= ppuDotSecondaryOAMClearLast:
+		p.eval.clearSecondary(p.dot)
+	case p.dot%2 == 1:
+		if p.dot == ppuDotSpriteEvaluationFirst {
+			p.eval.start()
+		}
+		p.eval.read(&p.oam, p.oamAddr)
+	default:
+		next, overflow := p.eval.write(p.oamAddr, p.dot, p.scanline, p.ctrl.spriteHeight())
+		p.oamAddr = next
+		if overflow {
+			p.status.spriteOverflow = true
+		}
 	}
 }
 

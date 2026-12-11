@@ -233,8 +233,13 @@ func TestNESLoadStatePartial(t *testing.T) {
 		{
 			// nes-go の状態のファイルには無い、省略できるキー
 			name: "when optional keys are given, load them",
-			data: `{"version":1,"cpu":{"interrupt_poll":{"nmi":true,"irq":true},"jammed":true},"bus":{"open_bus":64,"oam_dma_pending":true,"oam_dma_page":2},"ppu":{"ignore_writes":true,"io_latch_decay":[1,2,3,4,5,1,2,3]}}`,
+			data: `{"version":1,"cpu":{"interrupt_poll":{"nmi":true,"irq":true},"jammed":true},"bus":{"open_bus":64,"oam_dma_pending":true,"oam_dma_page":2},"ppu":{"ignore_writes":true,"io_latch_decay":[1,2,3,4,5,1,2,3],"sprite_evaluation":{"secondary_oam":"` + strings.Repeat("11", secondaryOAMSize) + `","buffer":34,"secondary_oam_address":5,"secondary_oam_full":true,"step":2,"ninth_found":true,"oamaddr_wrapped":true,"sprite_zero_found":true}}}`,
 			want: func(n *nes) {
+				for i := range n.ppu.eval.secondary {
+					n.ppu.eval.secondary[i] = 0x11
+				}
+				n.ppu.eval.buffer, n.ppu.eval.addr, n.ppu.eval.full, n.ppu.eval.step = 0x22, 5, true, 2
+				n.ppu.eval.ninthFound, n.ppu.eval.wrapped, n.ppu.eval.zeroFound = true, true, true
 				n.ppu.ignoreWrites = true
 				n.ppu.ioLatchDecay = [8]uint8{1, 2, 3, 4, 5, 1, 2, 3}
 				n.cpu.pending = interruptPoll{nmi: true, irq: true}
@@ -297,6 +302,8 @@ func TestNESLoadStatePartial(t *testing.T) {
 			want.ppu.ignoreWrites = false
 			// io_latch_decay が無ければ、I/O ラッチの全ビットを入れ直した直後とする
 			want.ppu.ioLatchDecay = fullIOLatchDecay()
+			// sprite_evaluation が無ければ、スプライト評価を始める前とする
+			want.ppu.eval = initialSpriteEvaluation()
 			tt.want(want)
 			checkEqual(t, "state", stateJSON(t, want), stateJSON(t, n))
 		})
@@ -318,7 +325,7 @@ func TestNESSaveStateOptionalKeys(t *testing.T) {
 				// I/O ラッチの全ビットを入れ直した直後（キーが無いときに読み込む値）
 				n.ppu.ioLatchDecay = fullIOLatchDecay()
 			},
-			wantKeys: map[string]bool{"cpu.irq_poll_i": false, "cpu.interrupt_poll": false, "cpu.jammed": false, "bus.open_bus": false, "bus.oam_dma_pending": false, "bus.oam_dma_page": false, "ppu.ignore_writes": false, "ppu.io_latch_decay": false},
+			wantKeys: map[string]bool{"cpu.irq_poll_i": false, "cpu.interrupt_poll": false, "cpu.jammed": false, "bus.open_bus": false, "bus.oam_dma_pending": false, "bus.oam_dma_page": false, "ppu.ignore_writes": false, "ppu.io_latch_decay": false, "ppu.sprite_evaluation": false},
 		},
 		{
 			name: "when optional values are set, save their keys",
@@ -329,9 +336,10 @@ func TestNESSaveStateOptionalKeys(t *testing.T) {
 				n.bus.openBus = 0x40
 				n.bus.oamDMAPending, n.bus.oamDMAPage = true, 0x02
 				n.ppu.ioLatchDecay[0] = 1
+				n.ppu.eval.buffer = 1
 			},
 			// 電源投入直後なので ignore_writes も入る
-			wantKeys: map[string]bool{"cpu.irq_poll_i": false, "cpu.interrupt_poll": true, "cpu.jammed": true, "bus.open_bus": true, "bus.oam_dma_pending": true, "bus.oam_dma_page": true, "ppu.ignore_writes": true, "ppu.io_latch_decay": true},
+			wantKeys: map[string]bool{"cpu.irq_poll_i": false, "cpu.interrupt_poll": true, "cpu.jammed": true, "bus.open_bus": true, "bus.oam_dma_pending": true, "bus.oam_dma_page": true, "ppu.ignore_writes": true, "ppu.io_latch_decay": true, "ppu.sprite_evaluation": true},
 		},
 	}
 
@@ -393,6 +401,9 @@ func TestNESLoadStateError(t *testing.T) {
 		{name: "when stall cycles are out of range, fail", data: `{"version":1,"bus":{"stall_cycles":1025}}`, wantErr: errStateFormat, wantMsg: "stall_cycles"},
 		{name: "when I/O latch decay does not have 8 counters, fail", data: `{"version":1,"ppu":{"io_latch_decay":[1,2]}}`, wantErr: errStateFormat, wantMsg: "ppu.io_latch_decay"},
 		{name: "when I/O latch decay is out of range, fail", data: `{"version":1,"ppu":{"io_latch_decay":[1,2,3,4,5,6,1,2]}}`, wantErr: errStateFormat, wantMsg: "ppu.io_latch_decay[5]"},
+		{name: "when secondary OAM has wrong size, fail", data: `{"version":1,"ppu":{"sprite_evaluation":{"secondary_oam":"00"}}}`, wantErr: errStateFormat, wantMsg: "ppu.sprite_evaluation.secondary_oam"},
+		{name: "when secondary OAM address is out of range, fail", data: `{"version":1,"ppu":{"sprite_evaluation":{"secondary_oam":"` + strings.Repeat("FF", secondaryOAMSize) + `","secondary_oam_address":32}}}`, wantErr: errStateFormat, wantMsg: "secondary_oam_address"},
+		{name: "when sprite evaluation step is out of range, fail", data: `{"version":1,"ppu":{"sprite_evaluation":{"secondary_oam":"` + strings.Repeat("FF", secondaryOAMSize) + `","step":4}}}`, wantErr: errStateFormat, wantMsg: "sprite_evaluation.step"},
 		{name: "when PPU delay is out of range, fail", data: `{"version":1,"nes":{"ppu_delay_cycle":8}}`, wantErr: errStateFormat, wantMsg: "ppu_delay_cycle"},
 		{name: "when CPU cycles before is negative, fail", data: `{"version":1,"nes":{"cpu_before_cycle":-1}}`, wantErr: errStateFormat, wantMsg: "cpu_before_cycle"},
 		{name: "when CHR-ROM cartridge gets CHR-RAM, fail", data: `{"version":1,"bus":{"chr_ram":"00"}}`, wantErr: errStateFormat, wantMsg: "bus.chr_ram"},

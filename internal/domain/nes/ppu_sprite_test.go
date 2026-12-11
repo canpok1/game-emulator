@@ -24,6 +24,27 @@ func newOAM(sprites ...spriteOAM) *[256]byte {
 // patternVRAM はアドレスの下位バイトを値として返す PPU のアドレス空間。パターンのアドレスを値で確かめられる。
 func patternVRAM(addr uint16) byte { return byte(addr) }
 
+// evaluateLine は描画中の可視ライン scanline の dot 1〜256 のスプライト評価を、OAMADDR が oamAddr の状態から行う。
+// 評価のあとの状態と、9 個目を見つけたか、評価のあとの OAMADDR を返す。
+func evaluateLine(oam *[256]byte, oamAddr byte, scanline uint16, height int) (e spriteEvaluation, overflow bool, endAddr byte) {
+	for dot := uint16(1); dot <= screenWidth; dot++ {
+		switch {
+		case dot <= ppuDotSecondaryOAMClearLast:
+			e.clearSecondary(dot)
+		case dot%2 == 1:
+			if dot == ppuDotSpriteEvaluationFirst {
+				e.start()
+			}
+			e.read(oam, oamAddr)
+		default:
+			var o bool
+			oamAddr, o = e.write(oamAddr, dot, scanline, height)
+			overflow = overflow || o
+		}
+	}
+	return e, overflow, oamAddr
+}
+
 func TestPPUSpritesEvaluate(t *testing.T) {
 	t.Parallel()
 
@@ -161,8 +182,9 @@ func TestPPUSpritesEvaluate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			e, overflow, _ := evaluateLine(tt.oam, 0, tt.scanline, tt.height)
 			var s ppuSprites
-			overflow := s.evaluate(tt.oam, tt.scanline, tt.height, tt.table, patternVRAM)
+			s.fetch(&e, tt.scanline, tt.height, tt.table, patternVRAM)
 			checkEqual(t, "overflow", tt.wantOverflow, overflow)
 			if got := s.lines[:s.count]; !reflect.DeepEqual(tt.want, got) {
 				t.Errorf("wrong sprites\nwant:%#v\ngot :%#v", tt.want, got)
@@ -396,4 +418,95 @@ func TestPPUSpritesOnPreRenderLine(t *testing.T) {
 			checkEqual(t, "color at (30, 1)", colorOf(tt.wantLine1), p.frame.RGBAAt(30, 1))
 		})
 	}
+}
+
+func TestSpriteEvaluationOAMAddr(t *testing.T) {
+	t.Parallel()
+
+	// 8 個のスプライトを次のラインに掛ける（スキャンライン 5）
+	eight := []spriteOAM{
+		{5, 1, 0, 1}, {5, 1, 0, 2}, {5, 1, 0, 3}, {5, 1, 0, 4},
+		{5, 1, 0, 5}, {5, 1, 0, 6}, {5, 1, 0, 7}, {5, 1, 0, 8},
+	}
+
+	tests := []struct {
+		name         string
+		oam          *[256]byte
+		oamAddr      byte // dot 65 の OAMADDR
+		wantX        []byte
+		wantTile     byte // 最初のスプライトのタイル
+		wantZero     bool // 最初のスプライトがスプライト0として扱われるか
+		wantOverflow bool
+	}{
+		{
+			name:    "when OAMADDR starts at sprite 2, treat sprite 2 as sprite zero",
+			oam:     newOAM(spriteOAM{0xF0, 0, 0, 0}, spriteOAM{0xF0, 0, 0, 0}, spriteOAM{5, 7, 0, 30}),
+			oamAddr: 0x08,
+			wantX:   []byte{30}, wantTile: 7, wantZero: true,
+		},
+		{
+			name:    "when first sprite is not in range, do not treat found sprite as sprite zero",
+			oam:     newOAM(spriteOAM{0xF0, 0, 0, 0}, spriteOAM{5, 7, 0, 30}),
+			oamAddr: 0x00,
+			wantX:   []byte{30}, wantTile: 7, wantZero: false,
+		},
+		{
+			// $01〜$04 を 1 個のスプライトとして写す（Y・タイル・属性・X）
+			name:    "when OAMADDR is misaligned and Y is in range, copy 4 bytes from there",
+			oam:     oamBytes(0x01, 5, 0xE3, 0x00, 0x28),
+			oamAddr: 0x01,
+			wantX:   []byte{0x28}, wantTile: 0xE3, wantZero: true,
+		},
+		{
+			// $01 の Y が掛からないので +4 して下位 2 ビットを 0 にし、$04 から読む
+			name:    "when OAMADDR is misaligned and Y is out of range, realign to next sprite",
+			oam:     oamBytes(0x01, 0x80, 0xFF, 0xFF, 5, 9, 0, 0x40),
+			oamAddr: 0x01,
+			wantX:   []byte{0x40}, wantTile: 9,
+		},
+		{
+			// 8 個のあと、9 個目の Y（$FF）が掛からないと +5 して $25（10 個目のタイル）を Y として読む
+			name:         "when sprite after 8 is out of range, read next sprite's tile as Y and set overflow",
+			oam:          newOAM(append(eight, spriteOAM{0xFF, 0xFF, 0xFF, 0xFF}, spriteOAM{0xFF, 5, 0xFF, 0xFF})...),
+			wantX:        []byte{1, 2, 3, 4, 5, 6, 7, 8},
+			wantTile:     1,
+			wantZero:     true,
+			wantOverflow: true,
+		},
+		{
+			// 10 個目の Y は掛かるが、+5 で読み飛ばすので見つからない
+			name:     "when 10th sprite is in range only by its Y, miss it by the overflow bug",
+			oam:      newOAM(append(eight, spriteOAM{0xFF, 0xFF, 0xFF, 0xFF}, spriteOAM{5, 0xFF, 0xFF, 0xFF})...),
+			wantX:    []byte{1, 2, 3, 4, 5, 6, 7, 8},
+			wantTile: 1,
+			wantZero: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e, overflow, _ := evaluateLine(tt.oam, tt.oamAddr, 5, 8)
+			var s ppuSprites
+			s.fetch(&e, 5, 8, 0, patternVRAM)
+			checkEqual(t, "overflow", tt.wantOverflow, overflow)
+			got := make([]byte, 0, s.count)
+			for _, l := range s.lines[:s.count] {
+				got = append(got, l.x)
+			}
+			if !reflect.DeepEqual(tt.wantX, got) {
+				t.Fatalf("wrong sprites X\nwant:%v\ngot :%v", tt.wantX, got)
+			}
+			checkEqual(t, "tile", tt.wantTile, e.secondary[1])
+			checkEqual(t, "sprite zero", tt.wantZero, s.lines[0].isZero)
+		})
+	}
+}
+
+// oamBytes は addr から data を書いた OAM（ほかは $FF）。
+func oamBytes(addr byte, data ...byte) *[256]byte {
+	oam := newOAM()
+	copy(oam[addr:], data)
+	return oam
 }
