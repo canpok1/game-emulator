@@ -1,7 +1,7 @@
 # game-emulator
 
 [![test](https://github.com/canpok1/game-emulator/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/canpok1/game-emulator/actions/workflows/test.yml)
-[![Go](https://img.shields.io/github/go-mod/go-version/canpok1/game-emulator)](go.mod)
+[![Go](https://img.shields.io/github/go-mod/go-version/canpok1/game-emulator)](https://github.com/canpok1/game-emulator/blob/main/go.mod)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Go で書く、複数のゲーム機に対応したエミュレータ。いまは NES（ファミコン）が動き、次に GB（ゲームボーイ、白黒）を足す。ウィンドウで遊ぶほかに、画面を出さずに動かして画面や動画を保存したり、AI（Claude など）に MCP で操作させたりできる。
@@ -109,4 +109,4 @@ make test
 
 ## ライセンス
 
-[MIT](LICENSE)。同梱しているテスト用 ROM とフォントは、それぞれのフォルダにあるライセンスに従う。
+[MIT](LICENSE)。ただし、リポジトリのテスト用 ROM は `test/roms/` の各フォルダのライセンスに、メニューのフォント（M PLUS 1p）は OFL（リポジトリでは `internal/infra/desktop/fonts/mplus1p/`、配布物では `licenses/`）に従う。
