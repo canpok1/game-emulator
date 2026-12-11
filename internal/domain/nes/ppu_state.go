@@ -119,21 +119,15 @@ type lineSpriteState struct {
 	IsZero    bool `json:"sprite_zero"`
 }
 
-// attributeShiftsSinceLoad は、属性のラッチを最後に入れてから BG のシフトレジスタをシフトした回数
-// （ラッチは 8 ドットごとに入れ直す。状態のファイルの attribute_shift の下位 8 ビットを nes-go と同じ値にするのに使う）。
+// attributeShiftsSinceLoad は、属性のラッチを最後に入れてから、取得のドット（dot 1〜256・321〜336）で
+// BG のシフトレジスタをシフトした回数（0〜7。状態のファイルの attribute_shift の下位 8 ビットを nes-go と同じ形にするのに使う）。
+// dot 257 の 1 回は数えない（数えると dot 327 のあとで 8 回になり、bit 7 のラッチが押し出される）。
 func (p *ppu) attributeShiftsSinceLoad() uint16 {
-	if !p.renderingLine() {
+	if !p.renderingLine() || p.dot == 0 {
 		return 0
 	}
 	last := p.dot - 1 // 最後に進めたドット
-	switch {
-	case p.dot == 0:
-		return 0
-	case last <= screenWidth:
-		return last % 8
-	case last < ppuDotPrefetchFirst:
-		return 1 // dot 257 の 1 回
-	case last <= ppuDotPrefetchLast:
+	if last <= screenWidth || (last >= ppuDotPrefetchFirst && last <= ppuDotPrefetchLast) {
 		return last % 8
 	}
 	return 0

@@ -48,7 +48,8 @@ func (s *ppuScroll) writeScroll(data byte) {
 	s.w = 0
 }
 
-// writeAddr は $2006 の書き込み。2回目で t を v へコピーする（実機は 1〜1.5 ドット後）。
+// writeAddr は $2006 の書き込み。2回目で t を v へコピーする。
+// 実機は数ドット後にコピーするので、PPU はこれを呼んだあと v を戻し、ppuVUpdateDots ドット後にコピーし直す（ppu.writeRegister）。
 func (s *ppuScroll) writeAddr(data byte) {
 	if s.w == 0 {
 		// t: .FEDCBA ........ = d: ..FEDCBA、t: X...... ........ = 0

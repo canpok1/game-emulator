@@ -58,7 +58,7 @@ NTSC 版の PPU の要約。PPU は CPU とは別のアドレス空間（14 ビ�
 - **PPUDATA の読み出しは1回遅れる。** 読むと内部バッファの値を返し、そのあとバッファを今のアドレスの値で埋める。アドレスを設定したあと、最初の1回は捨て読みが要る。書き込みはバッファを変えない
 - **パレット（`$3F00`〜`$3FFF`）だけは例外。** 読むとパレットの値をすぐに返す（上位2ビットはオープンバス）。このときバッファには、パレットの「下」にあるネームテーブルのミラー（アドレス - `$1000`）の値が入る。グレースケール（PPUMASK の G）のときは、色と同じく下位 4 ビットを 0 にした値が返る（パレット RAM の値は変わらない）
 - 描画中（描画が有効で、可視ラインかプリレンダーライン）に PPUDATA へアクセスすると、+1 / +32 の代わりに、coarse X のインクリメントと Y のインクリメントが同時に起きる。同じドットで描画のインクリメントと重なっても、二重には進まない。ふつうのゲームは描画中に PPUDATA を触らない
-- PPUDATA の読み書きは、CPU のアクセスが終わった（M2 が下がった）あとに PPU の中で数ドットかけて行う。アクセスが終わってから 1 ドット目に v をアドレスバスに出し（ALE、下位 8 ビットをオクタルラッチに取る）、3 ドット目に読んで読み出しバッファへ入れる。読み書きのあと v を進める。DMA で 1 CPU サイクルおきに読むと、前の読み出しを終える前に次が始まり、どちらも v を進める（AccuracyCoin の $2007 Stress Test・DMA + $2007 Read のコメント、TriCNES の PPU_DATA_StateMachine）
+- PPUDATA の読み書きは、CPU のアクセスが終わった（M2 が下がった）あとに PPU の中で数ドットかけて行う。アクセスが終わった次のドットから数えて 2 ドット目に v をアドレスバスに出し（ALE、下位 8 ビットをオクタルラッチに取る）、3 ドット目に書き、4 ドット目に読んで読み出しバッファへ入れる。読み書きのあと v を進める。DMA で 1 CPU サイクルおきに読むと、前の読み出しを終える前に次が始まり、どちらも v を進める（AccuracyCoin の $2007 Stress Test・DMA + $2007 Read のコメント、TriCNES の PPU_DATA_StateMachine）
 - 描画中は PPU が毎ドット、アドレスを出す（奇数ドット）か読む（偶数ドット）かしている（下の「1スキャンラインの流れ」）。PPUDATA の読み書きと重なると、アドレスを出しながら読むことになり、バスに残っていた値（直前に読んだ値）がオクタルラッチに入る。その結果、PPUDATA と描画の読み出しの両方が、意図しない下位 8 ビットのアドレスを読む（AccuracyCoin の ALE + Read のコメント）
 - PPUADDR の 2 回目の書き込みから t を v へ写すまでは数ドットかかる（TriCNES は CPU と PPU の位置関係により 4〜5 ドット）。描画中に、BG の取得がアドレスを出してから読むまでのあいだに v が変わると、上位 6 ビットが新しい v、下位 8 ビットがオクタルラッチのアドレスを読む（AccuracyCoin の Hybrid Addresses のコメント）
 
@@ -191,7 +191,7 @@ v からのアドレス計算：
 - シフトレジスタは dot 9, 17, 25, …, 257 で再ロードされる。毎ドット、fine X（x）で選んだビットを出力してシフトする。シフトで入るビット（シリアル入力）は、パターンの下位プレーンが 0、上位プレーンが 1、属性はラッチの値（AccuracyCoin の BG Serial In のコメント）。描画が無効なあいだはシフトしない
 - 1つ目のドットが画面に出るのは dot 4 ごろ（パイプラインの遅れ）。dot ごとの正確な遅れは出典の図を見る
 
-出典: [PPU rendering](https://www.nesdev.org/wiki/PPU_rendering)、[PPU rendering#Visible scanlines (0-239)](https://www.nesdev.org/wiki/PPU_rendering#Visible_scanlines_(0-239))
+出典: [PPU rendering](https://www.nesdev.org/wiki/PPU_rendering)、[PPU rendering#Visible scanlines (0-239)](https://www.nesdev.org/wiki/PPU_rendering#Visible_scanlines_(0-239))、AccuracyCoin の作者の TriCNES（dot 0 のアドレスと、2 ドットで 1 回読むアドレスバスの動き。Wiki は dot 0 を idle と書く）
 
 ## スプライト
 

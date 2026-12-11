@@ -92,7 +92,7 @@ nes-go の状態のファイル（`format` が `"nes-go-state"`）も読める�
 |---|---|
 | `registers` | `ppuctrl`・`ppumask`（$2000・$2001 に書いた値）、`vblank`・`sprite_zero_hit`・`sprite_overflow`（PPUSTATUS の各ビット）、`oamaddr`。nes-go の `oamdma`（最後に $4014 に書いた値）は使わないので書かず、あっても読まない |
 | `internal_registers` | `v`・`t`（15 ビット）・`x`（fine X、3 ビット）・`w`（書き込みトグル） |
-| `background` | BG のシフトレジスタ `pattern_shift_low`・`pattern_shift_high`・`attribute_shift_low`・`attribute_shift_high`（16 ビット）と、次のタイル `next_tile_index`・`next_attribute`（パレット番号 0〜3）・`next_pattern_low`・`next_pattern_high`。属性は、上位 8 ビットが 8 ビットのシフトレジスタ、下位 8 ビットが属性のラッチのビットを 8 個並べ、ラッチを入れてからシフトした回数だけ 0 を入れながら左へずらしたもの（nes-go の形と同じ値。読むときは bit 7 をラッチとする。シフトは多くて 7 回なので bit 7 は次のタイルの属性のまま残る） |
+| `background` | BG のシフトレジスタ `pattern_shift_low`・`pattern_shift_high`・`attribute_shift_low`・`attribute_shift_high`（16 ビット）と、次のタイル `next_tile_index`・`next_attribute`（パレット番号 0〜3）・`next_pattern_low`・`next_pattern_high`。属性は、上位 8 ビットが 8 ビットのシフトレジスタ、下位 8 ビットが属性のラッチのビットを 8 個並べ、ラッチを入れてから取得のドット（dot 1〜256・321〜336）でシフトした回数（0〜7）だけ 0 を入れながら左へずらしたもの（nes-go の形と同じ。読むときは bit 7 をラッチとする。シフトは多くて 7 回なので bit 7 は次のタイルの属性のまま残る） |
 | `sprite` | `oam`（256 バイト）と `line_sprites`（描画の回路のスプライト 8 個ぶん。セカンダリ OAM の順に最大 8 個で、後ろの空きの枠（すべて 0）は書かない。`x`（X のカウンタ）・`attribute`・`pattern_low`・`pattern_high`（シフトレジスタ。いまのドットが bit 7、左右反転は済ませたもの）・`sprite_zero`（先頭のスプライトだけ。スプライト0か））。nes-go のファイルの `line_sprites` は次のラインに描くスプライトで、フレームの区切りで保存したものならそのまま同じ意味になる |
 | `dot`・`scanline` | いまの位置（dot 0〜340、scanline 0〜261）。範囲外なら断る |
 | `odd_frame` | 奇数フレームか |

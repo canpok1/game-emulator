@@ -68,9 +68,10 @@ func TestPPUDataReadsOverlap(t *testing.T) {
 func TestPPUDataIncrementDuringRendering(t *testing.T) {
 	t.Parallel()
 
-	// 描画中に PPUDATA を読むと、v の coarse X と Y を同時に進める。BG の取得が同じドットで進めた分は二重に進めない
+	// 描画中に PPUDATA を読み書きすると、v の coarse X と Y を同時に進める。BG の取得が同じドットで進めた分は二重に進めない
 	tests := []struct {
 		name  string
+		write bool   // 書き込みなら true、読み出しなら false
 		dot   uint16 // v を進めるドット
 		wantV uint16
 	}{
@@ -80,6 +81,7 @@ func TestPPUDataIncrementDuringRendering(t *testing.T) {
 		{name: "when BG fetch increments coarse X on same dot, increment coarse X once", dot: 104, wantV: 0x1003},
 		// dot 256 は BG の取得が coarse X と Y を進める
 		{name: "when BG fetch increments both on same dot, increment each once", dot: 256, wantV: 0x1003},
+		{name: "when written, increment coarse X and fine Y", write: true, dot: 100, wantV: 0x1003},
 	}
 
 	for _, tt := range tests {
@@ -90,7 +92,11 @@ func TestPPUDataIncrementDuringRendering(t *testing.T) {
 			p.mask = 0x08
 			p.scanline = 10
 			p.dot = tt.dot - ppuDataAccessDots + 1
-			p.readRegister(0x2007)
+			if tt.write {
+				p.writeRegister(0x2007, 0x55)
+			} else {
+				p.readRegister(0x2007)
+			}
 			p.run(ppuDataAccessDots - 1)
 			// 進めるドットの直前に v を決める（BG の取得が途中で進めた分を除く）
 			p.scroll.v = 0x0002
@@ -135,6 +141,7 @@ func TestPPUAddrWriteDelay(t *testing.T) {
 	checkEqual(t, "v before delay", uint16(0), p.scroll.v)
 	p.run(1)
 	checkEqual(t, "v after delay", uint16(0x2345), p.scroll.v)
+	checkEqual(t, "address bus after delay", uint16(0x2345), p.addressBus)
 }
 
 func TestPPUAddrWriteDuringBackgroundFetch(t *testing.T) {
@@ -159,13 +166,31 @@ func TestPPUBackgroundShiftSerialIn(t *testing.T) {
 	t.Parallel()
 
 	// シフトで右から入るビットは、パターンの下位プレーンが 0、上位プレーンが 1、属性はラッチのビット
-	var b ppuBackground
-	b.attributeLatch = 0x02
-	b.shift()
-	checkEqual(t, "pattern low", uint16(0x0000), b.patternL)
-	checkEqual(t, "pattern high", uint16(0x0001), b.patternH)
-	checkEqual(t, "attribute low", byte(0x00), b.attributeL)
-	checkEqual(t, "attribute high", byte(0x01), b.attributeH)
+	tests := []struct {
+		name      string
+		latch     byte
+		wantAttrL byte
+		wantAttrH byte
+	}{
+		{name: "when attribute latch is 0, shift 0 into both", latch: 0x00, wantAttrL: 0x00, wantAttrH: 0x00},
+		{name: "when attribute latch is 1, shift 1 into low", latch: 0x01, wantAttrL: 0x01, wantAttrH: 0x00},
+		{name: "when attribute latch is 2, shift 1 into high", latch: 0x02, wantAttrL: 0x00, wantAttrH: 0x01},
+		{name: "when attribute latch is 3, shift 1 into both", latch: 0x03, wantAttrL: 0x01, wantAttrH: 0x01},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var b ppuBackground
+			b.attributeLatch = tt.latch
+			b.shift()
+			checkEqual(t, "pattern low", uint16(0x0000), b.patternL)
+			checkEqual(t, "pattern high", uint16(0x0001), b.patternH)
+			checkEqual(t, "attribute low", tt.wantAttrL, b.attributeL)
+			checkEqual(t, "attribute high", tt.wantAttrH, b.attributeH)
+		})
+	}
 }
 
 func TestPPUBackgroundAttributeState(t *testing.T) {
@@ -197,7 +222,7 @@ func TestPPUAttributeStateShifts(t *testing.T) {
 	t.Parallel()
 
 	// 状態のファイルの属性の下位 8 ビットは、ラッチを最後に入れてからシフトした回数だけ 0 を入れながらずらす（nes-go と同じ値）。
-	// ラッチは 8 ドットごと（dot 8, 16, …, 256, 328, 336）に入れ直し、dot 257 と dot 321〜336 でもシフトする
+	// ラッチは 8 ドットごと（dot 8, 16, …, 256, 328, 336）に入れ直す。dot 257 のシフトは数えない
 	tests := []struct {
 		name      string
 		mask      ppuMask
@@ -207,7 +232,7 @@ func TestPPUAttributeStateShifts(t *testing.T) {
 		{name: "when line starts, no shift", mask: 0x08, stopAtDot: 1, want: 0xFF},
 		{name: "when 3 dots are drawn, shift 3 times", mask: 0x08, stopAtDot: 4, want: 0xF8},
 		{name: "when latch is loaded at dot 8, no shift", mask: 0x08, stopAtDot: 9, want: 0xFF},
-		{name: "when dot 257 is done, shift once", mask: 0x08, stopAtDot: 300, want: 0xFE},
+		{name: "when dot 257 is done, do not count its shift", mask: 0x08, stopAtDot: 300, want: 0xFF},
 		{name: "when 3 prefetch dots are done, shift 3 times", mask: 0x08, stopAtDot: 324, want: 0xF8},
 		{name: "when prefetch is done, no shift", mask: 0x08, stopAtDot: 338, want: 0xFF},
 		{name: "when rendering is disabled, no shift", mask: 0x00, stopAtDot: 4, want: 0xFF},
