@@ -21,7 +21,7 @@ echo
 
 echo "## パッケージと内部の依存"
 echo
-echo "go list の import のうち、このモジュールの中のものだけ。依存の図はここから描く。"
+echo "go list の import のうち、このモジュールの中のものだけ。依存の図はここから描く（テストからの import は次の節）。"
 echo
 echo '```'
 go list -e -f '{{.ImportPath}}{{range .Imports}} {{.}}{{end}}' ./... 2>/dev/null |
@@ -36,6 +36,20 @@ go list -e -f '{{.ImportPath}}{{range .Imports}} {{.}}{{end}}' ./... 2>/dev/null
 echo '```'
 echo
 
+echo "## テストからの内部の import"
+echo
+echo '```'
+go list -e -f '{{.ImportPath}}{{range .TestImports}} {{.}}{{end}}{{range .XTestImports}} {{.}}{{end}}' ./... 2>/dev/null |
+  while read -r pkg imports; do
+    internal=""
+    for i in ${imports}; do
+      case "$i" in "${module}"/*) internal="${internal} ${i#"${module}"/}" ;; esac
+    done
+    if [ -n "${internal}" ]; then echo "${pkg#"${module}"/} ->$(echo "${internal}" | tr ' ' '\n' | sort -u | tr '\n' ' ')"; fi
+  done
+echo '```'
+echo
+
 echo "## 外部ライブラリを使う場所"
 echo
 echo '```'
@@ -45,7 +59,7 @@ go list -e -f '{{.ImportPath}}{{range .Imports}} {{.}}{{end}}' ./... 2>/dev/null
     for i in ${imports}; do
       case "$i" in "${module}"/*) ;; *.*/*) ext="${ext} ${i}" ;; esac
     done
-    [ -n "${ext}" ] && echo "${pkg#"${module}"/} ->${ext}"
+    if [ -n "${ext}" ]; then echo "${pkg#"${module}"/} ->${ext}"; fi
   done
 echo '```'
 echo
@@ -99,7 +113,7 @@ echo
 echo "## テスト用 ROM と結合テスト"
 echo
 echo '```'
-find test -maxdepth 3 \( -type d -o -name '*.go' -o -name '*.md' -o -name 'LICENSE*' \) | sort
+find test -maxdepth 3 \( -type d -o -name '*.go' -o -name '*.md' -o -name 'LICENSE*' -o -name '*.nes' -o -name '*.gb' -o -name '*.gbc' -o -name '*.tsv' \) | sort
 echo '```'
 echo
 
@@ -112,7 +126,7 @@ for f in README.md REVIEW.md docs/development/*.md docs/spec/README.md docs/spec
 done
 echo
 for d in docs/spec/*/; do
-  [ -d "$d" ] && echo "- ${d}: $(ls "$d" | tr '\n' ' ')"
+  if [ -d "$d" ]; then echo "- ${d}: $(ls "$d" | tr '\n' ' ')"; fi
 done
 echo
 

@@ -4,6 +4,7 @@
 # 使い方: .claude/skills/onboarding/scripts/check-refs.sh <カリキュラムの Markdown>
 # 見つからない参照があれば一覧を出して 1 で終わる。
 set -euo pipefail
+shopt -s globstar
 
 if [ $# -ne 1 ] || [ ! -f "$1" ]; then
   echo "usage: $0 <curriculum.md>" >&2
@@ -35,9 +36,11 @@ while IFS= read -r ref; do
     missing=$((missing + 1))
     continue
   fi
-  if [[ "$line" =~ ^[0-9]+$ ]] && [ -f "$path" ]; then
+  # 「パス:行」「パス:行-行」「パス:行:桁」の行のうち、いちばん大きいものが範囲内か
+  if [[ "$line" =~ ^([0-9]+)(-([0-9]+))?(:[0-9]+)?$ ]] && [ -f "$path" ]; then
     total=$(wc -l < "$path" | tr -d ' ')
-    if [ "$line" -gt "$total" ]; then
+    last="${BASH_REMATCH[3]:-${BASH_REMATCH[1]}}"
+    if [ "$last" -gt "$total" ]; then
       echo "行が範囲外: ${ref}（${total} 行まで）"
       missing=$((missing + 1))
     fi
