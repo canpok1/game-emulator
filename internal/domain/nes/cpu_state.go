@@ -12,7 +12,8 @@ type cpuState struct {
 	Jammed   bool  `json:"jammed,omitempty"`
 	// InterruptPoll は前の命令の中で割り込みを判定した結果（次の命令の前に受け付けるもの）。
 	// 無ければ、前の版と同じく読み込んだ時点の線と I から決める（legacyPoll）。そうして決まる値と同じなら書かない。
-	// そのため nes-go と前の版のファイルは、読み込んで保存し直しても同じ形になる。
+	// そのため nes-go と前の版のファイルは、irq_poll_i が無ければ、読み込んで保存し直しても同じ形になる
+	// （irq_poll_i は書かないので、あるファイルは interrupt_poll に置き換わることがある）。
 	InterruptPoll *interruptPollState `json:"interrupt_poll,omitempty"`
 }
 

@@ -41,8 +41,10 @@ func (b *bus) serviceDMA(haltAddr uint16, hasHaltAddr bool) {
 			halt = false
 			b.repeatHaltedRead(haltAddr, hasHaltAddr)
 		case get && dmcWanted && dmcWaited >= dmcDMAWaitCycles:
-			addr, _ := b.apu.dmcRequest()
-			b.apu.dmcFill(b.readDMA(addr))
+			addr, ok := b.apu.dmcRequest()
+			if ok {
+				b.apu.dmcFill(b.readDMA(addr))
+			}
 			b.lastCycleRead = false
 			dmcWaited = 0
 			continue
