@@ -105,7 +105,7 @@ func TestBusRead(t *testing.T) {
 		{name: "when $3FFF is read, read from ppu", addr: 0x3FFF, want: 0x5A},
 		{name: "when $4015 is read, read apu status", addr: 0x4015, want: 0x40},
 		{name: "when $4015 is read, take bit 5 from open bus", setup: func(b *bus) { b.openBus = 0xFF }, addr: 0x4015, want: 0x60},
-		{name: "when $4000 is read, return open bus instead of the last written value", setup: func(b *bus) { b.io[0x00] = 0x33; b.openBus = 0x40 }, addr: 0x4000, want: 0x40},
+		{name: "when $4000 is read, return open bus instead of the last written value", setup: func(b *bus) { b.writeNoTick(0x4000, 0x33); b.openBus = 0x40 }, addr: 0x4000, want: 0x40},
 		{name: "when $4014 is read, return open bus", setup: func(b *bus) { b.openBus = 0x40 }, addr: 0x4014, want: 0x40},
 		{name: "when $4018 is read, return open bus", setup: func(b *bus) { b.openBus = 0x40 }, addr: 0x4018, want: 0x40},
 		{name: "when $5000 is read, return open bus", setup: func(b *bus) { b.openBus = 0x50 }, addr: 0x5000, want: 0x50},
@@ -271,21 +271,21 @@ func TestBusWrite(t *testing.T) {
 		wantRAM0      byte
 		wantPPU       map[uint16]byte
 		wantAPU       map[uint16]byte
-		wantIO        map[uint16]byte // $4000 からのオフセットではなくアドレスで書く
-		wantPRGRAM0   byte            // $7000（prgRAM[0x1000]）
+		wantPadOutput byte
+		wantPRGRAM0   byte // $7000（prgRAM[0x1000]）
 		wantOAMDMA    bool
 		wantReadAfter map[uint16]byte
 	}{
 		{name: "when $1800 is written, write ram $0000", addr: 0x1800, wantRAM0: 0xAB},
 		{name: "when $2006 is written, write to ppu", addr: 0x2006, wantPPU: map[uint16]byte{0x2006: 0xAB}},
-		{name: "when $4014 is written, start OAMDMA at the next read", addr: 0x4014, wantOAMDMA: true, wantIO: map[uint16]byte{0x4014: 0x00}},
-		{name: "when $4000 is written, write to apu and keep the value", addr: 0x4000, wantAPU: map[uint16]byte{0x4000: 0xAB}, wantIO: map[uint16]byte{0x4000: 0xAB}},
-		{name: "when $4013 is written, write to apu", addr: 0x4013, wantAPU: map[uint16]byte{0x4013: 0xAB}, wantIO: map[uint16]byte{0x4013: 0xAB}},
-		{name: "when $4015 is written, write to apu", addr: 0x4015, wantAPU: map[uint16]byte{0x4015: 0xAB}, wantIO: map[uint16]byte{0x4015: 0xAB}},
-		{name: "when $4016 is written, keep the value without apu", addr: 0x4016, wantIO: map[uint16]byte{0x4016: 0xAB}},
-		{name: "when $4017 is written, write to apu", addr: 0x4017, wantAPU: map[uint16]byte{0x4017: 0xAB}, wantIO: map[uint16]byte{0x4017: 0xAB}},
-		{name: "when $4018 is written, keep the value without apu", addr: 0x4018, wantIO: map[uint16]byte{0x4018: 0xAB}},
-		{name: "when $4019 is written, keep the value without apu", addr: 0x4019, wantIO: map[uint16]byte{0x4019: 0xAB}},
+		{name: "when $4014 is written, start OAMDMA at the next read", addr: 0x4014, wantOAMDMA: true},
+		{name: "when $4000 is written, write to apu", addr: 0x4000, wantAPU: map[uint16]byte{0x4000: 0xAB}},
+		{name: "when $4013 is written, write to apu", addr: 0x4013, wantAPU: map[uint16]byte{0x4013: 0xAB}},
+		{name: "when $4015 is written, write to apu", addr: 0x4015, wantAPU: map[uint16]byte{0x4015: 0xAB}},
+		{name: "when $4016 is written, keep the value for the pad strobe without apu", addr: 0x4016, wantPadOutput: 0xAB},
+		{name: "when $4017 is written, write to apu", addr: 0x4017, wantAPU: map[uint16]byte{0x4017: 0xAB}},
+		{name: "when $4018 is written, write nothing", addr: 0x4018},
+		{name: "when $4019 is written, write nothing", addr: 0x4019},
 		{name: "when $5000 is written, change nothing", addr: 0x5000},
 		{name: "when $7000 is written, write prg-ram", addr: 0x7000, wantPRGRAM0: 0xAB},
 		{name: "when $8000 is written, prg-rom does not change", addr: 0x8000, wantReadAfter: map[uint16]byte{0x8000: 0x00}},
@@ -296,7 +296,6 @@ func TestBusWrite(t *testing.T) {
 			t.Parallel()
 
 			b, p, a := newTestBus(t, 0)
-			before := b.io
 			b.write(tt.addr, 0xAB)
 
 			if b.ram[0] != tt.wantRAM0 {
@@ -308,12 +307,8 @@ func TestBusWrite(t *testing.T) {
 			if !reflect.DeepEqual(a.writes, tt.wantAPU) {
 				t.Errorf("wrong apu writes\nwant:%#v\ngot :%#v", tt.wantAPU, a.writes)
 			}
-			wantIO := before
-			for addr, v := range tt.wantIO {
-				wantIO[addr-0x4000] = v
-			}
-			if b.io != wantIO {
-				t.Errorf("wrong io\nwant:%#v\ngot :%#v", wantIO, b.io)
+			if b.padOutput != tt.wantPadOutput {
+				t.Errorf("wrong pad output\nwant:%#02x\ngot :%#02x", tt.wantPadOutput, b.padOutput)
 			}
 			if b.cart.prgRAM[0x1000] != tt.wantPRGRAM0 {
 				t.Errorf("wrong prg-ram $7000\nwant:%#02x\ngot :%#02x", tt.wantPRGRAM0, b.cart.prgRAM[0x1000])

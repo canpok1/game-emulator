@@ -18,8 +18,6 @@ const (
 	stateFormat = "game-emulator-state"
 	// stateVersion は外側の形式の版。ハードの中身の版はハードの JSON が持つ。
 	stateVersion = 1
-	// nesGoStateFormat は nes-go の状態のファイルの format の値。中身は NES の JSON と同じキーなので、NES にそのまま渡す。
-	nesGoStateFormat = "nes-go-state"
 )
 
 var (
@@ -64,28 +62,11 @@ func SaveState(m machine.Machine, rom []byte) ([]byte, error) {
 
 // LoadState はステートのファイルの中身から m の状態を戻す。いま動かしているハードと ROM のファイルだけを受け付け、
 // 失敗したときは状態を変えない。
-//
-// nes-go の状態のファイル（format が nes-go-state）も読める。中身は NES の JSON と同じキーなので NES にそのまま渡し、
-// ROM が同じかは NES が中の rom_sha256（nes-go の決め方）で確かめるので、rom_sha256 の無いファイルは断る。
-// nes-go の形式を知っているのはここだけにする（ハードの中身は NES が読む）。
 func LoadState(m machine.Machine, rom []byte, data []byte) error {
 	system := m.Info().System
 	var f stateFile
 	if err := json.Unmarshal(data, &f); err != nil {
 		return fmt.Errorf("failed to load state: %w: %w", errStateFormat, err)
-	}
-
-	if f.Format == nesGoStateFormat {
-		if system != machine.SystemNES {
-			return fmt.Errorf("failed to load state, nes-go state is only for NES; system: %v: %w", system, errStateForAnotherSystem)
-		}
-		if f.ROMSHA256 == "" {
-			return fmt.Errorf("failed to load nes-go state, rom_sha256 is missing: %w", errStateFormat)
-		}
-		if err := m.LoadState(data); err != nil {
-			return fmt.Errorf("failed to load nes-go state: %w", err)
-		}
-		return nil
 	}
 
 	switch {

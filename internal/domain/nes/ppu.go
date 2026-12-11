@@ -576,36 +576,6 @@ func (p *ppu) setAddressBus(addr uint16) {
 	}
 }
 
-// restoreAddressBus は、アドレスバスを持たない状態のファイルを読んだときに、BG とスプライトの取得が前のドットで出したはずの
-// アドレスをアドレスバスとオクタルラッチに入れる（次のドットで読む値を、アドレスバスを持たない作りと同じにする）。
-func (p *ppu) restoreAddressBus() {
-	p.addressBus, p.octalLatch = p.restoredAddressBus()
-}
-
-// restoredAddressBus は restoreAddressBus で戻すアドレスバスとオクタルラッチの値。
-func (p *ppu) restoredAddressBus() (address uint16, octal byte) {
-	if !p.renderingLine() || p.dot%2 != 0 || p.dot == 0 {
-		// 前のドットでアドレスを出していない（dot 0 の前の dot 340 は読むドットで、読んだ値は求め直せない）
-		return 0, 0
-	}
-	prev := p.dot - 1
-	var addr uint16
-	switch {
-	case prev <= screenWidth || (prev >= ppuDotPrefetchFirst && prev < ppuDotDummyNametableFirst):
-		addr = p.backgroundAddress((prev - 1) % 8)
-	case prev >= ppuDotDummyNametableFirst:
-		addr = p.scroll.tileAddress()
-	default:
-		// スプライトの取得（dot 257〜320）
-		if step := (prev - ppuDotSpriteFetchFirst) % 8; step < 4 {
-			addr = p.scroll.tileAddress()
-		} else {
-			addr = p.sprites.patternAddress(p.scanline, p.ctrl.spriteHeight(), p.ctrl.spritePatternTable(), uint16(step/6)*0x08)
-		}
-	}
-	return addr & 0x3FFF, byte(addr)
-}
-
 // stepDataAccess は PPUDATA の読み書きを 1 ドットぶん進める（アドレスを出すのは step の初め）。
 //
 // 読み書きするアドレスは、上位 6 ビットがアドレスバス、下位 8 ビットがオクタルラッチ。描画中に BG の取得と重なると、

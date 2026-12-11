@@ -7,14 +7,9 @@ type cpuState struct {
 	ShouldNMI   bool              `json:"nmi_pending"`
 	IRQLine     bool              `json:"irq_line"`
 	NMILine     bool              `json:"nmi_line"`
-	// IRQPollI は前の版が CLI・SEI・PLP の直後に書いた、次の命令の前の IRQ の判定で使う I（$04 か 0）。読むだけで書かない。
-	IRQPollI *byte `json:"irq_poll_i,omitempty"`
-	Jammed   bool  `json:"jammed,omitempty"`
-	// InterruptPoll は前の命令の中で割り込みを判定した結果（次の命令の前に受け付けるもの）。
-	// 無ければ、前の版と同じく読み込んだ時点の線と I から決める（legacyPoll）。そうして決まる値と同じなら書かない。
-	// そのため nes-go と前の版のファイルは、irq_poll_i が無ければ、読み込んで保存し直しても同じ形になる
-	// （irq_poll_i は書かないので、あるファイルは interrupt_poll に置き換わることがある）。
-	InterruptPoll *interruptPollState `json:"interrupt_poll,omitempty"`
+	Jammed      bool              `json:"jammed"`
+	// InterruptPoll は前の命令の中で割り込みを判定した結果（次の命令の前に受け付けるもの）
+	InterruptPoll interruptPollState `json:"interrupt_poll"`
 }
 
 // interruptPollState は割り込みを判定した結果。
@@ -34,18 +29,16 @@ type cpuRegistersState struct {
 }
 
 func (c *cpu) state() cpuState {
-	st := cpuState{
+	return cpuState{
 		Registers:   cpuRegistersState{A: c.a, X: c.x, Y: c.y, S: c.s, P: c.p, PC: c.pc},
 		ShouldReset: c.shouldReset,
 		ShouldNMI:   c.shouldNMI,
 		IRQLine:     c.irqLine,
 		NMILine:     c.nmiLine,
 		Jammed:      c.jammed,
+
+		InterruptPoll: interruptPollState{NMI: c.pending.nmi, IRQ: c.pending.irq},
 	}
-	if c.pending != c.legacyPoll(nil) {
-		st.InterruptPoll = &interruptPollState{NMI: c.pending.nmi, IRQ: c.pending.irq}
-	}
-	return st
 }
 
 func (c *cpu) setState(s cpuState) {
@@ -57,19 +50,5 @@ func (c *cpu) setState(s cpuState) {
 	c.nmiLine = s.NMILine
 	c.nmiLevel = s.NMILine
 	c.jammed = s.Jammed
-	if s.InterruptPoll != nil {
-		c.pending = interruptPoll{nmi: s.InterruptPoll.NMI, irq: s.InterruptPoll.IRQ}
-		return
-	}
-	c.pending = c.legacyPoll(s.IRQPollI)
-}
-
-// legacyPoll は前の版と nes-go の割り込みの判定。次の命令の前に、その時点の NMI の検出と IRQ の線・I で受け付けていた。
-// irqPollI があれば（前の版の CLI・SEI・PLP の直後）、I の代わりに使う。
-func (c *cpu) legacyPoll(irqPollI *byte) interruptPoll {
-	i := c.p & flagI
-	if irqPollI != nil {
-		i = *irqPollI
-	}
-	return interruptPoll{nmi: c.shouldNMI, irq: c.irqLine && i == 0}
+	c.pending = interruptPoll{nmi: s.InterruptPoll.NMI, irq: s.InterruptPoll.IRQ}
 }

@@ -40,11 +40,9 @@ type cpuBus interface {
 	dummyWrite(addr uint16, data byte)
 	// peek は addr の値を、状態を変えずに返す（実行ログ用。PPU のレジスタは 0）。
 	peek(addr uint16) byte
-	// takeStallCycles は前の版の状態のファイルから読んだ、CPU を止めるサイクル数を返し、0 に戻す。
-	takeStallCycles() int
 	// takeDMACycles は、CPU の読み出しの前に DMA で止まっていたサイクル数を返し、0 に戻す（時間はもう進んでいる）。
 	takeDMACycles() int
-	// idle はバスに触らずに 1 サイクル進める（STP で止まっているサイクル・前の版の状態のファイルから読んだ止まるサイクル）。
+	// idle はバスに触らずに 1 サイクル進める（STP で止まっているサイクル）。
 	idle()
 }
 
@@ -111,7 +109,6 @@ func (c *cpu) step() int {
 	default:
 		c.execute()
 	}
-	c.stall()
 	return c.cycles + c.bus.takeDMACycles()
 }
 
@@ -199,15 +196,6 @@ func (c *cpu) endCycle() {
 	c.pollCur = interruptPoll{nmi: c.shouldNMI, irq: c.irqLine && c.p&flagI == 0}
 	if c.cycles == 1 {
 		c.pollFirst = c.pollCur
-	}
-}
-
-// stall は DMA で CPU が止まるサイクルだけ時間を進める。止まっているあいだに DMC が次の DMA を始めることもあるので、無くなるまで繰り返す。
-func (c *cpu) stall() {
-	for n := c.bus.takeStallCycles(); n > 0; n = c.bus.takeStallCycles() {
-		for range n {
-			c.idle()
-		}
 	}
 }
 

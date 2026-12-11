@@ -381,15 +381,13 @@ func TestNESStepCycles(t *testing.T) {
 
 	// 電源投入の RESET を済ませ、PC が LDA #$80（2 サイクル）を指す NES で 1 命令進める
 	tests := []struct {
-		name            string
-		cpuBeforeCycles int  // 前の版の状態のファイルに残っていた、まだ PPU・APU を進めていないサイクル数
-		frameEnded      bool // 画面を描き終えたところで保存した状態か
-		wantPPUDots     int
-		wantAPUCycles   uint64
+		name          string
+		frameEnded    bool // 画面を描き終えたところか
+		wantPPUDots   int
+		wantAPUCycles uint64
 	}{
-		{name: "when no cycles are pending, advance PPU and APU by the instruction cycles", wantPPUDots: 2 * 3, wantAPUCycles: 2},
-		{name: "when cycles are pending from an older state, advance PPU and APU by them before the instruction", cpuBeforeCycles: 10, wantPPUDots: (10 + 2) * 3, wantAPUCycles: 10 + 2},
-		{name: "when cycles are pending at frame end, advance only APU by them", cpuBeforeCycles: 10, frameEnded: true, wantPPUDots: 2 * 3, wantAPUCycles: 10 + 2},
+		{name: "when an instruction runs, advance PPU and APU by the instruction cycles", wantPPUDots: 2 * 3, wantAPUCycles: 2},
+		{name: "when an instruction runs at frame end, advance PPU and APU by the instruction cycles", frameEnded: true, wantPPUDots: 2 * 3, wantAPUCycles: 2},
 	}
 
 	for _, tt := range tests {
@@ -399,14 +397,13 @@ func TestNESStepCycles(t *testing.T) {
 			n := newTestNESInternal(t)
 			n.step(machine.Input{})
 			n.ppu.scanline, n.ppu.dot = 10, 0
-			n.cpuBeforeCycles, n.frameEnded = tt.cpuBeforeCycles, tt.frameEnded
+			n.frameEnded = tt.frameEnded
 			before, apuBefore := ppuPosition(n.ppu), n.apu.cycles
 			if n.step(machine.Input{}) {
 				t.Fatalf("wrong frame end\nwant:false\ngot :true")
 			}
 			checkEqual(t, "PPU dots", tt.wantPPUDots, ppuPosition(n.ppu)-before)
 			checkEqual(t, "APU cycles", tt.wantAPUCycles, n.apu.cycles-apuBefore)
-			checkEqual(t, "pending cycles", 0, n.cpuBeforeCycles)
 			checkEqual(t, "PC", uint16(0x8002), n.cpu.pc)
 		})
 	}

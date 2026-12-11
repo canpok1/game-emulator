@@ -23,14 +23,6 @@ func buildROM(t *testing.T, prgUnits, chrUnits, flags6, flags7 byte) []byte {
 	return rom
 }
 
-// patchROM は rom の i バイト目を反転した ROM を返す。
-func patchROM(t *testing.T, rom []byte, i int) []byte {
-	t.Helper()
-
-	rom[i] ^= 0xFF
-	return rom
-}
-
 func TestParseINESHeader(t *testing.T) {
 	t.Parallel()
 
@@ -251,59 +243,6 @@ func TestCartridgeNametable(t *testing.T) {
 			table, offset := c.nametable(tt.addr)
 			if table != tt.wantTable || offset != tt.wantOffset {
 				t.Errorf("wrong nametable\nwant:%d,%#x\ngot :%d,%#x", tt.wantTable, tt.wantOffset, table, offset)
-			}
-		})
-	}
-}
-
-func TestCartridgeHash(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		a, b      []byte
-		wantEqual bool
-	}{
-		{
-			name:      "when only header flags differ, hash is the same",
-			a:         buildROM(t, 1, 1, 0x00, 0),
-			b:         buildROM(t, 1, 1, 0x01, 0),
-			wantEqual: true,
-		},
-		{
-			name:      "when only trainer exists, hash is the same",
-			a:         buildROM(t, 1, 1, 0x00, 0),
-			b:         buildROM(t, 1, 1, 0x04, 0),
-			wantEqual: true,
-		},
-		{
-			name:      "when a byte of prg-rom differs, hash differs",
-			a:         buildROM(t, 1, 1, 0x00, 0),
-			b:         patchROM(t, buildROM(t, 1, 1, 0x00, 0), inesHeaderSize+0x10),
-			wantEqual: false,
-		},
-		{
-			name:      "when a byte of chr-rom differs, hash differs",
-			a:         buildROM(t, 1, 1, 0x00, 0),
-			b:         patchROM(t, buildROM(t, 1, 1, 0x00, 0), inesHeaderSize+prgROMUnit+0x10),
-			wantEqual: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			ca, err := newCartridge(tt.a)
-			if err != nil {
-				t.Fatalf("failed to create cartridge: %v", err)
-			}
-			cb, err := newCartridge(tt.b)
-			if err != nil {
-				t.Fatalf("failed to create cartridge: %v", err)
-			}
-			if got := ca.hash == cb.hash; got != tt.wantEqual {
-				t.Errorf("wrong hash comparison\nwant equal:%v\ngot :%v", tt.wantEqual, got)
 			}
 		})
 	}

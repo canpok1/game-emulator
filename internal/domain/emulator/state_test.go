@@ -71,8 +71,6 @@ func TestLoadState(t *testing.T) {
 		return fmt.Sprintf(`{"format":%q,"version":%v,"system":%q,"rom_sha256":%q,"machine":%v}`, format, version, system, romHash, inner)
 	}
 
-	const nesGoFile = `{"format":"nes-go-state","version":1,"rom_sha256":"00"}`
-
 	tests := []struct {
 		name         string
 		system       machine.System
@@ -90,13 +88,7 @@ func TestLoadState(t *testing.T) {
 		{name: "when ROM differs, fail", system: machine.SystemNES, data: file(stateFormat, 1, machine.SystemNES, "00", "4"), wantFrames: 9, wantErr: machine.ErrStateForAnotherROM},
 		{name: "when machine is missing, fail", system: machine.SystemNES, data: `{"format":"game-emulator-state","version":1,"system":"nes","rom_sha256":"` + hash + `"}`, wantFrames: 9, wantErr: errStateFormat},
 		{name: "when machine fails to load, fail", system: machine.SystemNES, data: file(stateFormat, 1, machine.SystemNES, hash, `"x"`), wantFrames: 9, wantErr: errFakeState},
-		{
-			// nes-go のファイルは全体をそのまま NES に渡す（fakeMachine は数しか受け付けないので壊れたものとして断る）
-			name: "when nes-go state is loaded to NES, pass whole file to machine", system: machine.SystemNES,
-			data: nesGoFile, wantFrames: 9, wantErr: errFakeState, wantLoadData: nesGoFile,
-		},
-		{name: "when nes-go state has no rom_sha256, fail", system: machine.SystemNES, data: `{"format":"nes-go-state","version":1}`, wantFrames: 9, wantErr: errStateFormat},
-		{name: "when nes-go state is loaded to GB, fail", system: machine.SystemGB, data: nesGoFile, wantFrames: 9, wantErr: errStateForAnotherSystem},
+		{name: "when nes-go state is given, fail", system: machine.SystemNES, data: `{"format":"nes-go-state","version":1,"rom_sha256":"00"}`, wantFrames: 9, wantErr: errStateFormat},
 	}
 
 	for _, tt := range tests {

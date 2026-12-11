@@ -59,10 +59,7 @@ type nes struct {
 
 	ppuDelayCycles int  // PPU を止めておく残りの CPU サイクル数
 	ppuSkipEnd     bool // このサイクルは PPU を止めているので、読み書きのあとも進めない
-	// cpuBeforeCycles は、まだ PPU・APU を進めていない CPU のサイクル数（状態のファイルの互換用）。
-	// nes-go と前の版の状態のファイルを読み込んだときだけ値が入り、次の step の頭で進めて 0 にする
-	cpuBeforeCycles int
-	cycles          int // 電源投入から進めた CPU のサイクル数の合計（実行ログ用）
+	cycles         int  // 電源投入から進めた CPU のサイクル数の合計（実行ログ用）
 
 	frameReady bool // PPU が画面を描き終えた。いまの命令を終えたら RunFrame から返す
 
@@ -108,25 +105,10 @@ func (n *nes) step(in machine.Input) bool {
 		n.frameEnded = false
 		n.bus.pads[0].load(in.Pads[0])
 		n.bus.pads[1].load(in.Pads[1])
-		// 前の版の状態のファイルでは、画面を描き終えた時点で APU だけがまだ進んでいない
-		n.apu.run(n.cpuBeforeCycles)
-		n.cycles += n.cpuBeforeCycles
-		n.cpuBeforeCycles = 0
-	} else if n.cpuBeforeCycles > 0 {
-		pending := n.cpuBeforeCycles
-		n.cpuBeforeCycles = 0
-		for range pending {
-			n.bus.tick()
-			n.bus.tickEnd()
-			n.cpu.sampleNMI()
-		}
-		if n.takeFrameReady() {
-			return true
-		}
 	}
 
 	if t := n.cpu.trace; t != nil {
-		// 命令を実行する前の PPU の位置と、それまでのサイクル数を実行ログに残す（nes-go の Recorder と同じ）
+		// 命令を実行する前の PPU の位置と、それまでのサイクル数を実行ログに残す（nestest.log と同じ）
 		t.dot = n.ppu.dot
 		t.scanline = n.ppu.scanline
 		t.cycle = n.cycles

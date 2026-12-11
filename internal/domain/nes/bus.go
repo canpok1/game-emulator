@@ -39,7 +39,6 @@ type busCPU interface {
 // bus は CPU と PPU のアドレス空間をつなぐ。
 type bus struct {
 	ram  [0x0800]byte // $0000〜$07FF（$1FFF までミラー）
-	io   [0x0020]byte // $4000〜$401F に最後に書いた値。読み出しには使わない（読むとオープンバス）が、nes-go の状態のファイルと同じ形にするため持つ
 	cart *cartridge
 
 	nametables [4][0x0400]byte // ネームテーブルと属性テーブル。2面を使うか4面を使うかはカートリッジのミラーリングで決まる
@@ -50,11 +49,9 @@ type bus struct {
 	apu  busAPU
 	pads [2]controller
 
+	padOutput byte // $4016 に最後に書いた値。bit 0 を次の put サイクルの頭でストローブ（padStrobe）に移す
 	padStrobe bool // コントローラへ出しているストローブ（$4016 の bit 0 を put サイクルで移したもの）。1 のあいだは A ボタンの状態を返し続ける
 	openBus   byte // CPU のデータバスに最後に載った値。何もつながっていないアドレスを読むとこれが返る
-	// stallCycles は前の版の状態のファイルにあった、CPU を止めるサイクル数。読み込んだら次の命令のあとで進める（いまは DMA を命令の中で行うので常に 0）
-	stallCycles int
-
 	// accessTrace は CPU の読み書きのうち、範囲に入るものをためる実行ログ（trace.go）。nil なら取らない
 	accessTrace *accessTrace
 
@@ -191,10 +188,9 @@ func (b *bus) writeNoTick(addr uint16, data byte) {
 		b.oamDMAPending = true
 		b.oamDMAPage = data
 	case addr == 0x4016:
-		// コントローラへの出力（ストローブ）は、次の put サイクルの頭で io の値を移す（latchPadStrobe）
-		b.io[addr-0x4000] = data
+		// コントローラへの出力（ストローブ）は、次の put サイクルの頭で移す（latchPadStrobe）
+		b.padOutput = data
 	case addr <= 0x401F:
-		b.io[addr-0x4000] = data
 		// $4018〜$401F は APU のテスト用で、ふだんは使われない
 		if addr <= 0x4013 || addr == 0x4015 || addr == 0x4017 {
 			b.apu.writeRegister(addr, data)
@@ -238,7 +234,7 @@ func (b *bus) tick() {
 // latchPadStrobe は $4016 に書いた bit 0 をコントローラへのストローブに移す。CPU が get サイクルから put サイクルへ移るときにだけ移る。
 // ストローブは両方のコントローラに効き、1 のあいだは読み出し位置を A に戻す。
 func (b *bus) latchPadStrobe() {
-	b.padStrobe = b.io[0x4016-0x4000]&0x01 != 0
+	b.padStrobe = b.padOutput&0x01 != 0
 	if b.padStrobe {
 		b.pads[0].readCount = 0
 		b.pads[1].readCount = 0
@@ -261,13 +257,6 @@ func isGetCycle(c uint64) bool {
 func (b *bus) takeDMACycles() int {
 	c := b.dmaCycles
 	b.dmaCycles = 0
-	return c
-}
-
-// takeStallCycles は前の版の状態のファイルから読んだ、CPU を止めるサイクル数を返し、0 に戻す（いまの DMA では常に 0）。
-func (b *bus) takeStallCycles() int {
-	c := b.stallCycles
-	b.stallCycles = 0
 	return c
 }
 

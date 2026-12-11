@@ -2,7 +2,6 @@ package nes
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 )
@@ -54,7 +53,6 @@ type cartridge struct {
 	chrWritable bool
 	prgRAM      [prgRAMSize]byte // $6000〜$7FFF
 	prgRAMDirty bool             // 最後に BatteryRAM で写すか LoadBatteryRAM で戻してから、prgRAM が書き換わったか（ステートの読み込みも含む）
-	hash        [32]byte         // PRG-ROM と CHR-ROM の SHA-256
 }
 
 // isINES は ROM の中身が iNES 形式かを返す。
@@ -122,11 +120,6 @@ func newCartridge(rom []byte) (*cartridge, error) {
 		chr:    bytes.Clone(rom[prgEnd:chrEnd]),
 	}
 
-	sum := sha256.New()
-	sum.Write(c.prgROM)
-	sum.Write(c.chr)
-	copy(c.hash[:], sum.Sum(nil))
-
 	if len(c.chr) == 0 {
 		c.chr = make([]byte, chrRAMSize)
 		c.chrWritable = true
@@ -182,7 +175,7 @@ func (c *cartridge) nametable(addr uint16) (table int, offset int) {
 
 // powerOnCopy は電源を入れた直後のカートリッジ（RAM と CHR-RAM が 0）を作る。ROM の中身は共有する。
 func (c *cartridge) powerOnCopy() *cartridge {
-	cp := &cartridge{header: c.header, prgROM: c.prgROM, chr: c.chr, chrWritable: c.chrWritable, hash: c.hash}
+	cp := &cartridge{header: c.header, prgROM: c.prgROM, chr: c.chr, chrWritable: c.chrWritable}
 	if c.chrWritable {
 		cp.chr = make([]byte, len(c.chr))
 	}
