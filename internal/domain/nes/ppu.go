@@ -35,6 +35,9 @@ const (
 	ppuDotOAMAddrResetFirst = 257
 	ppuDotOAMAddrResetLast  = 320
 
+	// grayscaleMask は、グレースケールのときに色と AND する値（明るさだけを残し、色相を 0 にする）
+	grayscaleMask = 0x30
+
 	// paletteBase はパレットの先頭のアドレス。ここの色が背景色
 	paletteBase = 0x3F00
 )
@@ -138,12 +141,9 @@ func (p *ppu) writeRegister(addr uint16, data byte) {
 
 	p.ioLatch = data
 
-	switch addr % 8 {
-	case 0, 1, 5, 6:
-		if p.ignoreWrites {
-			// 電源投入直後は、最初のプリレンダーラインまで無視する
-			return
-		}
+	if p.ignoreWrites && ignoredAfterPowerOn(addr) {
+		// 電源投入直後は、最初のプリレンダーラインまで無視する
+		return
 	}
 
 	switch addr % 8 {
@@ -192,6 +192,15 @@ func (p *ppu) execOAMDMA(page byte) {
 		p.writeOAM(p.oamAddr, p.bus.read(base|low))
 		p.oamAddr++
 	}
+}
+
+// ignoredAfterPowerOn は、電源投入直後に書き込みを無視するレジスタ（$2000・$2001・$2005・$2006）か。
+func ignoredAfterPowerOn(addr uint16) bool {
+	switch addr % 8 {
+	case 0, 1, 5, 6:
+		return true
+	}
+	return false
 }
 
 // renderingLine は描画が有効で、可視ラインかプリレンダーラインにいるか（描画中か）。
@@ -353,7 +362,7 @@ func (p *ppu) renderPixel() {
 func (p *ppu) setPixel(x, y int, c byte) {
 	c &= 0x3F
 	if p.mask.grayscale() {
-		c &= 0x30
+		c &= grayscaleMask
 	}
 	rgb := systemColors[c]
 	i := p.frame.PixOffset(x, y)

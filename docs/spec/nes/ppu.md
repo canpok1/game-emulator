@@ -263,6 +263,7 @@ OAM は 256 バイト（スプライト 64 個 × 4 バイト）。
 - **`$3F10`・`$3F14`・`$3F18`・`$3F1C` は `$3F00`・`$3F04`・`$3F08`・`$3F0C` のミラー。** どちらに書いても同じ値が変わる。`$3F10` に書いた色が背景色になる
 - 値は 6 ビット（64 色）。上位2ビットが明るさ、下位4ビットが色相
 - ドットのパレット番号は 5 ビット：BG / スプライトの選択 1 ビット + パレット 2 ビット + ドットの値 2 ビット
+- 描画が無効（強制ブランク）なあいだは背景色（`$3F00`）を出す。ただし v が `$3F00`〜`$3FFF` を指していれば、そのアドレスの色を出す（背景色の上書き）
 
 出典: [PPU palettes](https://www.nesdev.org/wiki/PPU_palettes)
 
@@ -270,7 +271,7 @@ OAM は 256 バイト（スプライト 64 個 × 4 バイト）。
 
 - PPUCTRL・PPUMASK・PPUSCROLL・PPUADDR・PPUDATA の読み出しバッファ・OAMADDR は 0、w は 0
 - PPUSTATUS の VBlank は不定（たいてい 1）
-- 電源投入から約 29,658 CPU サイクルの間は PPUCTRL・PPUMASK・PPUSCROLL・PPUADDR への書き込みが無視される。市販のゲームは起動時に VBlank を2回待ってから PPU を設定する
+- 電源投入から約 29,658 CPU サイクル（最初のプリレンダーラインが始まるところ）の間は PPUCTRL・PPUMASK・PPUSCROLL・PPUADDR への書き込みが無視される。市販のゲームは起動時に VBlank を2回待ってから PPU を設定する
 - OAM・パレット・ネームテーブルの中身は不定
 
 出典: [PPU power up state](https://www.nesdev.org/wiki/PPU_power_up_state)

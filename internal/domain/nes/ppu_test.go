@@ -755,6 +755,7 @@ func TestPPUPowerOnWrites(t *testing.T) {
 		{name: "when PPUADDR is written right after power-on, ignore it", addr: 0x2006, check: func(t *testing.T, p *ppu, _ *fakePPUBus) {
 			t.Helper()
 			checkEqual(t, "t", uint16(0), p.scroll.t)
+			checkEqual(t, "w", byte(0), p.scroll.w)
 		}},
 		{name: "when OAMADDR is written right after power-on, apply it", addr: 0x2003, check: func(t *testing.T, p *ppu, _ *fakePPUBus) {
 			t.Helper()
@@ -807,11 +808,17 @@ func TestPPUOAMDuringRendering(t *testing.T) {
 		wantOAMValue byte // OAM[$10]
 	}{
 		{name: "when OAMDATA is read on dot 30 of a rendering line, return FF", mask: 0x18, scanline: 10, dot: 30, act: func(p *ppu) byte { return p.readRegister(0x2004) }, want: 0xFF, wantOAMAddr: 0x10, wantOAMValue: 0x55},
+		{name: "when OAMDATA is read on dot 1 of a rendering line, return FF", mask: 0x18, scanline: 10, dot: 1, act: func(p *ppu) byte { return p.readRegister(0x2004) }, want: 0xFF, wantOAMAddr: 0x10, wantOAMValue: 0x55},
+		{name: "when OAMDATA is read on dot 64 of a rendering line, return FF", mask: 0x18, scanline: 10, dot: 64, act: func(p *ppu) byte { return p.readRegister(0x2004) }, want: 0xFF, wantOAMAddr: 0x10, wantOAMValue: 0x55},
+		{name: "when OAMDATA is read on dot 30 of pre-render line, return OAM", mask: 0x18, scanline: ppuPreRenderLine, dot: 30, act: func(p *ppu) byte { return p.readRegister(0x2004) }, want: 0x55, wantOAMAddr: 0x10, wantOAMValue: 0x55},
 		{name: "when OAMDATA is read on dot 65 of a rendering line, return OAM", mask: 0x18, scanline: 10, dot: 65, act: func(p *ppu) byte { return p.readRegister(0x2004) }, want: 0x55, wantOAMAddr: 0x10, wantOAMValue: 0x55},
 		{name: "when OAMDATA is read on dot 30 with rendering disabled, return OAM", mask: 0x00, scanline: 10, dot: 30, act: func(p *ppu) byte { return p.readRegister(0x2004) }, want: 0x55, wantOAMAddr: 0x10, wantOAMValue: 0x55},
 		{name: "when OAMDATA is written during rendering, keep OAM and bump OAMADDR by 4", mask: 0x18, scanline: 10, dot: 100, act: func(p *ppu) byte { p.writeRegister(0x2004, 0xAA); return 0 }, wantOAMAddr: 0x14, wantOAMValue: 0x55},
+		{name: "when OAMDATA is written on pre-render line, keep OAM and bump OAMADDR by 4", mask: 0x18, scanline: ppuPreRenderLine, dot: 100, act: func(p *ppu) byte { p.writeRegister(0x2004, 0xAA); return 0 }, wantOAMAddr: 0x14, wantOAMValue: 0x55},
 		{name: "when OAMDATA is written in VBlank, write OAM and increment OAMADDR", mask: 0x18, scanline: ppuVBlankLine, dot: 100, act: func(p *ppu) byte { p.writeRegister(0x2004, 0xAA); return 0 }, wantOAMAddr: 0x11, wantOAMValue: 0xAA},
 		{name: "when rendering on dot 257, set OAMADDR to 0", mask: 0x08, scanline: 10, dot: 257, act: func(p *ppu) byte { p.run(1); return 0 }, wantOAMAddr: 0x00, wantOAMValue: 0x55},
+		{name: "when rendering on dot 257 of pre-render line, set OAMADDR to 0", mask: 0x08, scanline: ppuPreRenderLine, dot: 257, act: func(p *ppu) byte { p.run(1); return 0 }, wantOAMAddr: 0x00, wantOAMValue: 0x55},
+		{name: "when rendering on dot 256, keep OAMADDR", mask: 0x08, scanline: 10, dot: 256, act: func(p *ppu) byte { p.run(1); return 0 }, wantOAMAddr: 0x10, wantOAMValue: 0x55},
 		{name: "when rendering on dot 320 of pre-render line, set OAMADDR to 0", mask: 0x08, scanline: ppuPreRenderLine, dot: 320, act: func(p *ppu) byte { p.run(1); return 0 }, wantOAMAddr: 0x00, wantOAMValue: 0x55},
 		{name: "when rendering on dot 321, keep OAMADDR", mask: 0x08, scanline: 10, dot: 321, act: func(p *ppu) byte { p.run(1); return 0 }, wantOAMAddr: 0x10, wantOAMValue: 0x55},
 		{name: "when rendering is disabled on dot 257, keep OAMADDR", mask: 0x00, scanline: 10, dot: 257, act: func(p *ppu) byte { p.run(1); return 0 }, wantOAMAddr: 0x10, wantOAMValue: 0x55},
@@ -846,6 +853,7 @@ func TestPPUBackdropColor(t *testing.T) {
 		{name: "when rendering is disabled and v points to a palette, show that color", v: 0x3F05, want: 0x21},
 		{name: "when rendering is disabled and v points to a palette mirror, show that color", v: 0x3F25, want: 0x21},
 		{name: "when grayscale is set, AND the color with 30", mask: 0x01, v: 0x3F05, want: 0x20},
+		{name: "when grayscale is set with rendering enabled, AND the backdrop color with 30", mask: 0x09, v: 0x2000, want: 0x00},
 	}
 
 	for _, tt := range tests {
