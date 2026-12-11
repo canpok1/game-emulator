@@ -2,8 +2,14 @@ package main
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
+
+// testROM は通しで動かすのに使う、同梱の AccuracyCoin（MIT）。
+const testROM = "../../test/roms/accuracycoin/AccuracyCoin.nes"
 
 // ウィンドウを開く場合（引数なし）は画面が要るので、ここでは確かめない。
 func TestRun(t *testing.T) {
@@ -16,10 +22,46 @@ func TestRun(t *testing.T) {
 		wantStdout string
 	}{
 		{
-			name:       "when headless, print hello message",
-			args:       []string{"headless"},
+			name:       "when headless runs frames, print last frame and watch values",
+			args:       []string{"headless", "-frames", "3", "-watch", "0x0000,37", testROM},
 			wantCode:   0,
-			wantStdout: "Hello, World!\n",
+			wantStdout: "frame 3: done 0000=3D 0037=00\n",
+		},
+		{
+			name:       "when headless has no ROM, fail",
+			args:       []string{"headless", "-frames", "3"},
+			wantCode:   1,
+			wantStdout: "",
+		},
+		{
+			name:       "when headless has neither frames nor input, fail",
+			args:       []string{"headless", testROM},
+			wantCode:   1,
+			wantStdout: "",
+		},
+		{
+			name:       "when headless ROM does not exist, fail",
+			args:       []string{"headless", "-frames", "1", "missing.nes"},
+			wantCode:   1,
+			wantStdout: "",
+		},
+		{
+			name:       "when headless ROM is unknown, fail",
+			args:       []string{"headless", "-frames", "1", "main.go"},
+			wantCode:   1,
+			wantStdout: "",
+		},
+		{
+			name:       "when headless watch address is invalid, fail",
+			args:       []string{"headless", "-frames", "1", "-watch", "xyz", testROM},
+			wantCode:   1,
+			wantStdout: "",
+		},
+		{
+			name:       "when headless shot frame is invalid, fail",
+			args:       []string{"headless", "-frames", "1", "-shots", "0", testROM},
+			wantCode:   1,
+			wantStdout: "",
 		},
 		{
 			name:       "when -version, print version",
@@ -59,7 +101,7 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name:       "when headless has extra arg, fail",
-			args:       []string{"headless", "extra"},
+			args:       []string{"headless", "-frames", "1", testROM, "extra"},
 			wantCode:   1,
 			wantStdout: "",
 		},
@@ -84,5 +126,65 @@ func TestRun(t *testing.T) {
 				t.Errorf("wrong stdout\nwant:%q\ngot :%q", tt.wantStdout, stdout.String())
 			}
 		})
+	}
+}
+
+// TestRunHeadlessFiles は、headless で入力スクリプトを再生して PNG と状態を保存し、その状態から続きを動かせるかを確かめる。
+func TestRunHeadlessFiles(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	script := filepath.Join(dir, "play.txt")
+	// AccuracyCoin のメニューで START を押して、全項目を実行し始める
+	if err := os.WriteFile(script, []byte("120 -\n5 START\n75 -\n"), 0o644); err != nil {
+		t.Fatalf("failed to write script: %v", err)
+	}
+	state := filepath.Join(dir, "mid.state")
+
+	tests := []struct {
+		name       string
+		args       []string
+		wantStdout []string // 標準出力の行（dir は <dir> と書く）
+		wantFiles  []string // dir に作られるファイル
+	}{
+		{
+			name: "when script is played, save PNG and state at given frames",
+			args: []string{"headless", "-input", script, "-shots", "1,200", "-out", dir, "-save-state", state, "-save-frame", "150", testROM},
+			wantStdout: []string{
+				"frame 1: <dir>/frame000001.png",
+				"frame 150: state saved: " + state,
+				"frame 200: <dir>/frame000200.png",
+				"frame 201: done",
+			},
+			wantFiles: []string{"frame000001.png", "frame000200.png", "mid.state"},
+		},
+		{
+			name:       "when state is loaded, count frames from it",
+			args:       []string{"headless", "-load-state", state, "-frames", "2", testROM},
+			wantStdout: []string{"frame 2: done"},
+		},
+		{
+			name:       "when frames is 0 with save state, save without running",
+			args:       []string{"headless", "-load-state", state, "-save-state", filepath.Join(dir, "copy.state"), testROM},
+			wantStdout: []string{"frame 0: state saved: " + filepath.Join(dir, "copy.state")},
+			wantFiles:  []string{"copy.state"},
+		},
+	}
+
+	// 後のケースは前のケースが作った状態を使うので、順に動かす
+	for _, tt := range tests {
+		var stdout, stderr bytes.Buffer
+		if code := run(tt.args, &stdout, &stderr); code != 0 {
+			t.Fatalf("wrong exit code; case: %v\nwant:0\ngot :%d\nstderr:%s", tt.name, code, stderr.String())
+		}
+		want := strings.ReplaceAll(strings.Join(tt.wantStdout, "\n")+"\n", "<dir>", dir)
+		if stdout.String() != want {
+			t.Errorf("wrong stdout; case: %v\nwant:%q\ngot :%q", tt.name, want, stdout.String())
+		}
+		for _, f := range tt.wantFiles {
+			if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
+				t.Errorf("wrong files; case: %v\nwant:%v exists\ngot :%v", tt.name, f, err)
+			}
+		}
 	}
 }

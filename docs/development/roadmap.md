@@ -1,11 +1,11 @@
 # 進め方
 
 1. 骨組み（ハローワールド・CI・開発ルールの文書）
-2. NES の移植（[canpok1/nes-go](https://github.com/canpok1/nes-go) から）。AccuracyCoin の結果と、市販 ROM の動作が nes-go と同じになることを確かめる ← いまここ
+2. NES の移植（[canpok1/nes-go](https://github.com/canpok1/nes-go) から）。AccuracyCoin の結果と、市販 ROM の動作が nes-go と同じになることを確かめる（済み。nes-go で作った市販 ROM の 32 ステージ分の状態のファイルと入力スクリプトが、`game-emulator headless` で全部クリアまで進むことを手元で確かめた）
     - nestest はライセンスが明記されていないため同梱しない。CPU の実行ログが nes-go と同じになることは手元で確かめ、結果を PR に書く
     - 部品ごとに PR を分けて移す
     - 移植は nes-go と同じ振る舞いのまま行う（市販 ROM の入力スクリプトはフレーム単位で効くため）。実機とのずれは下の「既知の課題」に書き、直すのは移植が終わってから
-3. エミュレータの機能と画面なしの実行（`emulator`・`game-emulator headless`）
+3. エミュレータの機能と画面なしの実行（`emulator`・`game-emulator headless`）← いまここ。ROM の判定・入力スクリプト・ステートのファイル・PNG はできた。WAV・MP4、電池付き RAM（`.sav`）はこれから
 4. ウィンドウ・メニュー・MCP
 5. GB（白黒のみ。カラーは将来 `gb` に足す）
 
