@@ -203,7 +203,7 @@ func (b *bus) sendNMI(active bool) {
 	b.cpu.receiveNMI(active)
 }
 
-// sendIRQ は APU が出す IRQ の線の状態を CPU へ伝える。いまは APU だけが IRQ を出す。
+// sendIRQ は APU が出す IRQ の線の状態を CPU へ伝える。
 func (b *bus) sendIRQ(active bool) {
 	b.cpu.receiveIRQ(active)
 }

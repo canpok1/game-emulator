@@ -20,6 +20,12 @@ var errStateNotSupported = errors.New("save state is not supported yet")
 // Factory は NES を作る。machine.Factory を満たす。
 type Factory struct{}
 
+var (
+	_ machine.Factory      = Factory{}
+	_ machine.Machine      = (*nes)(nil)
+	_ machine.MemoryReader = (*nes)(nil)
+)
+
 // System は NES を返す。
 func (Factory) System() machine.System {
 	return machine.SystemNES
@@ -59,15 +65,13 @@ type nes struct {
 // newNES は cart を差して電源を入れた NES を作る。sampleRate が 0 なら音のサンプルを作らない。
 func newNES(cart *cartridge, sampleRate int) *nes {
 	b := newBus(cart)
-	n := &nes{
-		bus:            b,
-		cpu:            newCPU(b),
-		ppu:            newPPU(b),
-		apu:            newAPU(b, sampleRate),
-		ppuDelayCycles: powerOnPPUDelayCycles,
-	}
+	n := &nes{bus: b, ppuDelayCycles: powerOnPPUDelayCycles}
+	// 部品を作った順にバスへつなぐ。PPU・APU は作るときにバス経由で CPU へ割り込みを送ることがある
+	n.cpu = newCPU(b)
 	b.cpu = n.cpu
+	n.ppu = newPPU(b)
 	b.ppu = n.ppu
+	n.apu = newAPU(b, sampleRate)
 	b.apu = n.apu
 	return n
 }
@@ -102,6 +106,12 @@ func (n *nes) step(in machine.Input) bool {
 	// APU は CPU のクロックで進む。PPU と同じく、前の命令のサイクル数だけ進める
 	n.apu.run(n.cpuBeforeCycles)
 	n.cycles += n.cpuBeforeCycles
+	if t := n.cpu.trace; t != nil {
+		// 命令を実行する前の PPU の位置と、それまでのサイクル数を実行ログに残す（nes-go の Recorder と同じ）
+		t.dot = n.ppu.dot
+		t.scanline = n.ppu.scanline
+		t.cycle = n.cycles
+	}
 	n.cpuBeforeCycles = n.cpu.step()
 	return false
 }
@@ -132,6 +142,11 @@ func (n *nes) LoadState([]byte) error {
 }
 
 // ReadMemory は CPU のアドレス addr の値を、読み出しの副作用なしで返す（machine.MemoryReader）。
+// PPU のレジスタ（$2000〜$3FFF）は 0、APU・I/O のレジスタは最後に書いた値を返す（bus.peek と同じ）。
+// CPU のアドレス空間（$0000〜$FFFF）の外は 0 を返す。
 func (n *nes) ReadMemory(addr uint32) byte {
+	if addr > 0xFFFF {
+		return 0
+	}
 	return n.bus.peek(uint16(addr))
 }
