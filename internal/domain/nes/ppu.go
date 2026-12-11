@@ -329,26 +329,55 @@ func (p *ppu) step() {
 	}
 
 	renderingEnabled := p.mask.renderingEnabled()
-	visibleLine := p.scanline < screenHeight
-	preRenderLine := p.scanline == ppuPreRenderLine
-	renderLine := visibleLine || preRenderLine
-	visibleDot := p.dot >= 1 && p.dot <= screenWidth
-	prefetchDot := p.dot >= ppuDotPrefetchFirst && p.dot <= ppuDotPrefetchLast
+	renderLine := p.scanline < screenHeight || p.scanline == ppuPreRenderLine
 
-	if visibleLine && visibleDot {
-		if renderingEnabled {
-			p.renderPixel()
-		} else {
-			// 描画が無効なときは背景色を出す。v がパレットを指していれば、その色を出す
-			addr := uint16(paletteBase)
-			if v := p.scroll.vramAddress(); v >= paletteBase {
-				addr = v
-			}
-			p.setPixel(int(p.dot)-1, int(p.scanline), p.bus.readPPU(addr))
-		}
-	}
+	p.drawDot(renderingEnabled)
 
 	blank := !renderingEnabled || !renderLine
+	access := p.startBusCycle(blank)
+
+	if renderLine {
+		p.stepSprites(renderingEnabled)
+	}
+
+	// このドットで coarse X と Y を進めたか（PPUDATA の読み書きで二重に進めない）
+	var incrementedX, incrementedY bool
+	if !blank {
+		incrementedX, incrementedY = p.stepBackground()
+	}
+
+	p.stepDataAccess(access, blank, incrementedX, incrementedY)
+
+	p.eval.tick()
+
+	p.stepStatus()
+}
+
+// visibleDot は今のドットが描くドット（dot 1〜256）か。
+func (p *ppu) visibleDot() bool {
+	return p.dot >= 1 && p.dot <= screenWidth
+}
+
+// drawDot は可視ラインの dot 1〜256 で、今のドットの色を決める。
+func (p *ppu) drawDot(renderingEnabled bool) {
+	if p.scanline >= screenHeight || !p.visibleDot() {
+		return
+	}
+	if renderingEnabled {
+		p.renderPixel()
+		return
+	}
+	// 描画が無効なときは背景色を出す。v がパレットを指していれば、その色を出す
+	addr := uint16(paletteBase)
+	if v := p.scroll.vramAddress(); v >= paletteBase {
+		addr = v
+	}
+	p.setPixel(int(p.dot)-1, int(p.scanline), p.bus.readPPU(addr))
+}
+
+// startBusCycle はドットの初めに、$2006 で遅れて写す v を写し、このドットでアドレスを出すか・読むかを決めて、
+// PPUDATA の読み書きのこのドットでする処理を返す。blank は描画中でない（PPU のバスを描画で使わない）か。
+func (p *ppu) startBusCycle(blank bool) ppuDataStep {
 	if p.vUpdateDelay > 0 {
 		p.vUpdateDelay--
 		if p.vUpdateDelay == 0 {
@@ -368,61 +397,63 @@ func (p *ppu) step() {
 		// 同じドットで出すアドレスは、オクタルラッチに入らない（setAddressBus）
 		p.octalLatch = byte(p.addressBus)
 	}
+	return access
+}
 
-	if renderLine {
-		p.stepSprites(renderingEnabled, visibleLine, visibleDot)
+// stepBackground は描画中（可視ラインとプリレンダーライン）に、BG のシフトと取得、v・OAMADDR の更新を 1 ドットぶん進める。
+// このドットで coarse X と Y を進めたかを返す。
+func (p *ppu) stepBackground() (incrementedX, incrementedY bool) {
+	visibleDot := p.visibleDot()
+	prefetchDot := p.dot >= ppuDotPrefetchFirst && p.dot <= ppuDotPrefetchLast
+	preRenderLine := p.scanline == ppuPreRenderLine
+
+	if visibleDot || p.dot == ppuDotSpriteFetchFirst || prefetchDot {
+		// 描いたドットのぶんシフトする（dot 257 も 1 回シフトするが、次のラインまでに押し出される）
+		p.bg.shift()
 	}
-
-	// このドットで coarse X と Y を進めたか（PPUDATA の読み書きで二重に進めない）
-	var incrementedX, incrementedY bool
-
-	if renderingEnabled && renderLine {
-		if visibleDot || p.dot == ppuDotSpriteFetchFirst || prefetchDot {
-			// 描いたドットのぶんシフトする（dot 257 も 1 回シフトするが、次のラインまでに押し出される）
-			p.bg.shift()
-		}
-		if visibleDot || p.dot >= ppuDotPrefetchFirst {
-			p.fetchBackground()
-		}
-		if p.dot == 0 {
-			// 読むドットなので、前のドットで読んだ値をオクタルラッチに取る（TriCNES の PPU_Render_ShiftRegistersAndBitPlanes_DummyNT）
-			p.octalLatch = byte(p.addressBus)
-			if !preRenderLine {
-				// 最後に読んだタイル番号のパターンのアドレスを出す（使わない）
-				p.setAddressBus(p.scroll.patternAddress(p.ctrl.bgPatternTable(), p.bg.nextTile))
-			}
-		}
-
-		incrementedX = p.dot%8 == 0 && (visibleDot || p.dot >= ppuDotPrefetchFirst) && p.dot <= ppuDotPrefetchLast
-		if p.dot == ppuDotIncrementVertical {
-			p.scroll.incrementVertical()
-			incrementedY = true
-		}
-		if p.dot == ppuDotCopyHorizontal {
-			p.scroll.copyHorizontal()
-		}
-		if preRenderLine && p.dot >= ppuDotCopyVerticalFirst && p.dot <= ppuDotCopyVerticalLast {
-			p.scroll.copyVertical()
-		}
-		if p.dot >= ppuDotOAMAddrResetFirst && p.dot <= ppuDotOAMAddrResetLast {
-			p.oamAddr = 0
+	if visibleDot || p.dot >= ppuDotPrefetchFirst {
+		p.fetchBackground()
+	}
+	if p.dot == 0 {
+		// 読むドットなので、前のドットで読んだ値をオクタルラッチに取る（TriCNES の PPU_Render_ShiftRegistersAndBitPlanes_DummyNT）
+		p.octalLatch = byte(p.addressBus)
+		if !preRenderLine {
+			// 最後に読んだタイル番号のパターンのアドレスを出す（使わない）
+			p.setAddressBus(p.scroll.patternAddress(p.ctrl.bgPatternTable(), p.bg.nextTile))
 		}
 	}
 
-	p.stepDataAccess(access, blank, incrementedX, incrementedY)
+	incrementedX = p.dot%8 == 0 && (visibleDot || p.dot >= ppuDotPrefetchFirst) && p.dot <= ppuDotPrefetchLast
+	if p.dot == ppuDotIncrementVertical {
+		p.scroll.incrementVertical()
+		incrementedY = true
+	}
+	if p.dot == ppuDotCopyHorizontal {
+		p.scroll.copyHorizontal()
+	}
+	if preRenderLine && p.dot >= ppuDotCopyVerticalFirst && p.dot <= ppuDotCopyVerticalLast {
+		p.scroll.copyVertical()
+	}
+	if p.dot >= ppuDotOAMAddrResetFirst && p.dot <= ppuDotOAMAddrResetLast {
+		p.oamAddr = 0
+	}
+	return incrementedX, incrementedY
+}
 
-	p.eval.tick()
-
-	if p.scanline == ppuVBlankLine && p.dot == 1 {
+// stepStatus は VBlank の始まり（ライン 241 の dot 1）とプリレンダーラインの dot 1 で、PPUSTATUS のフラグと NMI の線を変える。
+func (p *ppu) stepStatus() {
+	if p.dot != 1 {
+		return
+	}
+	switch p.scanline {
+	case ppuVBlankLine:
 		if p.vblankSuppressed {
 			p.vblankSuppressed = false
-		} else {
-			p.status.vblank = true
-			p.sendNMI()
+			return
 		}
-	}
-
-	if preRenderLine && p.dot == 1 {
+		p.status.vblank = true
+		p.sendNMI()
+	case ppuPreRenderLine:
 		p.decayIOLatch()
 		p.ignoreWrites = false
 		p.status.vblank = false
@@ -434,7 +465,8 @@ func (p *ppu) step() {
 }
 
 // stepSprites は可視ラインとプリレンダーラインで、スプライトの回路を 1 ドットぶん進める。
-func (p *ppu) stepSprites(renderingEnabled, visibleLine, visibleDot bool) {
+func (p *ppu) stepSprites(renderingEnabled bool) {
+	visibleDot := p.visibleDot()
 	if visibleDot {
 		// 描いたドットのぶん、X のカウンタかシフトレジスタを進める
 		p.sprites.shift(renderingEnabled)
@@ -450,7 +482,7 @@ func (p *ppu) stepSprites(renderingEnabled, visibleLine, visibleDot bool) {
 		}
 	case visibleDot:
 		// プリレンダーラインではスプライト評価をしない
-		if renderingEnabled && visibleLine {
+		if renderingEnabled && p.scanline < screenHeight {
 			p.evaluateSprites()
 		}
 	case renderingEnabled:
