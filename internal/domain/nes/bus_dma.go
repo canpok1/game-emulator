@@ -16,9 +16,11 @@ const oamDMABytes = 256
 // DMA は get サイクルで読み、put サイクルで書く。OAMDMA は止まる 1 サイクルのあと、get にそろえる 1 サイクル（要るときだけ）と
 // 256 回の読み書きで 513/514 サイクル。DMC は止まる 1・ダミー 1・get にそろえる 0〜1・読み出し 1 の 3/4 サイクル。
 // 両方が重なったときは DMC が get サイクルを先に使う。
-func (b *bus) serviceDMA(haltAddr uint16, hasHaltAddr bool) {
+//
+// 最後のサイクルが haltAddr の読み直しなら true を返す（続けて読むと、コントローラは CPU の読み出しで進まない。cpuRead）。
+func (b *bus) serviceDMA(haltAddr uint16, hasHaltAddr bool) (rereading bool) {
 	if !b.oamDMAPending && !b.dmcDMAWanted() {
-		return
+		return false
 	}
 
 	oamActive := b.oamDMAPending
@@ -39,27 +41,27 @@ func (b *bus) serviceDMA(haltAddr uint16, hasHaltAddr bool) {
 		switch {
 		case halt:
 			halt = false
-			b.repeatHaltedRead(haltAddr, hasHaltAddr)
+			rereading = b.repeatHaltedRead(haltAddr, hasHaltAddr, rereading)
 		case get && dmcWanted && dmcWaited >= dmcDMAWaitCycles:
 			addr, ok := b.apu.dmcRequest()
 			if ok {
-				b.apu.dmcFill(b.readDMA(addr))
+				b.apu.dmcFill(b.readNoTick(addr))
 			}
-			b.lastCycleRead = false
 			dmcWanted = false // 読んだので、待ったサイクルを 0 からにする
 			dmcWaited = 0
+			rereading = false
 		case get && oamActive && !oamLatched && oamCount < oamDMABytes:
-			oamLatch = b.readDMA(oamSrc | uint16(oamCount))
+			oamLatch = b.readNoTick(oamSrc | uint16(oamCount))
 			oamLatched = true
-			b.lastCycleRead = false
+			rereading = false
 		case !get && oamLatched:
 			b.ppu.writeRegister(0x2004, oamLatch)
 			oamLatched = false
 			oamCount++
-			b.lastCycleRead = false
+			rereading = false
 		default:
 			// DMA がバスを使わないサイクル（ダミー・get / put にそろえるサイクル）では、CPU が止まった読み出しを繰り返す
-			b.repeatHaltedRead(haltAddr, hasHaltAddr)
+			rereading = b.repeatHaltedRead(haltAddr, hasHaltAddr, rereading)
 		}
 		b.tickEnd()
 		if b.haltedCycleEnd != nil {
@@ -69,6 +71,7 @@ func (b *bus) serviceDMA(haltAddr uint16, hasHaltAddr bool) {
 			dmcWaited++
 		}
 	}
+	return rereading
 }
 
 // dmcDMAWanted は DMC がサンプルの読み出し（DMA）を待っているか。
@@ -78,25 +81,22 @@ func (b *bus) dmcDMAWanted() bool {
 }
 
 // repeatHaltedRead は、DMA で止まっている CPU が読み出しを繰り返すサイクル。読み出しの副作用（$2007 の v、$4015 のフラグ）も起きる。
-func (b *bus) repeatHaltedRead(addr uint16, hasAddr bool) {
+// rereading は前のサイクルも addr を読み直していたか。addr を読んだら true を返す（hasAddr が false なら読まずに false）。
+func (b *bus) repeatHaltedRead(addr uint16, hasAddr, rereading bool) bool {
 	if !hasAddr {
-		b.lastCycleRead = false
-		return
+		return false
 	}
-	b.recordAccess(accessHaltedRead, addr, b.cpuRead(addr))
+	b.recordAccess(accessHaltedRead, addr, b.cpuRead(addr, rereading))
+	return true
 }
 
 // cpuRead は CPU の読み出し 1 サイクルぶんを、時間を進めずに行う。
-// コントローラは、同じポートを続けて読むあいだ（読み出しのサイクルが途切れないあいだ）は 1 回しか進まない。
-func (b *bus) cpuRead(addr uint16) byte {
-	var data byte
-	if (addr == 0x4016 || addr == 0x4017) && b.lastCycleRead && b.lastReadAddr == addr {
-		data = b.pads[addr-0x4016].read(b.padStrobe, false) | b.openBus&padOpenBusMask
+// コントローラは、同じポートを続けて読むあいだ（rereading。DMA で止まって読み直すあいだ）は 1 回しか進まない。
+func (b *bus) cpuRead(addr uint16, rereading bool) byte {
+	if (addr == 0x4016 || addr == 0x4017) && rereading {
+		data := b.pads[addr-0x4016].read(b.padStrobe, false) | b.openBus&padOpenBusMask
 		b.openBus = data
-	} else {
-		data = b.readDMA(addr)
+		return data
 	}
-	b.lastCycleRead = true
-	b.lastReadAddr = addr
-	return data
+	return b.readNoTick(addr)
 }

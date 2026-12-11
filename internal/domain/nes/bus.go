@@ -62,10 +62,6 @@ type bus struct {
 	oamDMAPage    byte // OAMDMA で写すページ
 	dmaCycles     int  // DMA で CPU を止めたサイクル数（CPU が命令のサイクル数に足す）
 
-	// 直前のサイクルが DMA で止まった CPU の読み直しだったか、とそのアドレス（コントローラを続けて読むときの判定）
-	lastCycleRead bool
-	lastReadAddr  uint16
-
 	// clock は CPU の 1 サイクルのうち、読み書きの前のぶん PPU・APU を進める。CPU の読み書きのたびに、読み書きの前に呼ぶ。nil なら何もしない（バスだけのテスト）
 	clock func()
 	// clockEnd は CPU の 1 サイクルのうち、読み書きのあとのぶん PPU を進める。読み書きのあとに呼ぶ。nil なら何もしない
@@ -81,9 +77,9 @@ func newBus(cart *cartridge) *bus {
 
 // read は CPU のアドレス addr を読み、読んだ値をデータバスに残す。CPU の 1 サイクルぶん時間を進め、そのあいだに読む。
 func (b *bus) read(addr uint16) byte {
-	b.serviceDMA(addr, true)
+	rereading := b.serviceDMA(addr, true)
 	b.tick()
-	data := b.cpuRead(addr)
+	data := b.cpuRead(addr, rereading)
 	access, traced := b.traceAccess(accessRead, addr)
 	b.tickEnd()
 	if isPPUStatus(addr) {
@@ -95,8 +91,6 @@ func (b *bus) read(addr uint16) byte {
 		access.data = data
 		b.accessTrace.record(access)
 	}
-	// 続けて読む判定は DMA で止まっているあいだの読み直しだけに使う。ふつうの命令が同じポートを続けて読むことは無い
-	b.lastCycleRead = false
 	return data
 }
 
@@ -105,8 +99,8 @@ func isPPUStatus(addr uint16) bool {
 	return addr >= 0x2000 && addr <= 0x3FFF && addr%8 == 2
 }
 
-// readDMA は時間を進めずに addr を読む。CPU の読み出し（cpuRead）と、DMA の読み出し（serviceDMA。サイクルは serviceDMA が進める）が使う。
-func (b *bus) readDMA(addr uint16) byte {
+// readNoTick は時間を進めずに addr を読む。CPU の読み出し（cpuRead）と、DMA の読み出し（serviceDMA。サイクルは serviceDMA が進める）が使う。
+func (b *bus) readNoTick(addr uint16) byte {
 	var data byte
 	switch {
 	case addr >= 0x2000 && addr <= 0x3FFF:
@@ -162,7 +156,6 @@ func (b *bus) readMemory(addr uint16) byte {
 // write は CPU のアドレス addr に書く。書いた値はデータバスに残る。
 func (b *bus) write(addr uint16, data byte) {
 	b.tick()
-	b.lastCycleRead = false
 	b.writeNoTick(addr, data)
 	b.recordAccess(accessWrite, addr, data)
 	b.tickEnd()
@@ -216,7 +209,6 @@ func (b *bus) writeNoTick(addr uint16, data byte) {
 // DMA は書き込みのサイクルでは始まらず、すぐあとの本当の書き込みのあとに、その値のページで1回だけ行われるため。
 func (b *bus) dummyWrite(addr uint16, data byte) {
 	b.tick()
-	b.lastCycleRead = false
 	if addr == 0x4014 {
 		b.openBus = data
 	} else {
@@ -231,7 +223,6 @@ func (b *bus) idle() {
 	b.serviceDMA(0, false)
 	b.tick()
 	b.tickEnd()
-	b.lastCycleRead = false
 }
 
 // tick は CPU の 1 サイクルのうち、読み書きの前のぶん PPU・APU を進める。put サイクルなら、その前にコントローラのストローブを移す。

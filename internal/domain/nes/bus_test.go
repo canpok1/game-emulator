@@ -376,7 +376,7 @@ func TestBusTick(t *testing.T) {
 		{name: "when write, tick once", access: func(b *bus) { b.write(0x0000, 0x01) }, wantTicks: 1},
 		{name: "when dummy write to $4014, tick once", access: func(b *bus) { b.dummyWrite(0x4014, 0x02) }, wantTicks: 1},
 		{name: "when idle, tick once", access: func(b *bus) { b.idle() }, wantTicks: 1},
-		{name: "when read for DMA, do not tick", access: func(b *bus) { b.readDMA(0x0000) }, wantTicks: 0},
+		{name: "when read without tick, do not tick", access: func(b *bus) { b.readNoTick(0x0000) }, wantTicks: 0},
 		{name: "when peek, do not tick", access: func(b *bus) { b.peek(0x0000) }, wantTicks: 0},
 	}
 
