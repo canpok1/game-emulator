@@ -826,3 +826,70 @@ func TestCPUSampleNMI(t *testing.T) {
 	c.sampleNMI()
 	checkEqual(t, "NMI", true, c.shouldNMI)
 }
+
+// opcodeCycles はオペコードごとの基本のサイクル数（ページをまたがず、分岐しないとき）。
+var opcodeCycles = [256]int{
+	7, 6, 4, 8, 3, 3, 5, 5, 3, 2, 2, 2, 4, 4, 6, 6, // $00
+	2, 5, 4, 8, 4, 4, 6, 6, 2, 4, 2, 7, 4, 4, 7, 7, // $10
+	6, 6, 4, 8, 3, 3, 5, 5, 4, 2, 2, 2, 4, 4, 6, 6, // $20
+	2, 5, 4, 8, 4, 4, 6, 6, 2, 4, 2, 7, 4, 4, 7, 7, // $30
+	6, 6, 4, 8, 3, 3, 5, 5, 3, 2, 2, 2, 3, 4, 6, 6, // $40
+	2, 5, 4, 8, 4, 4, 6, 6, 2, 4, 2, 7, 4, 4, 7, 7, // $50
+	6, 6, 4, 8, 3, 3, 5, 5, 4, 2, 2, 2, 5, 4, 6, 6, // $60
+	2, 5, 4, 8, 4, 4, 6, 6, 2, 4, 2, 7, 4, 4, 7, 7, // $70
+	2, 6, 2, 6, 3, 3, 3, 3, 2, 2, 2, 2, 4, 4, 4, 4, // $80
+	2, 6, 4, 6, 4, 4, 4, 4, 2, 5, 2, 5, 5, 5, 5, 5, // $90
+	2, 6, 2, 6, 3, 3, 3, 3, 2, 2, 2, 2, 4, 4, 4, 4, // $A0
+	2, 5, 4, 5, 4, 4, 4, 4, 2, 4, 2, 4, 4, 4, 4, 4, // $B0
+	2, 6, 2, 8, 3, 3, 5, 5, 2, 2, 2, 2, 4, 4, 6, 6, // $C0
+	2, 5, 4, 8, 4, 4, 6, 6, 2, 4, 2, 7, 4, 4, 7, 7, // $D0
+	2, 6, 2, 8, 3, 3, 5, 5, 2, 2, 2, 2, 4, 4, 6, 6, // $E0
+	2, 5, 4, 8, 4, 4, 6, 6, 2, 4, 2, 7, 4, 4, 7, 7, // $F0
+}
+
+// pageCrossReads は、絶対,X・絶対,Y・間接,Y でページをまたぐと 1 サイクル長くなる読み出しの命令。
+// 書き込み・読み書きする命令は、またがなくても同じサイクル数で読み直すので長くならない。
+var pageCrossReads = map[string]bool{
+	"ADC": true, "AND": true, "CMP": true, "EOR": true, "LAS": true, "LAX": true,
+	"LDA": true, "LDX": true, "LDY": true, "NOP": true, "ORA": true, "SBC": true,
+}
+
+func TestCPUOpcodeCycles(t *testing.T) {
+	t.Parallel()
+
+	// どの命令も、基本のサイクル数（ページをまたぐ読み出しの命令は +1）で終わる。
+	// 分岐は成立するかでサイクル数が変わるので、分岐のテストで見る
+	tests := []struct {
+		name  string
+		index byte // X・Y の値。$FF ならインデックスを足すとページをまたぐ
+	}{
+		{name: "when index does not cross page, take the base cycles", index: 0x00},
+		{name: "when index crosses page, add 1 cycle to read instructions", index: 0xFF},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			for code := range 256 {
+				o := &opcodes[code]
+				if o.mode == modeRelative {
+					continue
+				}
+				// オペランドは $80FF（絶対）と $FF（ゼロページ・間接）。($FF),Y の指す先も $80FF にする
+				c, b := newTestCPU(t, []byte{byte(code), 0xFF, 0x80})
+				b.mem[0x00FF] = 0xFF
+				b.mem[0x0000] = 0x80
+				c.x, c.y = tt.index, tt.index
+				want := opcodeCycles[code]
+				indexed := o.mode == modeAbsoluteX || o.mode == modeAbsoluteY || o.mode == modeIndirectY
+				if tt.index == 0xFF && indexed && pageCrossReads[o.mnemonic] {
+					want++
+				}
+				if got := c.step(); got != want {
+					t.Errorf("wrong cycles at %#02x %v\nwant:%d\ngot :%d", code, o.mnemonic, want, got)
+				}
+			}
+		})
+	}
+}

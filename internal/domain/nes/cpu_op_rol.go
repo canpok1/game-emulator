@@ -1,7 +1,7 @@
 package nes
 
 // opROL は ROL。C を通して1ビット左へ回す。
-func opROL(c *cpu, o *opcode, operand []byte) int {
+func opROL(c *cpu, o *opcode, operand []byte) {
 	var b, ans byte
 	if o.mode == modeAccumulator {
 		b = c.a
@@ -17,5 +17,4 @@ func opROL(c *cpu, o *opcode, operand []byte) int {
 	}
 	c.setNZ(ans)
 	c.setFlag(flagC, b&0x80 != 0)
-	return o.cycles
 }

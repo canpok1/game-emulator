@@ -1,7 +1,7 @@
 package nes
 
 // opRTS は RTS。積んだアドレス + 1 へ戻る。
-func opRTS(c *cpu, o *opcode, operand []byte) int {
+func opRTS(c *cpu, o *opcode, operand []byte) {
 	c.readStack()
 	l := c.pop()
 	h := c.pop()
@@ -9,5 +9,4 @@ func opRTS(c *cpu, o *opcode, operand []byte) int {
 	// 戻り先の1つ前（JSR のオペランドの上位バイト）を読んで捨ててから PC を進める
 	c.read(c.pc)
 	c.pc++
-	return o.cycles
 }
