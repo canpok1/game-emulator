@@ -10,7 +10,7 @@
 | インフラ層 | `internal/infra/<名前>/` | 外部のライブラリや OS を包む。外部依存ごとに1パッケージ |
 | ドメイン層 | `internal/domain/<名前>/` | エミュレータの機能すべて。ハード（`machine`・`nes`・`gb`）と、エミュレータの機能（`emulator`） |
 
-いまあるのは `cmd/game-emulator`・`internal/infra/desktop`・`internal/infra/headless`・`internal/infra/storage`・`internal/domain/machine`・`internal/domain/nes`・`internal/domain/emulator`（ROM の判定・自動操作スクリプト・ステートのファイル・セッション・速さ合わせ・設定・ファイルの読み書きのポート・ウィンドウ版の `App`（ROM を選んで開く・フォルダで起動・メニュー・ステートの保存と読み込み・自動操作スクリプトの再生・終了）まで）。下の表のパッケージは、進め方（[roadmap.md](./roadmap.md)）に沿って足していく。
+いまあるのは `cmd/game-emulator`・`internal/infra/desktop`・`internal/infra/headless`・`internal/infra/storage`・`internal/domain/machine`・`internal/domain/nes`・`internal/domain/emulator`（ROM の判定・自動操作スクリプト・ステートのファイル・セッション・速さ合わせ・設定・ファイルの読み書きのポート・ウィンドウ版の `App`（ROM を選んで開く・フォルダで起動・メニュー・ステートの保存と読み込み・自動操作スクリプトの再生・表示の設定・終了）まで）。下の表のパッケージは、進め方（[roadmap.md](./roadmap.md)）に沿って足していく。
 
 ### パッケージ
 

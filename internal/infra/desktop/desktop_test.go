@@ -69,3 +69,28 @@ func TestFitRect(t *testing.T) {
 		})
 	}
 }
+
+func TestMaxWindowScale(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		monW, monH int
+		want       int
+	}{
+		{name: "when monitor is full HD, height limits scale to 4", monW: 1920, monH: 1080, want: 4},
+		{name: "when monitor is 1366x768, scale is 2", monW: 1366, monH: 768, want: 2},
+		{name: "when monitor is 4K, scale can exceed 4", monW: 3840, monH: 2160, want: 8},
+		{name: "when monitor is smaller than screen, scale is still 1", monW: 200, monH: 200, want: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := maxWindowScale(tt.monW, tt.monH, 256, 240); got != tt.want {
+				t.Errorf("wrong scale\nwant:%d\ngot :%d", tt.want, got)
+			}
+		})
+	}
+}

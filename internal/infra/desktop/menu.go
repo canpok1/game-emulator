@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"image/color"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -26,6 +27,7 @@ func Controls() []string {
 		"A・B・X・Y・L・R: 同じ文字のキー",
 		"START: Space　SELECT: Shift",
 		"メニュー: Esc（決定 Enter・戻る Esc）",
+		"フルスクリーン: F11（macOS は fn+F11）",
 		"■ ゲームパッド",
 		"十字: 十字ボタン・左スティック",
 		"A・B・X・Y: 右・下・上・左のボタン",
@@ -194,6 +196,17 @@ func (g *game) drawHint(screen *ebiten.Image, hint string) {
 	h := float32(l.line * 0.8)
 	vector.FillRect(screen, 0, sh-h, sw, h, menuBackColor, false)
 	g.drawText(screen, truncateRight(hint, float64(sw)-l.margin, g.face), l.margin/2, float64(sh-h)+(float64(h)-g.face.Size)/2, menuTextColor)
+}
+
+// drawFPS は画面の右上に、1 秒あたりの描画回数（ebiten.ActualFPS）を描く。メニューを開いているあいだは見出しと重なるので呼ばない。
+func (g *game) drawFPS(screen *ebiten.Image) {
+	l := g.menuLayout()
+	g.face.Size = l.fontSize * 0.8
+	s := fmt.Sprintf("FPS %.1f", ebiten.ActualFPS())
+	w := textWidth(s, g.face) + l.margin
+	x := float64(screen.Bounds().Dx()) - w
+	vector.FillRect(screen, float32(x), 0, float32(w), float32(l.line*0.8), menuBackColor, false)
+	g.drawText(screen, s, x+l.margin/2, (l.line*0.8-g.face.Size)/2, menuTextColor)
 }
 
 // drawText は s を (x, y) を左上にして描く。s は printable と truncateRight を通しておく。

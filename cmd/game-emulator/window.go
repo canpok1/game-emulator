@@ -16,9 +16,6 @@ import (
 // errWindowArgs はウィンドウで動かすときの引数が正しくないときのエラー。
 var errWindowArgs = errors.New("invalid window args")
 
-// windowScale はウィンドウの大きさを、ハードの画面の何倍にするか。
-const windowScale = 2
-
 // windowOptions はウィンドウで動かすときのフラグ。
 type windowOptions struct {
 	disableSound bool
@@ -55,7 +52,7 @@ func runWindow(st emulator.Storage, path string, wo windowOptions, logger *slog.
 		logger.Warn("failed to update config", slog.Any("error", err))
 	}
 
-	opts := desktop.Options{Title: "game-emulator", Scale: windowScale, DisableSound: wo.disableSound}
+	opts := desktop.Options{Title: "game-emulator", DisableSound: wo.disableSound}
 	if err := desktop.Run(app, opts); err != nil {
 		return fmt.Errorf("failed to run window: %w", err)
 	}

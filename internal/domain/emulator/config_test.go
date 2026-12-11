@@ -101,6 +101,37 @@ func TestSaveConfig(t *testing.T) {
 	}
 }
 
+func TestSaveConfigOmitsEmpty(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		config Config
+		want   string
+	}{
+		{name: "when config is empty, write empty object", config: Config{}, want: "{}\n"},
+		{
+			name:   "when only display is set, omit recent ROMs and ROM dir",
+			config: Config{WindowScale: 3, ShowFPS: true},
+			want:   "{\n  \"window_scale\": 3,\n  \"show_fps\": true\n}\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			st := newFakeStorage(nil)
+			if err := SaveConfig(st, "/conf/config.json", &tt.config); err != nil {
+				t.Fatalf("failed to save config: %v", err)
+			}
+			if got := string(st.files["/conf/config.json"]); got != tt.want {
+				t.Errorf("wrong config file\nwant:%q\ngot :%q", tt.want, got)
+			}
+		})
+	}
+}
+
 func TestConfigAddRecentROM(t *testing.T) {
 	t.Parallel()
 
