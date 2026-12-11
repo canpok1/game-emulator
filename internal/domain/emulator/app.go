@@ -19,20 +19,32 @@ type App struct {
 	rom     []byte   // 開いている ROM の中身（電源を入れ直すときに使う）
 	session *Session // 開いている ROM を回す Session。nil なら開いていない
 
+	controls []string // 操作方法のページに出す行。割り当てを持つインフラ層が決める
+
 	menu menu
 	quit bool
+	err  error // メニューの操作で起きたエラー。TakeError で取り出す
 }
 
 // NewApp は App を作る。opts はハードを作るときに渡す（サンプルレートなど）。
-func NewApp(catalog *Catalog, st Storage, opts machine.Options) *App {
-	return &App{catalog: catalog, st: st, opts: opts}
+// controls はメニューの「操作方法」に出す行（キーとボタンの割り当て）。「■」で始まる行は見出しとして使う。
+func NewApp(catalog *Catalog, st Storage, opts machine.Options, controls []string) *App {
+	return &App{catalog: catalog, st: st, opts: opts, controls: controls}
+}
+
+// TakeError はメニューの操作で起きたエラー（電源の入れ直しに失敗したなど）を返し、忘れる。無ければ nil。
+// インフラ層が毎ティック呼んでログに出す。
+func (a *App) TakeError() error {
+	err := a.err
+	a.err = nil
+	return err
 }
 
 // Open は romPath の ROM を読み、ハードを判定して電源を入れる。メニューは閉じる。失敗したときは前の状態のまま。
 func (a *App) Open(romPath string) error {
 	rom, err := a.st.ReadFile(romPath)
 	if err != nil {
-		return fmt.Errorf("failed to read ROM: %w", err)
+		return fmt.Errorf("failed to read rom for app: %w", err)
 	}
 	s, err := a.newSession(filepath.Base(romPath), rom)
 	if err != nil {
@@ -46,7 +58,7 @@ func (a *App) Open(romPath string) error {
 func (a *App) newSession(name string, rom []byte) (*Session, error) {
 	m, _, err := a.catalog.Open(name, rom, a.opts)
 	if err != nil {
-		return nil, fmt.Errorf("failed to open ROM: %w", err)
+		return nil, fmt.Errorf("failed to start machine: %w", err)
 	}
 	return NewSession(m, rom), nil
 }
@@ -131,7 +143,11 @@ func (a *App) mainPage() *menuPage {
 	return &menuPage{title: "メニュー", build: func(p *menuPage) {
 		if a.session != nil {
 			p.add("ゲームに戻る", a.menu.close)
-			p.add("電源を入れ直す", func() { _ = a.PowerCycle() })
+			p.add("電源を入れ直す", func() {
+				if err := a.PowerCycle(); err != nil {
+					a.err = fmt.Errorf("failed to power cycle from menu: %w", err)
+				}
+			})
 		}
 		p.add("操作方法", func() { a.menu.push(a.controlsPage()) })
 		p.add("終了する", func() { a.quit = true })
@@ -141,25 +157,9 @@ func (a *App) mainPage() *menuPage {
 // controlsPage はキーボードとゲームパッドの割り当てを見せるページ。
 func (a *App) controlsPage() *menuPage {
 	return &menuPage{title: "操作方法", build: func(p *menuPage) {
-		for _, line := range Controls {
+		for _, line := range a.controls {
 			p.add(line, nil)
 		}
 		p.add("戻る", a.menu.back)
 	}}
-}
-
-// Controls は操作方法のページに出す、キーボードとゲームパッドの割り当て。見出しの行は「■」で始める。
-// 割り当てそのものはインフラ層（internal/infra/desktop）が持つので、変えたらここも合わせる。
-var Controls = []string{
-	"■ キーボード",
-	"十字: 矢印キー",
-	"A・B・X・Y・L・R: 同じ文字のキー",
-	"START: Space　SELECT: Shift",
-	"メニュー: Esc",
-	"■ ゲームパッド",
-	"十字: 十字ボタン・左スティック",
-	"A・B・X・Y: 右・下・上・左のボタン",
-	"L・R: LB・RB",
-	"START・SELECT: スタート・セレクト",
-	"メニュー: ホーム・SELECT+START",
 }

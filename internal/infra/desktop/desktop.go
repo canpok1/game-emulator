@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"log/slog"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -21,6 +22,9 @@ const (
 	defaultScreenWidth  = 256
 	defaultScreenHeight = 240
 )
+
+// errNoROM は ROM を開いていない App を Run に渡したときのエラー。
+var errNoROM = errors.New("failed to run window, no rom is opened")
 
 // Options はウィンドウの開き方。
 type Options struct {
@@ -41,6 +45,9 @@ type Options struct {
 func Run(app *emulator.App, opts Options) error {
 	if opts.Scale < 1 {
 		opts.Scale = 1
+	}
+	if app.Session() == nil {
+		return errNoROM
 	}
 	face, err := newMenuFace()
 	if err != nil {
@@ -102,6 +109,9 @@ func (g *game) Update() error {
 
 	wasMenu := g.app.MenuVisible()
 	g.menuInput.update(g.app, &g.gamepads, g.menuLayout())
+	if err := g.app.TakeError(); err != nil {
+		slog.Error("failed to do menu action", slog.Any("error", err))
+	}
 	if g.app.QuitRequested() {
 		return ebiten.Termination
 	}
@@ -182,7 +192,11 @@ func (g *game) Layout(outsideWidth, outsideHeight int) (int, int) {
 // LayoutF は画面を、ウィンドウの大きさに画面の拡大率（高解像度ディスプレイ）を掛けた実際の画素数で描く
 // （メニューの文字をなめらかに描くため）。ハードの画面は drawFrame で拡大する。
 func (g *game) LayoutF(outsideWidth, outsideHeight float64) (float64, float64) {
-	s := ebiten.Monitor().DeviceScaleFactor()
+	s := 1.0
+	if m := ebiten.Monitor(); m != nil {
+		// モニターが分からないときは nil が返る
+		s = m.DeviceScaleFactor()
+	}
 	g.screenW, g.screenH = outsideWidth*s, outsideHeight*s
 	return g.screenW, g.screenH
 }

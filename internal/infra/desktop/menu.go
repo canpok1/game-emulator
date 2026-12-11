@@ -17,6 +17,27 @@ const hintFrames = 300
 // hintText は遊び始めに出す、メニューの開き方の案内。
 const hintText = "Esc / ホームボタン / SELECT+START: メニュー"
 
+// Controls はメニューの「操作方法」に出す行（キーボードとゲームパッドの割り当て）。emulator.NewApp に渡す。
+// 割り当て（defaultKeyBindings・defaultGamepadBindings・メニューのボタン）を変えたら、ここも合わせる。
+func Controls() []string {
+	return []string{
+		"■ キーボード",
+		"十字: 矢印キー",
+		"A・B・X・Y・L・R: 同じ文字のキー",
+		"START: Space　SELECT: Shift",
+		"メニュー: Esc（決定 Enter・戻る Esc）",
+		"■ ゲームパッド",
+		"十字: 十字ボタン・左スティック",
+		"A・B・X・Y: 右・下・上・左のボタン",
+		"L・R: LB・RB",
+		"START・SELECT: スタート・セレクト",
+		"メニュー: ホーム・SELECT+START",
+		"メニューの中: 十字ボタン・決定 右・戻る 下",
+		"■ マウス（メニュー）",
+		"左クリック: 決定　右クリック: 戻る",
+	}
+}
+
 // キーを押し続けたときに繰り返す間隔（ティック数）。
 const (
 	repeatDelay    = 24
@@ -40,9 +61,9 @@ type menuLayout struct {
 	rows     int     // 項目を出せる行数
 }
 
-// newMenuLayout は高さ h の画面に描くときのメニューの位置と大きさを決める。文字の大きさは画面の高さの 1/18。
+// newMenuLayout は高さ h の画面に描くときのメニューの位置と大きさを決める。文字の大きさは画面の高さの 1/24。
 func newMenuLayout(h float64) menuLayout {
-	fontSize := max(8, h/18)
+	fontSize := max(8, h/24)
 	l := menuLayout{fontSize: fontSize, line: fontSize * 1.5, margin: fontSize}
 	l.itemsTop = l.margin + l.line*1.5
 	l.rows = max(1, int((h-l.itemsTop-l.margin)/l.line))
@@ -72,6 +93,11 @@ type menuInput struct {
 
 // update は 1 ティックぶんの操作を app に渡す。メニューを開く・閉じるのもここで行う。
 func (in *menuInput) update(app *emulator.App, pads *gamepads, l menuLayout) {
+	// マウスの位置はメニューを閉じているあいだも覚えておく。開いた直後に、動かしていないマウスの下の項目へカーソルが飛ばないように
+	x, y := ebiten.CursorPosition()
+	mouseMoved := x != in.lastMouseX || y != in.lastMouseY
+	in.lastMouseX, in.lastMouseY = x, y
+
 	if pads.justPressedMenuButton() {
 		app.ToggleMenu()
 		return
@@ -101,9 +127,7 @@ func (in *menuInput) update(app *emulator.App, pads *gamepads, l menuLayout) {
 	}
 
 	// マウスの座標は LayoutF の画面の座標で来る
-	x, y := ebiten.CursorPosition()
-	if x != in.lastMouseX || y != in.lastMouseY {
-		in.lastMouseX, in.lastMouseY = x, y
+	if mouseMoved {
 		app.Point(l.row(float64(y)))
 	}
 	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {

@@ -31,9 +31,9 @@ func runWindow(st emulator.Storage, romPath string, wo windowOptions, logger *sl
 		mo.SampleRate = 0
 	}
 	// ROM を開けないときは、ウィンドウを開く前に失敗する
-	app := emulator.NewApp(newCatalog(), st, mo)
+	app := emulator.NewApp(newCatalog(), st, mo, desktop.Controls())
 	if err := app.Open(romPath); err != nil {
-		return fmt.Errorf("failed to open ROM; path: %v: %w", romPath, err)
+		return fmt.Errorf("failed to start window, rom cannot be opened; path: %v: %w", romPath, err)
 	}
 	rememberROM(st, romPath, logger)
 

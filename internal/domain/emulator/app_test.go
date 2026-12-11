@@ -1,17 +1,21 @@
 package emulator
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
+// testControls は操作方法のページに出す行（テスト用）。
+var testControls = []string{"■ キーボード", "十字: 矢印キー"}
+
 // newTestApp は fake.nes を開ける App を作る。open が true なら開いておく。
 func newTestApp(t *testing.T, open bool) *App {
 	t.Helper()
 	st := newFakeStorage(map[string]string{"/r/fake.nes": "rom"})
-	a := NewApp(NewCatalog(fakeFactory{system: machine.SystemNES, ext: ".nes"}), st, machine.Options{})
+	a := NewApp(NewCatalog(fakeFactory{system: machine.SystemNES, ext: ".nes"}), st, machine.Options{}, testControls)
 	if open {
 		if err := a.Open("/r/fake.nes"); err != nil {
 			t.Fatalf("failed to open ROM: %v", err)
@@ -72,8 +76,8 @@ func TestAppMenu(t *testing.T) {
 		wantVisible bool
 		wantRunning bool
 		wantQuit    bool
-		wantFrames  int // 操作のあとの Session の Step の回数（電源を入れ直すと 0 になる）
-		wantTitle   string
+		wantFrames  int    // 操作のあとの Session の Step の回数（電源を入れ直すと 0 になる）
+		wantTitle   string // 操作のあとのページの見出し。メニューが閉じていれば空
 	}{
 		{
 			name:        "when menu is opened, game stops",
@@ -123,7 +127,7 @@ func TestAppMenu(t *testing.T) {
 			wantTitle:   "メニュー",
 		},
 		{
-			name:        "when cursor goes past last item, it stays at last",
+			name:        "when page down then down, cursor stays at last item and quit is requested",
 			keys:        []MenuKey{MenuKeyPageDown, MenuKeyDown, MenuKeyEnter},
 			wantVisible: true,
 			wantQuit:    true,
@@ -202,7 +206,7 @@ func TestAppMenuMouse(t *testing.T) {
 			name:       "when third row is clicked, controls page opens",
 			point:      -1,
 			click:      2,
-			wantCursor: 9,
+			wantCursor: 2,
 			wantTitle:  "操作方法",
 		},
 	}
@@ -295,6 +299,190 @@ func TestMenuPageView(t *testing.T) {
 			got := m.view(tt.rows)
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("wrong view\nwant:%#v\ngot :%#v", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestAppOpenFailureKeepsState(t *testing.T) {
+	t.Parallel()
+
+	a := newTestApp(t, true)
+	before := a.Session()
+	a.OpenMenu()
+	if err := a.Open("/r/missing.nes"); err == nil {
+		t.Fatalf("wrong error\nwant:error\ngot :<nil>")
+	}
+	if a.Session() != before || a.ROMPath() != "/r/fake.nes" {
+		t.Errorf("wrong state after failed open\nwant:%v\ngot :%v", "/r/fake.nes", a.ROMPath())
+	}
+	if !a.MenuVisible() {
+		t.Errorf("wrong menu visible after failed open\nwant:true\ngot :false")
+	}
+	if err := a.Open("/r/fake.nes"); err != nil {
+		t.Fatalf("failed to open ROM: %v", err)
+	}
+	if !a.Running() || a.Session() == before {
+		t.Errorf("wrong state after open\nwant running new session\ngot running:%v", a.Running())
+	}
+}
+
+func TestAppToggleMenu(t *testing.T) {
+	t.Parallel()
+
+	a := newTestApp(t, true)
+	a.ToggleMenu()
+	if !a.MenuVisible() {
+		t.Fatalf("wrong menu visible after first toggle\nwant:true\ngot :false")
+	}
+	a.ToggleMenu()
+	if a.MenuVisible() || !a.Running() {
+		t.Errorf("wrong state after second toggle\nwant:closed and running\ngot :visible:%v running:%v", a.MenuVisible(), a.Running())
+	}
+}
+
+func TestAppMenuClosedIgnoresInput(t *testing.T) {
+	t.Parallel()
+
+	a := newTestApp(t, true)
+	a.Press(MenuKeyEnter)
+	a.Point(0)
+	a.Click(0)
+	if a.MenuVisible() || !a.Running() || a.QuitRequested() {
+		t.Errorf("wrong state\nwant:closed, running, no quit\ngot :visible:%v running:%v quit:%v", a.MenuVisible(), a.Running(), a.QuitRequested())
+	}
+	if v := a.MenuView(10); !reflect.DeepEqual(v, MenuView{}) {
+		t.Errorf("wrong view\nwant:%#v\ngot :%#v", MenuView{}, v)
+	}
+}
+
+func TestAppMenuWithoutROM(t *testing.T) {
+	t.Parallel()
+
+	a := newTestApp(t, false)
+	a.OpenMenu()
+	want := []string{"操作方法", "終了する"}
+	if got := a.MenuView(10).Items; !reflect.DeepEqual(got, want) {
+		t.Errorf("wrong items\nwant:%#v\ngot :%#v", want, got)
+	}
+	if a.Running() {
+		t.Errorf("wrong running\nwant:false\ngot :true")
+	}
+	if err := a.PowerCycle(); err != nil || a.Session() != nil {
+		t.Errorf("wrong power cycle without ROM\nwant:<nil>, no session\ngot :%v, %v", err, a.Session())
+	}
+}
+
+func TestAppPowerCycleFailure(t *testing.T) {
+	t.Parallel()
+
+	st := newFakeStorage(map[string]string{"/r/fake.nes": "rom"})
+	factory := &switchableFactory{}
+	a := NewApp(NewCatalog(factory), st, machine.Options{}, testControls)
+	if err := a.Open("/r/fake.nes"); err != nil {
+		t.Fatalf("failed to open ROM: %v", err)
+	}
+	before := a.Session()
+	factory.newErr = errors.New("broken")
+	a.OpenMenu()
+	a.MenuView(10)
+	a.Press(MenuKeyDown)
+	a.Press(MenuKeyEnter) // 電源を入れ直す
+	if err := a.TakeError(); err == nil {
+		t.Errorf("wrong error\nwant:error\ngot :<nil>")
+	}
+	if err := a.TakeError(); err != nil {
+		t.Errorf("wrong error after take\nwant:<nil>\ngot :%v", err)
+	}
+	if a.Session() != before || !a.MenuVisible() {
+		t.Errorf("wrong state after failed power cycle\nwant:same session, menu visible\ngot :visible:%v", a.MenuVisible())
+	}
+}
+
+// switchableFactory は newErr をあとから変えられる fakeFactory（.nes を自分のものと判定する）。
+type switchableFactory struct {
+	newErr error
+}
+
+func (f *switchableFactory) System() machine.System { return machine.SystemNES }
+
+func (f *switchableFactory) Detect(name string, rom []byte) bool {
+	return fakeFactory{ext: ".nes"}.Detect(name, rom)
+}
+
+func (f *switchableFactory) New(rom []byte, opts machine.Options) (machine.Machine, error) {
+	return fakeFactory{ext: ".nes", newErr: f.newErr}.New(rom, opts)
+}
+
+func TestMenuPageMoveEdges(t *testing.T) {
+	t.Parallel()
+
+	newPage := func(labels []string, selectable []bool) *menuPage {
+		return &menuPage{title: "t", build: func(p *menuPage) {
+			for i, l := range labels {
+				var action func()
+				if selectable[i] {
+					action = func() {}
+				}
+				p.add(l, action)
+			}
+		}}
+	}
+	tests := []struct {
+		name       string
+		labels     []string
+		selectable []bool
+		keys       []MenuKey
+		rows       int
+		wantCursor int
+		wantLess   bool
+	}{
+		{
+			name:       "when last items are not selectable, cursor stops at last selectable",
+			labels:     []string{"0", "1", "2"},
+			selectable: []bool{true, true, false},
+			keys:       []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown},
+			rows:       10,
+			wantCursor: 1,
+		},
+		{
+			name:       "when first items are not selectable, cursor starts at first selectable",
+			labels:     []string{"h", "h", "back"},
+			selectable: []bool{false, false, true},
+			rows:       10,
+			wantCursor: 2,
+		},
+		{
+			name:       "when page up after scrolling down, cursor goes back and top is shown",
+			labels:     []string{"0", "1", "2", "3", "4", "5"},
+			selectable: []bool{true, true, true, true, true, true},
+			keys:       []MenuKey{MenuKeyPageDown, MenuKeyPageDown, MenuKeyPageUp, MenuKeyPageUp},
+			rows:       3,
+			wantCursor: 0,
+		},
+		{
+			name:       "when page has no items, keys do nothing",
+			labels:     nil,
+			selectable: nil,
+			keys:       []MenuKey{MenuKeyDown, MenuKeyEnter},
+			rows:       3,
+			wantCursor: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var m menu
+			m.open(newPage(tt.labels, tt.selectable))
+			m.view(tt.rows)
+			for _, k := range tt.keys {
+				m.press(k)
+			}
+			v := m.view(tt.rows)
+			if v.Cursor != tt.wantCursor || v.Less != tt.wantLess {
+				t.Errorf("wrong view\nwant:cursor %v less %v\ngot :cursor %v less %v", tt.wantCursor, tt.wantLess, v.Cursor, v.Less)
 			}
 		})
 	}
