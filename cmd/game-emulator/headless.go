@@ -36,6 +36,11 @@ func runHeadless(st emulator.Storage, args []string, stdout, stderr io.Writer) e
 	shots := fs.String("screenshot-frames", "", "PNG を保存するフレーム番号（カンマ区切り）")
 	shotEvery := fs.Int("screenshot-every", 0, "このフレーム数ごとに PNG を保存する（0 なら保存しない）")
 	out := fs.String("screenshot-dir", ".", "PNG の保存先ディレクトリ")
+	traceFile := fs.String("trace-file", "", "デバッグ用の実行ログの保存先。書くものは -trace-instructions・-trace-memory-access で選ぶ（どちらかが要る）。大きくなるので -trace-start-frame・-trace-stop-frame で範囲をしぼる。いまは NES のみ")
+	traceInstructions := fs.Bool("trace-instructions", false, "-trace-file に CPU の命令ごとに 1 行を書く")
+	traceAccess := fs.String("trace-memory-access", "", "-trace-file に、CPU がこの範囲のアドレスを読み書きしたら 1 回 1 行を、そのときの時刻の位置（NES は PPU のドットとライン）つきで書く（16進、範囲は「-」、カンマ区切り。例: 0x2000-0x401F,0x0770）")
+	traceStart := fs.Int("trace-start-frame", 0, "-trace-file に書き始めるフレーム番号（0 なら最初のフレームから）")
+	traceStop := fs.Int("trace-stop-frame", 0, "-trace-file に書くのをこのフレームで終える（0 なら最後のフレームまで）")
 	watch := fs.String("print-memory", "", "PNG を保存するときと最後に値を表示する CPU のアドレス（16進、カンマ区切り。例: 0x0770,0x075F）")
 	if err := fs.Parse(args); err != nil {
 		return fmt.Errorf("%w: %w", errParseFlags, err)
@@ -45,12 +50,25 @@ func runHeadless(st emulator.Storage, args []string, stdout, stderr io.Writer) e
 	}
 	romPath := fs.Arg(0)
 
-	opts := headless.Options{ShotEvery: *shotEvery, OutDir: *out, SaveStatePath: *saveState, SaveStateFrame: *saveFrame, Log: stdout}
+	opts := headless.Options{
+		ShotEvery:       *shotEvery,
+		OutDir:          *out,
+		SaveStatePath:   *saveState,
+		SaveStateFrame:  *saveFrame,
+		Log:             stdout,
+		TracePath:       *traceFile,
+		TraceStartFrame: *traceStart,
+		TraceStopFrame:  *traceStop,
+	}
+	opts.Trace.Instructions = *traceInstructions
 	var err error
 	if opts.ShotFrames, err = parseFrameSet(*shots); err != nil {
 		return err
 	}
 	if opts.Watch, err = parseAddrList(*watch); err != nil {
+		return err
+	}
+	if opts.Trace.MemoryAccess, err = parseAddrRanges(*traceAccess); err != nil {
 		return err
 	}
 
@@ -87,7 +105,7 @@ func runHeadless(st emulator.Storage, args []string, stdout, stderr io.Writer) e
 		}
 	}
 	if err := opts.Validate(); err != nil {
-		return fmt.Errorf("failed to parse headless args, check -stop-frame, -autoplay, -save-state, -save-state-frame, -screenshot-frames and -screenshot-dir: %w: %w", errHeadlessArgs, err)
+		return fmt.Errorf("failed to parse headless args, check -stop-frame, -autoplay, -save-state, -save-state-frame, -screenshot-frames, -screenshot-dir, -trace-file, -trace-instructions, -trace-memory-access, -trace-start-frame and -trace-stop-frame: %w: %w", errHeadlessArgs, err)
 	}
 
 	if err := headless.Run(session, opts); err != nil {
@@ -133,6 +151,33 @@ func parseAddrList(s string) ([]uint32, error) {
 		addrs = append(addrs, uint32(n))
 	}
 	return addrs, nil
+}
+
+// parseAddrRanges は「0x2000-0x401F,0x0770」をアドレスの範囲の並びにする（範囲でないものは 1 アドレスの範囲）。
+func parseAddrRanges(s string) ([]machine.AddressRange, error) {
+	var ranges []machine.AddressRange
+	for _, f := range splitList(s) {
+		first, last, isRange := strings.Cut(f, "-")
+		if !isRange {
+			last = first
+		}
+		a, errA := parseAddr(first)
+		b, errB := parseAddr(last)
+		if errA != nil || errB != nil || a > b {
+			return nil, fmt.Errorf("failed to parse trace memory access, range is invalid; value: %q: %w", f, errHeadlessArgs)
+		}
+		ranges = append(ranges, machine.AddressRange{First: a, Last: b})
+	}
+	return ranges, nil
+}
+
+// parseAddr は 16 進のアドレス（0x はあってもなくてもよい。CPU のアドレスは 16 ビット）を読む。
+func parseAddr(s string) (uint32, error) {
+	n, err := strconv.ParseUint(strings.TrimPrefix(strings.ToLower(strings.TrimSpace(s)), "0x"), 16, 16)
+	if err != nil {
+		return 0, fmt.Errorf("failed to parse address; value: %q: %w", s, err)
+	}
+	return uint32(n), nil
 }
 
 func splitList(s string) []string {

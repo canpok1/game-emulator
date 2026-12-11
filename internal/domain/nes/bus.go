@@ -55,6 +55,9 @@ type bus struct {
 	// stallCycles は前の版の状態のファイルにあった、CPU を止めるサイクル数。読み込んだら次の命令のあとで進める（いまは DMA を命令の中で行うので常に 0）
 	stallCycles int
 
+	// accessTrace は CPU の読み書きのうち、範囲に入るものをためる実行ログ（trace.go）。nil なら取らない
+	accessTrace *accessTrace
+
 	oamDMAPending bool // $4014 に書かれ、次の CPU の読み出しのサイクルで OAMDMA を始める
 	oamDMAPage    byte // OAMDMA で写すページ
 	dmaCycles     int  // DMA で CPU を止めたサイクル数（CPU が命令のサイクル数に足す）
@@ -81,11 +84,16 @@ func (b *bus) read(addr uint16) byte {
 	b.serviceDMA(addr, true)
 	b.tick()
 	data := b.cpuRead(addr)
+	access, traced := b.traceAccess(accessRead, addr)
 	b.tickEnd()
 	if isPPUStatus(addr) {
 		// PPUSTATUS のスプライトのフラグは、読み出しの終わり（VBlank フラグより 2 ドットほどあと）の値が返る
 		data = b.ppu.latchSpriteFlags(data)
 		b.openBus = data
+	}
+	if traced {
+		access.data = data
+		b.accessTrace.record(access)
 	}
 	// 続けて読む判定は DMA で止まっているあいだの読み直しだけに使う。ふつうの命令が同じポートを続けて読むことは無い
 	b.lastCycleRead = false
@@ -156,7 +164,25 @@ func (b *bus) write(addr uint16, data byte) {
 	b.tick()
 	b.lastCycleRead = false
 	b.writeNoTick(addr, data)
+	b.recordAccess(accessWrite, addr, data)
 	b.tickEnd()
+}
+
+// traceAccess は実行ログを取っていて addr が範囲に入るなら、今の PPU の位置の読み書きと true を返す（data は呼ぶ側が入れる）。
+func (b *bus) traceAccess(kind accessKind, addr uint16) (memoryAccess, bool) {
+	if b.accessTrace == nil || !b.accessTrace.traced(addr) {
+		return memoryAccess{}, false
+	}
+	scanline, dot := b.accessTrace.position()
+	return memoryAccess{kind: kind, addr: addr, scanline: scanline, dot: dot}, true
+}
+
+// recordAccess は実行ログを取っていて addr が範囲に入るなら、今の PPU の位置で読み書きを残す。
+func (b *bus) recordAccess(kind accessKind, addr uint16, data byte) {
+	if a, ok := b.traceAccess(kind, addr); ok {
+		a.data = data
+		b.accessTrace.record(a)
+	}
 }
 
 // writeNoTick は時間を進めずに addr に書く（write と dummyWrite の中身）。
@@ -196,6 +222,7 @@ func (b *bus) dummyWrite(addr uint16, data byte) {
 	} else {
 		b.writeNoTick(addr, data)
 	}
+	b.recordAccess(accessDummyWrite, addr, data)
 	b.tickEnd()
 }
 

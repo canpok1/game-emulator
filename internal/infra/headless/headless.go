@@ -29,6 +29,13 @@ type Options struct {
 
 	Watch []uint32 // PNG を保存するときと最後に値を表示する CPU のアドレス
 
+	// TracePath が空でなければ、TraceStartFrame〜TraceStopFrame のフレームの実行ログ（書くものは Trace）を書く。
+	// フレームは Step を呼んだ回数（1 から数える）。TraceStopFrame が 0 なら最後のフレームまで
+	TracePath       string
+	Trace           machine.TraceOptions
+	TraceStartFrame int
+	TraceStopFrame  int
+
 	Log io.Writer // 保存したファイルと Watch の値を 1 行ずつ書く
 }
 
@@ -44,6 +51,15 @@ func (o Options) Validate() error {
 		return fmt.Errorf("failed to validate options, save frame is out of frames; save frame: %v, frames: %v: %w", o.SaveStateFrame, o.Frames, errOptions)
 	case o.SaveStateFrame != 0 && o.SaveStatePath == "":
 		return fmt.Errorf("failed to validate options, save frame needs save state path; save frame: %v: %w", o.SaveStateFrame, errOptions)
+	case o.TracePath != "" && o.Frames == 0:
+		return fmt.Errorf("failed to validate options, trace needs frames to run; trace path: %v: %w", o.TracePath, errOptions)
+	case o.TracePath != "" && !o.Trace.Instructions && len(o.Trace.MemoryAccess) == 0:
+		return fmt.Errorf("failed to validate options, trace needs instructions or memory access; trace path: %v: %w", o.TracePath, errOptions)
+	case o.TracePath == "" && (o.TraceStartFrame != 0 || o.TraceStopFrame != 0 || o.Trace.Instructions || len(o.Trace.MemoryAccess) > 0):
+		return fmt.Errorf("failed to validate options, trace options need trace path; start: %v, stop: %v, instructions: %v, memory access: %v: %w",
+			o.TraceStartFrame, o.TraceStopFrame, o.Trace.Instructions, o.Trace.MemoryAccess, errOptions)
+	case o.TraceStartFrame < 0 || o.TraceStopFrame < 0 || (o.TraceStopFrame != 0 && o.TraceStopFrame < o.TraceStartFrame) || o.TraceStartFrame > o.Frames || o.TraceStopFrame > o.Frames:
+		return fmt.Errorf("failed to validate options, trace frames are out of frames; start: %v, stop: %v, frames: %v: %w", o.TraceStartFrame, o.TraceStopFrame, o.Frames, errOptions)
 	case o.ShotEvery < 0:
 		return fmt.Errorf("failed to validate options, shot every is negative; shot every: %v: %w", o.ShotEvery, errOptions)
 	}
@@ -77,7 +93,15 @@ func Run(s *emulator.Session, opts Options) error {
 		return logf(opts.Log, "frame 0: state saved: %v%v\n", opts.SaveStatePath, watchValues(s, opts.Watch))
 	}
 
+	trace, err := openTrace(s, opts)
+	if err != nil {
+		return err
+	}
+	// エラーで抜けるときも閉じる（正常に終わるときは下で閉じてエラーを返す。2 回目の close は何もしない）
+	defer func() { _ = trace.close() }()
+
 	for range opts.Frames {
+		trace.beginFrame(s.Frames() + 1)
 		out := s.Step(0)
 		frame := s.Frames()
 		if opts.ShotFrames[frame] || (opts.ShotEvery > 0 && frame%opts.ShotEvery == 0) {
@@ -97,6 +121,9 @@ func Run(s *emulator.Session, opts Options) error {
 				return err
 			}
 		}
+	}
+	if err := trace.close(); err != nil {
+		return err
 	}
 	return logf(opts.Log, "frame %v: done%v\n", s.Frames(), watchValues(s, opts.Watch))
 }

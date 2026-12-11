@@ -118,10 +118,30 @@ func (bs Buttons) With(b Button) Buttons {
 
 // 以下は全ハードに必須ではない機能。型アサーションで使う。
 
-// Tracer は CPU の実行ログを書き出せるハード。テストと headless で使う。
+// Tracer は実行ログを書き出せるハード。デバッグ用で、テストと headless で使う。
 type Tracer interface {
-	// SetTrace は実行ログの書き出し先を決める。nil で止める。
-	SetTrace(w io.Writer)
+	// SetTrace は実行ログの書き出し先と、書くものを決める。w が nil なら止める。
+	// 書き出しに失敗したら、ハードは実行ログを止めてエミュレーションを続ける（失敗は書き出し先を閉じる側で分かるようにする）。
+	SetTrace(w io.Writer, opts TraceOptions)
+}
+
+// TraceOptions は実行ログに書くもの。
+type TraceOptions struct {
+	// Instructions が true なら、CPU の命令ごとに 1 行を書く（形はハードごと。NES は nestest.log の形）
+	Instructions bool
+	// MemoryAccess は、CPU が読み書きしたら 1 回 1 行を書くアドレス（CPU から見たアドレス）の範囲。
+	// 行には読み書きした瞬間の時刻の位置（NES なら PPU のドットとライン）を付ける。DMA の読み書きは書かない
+	MemoryAccess []AddressRange
+}
+
+// AddressRange は First から Last まで（両端を含む）のアドレスの範囲。
+type AddressRange struct {
+	First, Last uint32
+}
+
+// Contains は addr が範囲に入るか。
+func (r AddressRange) Contains(addr uint32) bool {
+	return addr >= r.First && addr <= r.Last
 }
 
 // MemoryReader は CPU から見たメモリを読めるハード。テストと headless で使い、MCP には出さない。
