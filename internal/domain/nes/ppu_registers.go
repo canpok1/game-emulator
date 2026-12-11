@@ -8,6 +8,17 @@ type ppuCtrl byte
 // nmiEnabled は V（VBlank で NMI を出す）。
 func (c ppuCtrl) nmiEnabled() bool { return c&0x80 != 0 }
 
+// spriteHeight はスプライトの高さ（H が 0 なら 8、1 なら 16）。
+func (c ppuCtrl) spriteHeight() int {
+	if c&0x20 != 0 {
+		return 16
+	}
+	return 8
+}
+
+// spritePatternTable は S（8×8 スプライトのパターンテーブル 0 か 1）。
+func (c ppuCtrl) spritePatternTable() byte { return byte(c>>3) & 0x01 }
+
 // bgPatternTable は B（BG のパターンテーブル 0 か 1）。
 func (c ppuCtrl) bgPatternTable() byte { return byte(c>>4) & 0x01 }
 
@@ -27,6 +38,9 @@ func (m ppuMask) spriteEnabled() bool { return m&0x10 != 0 }
 
 // bgEnabled は b（BG を描く）。
 func (m ppuMask) bgEnabled() bool { return m&0x08 != 0 }
+
+// spriteLeftEnabled は M（左端 8 ドットにスプライトを描く）。
+func (m ppuMask) spriteLeftEnabled() bool { return m&0x04 != 0 }
 
 // bgLeftEnabled は m（左端 8 ドットに BG を描く）。
 func (m ppuMask) bgLeftEnabled() bool { return m&0x02 != 0 }
