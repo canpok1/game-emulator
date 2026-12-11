@@ -17,7 +17,7 @@ type lineSprite struct {
 	attribute byte
 	patternL  byte // 左端のドットが bit 7（左右反転は取得したときに済ませる）
 	patternH  byte
-	isZero    bool // OAM の 0 番のスプライトか
+	isZero    bool // スプライト0か（dot 66 で調べたスプライトが掛かったときの、セカンダリ OAM の先頭。OAM の 0 番とは限らない）
 }
 
 // ppuSprites は次のラインに描くスプライト（OAM の番号の小さい順、最大 8 個）。
@@ -51,13 +51,19 @@ type spriteEvaluation struct {
 	zeroFound bool
 }
 
-// secondaryOAMSize はセカンダリ OAM の大きさ（スプライト 8 個ぶん）。
-const secondaryOAMSize = maxLineSprites * 4
+const (
+	// oamBytesPerSprite はスプライト 1 個の OAM のバイト数（Y・タイル・属性・X）。
+	oamBytesPerSprite = 4
+	// secondaryOAMSize はセカンダリ OAM の大きさ（スプライト 8 個ぶん）。
+	secondaryOAMSize = maxLineSprites * oamBytesPerSprite
+)
 
 // clearSecondary は dot 1〜64 の 1 ドットぶんの処理で、セカンダリ OAM を $FF で埋める。
 func (e *spriteEvaluation) clearSecondary(dot uint16) {
 	if dot == 1 {
+		// 前のラインで満杯になっていても、先頭から 32 バイトすべてを埋め直す
 		e.addr = 0
+		e.full = false
 	}
 	if dot%2 == 1 {
 		e.buffer = 0xFF
@@ -93,7 +99,7 @@ func (e *spriteEvaluation) read(oam *[256]byte, oamAddr byte) {
 	e.buffer = oam[oamAddr]
 }
 
-// write は dot 65〜256 の偶数ドットで、読んだ値を調べてセカンダリ OAM へ写し、次に読む OAMADDR を返す。
+// check は dot 65〜256 の偶数ドットで、読んだ値を調べてセカンダリ OAM へ写し、次に読む OAMADDR を返す。
 // 9 個目のスプライトが次のラインに掛かったら overflow を true で返す。
 //
 // OAMADDR の進み方（AccuracyCoin のソースのコメントによる）:
@@ -101,8 +107,8 @@ func (e *spriteEvaluation) read(oam *[256]byte, oamAddr byte) {
 //   - タイル・属性は +1
 //   - X も Y と同じく掛かるかを調べ、掛かれば +1、掛からなければ +1 して下位 2 ビットを 0 にする
 //   - 8 個見つかったあと（9 個目を見つける前）に Y が掛からなければ、下位 2 ビットが 3 なら +1、ほかは +5（実機の不具合）。
-//     8 個見つかったあとに X が掛かれば +4
-func (e *spriteEvaluation) write(oamAddr byte, dot, scanline uint16, height int) (next byte, overflow bool) {
+//     8 個見つかったあと（9 個目を読み進めているとき）に X が掛かれば +4
+func (e *spriteEvaluation) check(oamAddr byte, dot, scanline uint16, height int) (next byte, overflow bool) {
 	if e.wrapped {
 		// OAMADDR が一周したあとは写さず、次のスプライトへ進むだけ
 		e.buffer = e.secondary[e.addr]
@@ -112,7 +118,7 @@ func (e *spriteEvaluation) write(oamAddr byte, dot, scanline uint16, height int)
 	if !e.full {
 		e.secondary[e.addr] = e.buffer
 	}
-	read := e.secondary[e.addr]
+	held := e.secondary[e.addr]
 	next = oamAddr
 
 	switch e.step {
@@ -158,12 +164,12 @@ func (e *spriteEvaluation) write(oamAddr byte, dot, scanline uint16, height int)
 		e.nextSecondary()
 	}
 
-	if next < oamAddr && next < 4 {
+	if next < oamAddr && next < oamBytesPerSprite {
 		// OAMADDR が一周した
 		e.wrapped = true
 	}
 	// 満杯のあとは書き込みが読み出しに変わり、セカンダリ OAM の値が残る
-	e.buffer = read
+	e.buffer = held
 	return next, overflow
 }
 
@@ -174,6 +180,24 @@ func (e *spriteEvaluation) write(oamAddr byte, dot, scanline uint16, height int)
 func (e *spriteEvaluation) covers(scanline uint16, height int) bool {
 	row := int(scanline) - int(e.buffer)
 	return row >= 0 && row < height
+}
+
+// oamDataWhileRendering は、描画中の可視ラインで $2004 を読んだときに返る、そのドットでスプライトの回路が使っている値。
+func (e *spriteEvaluation) oamDataWhileRendering(dot uint16) byte {
+	switch {
+	case dot >= 1 && dot <= ppuDotSecondaryOAMClearLast:
+		return 0xFF
+	case dot >= ppuDotSpriteEvaluationFirst && dot <= ppuDotSpriteEvaluationLast:
+		return e.buffer
+	case dot >= ppuDotOAMAddrResetFirst && dot <= ppuDotOAMAddrResetLast:
+		// スプライト 1 個につき 8 ドット。Y・タイル・属性・X を読み、残りの 4 ドットは X を読む
+		i := (dot - ppuDotOAMAddrResetFirst) / 8
+		m := min((dot-ppuDotOAMAddrResetFirst)%8, 3)
+		return e.secondary[i*4+m]
+	default:
+		// dot 0 と 321〜340 はセカンダリ OAM の先頭を読む
+		return e.secondary[0]
+	}
 }
 
 // fetch は dot 257 で、セカンダリ OAM に選んだスプライトのパターンを readPPU で読む。
@@ -220,29 +244,11 @@ func (s *ppuSprites) fetch(e *spriteEvaluation, scanline uint16, height int, tab
 	}
 }
 
-// oamDataWhileRendering は、描画中の可視ラインで $2004 を読んだときに返る、そのドットでスプライトの回路が使っている値。
-func (e *spriteEvaluation) oamDataWhileRendering(dot uint16) byte {
-	switch {
-	case dot >= 1 && dot <= ppuDotSecondaryOAMClearLast:
-		return 0xFF
-	case dot >= ppuDotSpriteEvaluationFirst && dot <= screenWidth:
-		return e.buffer
-	case dot >= ppuDotOAMAddrResetFirst && dot <= ppuDotOAMAddrResetLast:
-		// スプライト 1 個につき 8 ドット。Y・タイル・属性・X を読み、残りの 4 ドットは X を読む
-		i := (dot - ppuDotOAMAddrResetFirst) / 8
-		m := min((dot-ppuDotOAMAddrResetFirst)%8, 3)
-		return e.secondary[i*4+m]
-	default:
-		// dot 0 と 321〜340 はセカンダリ OAM の先頭を読む
-		return e.secondary[0]
-	}
-}
-
 // pixel は x のドットのスプライトのドットを返す。
 //
-// 不透明なドットを持つスプライトのうち、OAM の番号が最も小さいものを返す。
+// 不透明なドットを持つスプライトのうち、セカンダリ OAM で前にあるもの（ふつうは OAM の番号が小さいもの）を返す。
 // value はドットの値（0〜3、0 は透明）、palette はスプライトパレットの番号（0〜3）、
-// behind は優先度（OAM 属性の bit 5、BG の後ろ）、isZero は OAM の 0 番のスプライトか。
+// behind は優先度（OAM 属性の bit 5、BG の後ろ）、isZero はスプライト0か。
 func (s *ppuSprites) pixel(x int) (palette, value byte, behind, isZero bool) {
 	for _, sp := range s.lines[:s.count] {
 		offset := x - int(sp.x)

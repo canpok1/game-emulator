@@ -33,6 +33,7 @@ const (
 	ppuDotSecondaryOAMClearLast = 64
 	// ppuDotSpriteEvaluationFirst はスプライト評価（dot 〜256）の最初のドット
 	ppuDotSpriteEvaluationFirst = 65
+	ppuDotSpriteEvaluationLast  = 256
 	// 描画が有効なとき、可視ラインとプリレンダーラインで OAMADDR を 0 にする範囲
 	ppuDotOAMAddrResetFirst = 257
 	ppuDotOAMAddrResetLast  = 320
@@ -348,7 +349,7 @@ func (p *ppu) evaluateSprites() {
 		}
 		p.eval.read(&p.oam, p.oamAddr)
 	default:
-		next, overflow := p.eval.write(p.oamAddr, p.dot, p.scanline, p.ctrl.spriteHeight())
+		next, overflow := p.eval.check(p.oamAddr, p.dot, p.scanline, p.ctrl.spriteHeight())
 		p.oamAddr = next
 		if overflow {
 			p.status.spriteOverflow = true
