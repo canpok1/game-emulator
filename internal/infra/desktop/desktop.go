@@ -32,7 +32,7 @@ type Options struct {
 }
 
 // Run はウィンドウを開いて s を回し、ウィンドウが閉じられるまで戻らない。音を鳴らすなら、s のハードは SampleRate で音を作るように作っておく。
-// ebiten の Update（1 秒に 60 回）ごとに、emulator.Pacer が決めた回数（0〜2 回）だけ s.Step を呼び、キーボードの入力を 1P に入れる。
+// ebiten の Update（1 秒に 60 回）ごとに、emulator.Pacer が決めた回数（0〜2 回）だけ s.Step を呼び、キーボードとゲームパッドの入力を 1P に入れる。
 func Run(s *emulator.Session, opts Options) error {
 	if opts.Scale < 1 {
 		opts.Scale = 1
@@ -64,11 +64,12 @@ func Run(s *emulator.Session, opts Options) error {
 
 // game は ebiten.Game の実装。Update・Draw・Layout は ebiten が同じ goroutine から順に呼ぶ。
 type game struct {
-	session *emulator.Session
-	audio   *audioQueue   // nil なら音を鳴らさない。音は pacer が渡す
-	player  *audio.Player // 鳴らしている Player。参照を持ち続けて止まらないようにする
-	pacer   *emulator.Pacer
-	scale   int
+	session  *emulator.Session
+	audio    *audioQueue   // nil なら音を鳴らさない。音は pacer が渡す
+	player   *audio.Player // 鳴らしている Player。参照を持ち続けて止まらないようにする
+	pacer    *emulator.Pacer
+	gamepads gamepads
+	scale    int
 
 	frame  *image.RGBA   // 最後に Step で受け取った画面。次の Step で中身が変わる
 	screen *ebiten.Image // frame を写す画像。大きさが変わったら作り直す
@@ -77,7 +78,8 @@ type game struct {
 }
 
 func (g *game) Update() error {
-	hand := pressedButtons(defaultKeyBindings, ebiten.IsKeyPressed)
+	// キーボードとゲームパッドのどちらで押しても 1P のボタンになる
+	hand := pressedButtons(defaultKeyBindings, ebiten.IsKeyPressed) | g.gamepads.pressedButtons()
 	if frame := g.pacer.Tick(func() machine.Output { return g.session.Step(hand) }); frame != nil {
 		// 画面が来なかったときは前の画面を出し続ける
 		g.frame = frame
