@@ -161,7 +161,7 @@ func (s *apuState) validate() error {
 		checkStateRange("apu.dmc.bits_remaining", int(s.DMC.BitsRemaining), 8),
 	}
 	if len(s.LengthCounters) != apuLengthChannels {
-		errs = append(errs, fmt.Errorf("length counter count mismatch; key: apu.length_counters, want: %v, got: %v", apuLengthChannels, len(s.LengthCounters)))
+		errs = append(errs, fmt.Errorf("failed to validate NES state, length counter count mismatch; key: apu.length_counters, want: %v, got: %v", apuLengthChannels, len(s.LengthCounters)))
 	}
 	return errors.Join(errs...)
 }

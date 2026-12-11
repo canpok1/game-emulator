@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 )
 
 // ステート（状態の保存と読み込み）。形式は docs/development/state-format.md に書く。
@@ -12,7 +13,8 @@ import (
 //   - JSON で、部品の種類（nes・cpu・ppu・apu・bus）をキーにして部品ごとの状態を置く。キーは nes-go の状態のファイルと同じ
 //   - 読み込むときは、電源を入れた直後の値を初期値にして、JSON にあるキーだけ上書きする。知らないキーは無視する
 //   - 形式の版（stateVersion）は、キーの意味が変わって古い JSON を正しく読めなくなるときだけ上げる
-//   - 外側の version・system・rom_sha256 はエミュレータの機能が付けるので、ここには含めない
+//   - 外側の version・system・rom_sha256 はエミュレータの機能がこの JSON を包んで付けるので、ここには含めない。
+//     別の ROM の状態でないかもエミュレータの機能が確かめる
 
 // stateVersion は NES の状態の形式の版。これより新しい版は読み込みを断る。
 const stateVersion = 1
@@ -84,7 +86,7 @@ func (n *nes) LoadState(data []byte) error {
 		return fmt.Errorf("failed to load NES state, version is missing or invalid; version: %v: %w", s.Version, errStateFormat)
 	}
 	if s.Version > stateVersion {
-		return fmt.Errorf("failed to load NES state; version: %v, supported: 1-%v: %w", s.Version, stateVersion, errStateVersion)
+		return fmt.Errorf("failed to load NES state, version is newer; version: %v, supported: 1-%v: %w", s.Version, stateVersion, errStateVersion)
 	}
 	if err := s.validate(n.bus.cart.chrWritable); err != nil {
 		return fmt.Errorf("failed to load NES state: %w: %w", errStateFormat, err)
@@ -108,19 +110,17 @@ func (s *nesState) validate(chrWritable bool) error {
 	return errors.Join(
 		checkStateRange("nes.ppu_delay_cycle", s.NES.PPUDelayCycles, powerOnPPUDelayCycles),
 		checkStateRange("nes.cpu_before_cycle", s.NES.CPUBeforeCycles, maxStateCycles),
-		checkStateRange("nes.cpu_cycle", s.NES.Cycles, maxInt),
+		checkStateRange("nes.cpu_cycle", s.NES.Cycles, math.MaxInt),
 		s.PPU.validate(),
 		s.APU.validate(),
 		s.Bus.validate(chrWritable),
 	)
 }
 
-const maxInt = int(^uint(0) >> 1)
-
 // checkStateRange は状態の値が 0〜maxValue に入っているかを確かめる。範囲外の値をそのまま使うと、表を引くところで範囲外になる。
 func checkStateRange(key string, v, maxValue int) error {
 	if v < 0 || v > maxValue {
-		return fmt.Errorf("value is out of range; key: %v, value: %v, max: %v", key, v, maxValue)
+		return fmt.Errorf("failed to validate NES state, value is out of range; key: %v, value: %v, max: %v", key, v, maxValue)
 	}
 	return nil
 }
@@ -128,7 +128,7 @@ func checkStateRange(key string, v, maxValue int) error {
 // checkStateSize は状態のバイト列の大きさを確かめる。
 func checkStateSize(key string, b []byte, size int) error {
 	if len(b) != size {
-		return fmt.Errorf("size mismatch; key: %v, want: %v, got: %v", key, size, len(b))
+		return fmt.Errorf("failed to validate NES state, size mismatch; key: %v, want: %v, got: %v", key, size, len(b))
 	}
 	return nil
 }

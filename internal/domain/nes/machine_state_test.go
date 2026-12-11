@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"unsafe"
@@ -63,8 +64,9 @@ func walkState(t *testing.T, v reflect.Value, path string, visit func(path strin
 	}
 }
 
-// fillState は状態に入るすべての値を 1（bool は true、バイト列は全バイト 1）にする。1 はどのキーでも範囲に入る。
-func fillState(t *testing.T, n *nes) {
+// fillState は状態に入るすべての値を value（bool は true、バイト列は全バイト value）にする。
+// 1 はどのキーでも範囲に入る。
+func fillState(t *testing.T, n *nes, value int) {
 	t.Helper()
 
 	walkState(t, reflect.ValueOf(n), "nes", func(_ string, v reflect.Value) {
@@ -73,12 +75,12 @@ func fillState(t *testing.T, n *nes) {
 		case reflect.Bool:
 			w.SetBool(true)
 		case reflect.Int, reflect.Int64:
-			w.SetInt(1)
+			w.SetInt(int64(value))
 		case reflect.Uint8, reflect.Uint16, reflect.Uint64:
-			w.SetUint(1)
+			w.SetUint(uint64(value))
 		case reflect.Array, reflect.Slice:
 			for i := range w.Len() {
-				w.Index(i).SetUint(1)
+				w.Index(i).SetUint(uint64(value))
 			}
 		default:
 			t.Fatalf("failed to fill state, unknown kind; kind: %v", w.Kind())
@@ -116,12 +118,14 @@ func TestNESStateAllFields(t *testing.T) {
 	// 部品にフィールドを足して状態に入れ忘れると、読み込んだあとにその値が戻らずここで失敗する。
 	// 状態に入れないフィールドは stateSkipFields に理由と一緒に書く
 	src := newStateTestNES(t)
-	fillState(t, src)
+	fillState(t, src, 1)
 	data, err := src.SaveState()
 	if err != nil {
 		t.Fatalf("failed to save state: %v", err)
 	}
+	// 読み込む側は別の値で埋めておき、電源を入れた直後の値がたまたま 1 のフィールドも入れ忘れを見つけられるようにする
 	dst := newStateTestNES(t)
+	fillState(t, dst, 2)
 	if err := dst.LoadState(data); err != nil {
 		t.Fatalf("failed to load state: %v", err)
 	}
@@ -187,9 +191,10 @@ func TestNESLoadStatePartial(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
-		data string
-		want func(n *nes) // 電源を入れた直後の NES を、読み込んだあとに期待する状態にする
+		name   string
+		data   string
+		chrRAM bool         // CHR-RAM のカートリッジで読み込むか
+		want   func(n *nes) // 電源を入れた直後の NES を、読み込んだあとに期待する状態にする
 	}{
 		{
 			name: "when only version is given, become power-on state",
@@ -209,19 +214,32 @@ func TestNESLoadStatePartial(t *testing.T) {
 				n.bus.padStrobe = true
 			},
 		},
+		{
+			// カートリッジの RAM も電源を入れた直後（0）に戻る
+			name:   "when CHR-RAM and PRG-RAM are not given, they become zero",
+			data:   `{"version":1}`,
+			chrRAM: true,
+			want:   func(*nes) {},
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			n := newTestNESInternal(t)
+			newNES := newTestNESInternal
+			if tt.chrRAM {
+				newNES = newStateTestNES
+			}
+			n := newNES(t)
 			n.RunFrame(machine.Input{})
 			n.RunFrame(machine.Input{})
+			n.bus.cart.chr[0] ^= 0xFF // CHR-ROM なら書き換えても状態に入らない
+			n.bus.cart.prgRAM[0] = 0x12
 			if err := n.LoadState([]byte(tt.data)); err != nil {
 				t.Fatalf("failed to load state: %v", err)
 			}
-			want := newTestNESInternal(t)
+			want := newNES(t)
 			tt.want(want)
 			checkEqual(t, "state", stateJSON(t, want), stateJSON(t, n))
 		})
@@ -259,7 +277,20 @@ func TestNESLoadStateError(t *testing.T) {
 		{name: "when stall cycles are out of range, fail", data: `{"version":1,"bus":{"stall_cycles":1025}}`, wantErr: errStateFormat, wantMsg: "stall_cycles"},
 		{name: "when PPU delay is out of range, fail", data: `{"version":1,"nes":{"ppu_delay_cycle":8}}`, wantErr: errStateFormat, wantMsg: "ppu_delay_cycle"},
 		{name: "when CPU cycles before is negative, fail", data: `{"version":1,"nes":{"cpu_before_cycle":-1}}`, wantErr: errStateFormat, wantMsg: "cpu_before_cycle"},
-		{name: "when CHR-ROM cartridge gets CHR-RAM, fail", data: `{"version":1,"bus":{"chr_ram":"00"}}`, wantErr: errStateFormat, wantMsg: "chr_ram"},
+		{name: "when CHR-ROM cartridge gets CHR-RAM, fail", data: `{"version":1,"bus":{"chr_ram":"00"}}`, wantErr: errStateFormat, wantMsg: "bus.chr_ram"},
+		{name: "when bytes have odd length, fail", data: `{"version":1,"bus":{"wram":"0"}}`, wantErr: errStateFormat},
+		{name: "when CPU cycles are negative, fail", data: `{"version":1,"nes":{"cpu_cycle":-1}}`, wantErr: errStateFormat, wantMsg: "nes.cpu_cycle"},
+		{name: "when VRAM address is over 15 bits, fail", data: `{"version":1,"ppu":{"internal_registers":{"v":32768}}}`, wantErr: errStateFormat, wantMsg: "internal_registers.v"},
+		{name: "when write toggle is over 1, fail", data: `{"version":1,"ppu":{"internal_registers":{"w":2}}}`, wantErr: errStateFormat, wantMsg: "internal_registers.w"},
+		{name: "when next attribute is over 3, fail", data: `{"version":1,"ppu":{"background":{"next_attribute":4}}}`, wantErr: errStateFormat, wantMsg: "next_attribute"},
+		{name: "when triangle step is over 31, fail", data: `{"version":1,"apu":{"triangle":{"step":32}}}`, wantErr: errStateFormat, wantMsg: "apu.triangle.step"},
+		{name: "when pulse timer is over 11 bits, fail", data: `{"version":1,"apu":{"pulse2":{"timer_period":2048}}}`, wantErr: errStateFormat, wantMsg: "apu.pulse2.timer_period"},
+		{name: "when DMC output level is over 127, fail", data: `{"version":1,"apu":{"dmc":{"output_level":128}}}`, wantErr: errStateFormat, wantMsg: "apu.dmc.output_level"},
+		{name: "when DMC bits remaining is over 8, fail", data: `{"version":1,"apu":{"dmc":{"bits_remaining":9}}}`, wantErr: errStateFormat, wantMsg: "apu.dmc.bits_remaining"},
+		{name: "when noise shift is over 15 bits, fail", data: `{"version":1,"apu":{"noise":{"shift":32768}}}`, wantErr: errStateFormat, wantMsg: "apu.noise.shift"},
+		{name: "when $4017 write delay is over 4, fail", data: `{"version":1,"apu":{"frame_counter":{"write_delay":5}}}`, wantErr: errStateFormat, wantMsg: "write_delay"},
+		{name: "when name table has wrong size, fail", data: `{"version":1,"bus":{"name_tables":["","","",""]}}`, wantErr: errStateFormat, wantMsg: "name_tables[0]"},
+		{name: "when palette has wrong size, fail", data: `{"version":1,"bus":{"palettes":"00"}}`, wantErr: errStateFormat, wantMsg: "bus.palettes"},
 		{name: "when CHR-RAM has wrong size, fail", data: `{"version":1,"bus":{"chr_ram":"00"}}`, chrRAM: true, wantErr: errStateFormat, wantMsg: "bus.chr_ram"},
 	}
 
@@ -302,7 +333,10 @@ func TestNESSaveStateFormat(t *testing.T) {
 	for k := range got {
 		keys = append(keys, k)
 	}
-	// キーは nes-go の状態のファイルと同じ（外側の format・rom_sha256 はエミュレータの機能が付ける）
+	slices.Sort(keys)
+	checkEqual(t, "keys", "[apu bus cpu nes ppu version]", fmt.Sprint(keys))
+	// キーは nes-go の状態のファイルと同じ（外側の format・rom_sha256 はエミュレータの機能が付ける）。
+	// 部品の中のキーがすべて読み書きされることは TestNESStateAllFields、nes-go の中身と同じ形かはここで一部を確かめる
 	tests := []struct {
 		name string
 		key  string
@@ -323,7 +357,6 @@ func TestNESSaveStateFormat(t *testing.T) {
 			checkEqual(t, tt.key, tt.want, compact.String())
 		})
 	}
-	checkEqual(t, "number of keys", 6, len(keys))
 }
 
 func stateJSON(t *testing.T, n *nes) string {

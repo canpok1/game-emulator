@@ -51,17 +51,17 @@ func (s *busState) validate(chrWritable bool) error {
 	case chrWritable:
 		errs = append(errs, checkStateSize("bus.chr_ram", s.CHRRAM, chrRAMSize))
 	case len(s.CHRRAM) != 0:
-		errs = append(errs, fmt.Errorf("state has chr_ram but cartridge has CHR-ROM; key: bus.chr_ram, size: %v", len(s.CHRRAM)))
+		errs = append(errs, fmt.Errorf("failed to validate NES state, state has chr_ram but cartridge has CHR-ROM; key: bus.chr_ram, size: %v", len(s.CHRRAM)))
 	}
 	if len(s.Nametables) != len(bus{}.nametables) {
-		errs = append(errs, fmt.Errorf("name table count mismatch; key: bus.name_tables, want: %v, got: %v", len(bus{}.nametables), len(s.Nametables)))
+		errs = append(errs, fmt.Errorf("failed to validate NES state, name table count mismatch; key: bus.name_tables, want: %v, got: %v", len(bus{}.nametables), len(s.Nametables)))
 	} else {
 		for i, nt := range s.Nametables {
 			errs = append(errs, checkStateSize(fmt.Sprintf("bus.name_tables[%v]", i), nt, len(bus{}.nametables[i])))
 		}
 	}
 	if len(s.PadReads) != len(bus{}.pads) {
-		errs = append(errs, fmt.Errorf("pad count mismatch; key: bus.pad_read_counts, want: %v, got: %v", len(bus{}.pads), len(s.PadReads)))
+		errs = append(errs, fmt.Errorf("failed to validate NES state, pad count mismatch; key: bus.pad_read_counts, want: %v, got: %v", len(bus{}.pads), len(s.PadReads)))
 	} else {
 		for i, c := range s.PadReads {
 			errs = append(errs, checkStateRange(fmt.Sprintf("bus.pad_read_counts[%v]", i), c, len(controllerButtons)))

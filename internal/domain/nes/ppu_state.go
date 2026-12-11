@@ -115,7 +115,7 @@ func (s *ppuState) validate() error {
 		checkStateSize("ppu.sprite.oam", s.Sprite.OAM, oamSprites*4),
 	}
 	if len(s.Sprite.Lines) > maxLineSprites {
-		errs = append(errs, fmt.Errorf("too many line sprites; key: ppu.sprite.line_sprites, max: %v, got: %v", maxLineSprites, len(s.Sprite.Lines)))
+		errs = append(errs, fmt.Errorf("failed to validate NES state, too many line sprites; key: ppu.sprite.line_sprites, max: %v, got: %v", maxLineSprites, len(s.Sprite.Lines)))
 	}
 	return errors.Join(errs...)
 }

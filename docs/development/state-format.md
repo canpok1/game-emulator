@@ -1,6 +1,6 @@
 # 状態のファイルの形式（ステート）
 
-エミュレータの状態を保存した JSON の形式。ハードごとの中身は各ハードの `SaveState` が作り、`LoadState` が読む（`machine.Machine`）。外側の `version`・`system`・`rom_sha256` はエミュレータの機能（`internal/domain/emulator`）が付ける（まだ無い）。
+エミュレータの状態を保存した JSON の形式。ハードごとの中身は各ハードの `SaveState` が作り、`LoadState` が読む（`machine.Machine`）。外側の `version`・`system`・`rom_sha256` は、エミュレータの機能（`internal/domain/emulator`、まだ無い）がハードの JSON を包んで付ける。
 
 ## 方針
 
@@ -17,7 +17,9 @@
 
 ## NES
 
-キーは nes-go の状態のファイル（`format` が `nes-go-state`、`version` 1）の中身と同じにしてある。nes-go のファイルの `format`・`rom_sha256` は知らないキーとして無視されるので、nes-go のファイルもそのまま読める。
+キーは nes-go の状態のファイル（`format` が `nes-go-state`、`version` 1）の中身と同じにしてある。nes-go のファイルの `format`・`rom_sha256` は知らないキーとして無視されるので、nes-go のファイルもそのまま読める（`test/it/state_test.go` が nes-go で保存したファイルで確かめる）。
+
+エミュレータの機能は、この JSON を包んで外側に `version`・`system`・`rom_sha256` を付け、別の ROM の状態を読み込まないよう確かめる（NES の `LoadState` は ROM を確かめない）。外側の形式はエミュレータの機能を作るときにここへ書く。
 
 ```json
 {
