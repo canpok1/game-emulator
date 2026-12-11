@@ -6,6 +6,7 @@
 package machine
 
 import (
+	"errors"
 	"image"
 	"io"
 )
@@ -33,6 +34,9 @@ type Machine interface {
 	// LoadState は SaveState が作った JSON から状態を戻す。失敗したときは状態を変えない。
 	LoadState(data []byte) error
 }
+
+// ErrStateForAnotherROM は、ステートが別の ROM のものだったときのエラー。ハードとエミュレータの機能が使う。
+var ErrStateForAnotherROM = errors.New("state is for another ROM")
 
 // Factory は ROM からハードを作る。ハードごとに1つあり、cmd/ が登録する。
 type Factory interface {

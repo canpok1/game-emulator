@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+
+	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
 // ステート（状態の保存と読み込み）。形式は docs/development/state-format.md に書く。
@@ -32,12 +34,15 @@ var (
 
 // nesState は NES 全体の状態。
 type nesState struct {
-	Version int          `json:"version"`
-	NES     machineState `json:"nes"`
-	CPU     cpuState     `json:"cpu"`
-	PPU     ppuState     `json:"ppu"`
-	APU     apuState     `json:"apu"`
-	Bus     busState     `json:"bus"`
+	Version int `json:"version"`
+	// ROMSHA256 は nes-go の状態のファイルだけが持つ、PRG-ROM と CHR-ROM の SHA-256。あれば ROM が同じか確かめる。
+	// 保存するときは書かない（ROM の印はエミュレータの機能が外側に付ける）
+	ROMSHA256 string       `json:"rom_sha256,omitempty"`
+	NES       machineState `json:"nes"`
+	CPU       cpuState     `json:"cpu"`
+	PPU       ppuState     `json:"ppu"`
+	APU       apuState     `json:"apu"`
+	Bus       busState     `json:"bus"`
 }
 
 // machineState は命令とフレームの区切りのどこにいるか。
@@ -87,6 +92,9 @@ func (n *nes) LoadState(data []byte) error {
 	}
 	if s.Version > stateVersion {
 		return fmt.Errorf("failed to load NES state, version is newer; version: %v, supported: 1-%v: %w", s.Version, stateVersion, errStateVersion)
+	}
+	if s.ROMSHA256 != "" && s.ROMSHA256 != hexenc.EncodeToString(n.bus.cart.hash[:]) {
+		return fmt.Errorf("failed to load NES state, rom_sha256 mismatch: %w", machine.ErrStateForAnotherROM)
 	}
 	if err := s.validate(n.bus.cart.chrWritable); err != nil {
 		return fmt.Errorf("failed to load NES state: %w: %w", errStateFormat, err)

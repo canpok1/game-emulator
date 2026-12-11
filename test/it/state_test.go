@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/canpok1/game-emulator/internal/domain/emulator"
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 	"github.com/canpok1/game-emulator/internal/domain/nes"
 )
@@ -167,5 +168,48 @@ func TestStateCompatibleWithNESGo(t *testing.T) {
 				t.Errorf("wrong state\nwant:same as nes-go (%v)\ngot :different", nesGoStatePath)
 			}
 		})
+	}
+}
+
+// TestStateFileFromNESGo は、nes-go の状態のファイルをエミュレータの機能で読み込み、新しい形式で保存し直して
+// 別の NES に読み込めるか（nes-go のセーブを新しい形式へ移せるか）を確かめる。
+func TestStateFileFromNESGo(t *testing.T) {
+	t.Parallel()
+
+	rom, err := os.ReadFile(accuracyCoinROMPath)
+	if err != nil {
+		t.Fatalf("failed to read ROM; path: %v: %v", accuracyCoinROMPath, err)
+	}
+	nesGoState, err := os.ReadFile(nesGoStatePath)
+	if err != nil {
+		t.Fatalf("failed to read nes-go state; path: %v: %v", nesGoStatePath, err)
+	}
+	catalog := emulator.NewCatalog(nes.Factory{})
+
+	src, _, err := catalog.Open("AccuracyCoin.nes", rom, machine.Options{})
+	if err != nil {
+		t.Fatalf("failed to open ROM: %v", err)
+	}
+	if err := emulator.LoadState(src, rom, nesGoState); err != nil {
+		t.Fatalf("failed to load nes-go state: %v", err)
+	}
+	converted, err := emulator.SaveState(src, rom)
+	if err != nil {
+		t.Fatalf("failed to save state: %v", err)
+	}
+
+	dst, _, err := catalog.Open("AccuracyCoin.nes", rom, machine.Options{})
+	if err != nil {
+		t.Fatalf("failed to open ROM: %v", err)
+	}
+	if err := emulator.LoadState(dst, rom, converted); err != nil {
+		t.Fatalf("failed to load converted state: %v", err)
+	}
+	got, err := dst.SaveState()
+	if err != nil {
+		t.Fatalf("failed to save state: %v", err)
+	}
+	if want := normalizeState(t, nesGoState); !reflect.DeepEqual(want, normalizeState(t, got)) {
+		t.Errorf("wrong state\nwant:same as nes-go (%v)\ngot :different", nesGoStatePath)
 	}
 }
