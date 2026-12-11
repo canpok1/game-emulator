@@ -25,7 +25,7 @@ game-emulator は Go で書く、複数のゲーム機に対応したエミュ�
 | 進め方 | [docs/development/roadmap.md](../docs/development/roadmap.md) |
 | ハードの仕様の要約 | [docs/spec/README.md](../docs/spec/README.md) |
 
-- 「オンボーディングして」「どこから読めばいい？」と頼まれたら、`onboarding` スキル（`.claude/skills/onboarding/`）でその時点のコードからカリキュラムを作る
+- 「オンボーディングして」「どこから読めばいい？」と頼まれたら、`onboarding` スキル（`.claude/skills/onboarding/`）で、目的（コース）と経験を聞いたうえでその時点のコードからカリキュラムを作る
 
 ## 守ること
 
