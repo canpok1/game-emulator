@@ -21,7 +21,7 @@ Go で書く、複数のゲーム機に対応したエミュレータ。いま�
 
 | ハード | 状況 | 備考 |
 |---|---|---|
-| NES（ファミコン） | 動く | マッパー0 のみ。AccuracyCoin は 147 項目中 128 項目が合格。実機とのずれは[既知の課題](docs/development/roadmap.md#既知の課題) |
+| NES（ファミコン） | 動く | マッパー0 のみ。NES の精度を確かめるテスト ROM の AccuracyCoin は 147 項目中 128 項目が合格（上の画像）。実機とのずれは[既知の課題](docs/development/roadmap.md#既知の課題) |
 | GB（ゲームボーイ、白黒） | 未着手 | 次に足す。カラーは将来 |
 
 | OS | 配っているもの |
@@ -39,7 +39,7 @@ Go で書く、複数のゲーム機に対応したエミュレータ。いま�
     xattr -d com.apple.quarantine ./game-emulator
     ```
 
-3. 起動して、ROM のファイルかフォルダをウィンドウへドラッグ&ドロップする
+3. ターミナルで起動して、ROM のファイルかフォルダをウィンドウへドラッグ&ドロップする（Windows は `.\game-emulator.exe`）
 
     ```bash
     ./game-emulator
@@ -61,7 +61,7 @@ ROM は同梱していない。自分で用意する。画面と音を MP4 に�
 | ボタン | キー |
 |---|---|
 | 十字 | 矢印キー |
-| A・B・X・Y・L・R | 同じ文字のキー（US 配列での位置） |
+| A・B・X・Y・L・R | A・B・X・Y・L・R のキー（文字ではなくキーの位置で見る。US 配列でその文字がある位置） |
 | START | Space |
 | SELECT | Shift |
 
@@ -72,7 +72,7 @@ ROM は同梱していない。自分で用意する。画面と音を MP4 に�
 | [ウィンドウで動かす](docs/usage/window.md) | ROM の選び方・キーボードとゲームパッドの割り当て・メニュー・設定・ステート・電池付き RAM・設定のファイルの場所 |
 | [画面なしで動かす](docs/usage/headless.md) | フラグの一覧と例（PNG・MP4・ステート・実行ログ） |
 | [自動操作スクリプト](docs/usage/autoplay-script.md) | 書式とフレームの数え方 |
-| [AI に操作させる（MCP）](docs/usage/mcp.md) | MCP のクライアントの登録・AI が使えるツールの一覧 |
+| [AI に操作させる（MCP）](docs/usage/mcp.md) | 起動のしかた・MCP のクライアントに登録する URL・AI が使えるツールの一覧 |
 | [状態のファイルの形式](docs/development/state-format.md) | `.state` の中身 |
 
 ## 開発

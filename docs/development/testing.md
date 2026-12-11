@@ -55,4 +55,5 @@ func TestRun(t *testing.T) {
 - 自作の ROM はソースも置き、ソースから作り直せるようにする（NES は cc65、GB は RGBDS）
 - 同梱している ROM は `test/roms/accuracycoin/`（AccuracyCoin、MIT。入手先とハッシュは同じフォルダの README.md）
 - AccuracyCoin のテストは、不合格の項目も含めて今の結果を `expected.tsv` に固定している。エミュレータを直して結果が変わったら `go test ./test/it/ -run TestAccuracyCoin -update-accuracycoin` で書き直し、差分（合格が増えた・落ちた項目）を PR に書く。実行に十数秒かかる
+- 合格の数は README の「対応状況」と画像（`docs/images/accuracycoin.png`）、roadmap.md の「既知の課題」にも書いてあるので、変わったら合わせて直す。画像は、`120 -`・`5 START`・`4500 -` の自動操作スクリプトで `game-emulator headless -autoplay <スクリプト> -stop-frame 4600 -screenshot-frames 4600 -screenshot-dir <フォルダ> test/roms/accuracycoin/AccuracyCoin.nes` を動かし、できた PNG をドットをぼかさずに 2 倍にして撮り直す
 - ROM の拡張子（`.nes`・`.gb` など）は `.gitignore` で `test/roms/` の外を除外し、`test/rules/roms_test.go` が `git ls-files` で、`test/roms/` の外に無いこと・同じフォルダにライセンスのファイルがあることを確かめる
