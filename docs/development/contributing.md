@@ -9,6 +9,12 @@
   sudo apt-get install -y libgl1-mesa-dev xorg-dev
   ```
 
+- `game-emulator headless -video-file` は ffmpeg（PATH にあるもの）で MP4 を作る。テストも ffmpeg があれば実際に動画を作って確かめる（無ければその項目を飛ばす。CI には入れてある）
+
+  ```bash
+  sudo apt-get install -y ffmpeg  # macOS: brew install ffmpeg
+  ```
+
 - ebiten を使う `internal/infra/desktop` と `cmd/` 以外は、`make test-core` なら C コンパイラも上のパッケージも要らない
 
 ## よく使うコマンド
