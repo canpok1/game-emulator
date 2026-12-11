@@ -4,6 +4,7 @@ import (
 	"log/slog"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/inpututil"
 
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
@@ -95,4 +96,54 @@ func (g *gamepads) logIgnored(id ebiten.GamepadID) {
 	}
 	g.ignored[id] = true
 	slog.Info("gamepad is ignored, standard layout is not available", slog.String("name", ebiten.GamepadName(id)), slog.String("sdl_id", ebiten.GamepadSDLID(id)))
+}
+
+// メニューで使うゲームパッドのボタン。ゲームと同じく位置で決める（右＝決定、下＝戻る）。
+const (
+	menuEnterButton = ebiten.StandardGamepadButtonRightRight
+	menuBackButton  = ebiten.StandardGamepadButtonRightBottom
+)
+
+// justPressed は、つながっている標準配置のゲームパッドのどれかで b を押した瞬間かを返す。
+func (g *gamepads) justPressed(b ebiten.StandardGamepadButton) bool {
+	for _, id := range g.ids {
+		if ebiten.IsStandardGamepadLayoutAvailable(id) && inpututil.IsStandardGamepadButtonJustPressed(id, b) {
+			return true
+		}
+	}
+	return false
+}
+
+// repeated は、どれかのゲームパッドで b を押した瞬間か、押し続けたときの繰り返しかを返す。
+func (g *gamepads) repeated(b ebiten.StandardGamepadButton) bool {
+	for _, id := range g.ids {
+		if ebiten.IsStandardGamepadLayoutAvailable(id) && isRepeat(inpututil.StandardGamepadButtonPressDuration(id, b)) {
+			return true
+		}
+	}
+	return false
+}
+
+// justPressedMenuButton は、どれかのゲームパッドでメニューを開く・閉じる操作をした瞬間かを返す。
+// ホームボタンを押したときと、SELECT と START を両方押したとき（後から押したほうを押した瞬間）。
+func (g *gamepads) justPressedMenuButton() bool {
+	for _, id := range g.ids {
+		if !ebiten.IsStandardGamepadLayoutAvailable(id) {
+			continue
+		}
+		duration := func(b ebiten.StandardGamepadButton) int { return inpututil.StandardGamepadButtonPressDuration(id, b) }
+		if isMenuCombo(duration(ebiten.StandardGamepadButtonCenterCenter), duration(ebiten.StandardGamepadButtonCenterLeft), duration(ebiten.StandardGamepadButtonCenterRight)) {
+			return true
+		}
+	}
+	return false
+}
+
+// isMenuCombo は、ホーム・SELECT・START を押してからのティック数（押していなければ 0）から、
+// メニューを開く・閉じる操作をした瞬間かを返す。
+func isMenuCombo(home, selectButton, start int) bool {
+	if home == 1 {
+		return true
+	}
+	return selectButton > 0 && start > 0 && (selectButton == 1 || start == 1)
 }

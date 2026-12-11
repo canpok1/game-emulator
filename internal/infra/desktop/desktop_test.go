@@ -43,3 +43,29 @@ func TestPackedPixels(t *testing.T) {
 		})
 	}
 }
+
+func TestFitRect(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name                    string
+		w, h, outW, outH        int
+		wantScale, wantX, wantY float64
+	}{
+		{name: "when window is exactly double, fill it", w: 256, h: 240, outW: 512, outH: 480, wantScale: 2},
+		{name: "when window is wide, center horizontally", w: 256, h: 240, outW: 800, outH: 480, wantScale: 2, wantX: 144},
+		{name: "when window is tall, center vertically", w: 256, h: 240, outW: 512, outH: 600, wantScale: 2, wantY: 60},
+		{name: "when scale is not integer, keep aspect ratio", w: 256, h: 240, outW: 640, outH: 600, wantScale: 2.5},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			scale, x, y := fitRect(tt.w, tt.h, tt.outW, tt.outH)
+			if scale != tt.wantScale || x != tt.wantX || y != tt.wantY {
+				t.Errorf("wrong rect\nwant:%v,%v,%v\ngot :%v,%v,%v", tt.wantScale, tt.wantX, tt.wantY, scale, x, y)
+			}
+		})
+	}
+}

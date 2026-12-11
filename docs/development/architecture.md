@@ -10,14 +10,14 @@
 | インフラ層 | `internal/infra/<名前>/` | 外部のライブラリや OS を包む。外部依存ごとに1パッケージ |
 | ドメイン層 | `internal/domain/<名前>/` | エミュレータの機能すべて。ハード（`machine`・`nes`・`gb`）と、エミュレータの機能（`emulator`） |
 
-いまあるのは `cmd/game-emulator`・`internal/infra/desktop`・`internal/infra/headless`・`internal/infra/storage`・`internal/domain/machine`・`internal/domain/nes`・`internal/domain/emulator`（ROM の判定・自動操作スクリプト・ステートのファイル・セッション・速さ合わせ・設定・ファイルの読み書きのポートまで）。下の表のパッケージは、進め方（[roadmap.md](./roadmap.md)）に沿って足していく。
+いまあるのは `cmd/game-emulator`・`internal/infra/desktop`・`internal/infra/headless`・`internal/infra/storage`・`internal/domain/machine`・`internal/domain/nes`・`internal/domain/emulator`（ROM の判定・自動操作スクリプト・ステートのファイル・セッション・速さ合わせ・設定・ファイルの読み書きのポート・ウィンドウ版の `App`（ROM を開く・メニュー・終了）まで）。下の表のパッケージは、進め方（[roadmap.md](./roadmap.md)）に沿って足していく。
 
 ### パッケージ
 
 | パッケージ | 中身 |
 |---|---|
 | `cmd/game-emulator` | バイナリは1つ。`main.go`（引数の振り分け・ハードの登録・ROM を開く処理）・`window.go`（ウィンドウ）・`headless.go`（`game-emulator headless`、画面なし）。`main` は `run()` を呼ぶだけにし、`main_test.go` から通しで動かす |
-| `internal/infra/desktop` | ebiten を包む。ウィンドウへの描画・入力・音。名前はライブラリ名と重ねない |
+| `internal/infra/desktop` | ebiten を包む。ウィンドウへの描画・入力・音・メニューの描画（日本語のフォント M PLUS 1p を `fonts/` に同梱、OFL）。名前はライブラリ名と重ねない |
 | `internal/infra/headless` | 画面なしで全速で動かし、画面を PNG に、状態をファイルに書く（WAV・MP4 はこれから）。自動操作スクリプトの解析と再生は `emulator` |
 | `internal/infra/storage` | ファイルの読み書き（ROM・ステート・自動操作スクリプトの読み込みと、設定の読み書き。電池付き RAM とステートの書き込みも、作るときにここを通す）。`emulator.Storage` の実装。書き込みは一時ファイルに書いてから名前を変えて置き換える。設定のファイルは OS の設定フォルダの `game-emulator/config.json` |
 | `internal/infra/mcp` | MCP の SDK を包む（AI が人と同じ操作をする） |
