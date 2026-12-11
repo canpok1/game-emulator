@@ -86,6 +86,8 @@ func (n *nes) LoadState(data []byte) error {
 	s.Version = 0
 	// ignore_writes が無い状態（nes-go のファイルなど）は、電源投入直後の期間を過ぎたものとして扱う
 	s.PPU.IgnoreWrites = false
+	// interrupt_poll が無い状態（nes-go と前の版のファイル）は、読み込んだ時点の線と I から決める（cpu.setState）
+	s.CPU.InterruptPoll = nil
 	if err := json.Unmarshal(data, &s); err != nil {
 		return fmt.Errorf("failed to load NES state: %w: %w", errStateFormat, err)
 	}

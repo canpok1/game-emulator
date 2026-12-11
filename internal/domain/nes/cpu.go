@@ -21,6 +21,9 @@ const (
 	vectorIRQ   uint16 = 0xFFFE
 )
 
+// opcodeBRK は BRK のオペコード。
+const opcodeBRK = 0x00
+
 // opcodeJSR は JSR のオペコード。オペランドの上位バイトを読むのが戻り先を積んだあとなので、step が特別に扱う。
 const opcodeJSR = 0x20
 
@@ -59,10 +62,14 @@ type cpu struct {
 	nmiLine     bool // 前に受け取った NMI 線の状態（下りから上りへ変わったときに割り込む）
 	irqLine     bool // IRQ 線の状態（レベルで受けるので、線が立っているあいだ I = 0 なら割り込む）
 
-	// irqPollI があれば、次の命令の前に IRQ を確かめるとき、いまの I の代わりにこの値を使う。
-	// CLI・SEI・PLP は I を変える前に割り込みを確かめるため、I の変化が効くのは次の命令のあとになる。
-	irqPollI    byte
-	hasIRQPollI bool
+	// pending は、前の命令の中で割り込みを判定した結果。次の step で受け付ける
+	pending interruptPoll
+
+	// 命令の中の割り込みの判定。サイクルを進めるたびに、そのサイクルの終わりの判定を残す
+	pollPrev   interruptPoll // 1 つ前のサイクルの終わり（ふつうの命令はここで判定する。最後から 2 番目のサイクル）
+	pollCur    interruptPoll // いまのサイクルの終わり
+	pollFirst  interruptPoll // 1 サイクル目の終わり（分岐が使う）
+	branchPoll branchPollMode
 
 	jammed bool // STP で止まっている。RESET まで何も受け付けない
 
@@ -105,23 +112,37 @@ func (c *cpu) step() int {
 	return c.cycles
 }
 
+// interruptPoll は、あるサイクルの終わりに割り込みを判定した結果。
+type interruptPoll struct {
+	nmi bool // NMI の線が上がったのを見つけている
+	irq bool // IRQ の線が立っていて、I が 0
+}
+
+// branchPollMode は分岐命令の割り込みの判定のしかた。
+type branchPollMode uint8
+
+const (
+	branchPollNormal  branchPollMode = iota // 分岐しない（ふつうの命令と同じ）
+	branchPollTaken                         // 分岐してページをまたがない。3 サイクル目の前では判定しない
+	branchPollCrossed                       // 分岐してページをまたぐ。2 サイクル目の前とページを直す前の両方で判定する
+)
+
 // execute は割り込みを受け付けるか、次の命令を1つ実行する。
+// 割り込みは、前の命令の最後から 2 番目のサイクルの終わりで判定した結果（pending）で受け付ける。
 func (c *cpu) execute() {
-	irqMasked := c.p & flagI
-	if c.hasIRQPollI {
-		irqMasked = c.irqPollI
-		c.hasIRQPollI = false
-	}
-	if c.shouldNMI {
-		c.interrupt(vectorNMI)
+	pending := c.pending
+	c.pending = interruptPoll{}
+	switch {
+	case pending.nmi:
 		c.shouldNMI = false
+		c.interrupt(vectorNMI)
 		return
-	}
-	if c.irqLine && irqMasked == 0 {
+	case pending.irq:
 		// IRQ 線は割り込みの原因が下ろすまで立ったままなので、ここでは下ろさない
 		c.interrupt(vectorIRQ)
 		return
 	}
+	c.branchPoll = branchPollNormal
 
 	code := c.fetch()
 	o := &opcodes[code]
@@ -151,6 +172,34 @@ func (c *cpu) execute() {
 	for c.cycles < cycles {
 		c.idle()
 	}
+	if code == opcodeBRK {
+		// BRK は割り込みの受け付けと同じ手順で、最後に割り込みを判定しない
+		return
+	}
+	c.pending = c.instructionPoll()
+}
+
+// instructionPoll は、いま終えた命令で割り込みを判定した結果を返す。
+// ふつうの命令は最後から 2 番目のサイクルの終わり（CLI・SEI・PLP は I を変える前）で判定する。
+// 分岐はページをまたがずに分岐すると 1 サイクル目の終わりだけで判定し、ページをまたぐと 1 サイクル目の終わりでも判定する。
+func (c *cpu) instructionPoll() interruptPoll {
+	switch c.branchPoll {
+	case branchPollTaken:
+		return c.pollFirst
+	case branchPollCrossed:
+		return interruptPoll{nmi: c.pollFirst.nmi || c.pollPrev.nmi, irq: c.pollFirst.irq || c.pollPrev.irq}
+	case branchPollNormal:
+	}
+	return c.pollPrev
+}
+
+// endCycle は 1 サイクルの終わりに割り込みを判定して残す。
+func (c *cpu) endCycle() {
+	c.pollPrev = c.pollCur
+	c.pollCur = interruptPoll{nmi: c.shouldNMI, irq: c.irqLine && c.p&flagI == 0}
+	if c.cycles == 1 {
+		c.pollFirst = c.pollCur
+	}
 }
 
 // stall は DMA で CPU が止まるサイクルだけ時間を進める。止まっているあいだに DMC が次の DMA を始めることもあるので、無くなるまで繰り返す。
@@ -165,25 +214,30 @@ func (c *cpu) stall() {
 // read はバスを読む（1 サイクル）。
 func (c *cpu) read(addr uint16) byte {
 	c.cycles++
-	return c.bus.read(addr)
+	b := c.bus.read(addr)
+	c.endCycle()
+	return b
 }
 
 // write はバスに書く（1 サイクル）。
 func (c *cpu) write(addr uint16, data byte) {
 	c.cycles++
 	c.bus.write(addr, data)
+	c.endCycle()
 }
 
 // dummyWrite は読み書きする命令のダミーの書き込み（1 サイクル）。
 func (c *cpu) dummyWrite(addr uint16, data byte) {
 	c.cycles++
 	c.bus.dummyWrite(addr, data)
+	c.endCycle()
 }
 
 // idle はバスに触らずに 1 サイクル進める。
 func (c *cpu) idle() {
 	c.cycles++
 	c.bus.idle()
+	c.endCycle()
 }
 
 // fetch は PC の1バイトを読み、PC を進める。
@@ -208,7 +262,7 @@ func (c *cpu) reset() {
 	}
 	c.p |= flagI
 	c.jammed = false
-	c.hasIRQPollI = false
+	c.pending = interruptPoll{}
 	c.pc = c.readWord(vectorReset)
 	if c.hasResetPC {
 		c.pc = c.resetPC
@@ -222,9 +276,20 @@ func (c *cpu) interrupt(vector uint16) {
 	// 命令を読む代わりに PC を2回読む（PC は進めない）
 	c.read(c.pc)
 	c.read(c.pc)
+	c.pushInterrupt(vector, c.p&^flagB|flagR)
+}
+
+// pushInterrupt は割り込み・BRK の後半。PC と p を積み、I を 1 にして、ベクタから PC を読む。
+// ベクタは PC を積んだあと（4 サイクル目の終わり）に決まるので、それまでに NMI が来ていれば NMI のベクタへ行く（乗っ取り）。
+// 割り込みの受け付けの手順は、最後に割り込みを判定しない（次の命令を1つ実行してから受け付ける）。
+func (c *cpu) pushInterrupt(vector uint16, p byte) {
 	c.push(byte(c.pc >> 8))
 	c.push(byte(c.pc))
-	c.push(c.p&^flagB | flagR)
+	if vector != vectorNMI && c.shouldNMI {
+		vector = vectorNMI
+		c.shouldNMI = false
+	}
+	c.push(p)
 	c.p |= flagI
 	c.pc = c.readWord(vector)
 }
@@ -295,10 +360,4 @@ func (c *cpu) addWithCarry(b byte) {
 	c.setFlag(flagC, sum > 0xFF)
 	c.a = r
 	c.setNZ(r)
-}
-
-// delayIRQPoll は、次の命令の前に IRQ を確かめるとき、いまの（変える前の）I を使わせる。
-func (c *cpu) delayIRQPoll() {
-	c.irqPollI = c.p & flagI
-	c.hasIRQPollI = true
 }
