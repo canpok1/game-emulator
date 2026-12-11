@@ -1,4 +1,4 @@
-package it
+package it_test
 
 import (
 	"bufio"
@@ -57,7 +57,7 @@ func readAccuracyCoinExpected(t *testing.T) []accuracyCoinCase {
 
 	f, err := os.Open(accuracyCoinExpectedPath)
 	if err != nil {
-		t.Fatalf("failed to open expected: %v", err)
+		t.Fatalf("failed to open expected; path: %v: %v", accuracyCoinExpectedPath, err)
 	}
 	defer func() { _ = f.Close() }()
 
@@ -79,7 +79,7 @@ func readAccuracyCoinExpected(t *testing.T) []accuracyCoinCase {
 		cases = append(cases, accuracyCoinCase{addr: uint32(addr), suite: cols[1], name: cols[2], result: cols[3]})
 	}
 	if err := sc.Err(); err != nil {
-		t.Fatalf("failed to read expected: %v", err)
+		t.Fatalf("failed to read expected; path: %v: %v", accuracyCoinExpectedPath, err)
 	}
 	return cases
 }
@@ -95,7 +95,7 @@ func writeAccuracyCoinExpected(t *testing.T, cases []accuracyCoinCase) {
 		fmt.Fprintf(&b, "$%04X\t%s\t%s\t%s\n", c.addr, c.suite, c.name, c.result)
 	}
 	if err := os.WriteFile(accuracyCoinExpectedPath, []byte(b.String()), 0o644); err != nil {
-		t.Fatalf("failed to write expected: %v", err)
+		t.Fatalf("failed to write expected; path: %v: %v", accuracyCoinExpectedPath, err)
 	}
 }
 
@@ -105,11 +105,11 @@ func runAccuracyCoin(t *testing.T) machine.MemoryReader {
 
 	rom, err := os.ReadFile(accuracyCoinROMPath)
 	if err != nil {
-		t.Fatalf("failed to read ROM: %v", err)
+		t.Fatalf("failed to read ROM; path: %v: %v", accuracyCoinROMPath, err)
 	}
 	m, err := nes.Factory{}.New(rom, machine.Options{})
 	if err != nil {
-		t.Fatalf("failed to create NES: %v", err)
+		t.Fatalf("failed to create NES; path: %v: %v", accuracyCoinROMPath, err)
 	}
 	for i := range accuracyCoinFrames {
 		var in machine.Input
@@ -134,7 +134,8 @@ func TestAccuracyCoin(t *testing.T) {
 	mem := runAccuracyCoin(t)
 
 	// 全項目を実行し終えて結果の表が出ていることを先に確かめる（入力が効かない・フレームが足りないときに、
-	// 「全項目が不一致」になることや、-update-accuracycoin で未実行の結果を書いてしまうことを防ぐ）
+	// 「全項目が不一致」になることや、-update-accuracycoin で未実行の結果を書いてしまうことを防ぐ）。
+	// -update-accuracycoin は expected.tsv の行の結果だけを書き直す。ROM を更新して項目が増減したら、先に行を直す
 	if tally := int(mem.ReadMemory(accuracyCoinTallyAddr)); tally != len(cases) {
 		t.Fatalf("wrong number of tests run, result table is not shown\nwant:%v\ngot :%v", len(cases), tally)
 	}
@@ -159,7 +160,8 @@ func TestAccuracyCoin(t *testing.T) {
 	}
 
 	for i, c := range cases {
-		t.Run(fmt.Sprintf("when %v / %v, result is %v", c.suite, c.name, c.result), func(t *testing.T) {
+		// 名前に期待する結果や「/」を入れない（書き直しても名前が変わらず、-run で 1 項目を選べるように）
+		t.Run(fmt.Sprintf("when $%04X %v %v, result matches expected", c.addr, c.suite, c.name), func(t *testing.T) {
 			t.Parallel()
 
 			if got[i].result != c.result {

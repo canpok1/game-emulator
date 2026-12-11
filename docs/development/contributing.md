@@ -34,7 +34,7 @@ make fmt         # gofmt・goimports で直す
 make lint        # golangci-lint（設定は .golangci.yml。フォーマットの崩れも失敗になる）
 make vuln        # govulncheck（使っている箇所に脆弱性があれば失敗）
 make check-tidy  # go mod tidy で差分が出たら失敗
-make test        # make test-core のあと go test ./...
+make test        # make test-core のあと、ebiten を使うパッケージ（cmd/・internal/infra/desktop）をテスト
 make test-core   # ebiten を使わないパッケージだけを cgo なしでテスト（GL / X11 が無くても動く）
 ```
 

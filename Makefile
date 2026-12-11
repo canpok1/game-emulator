@@ -11,6 +11,8 @@ GOVULNCHECK   := $(TOOL_GO) run golang.org/x/vuln/cmd/govulncheck@v1.11.0
 # ebiten を使ってよい internal/infra/desktop と cmd/ 以外のすべて（新しいパッケージは自動で含まれる）
 MODULE    := github.com/canpok1/game-emulator
 CORE_PKGS  = $(shell go list ./... | grep -v -E -e '^$(MODULE)/cmd/' -e '^$(MODULE)/internal/infra/desktop($$|/)')
+# ebiten を使うパッケージ（CORE_PKGS の残り）
+UI_PKGS    = $(shell go list ./... | grep -E -e '^$(MODULE)/cmd/' -e '^$(MODULE)/internal/infra/desktop($$|/)')
 
 .PHONY: all build check fmt lint vuln check-tidy test test-core
 
@@ -41,9 +43,10 @@ check-tidy:
 	@git diff --exit-code -- go.mod go.sum || \
 	(echo "go.mod / go.sum が整理されていません。go mod tidy の結果をコミットしてください"; exit 1)
 
-# ebiten を使わないパッケージを cgo なしでテストしてから、すべてのパッケージをテストする
+# ebiten を使わないパッケージを cgo なしでテストしてから、残りの ebiten を使うパッケージをテストする
+# （すべてを go test ./... し直すと、時間のかかる結合テストを 2 回動かすことになる）
 test: test-core
-	go test ./...
+	go test $(UI_PKGS)
 
 # ebiten を使わないパッケージだけ。GL / X11 の開発ライブラリが無くても動く
 test-core:
