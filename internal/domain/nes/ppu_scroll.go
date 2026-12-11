@@ -2,8 +2,12 @@ package nes
 
 // 仕様: docs/spec/nes/ppu.md（内部レジスタ v / t / x / w）
 
-// nametableRows はネームテーブルのタイルの行数。
-const nametableRows = 30
+const (
+	// nametableRows はネームテーブルのタイルの行数。
+	nametableRows = 30
+	// maxCoarseY は v の coarse Y（5 ビット）の最大値。30・31 は属性テーブルの領域にあたる
+	maxCoarseY = 31
+)
 
 // ppuScroll は PPU の内部レジスタ v・t・x・w。
 //
@@ -94,7 +98,7 @@ func (s *ppuScroll) incrementVertical() {
 		// 縦のネームテーブルを切り替える
 		y = 0
 		s.v ^= 0x0800
-	case 31:
+	case maxCoarseY:
 		// 属性テーブルの領域をタイルとして読んでいた。ネームテーブルは切り替えない
 		y = 0
 	default:

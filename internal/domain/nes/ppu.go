@@ -19,6 +19,19 @@ const (
 	ppuVBlankLine = 241
 	// ppuPreRenderLine はプリレンダーライン。
 	ppuPreRenderLine = 261
+
+	// 描画が有効なとき、可視ラインとプリレンダーラインで v を更新するドット
+	ppuDotIncrementVertical = 256 // Y のインクリメント
+	ppuDotCopyHorizontal    = 257 // 水平コピー（次のラインの左端へ）
+	ppuDotPrefetchFirst     = 321 // 次のラインの最初の 2 タイルを読む範囲
+	ppuDotPrefetchLast      = 336
+	ppuDotCopyVerticalFirst = 280 // プリレンダーラインの垂直コピーの範囲
+	ppuDotCopyVerticalLast  = 304
+	// ppuDotOddFrameSkip は、描画が有効な奇数フレームでプリレンダーラインを打ち切るドット。この次が (0, 0) になる
+	ppuDotOddFrameSkip = 339
+
+	// paletteBase はパレットの先頭のアドレス。ここの色が背景色
+	paletteBase = 0x3F00
 )
 
 // ppuBus は PPU から見たバス。
@@ -81,7 +94,7 @@ func (p *ppu) readRegister(addr uint16) byte {
 		// PPUDATA: パレット以外は1回遅れて読める
 		vramAddr := p.scroll.vramAddress()
 		v := p.bus.readPPU(vramAddr)
-		if vramAddr >= 0x3F00 {
+		if vramAddr >= paletteBase {
 			// パレットはすぐに返す（上位2ビットはオープンバス）。バッファにはパレットの「下」のネームテーブルの値が入る
 			data = (v & 0x3F) | (p.ioLatch & 0xC0)
 			p.readBuffer = p.bus.readPPU(vramAddr - 0x1000)
@@ -183,14 +196,14 @@ func (p *ppu) step() {
 	preRenderLine := p.scanline == ppuPreRenderLine
 	renderLine := visibleLine || preRenderLine
 	visibleDot := p.dot >= 1 && p.dot <= screenWidth
-	prefetchDot := p.dot >= 321 && p.dot <= 336
+	prefetchDot := p.dot >= ppuDotPrefetchFirst && p.dot <= ppuDotPrefetchLast
 
 	if visibleLine && visibleDot {
 		if renderingEnabled {
 			p.renderPixel()
 		} else {
 			// 描画が無効なときは背景色を出す
-			p.setPixel(int(p.dot)-1, int(p.scanline), p.bus.readPPU(0x3F00))
+			p.setPixel(int(p.dot)-1, int(p.scanline), p.bus.readPPU(paletteBase))
 		}
 	}
 
@@ -200,13 +213,13 @@ func (p *ppu) step() {
 			p.fetchBackground()
 		}
 
-		if p.dot == 256 {
+		if p.dot == ppuDotIncrementVertical {
 			p.scroll.incrementVertical()
 		}
-		if p.dot == 257 {
+		if p.dot == ppuDotCopyHorizontal {
 			p.scroll.copyHorizontal()
 		}
-		if preRenderLine && p.dot >= 280 && p.dot <= 304 {
+		if preRenderLine && p.dot >= ppuDotCopyVerticalFirst && p.dot <= ppuDotCopyVerticalLast {
 			p.scroll.copyVertical()
 		}
 	}
@@ -259,7 +272,7 @@ func (p *ppu) renderPixel() {
 		paletteAddr = bgPalette<<2 | bgPixel
 	}
 
-	p.setPixel(x, y, p.bus.readPPU(0x3F00|uint16(paletteAddr)))
+	p.setPixel(x, y, p.bus.readPPU(paletteBase|uint16(paletteAddr)))
 }
 
 // setPixel は (x, y) のドットを、パレットに書く値 c（$00〜$3F）が表す色にする。
@@ -275,7 +288,7 @@ func (p *ppu) setPixel(x, y int, c byte) {
 // nextDot は dot・scanline を1つ進める。
 func (p *ppu) nextDot() {
 	// 描画が有効なとき、奇数フレームはプリレンダーラインの dot 339 の次が (0, 0) になる
-	if p.scanline == ppuPreRenderLine && p.dot == 339 && p.oddFrame && p.mask.renderingEnabled() {
+	if p.scanline == ppuPreRenderLine && p.dot == ppuDotOddFrameSkip && p.oddFrame && p.mask.renderingEnabled() {
 		p.dot = ppuDotsPerLine - 1
 	}
 

@@ -1,6 +1,7 @@
 package nes
 
 import (
+	"fmt"
 	"image/color"
 	"testing"
 )
@@ -30,6 +31,14 @@ func newTestPPU(t *testing.T) (*ppu, *fakePPUBus) {
 	return newPPU(b), b
 }
 
+// checkEqual は want と got が違えば what の名前で報告する。
+func checkEqual[T comparable](t *testing.T, what string, want, got T) {
+	t.Helper()
+	if want != got {
+		t.Errorf("wrong %s\nwant:%#v\ngot :%#v", what, want, got)
+	}
+}
+
 func TestPPUReadRegister(t *testing.T) {
 	t.Parallel()
 
@@ -39,7 +48,7 @@ func TestPPUReadRegister(t *testing.T) {
 		addr  uint16
 		reads int // 読む回数。最後に読んだ値を want と比べる
 		want  byte
-		check func(t *testing.T, p *ppu)
+		check func(t *testing.T, p *ppu, b *fakePPUBus)
 	}{
 		{
 			name: "when PPUSTATUS is read, return flags with low 5 bits of I/O latch and clear VBlank and w",
@@ -49,14 +58,22 @@ func TestPPUReadRegister(t *testing.T) {
 				p.scroll.w = 1
 			},
 			addr: 0x2002, reads: 1, want: 0xDF,
-			check: func(t *testing.T, p *ppu) {
+			check: func(t *testing.T, p *ppu, _ *fakePPUBus) {
 				t.Helper()
-				if p.status.vblank || p.scroll.w != 0 {
-					t.Errorf("VBlank or w is not cleared; vblank=%v w=%v", p.status.vblank, p.scroll.w)
-				}
-				if !p.status.spriteZeroHit {
-					t.Error("sprite 0 hit is cleared")
-				}
+				checkEqual(t, "status", ppuStatus{spriteZeroHit: true}, p.status)
+				checkEqual(t, "w", byte(0), p.scroll.w)
+			},
+		},
+		{
+			name: "when PPUSTATUS is read during VBlank with NMI enabled, leave NMI line as it is like nes-go",
+			setup: func(p *ppu, _ *fakePPUBus) {
+				p.status.vblank = true
+				p.writeRegister(0x2000, 0x80)
+			},
+			addr: 0x2002, reads: 1, want: 0x80,
+			check: func(t *testing.T, _ *ppu, b *fakePPUBus) {
+				t.Helper()
+				checkEqual(t, "NMI line", true, b.nmi)
 			},
 		},
 		{
@@ -73,11 +90,9 @@ func TestPPUReadRegister(t *testing.T) {
 				p.oam[0x10] = 0x77
 			},
 			addr: 0x2004, reads: 2, want: 0x77,
-			check: func(t *testing.T, p *ppu) {
+			check: func(t *testing.T, p *ppu, _ *fakePPUBus) {
 				t.Helper()
-				if p.oamAddr != 0x10 {
-					t.Errorf("OAMADDR changed; got %#02x", p.oamAddr)
-				}
+				checkEqual(t, "OAMADDR", byte(0x10), p.oamAddr)
 			},
 		},
 		{
@@ -88,18 +103,17 @@ func TestPPUReadRegister(t *testing.T) {
 			addr: 0x2000, reads: 1, want: 0x3C,
 		},
 		{
-			name: "when PPUDATA is read first, return read buffer",
+			name: "when PPUDATA is read first, return read buffer and fill buffer",
 			setup: func(p *ppu, b *fakePPUBus) {
 				p.readBuffer = 0x11
 				p.scroll.v = 0x2000
 				b.vram[0x2000] = 0x22
 			},
 			addr: 0x2007, reads: 1, want: 0x11,
-			check: func(t *testing.T, p *ppu) {
+			check: func(t *testing.T, p *ppu, _ *fakePPUBus) {
 				t.Helper()
-				if p.readBuffer != 0x22 || p.scroll.v != 0x2001 {
-					t.Errorf("wrong buffer or v; buffer=%#02x v=%#04x", p.readBuffer, p.scroll.v)
-				}
+				checkEqual(t, "read buffer", byte(0x22), p.readBuffer)
+				checkEqual(t, "v", uint16(0x2001), p.scroll.v)
 			},
 		},
 		{
@@ -118,11 +132,9 @@ func TestPPUReadRegister(t *testing.T) {
 				p.scroll.v = 0x2000
 			},
 			addr: 0x2007, reads: 1, want: 0,
-			check: func(t *testing.T, p *ppu) {
+			check: func(t *testing.T, p *ppu, _ *fakePPUBus) {
 				t.Helper()
-				if p.scroll.v != 0x2020 {
-					t.Errorf("wrong v; got %#04x", p.scroll.v)
-				}
+				checkEqual(t, "v", uint16(0x2020), p.scroll.v)
 			},
 		},
 		{
@@ -134,11 +146,22 @@ func TestPPUReadRegister(t *testing.T) {
 				b.vram[0x2F01] = 0x99
 			},
 			addr: 0x2007, reads: 1, want: 0xEA,
-			check: func(t *testing.T, p *ppu) {
+			check: func(t *testing.T, p *ppu, _ *fakePPUBus) {
 				t.Helper()
-				if p.readBuffer != 0x99 {
-					t.Errorf("wrong buffer; got %#02x", p.readBuffer)
-				}
+				checkEqual(t, "read buffer", byte(0x99), p.readBuffer)
+				checkEqual(t, "v", uint16(0x3F02), p.scroll.v)
+			},
+		},
+		{
+			name: "when palette is read with increment 32, add 32 to v",
+			setup: func(p *ppu, _ *fakePPUBus) {
+				p.ctrl = 0x04
+				p.scroll.v = 0x3F01
+			},
+			addr: 0x2007, reads: 1, want: 0,
+			check: func(t *testing.T, p *ppu, _ *fakePPUBus) {
+				t.Helper()
+				checkEqual(t, "v", uint16(0x3F21), p.scroll.v)
 			},
 		},
 	}
@@ -153,11 +176,9 @@ func TestPPUReadRegister(t *testing.T) {
 			for range tt.reads {
 				got = p.readRegister(tt.addr)
 			}
-			if got != tt.want {
-				t.Errorf("wrong value; got %#02x, want %#02x", got, tt.want)
-			}
+			checkEqual(t, "value", tt.want, got)
 			if tt.check != nil {
-				tt.check(t, p)
+				tt.check(t, p, b)
 			}
 		})
 	}
@@ -178,9 +199,9 @@ func TestPPUWriteRegister(t *testing.T) {
 			writes: [][2]uint16{{0x2000, 0x02}},
 			check: func(t *testing.T, p *ppu, _ *fakePPUBus) {
 				t.Helper()
-				if p.ctrl != 0x02 || p.scroll.t != 0x7BFF || p.ioLatch != 0x02 {
-					t.Errorf("wrong state; ctrl=%#02x t=%#04x latch=%#02x", p.ctrl, p.scroll.t, p.ioLatch)
-				}
+				checkEqual(t, "PPUCTRL", ppuCtrl(0x02), p.ctrl)
+				checkEqual(t, "t", uint16(0x7BFF), p.scroll.t)
+				checkEqual(t, "I/O latch", byte(0x02), p.ioLatch)
 			},
 		},
 		{
@@ -189,9 +210,7 @@ func TestPPUWriteRegister(t *testing.T) {
 			writes: [][2]uint16{{0x2000, 0x80}},
 			check: func(t *testing.T, _ *ppu, b *fakePPUBus) {
 				t.Helper()
-				if b.nmiRises != 1 {
-					t.Errorf("wrong NMI count; got %v", b.nmiRises)
-				}
+				checkEqual(t, "NMI count", 1, b.nmiRises)
 			},
 		},
 		{
@@ -200,9 +219,7 @@ func TestPPUWriteRegister(t *testing.T) {
 			writes: [][2]uint16{{0x2000, 0x80}},
 			check: func(t *testing.T, _ *ppu, b *fakePPUBus) {
 				t.Helper()
-				if b.nmiRises != 0 {
-					t.Errorf("wrong NMI count; got %v", b.nmiRises)
-				}
+				checkEqual(t, "NMI count", 0, b.nmiRises)
 			},
 		},
 		{
@@ -211,9 +228,8 @@ func TestPPUWriteRegister(t *testing.T) {
 			writes: [][2]uint16{{0x2002, 0xE0}},
 			check: func(t *testing.T, p *ppu, _ *fakePPUBus) {
 				t.Helper()
-				if p.status.toByte() != 0 || p.ioLatch != 0xE0 {
-					t.Errorf("wrong state; status=%#02x latch=%#02x", p.status.toByte(), p.ioLatch)
-				}
+				checkEqual(t, "status", ppuStatus{}, p.status)
+				checkEqual(t, "I/O latch", byte(0xE0), p.ioLatch)
 			},
 		},
 		{
@@ -223,9 +239,10 @@ func TestPPUWriteRegister(t *testing.T) {
 			check: func(t *testing.T, p *ppu, _ *fakePPUBus) {
 				t.Helper()
 				// $FE は属性のバイトなので bit 2〜4 が落ちる。$FF の次は $00 に戻る
-				if p.oam[0xFE] != 0x01 || p.oam[0xFF] != 0xFF || p.oam[0x00] != 0x33 || p.oamAddr != 0x01 {
-					t.Errorf("wrong OAM; [FE]=%#02x [FF]=%#02x [00]=%#02x OAMADDR=%#02x", p.oam[0xFE], p.oam[0xFF], p.oam[0x00], p.oamAddr)
-				}
+				checkEqual(t, "OAM[$FE]", byte(0x01), p.oam[0xFE])
+				checkEqual(t, "OAM[$FF]", byte(0xFF), p.oam[0xFF])
+				checkEqual(t, "OAM[$00]", byte(0x33), p.oam[0x00])
+				checkEqual(t, "OAMADDR", byte(0x01), p.oamAddr)
 			},
 		},
 		{
@@ -234,9 +251,7 @@ func TestPPUWriteRegister(t *testing.T) {
 			writes: [][2]uint16{{0x2003, 0x02}, {0x2004, 0xFF}},
 			check: func(t *testing.T, p *ppu, _ *fakePPUBus) {
 				t.Helper()
-				if p.oam[0x02] != 0xE3 {
-					t.Errorf("wrong attribute; got %#02x", p.oam[0x02])
-				}
+				checkEqual(t, "OAM[$02]", byte(0xE3), p.oam[0x02])
 			},
 		},
 		{
@@ -246,13 +261,12 @@ func TestPPUWriteRegister(t *testing.T) {
 			check: func(t *testing.T, p *ppu, b *fakePPUBus) {
 				t.Helper()
 				// 上位は下位 6 ビットだけ使う（$E3 → $23）
-				if b.vram[0x2345] != 0x66 || p.scroll.v != 0x2346 {
-					t.Errorf("wrong write; [2345]=%#02x v=%#04x", b.vram[0x2345], p.scroll.v)
-				}
+				checkEqual(t, "VRAM[$2345]", byte(0x66), b.vram[0x2345])
+				checkEqual(t, "v", uint16(0x2346), p.scroll.v)
 			},
 		},
 		{
-			name: "when OAMDMA is written, copy CPU page to OAM from OAMADDR",
+			name: "when OAMDMA is written, copy CPU page to OAM from OAMADDR with wrap and keep I/O latch",
 			setup: func(_ *ppu, b *fakePPUBus) {
 				for i := range 256 {
 					b.cpu[0x0300+i] = byte(i)
@@ -262,13 +276,14 @@ func TestPPUWriteRegister(t *testing.T) {
 			check: func(t *testing.T, p *ppu, _ *fakePPUBus) {
 				t.Helper()
 				// OAM[$10] にページの先頭、OAM[$0F] にページの最後が入り、OAMADDR は一周して戻る
-				if p.oam[0x10] != 0x00 || p.oam[0x11] != 0x01 || p.oam[0x0F] != 0xFF || p.oamAddr != 0x10 {
-					t.Errorf("wrong OAM; [10]=%#02x [11]=%#02x [0F]=%#02x OAMADDR=%#02x", p.oam[0x10], p.oam[0x11], p.oam[0x0F], p.oamAddr)
-				}
+				checkEqual(t, "OAM[$10]", byte(0x00), p.oam[0x10])
+				checkEqual(t, "OAM[$11]", byte(0x01), p.oam[0x11])
+				checkEqual(t, "OAM[$0F]", byte(0xFF), p.oam[0x0F])
+				checkEqual(t, "OAMADDR", byte(0x10), p.oamAddr)
 				// OAM[$1E] は属性のバイトなので bit 2〜4 が落ちる（$0E → $02）
-				if p.oam[0x1E] != 0x02 {
-					t.Errorf("wrong attribute; got %#02x", p.oam[0x1E])
-				}
+				checkEqual(t, "OAM[$1E]", byte(0x02), p.oam[0x1E])
+				// I/O ラッチは $2003 に書いた値のまま
+				checkEqual(t, "I/O latch", byte(0x10), p.ioLatch)
 			},
 		},
 	}
@@ -337,9 +352,7 @@ func TestPPUScrollWrite(t *testing.T) {
 
 			s := tt.initial
 			tt.write(&s)
-			if s != tt.want {
-				t.Errorf("wrong registers\ngot : %+v\nwant: %+v", s, tt.want)
-			}
+			checkEqual(t, "registers", tt.want, s)
 		})
 	}
 }
@@ -371,9 +384,7 @@ func TestPPUScrollIncrement(t *testing.T) {
 
 			s := ppuScroll{v: tt.v, t: tt.t}
 			tt.apply(&s)
-			if s.v != tt.wantV {
-				t.Errorf("wrong v; got %#04x, want %#04x", s.v, tt.wantV)
-			}
+			checkEqual(t, "v", tt.wantV, s.v)
 		})
 	}
 }
@@ -392,7 +403,7 @@ func TestPPUScrollAddresses(t *testing.T) {
 	}{
 		// coarse X 0・coarse Y 0・ネームテーブル 0・fine Y 0
 		{name: "when v is top left, point to top left tile", v: 0x0000, wantTile: 0x2000, wantAttribute: 0x23C0, wantShift: 0, wantPattern: 0x1AB0, wantVRAMAddress: 0x0000},
-		// coarse X 3（右上の区画）・coarse Y 2（下の区画）・ネームテーブル 3・fine Y 5
+		// coarse X 3（右の区画）・coarse Y 2（下の区画）・ネームテーブル 3・fine Y 5
 		{name: "when v points to lower right area, point to its attribute bits", v: 0x5C43, wantTile: 0x2C43, wantAttribute: 0x2FC0, wantShift: 6, wantPattern: 0x1AB5, wantVRAMAddress: 0x1C43},
 		// coarse X 31（右の区画）・coarse Y 29（上の区画）
 		{name: "when v points to bottom right tile, point to last attribute", v: 0x03BF, wantTile: 0x23BF, wantAttribute: 0x23FF, wantShift: 2, wantPattern: 0x1AB0, wantVRAMAddress: 0x03BF},
@@ -403,21 +414,11 @@ func TestPPUScrollAddresses(t *testing.T) {
 			t.Parallel()
 
 			s := ppuScroll{v: tt.v}
-			if got := s.tileAddress(); got != tt.wantTile {
-				t.Errorf("wrong tile address; got %#04x, want %#04x", got, tt.wantTile)
-			}
-			if got := s.attributeAddress(); got != tt.wantAttribute {
-				t.Errorf("wrong attribute address; got %#04x, want %#04x", got, tt.wantAttribute)
-			}
-			if got := s.attributeShift(); got != tt.wantShift {
-				t.Errorf("wrong attribute shift; got %v, want %v", got, tt.wantShift)
-			}
-			if got := s.patternAddress(1, 0xAB); got != tt.wantPattern {
-				t.Errorf("wrong pattern address; got %#04x, want %#04x", got, tt.wantPattern)
-			}
-			if got := s.vramAddress(); got != tt.wantVRAMAddress {
-				t.Errorf("wrong VRAM address; got %#04x, want %#04x", got, tt.wantVRAMAddress)
-			}
+			checkEqual(t, "tile address", tt.wantTile, s.tileAddress())
+			checkEqual(t, "attribute address", tt.wantAttribute, s.attributeAddress())
+			checkEqual(t, "attribute shift", tt.wantShift, s.attributeShift())
+			checkEqual(t, "pattern address", tt.wantPattern, s.patternAddress(1, 0xAB))
+			checkEqual(t, "VRAM address", tt.wantVRAMAddress, s.vramAddress())
 		})
 	}
 }
@@ -425,18 +426,19 @@ func TestPPUScrollAddresses(t *testing.T) {
 func TestPPUBackgroundPixel(t *testing.T) {
 	t.Parallel()
 
+	type pixel struct{ palette, value byte }
+
 	tests := []struct {
-		name        string
-		shifts      int
-		fineX       byte
-		wantPalette byte
-		wantValue   byte
+		name   string
+		shifts int
+		fineX  byte
+		want   pixel
 	}{
 		// 1枚目: 下位 $80・上位 $80（左端だけ値 3）、パレット 1。2枚目: 下位 $01（右端だけ値 1）、パレット 2
-		{name: "when not shifted and fine X is 0, return left edge of 1st tile", shifts: 0, fineX: 0, wantPalette: 1, wantValue: 3},
-		{name: "when shifted once, return 2nd dot of 1st tile", shifts: 1, fineX: 0, wantPalette: 1, wantValue: 0},
-		{name: "when fine X is 7, return right edge of 1st tile", shifts: 0, fineX: 7, wantPalette: 1, wantValue: 0},
-		{name: "when fine X is 7 and shifted 8 times, return right edge of 2nd tile", shifts: 8, fineX: 7, wantPalette: 2, wantValue: 1},
+		{name: "when not shifted and fine X is 0, return left edge of 1st tile", shifts: 0, fineX: 0, want: pixel{1, 3}},
+		{name: "when shifted once, return 2nd dot of 1st tile", shifts: 1, fineX: 0, want: pixel{1, 0}},
+		{name: "when fine X is 7, return right edge of 1st tile", shifts: 0, fineX: 7, want: pixel{1, 0}},
+		{name: "when fine X is 7 and shifted 8 times, return right edge of 2nd tile", shifts: 8, fineX: 7, want: pixel{2, 1}},
 	}
 
 	for _, tt := range tests {
@@ -455,10 +457,9 @@ func TestPPUBackgroundPixel(t *testing.T) {
 				b.shift()
 			}
 
-			palette, value := b.pixel(tt.fineX)
-			if palette != tt.wantPalette || value != tt.wantValue {
-				t.Errorf("wrong pixel\ngot : palette=%v value=%v\nwant: palette=%v value=%v", palette, value, tt.wantPalette, tt.wantValue)
-			}
+			var got pixel
+			got.palette, got.value = b.pixel(tt.fineX)
+			checkEqual(t, "pixel", tt.want, got)
 		})
 	}
 }
@@ -477,18 +478,30 @@ func runUntil(t *testing.T, p *ppu, scanline, dot uint16) int {
 	return 0
 }
 
-func TestPPUFrameTiming(t *testing.T) {
+func TestPPUStep(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name     string
 		mask     byte
-		oddFrame bool
-		want     int // プリレンダーラインの dot 0 から次の (0, 0) までのドット数
+		scanline uint16
+		dot      uint16
+		v        uint16
+		t        uint16
+		wantV    uint16
 	}{
-		{name: "when rendering is disabled on odd frame, do not skip dot", mask: 0x00, oddFrame: true, want: ppuDotsPerLine},
-		{name: "when rendering is enabled on even frame, do not skip dot", mask: 0x08, oddFrame: false, want: ppuDotsPerLine},
-		{name: "when rendering is enabled on odd frame, skip last dot of pre-render line", mask: 0x08, oddFrame: true, want: ppuDotsPerLine - 1},
+		{name: "when rendering on dot 8, increment coarse X", mask: 0x08, scanline: 10, dot: 8, v: 0x0000, wantV: 0x0001},
+		{name: "when rendering on dot 256, increment Y and coarse X", mask: 0x08, scanline: 10, dot: 256, v: 0x0000, wantV: 0x1001},
+		{name: "when rendering on dot 257, copy horizontal bits from t", mask: 0x08, scanline: 10, dot: 257, v: 0x1000, t: 0x0C1F, wantV: 0x141F},
+		{name: "when rendering on dot 280 of pre-render line, copy vertical bits from t", mask: 0x08, scanline: ppuPreRenderLine, dot: 280, v: 0x0000, t: 0x7FFF, wantV: 0x7BE0},
+		{name: "when rendering on dot 304 of pre-render line, copy vertical bits from t", mask: 0x08, scanline: ppuPreRenderLine, dot: 304, v: 0x0000, t: 0x7FFF, wantV: 0x7BE0},
+		{name: "when rendering on dot 305 of pre-render line, do not copy vertical bits", mask: 0x08, scanline: ppuPreRenderLine, dot: 305, v: 0x0000, t: 0x7FFF, wantV: 0x0000},
+		{name: "when rendering on dot 280 of visible line, do not copy vertical bits", mask: 0x08, scanline: 10, dot: 280, v: 0x0000, t: 0x7FFF, wantV: 0x0000},
+		{name: "when rendering on dot 328, increment coarse X for next line", mask: 0x08, scanline: 10, dot: 328, v: 0x0000, wantV: 0x0001},
+		{name: "when only sprites are enabled on dot 256, increment Y and coarse X", mask: 0x10, scanline: 10, dot: 256, v: 0x0000, wantV: 0x1001},
+		{name: "when rendering on VBlank line, do not change v", mask: 0x08, scanline: ppuVBlankLine, dot: 256, v: 0x0000, wantV: 0x0000},
+		{name: "when rendering is disabled on dot 256, do not change v", mask: 0x00, scanline: 10, dot: 256, v: 0x0000, wantV: 0x0000},
+		{name: "when rendering is disabled on dot 257, do not copy from t", mask: 0x00, scanline: 10, dot: 257, v: 0x0000, t: 0x0C1F, wantV: 0x0000},
 	}
 
 	for _, tt := range tests {
@@ -497,11 +510,46 @@ func TestPPUFrameTiming(t *testing.T) {
 
 			p, _ := newTestPPU(t)
 			p.mask = ppuMask(tt.mask)
-			p.scanline = ppuPreRenderLine
+			p.scanline, p.dot = tt.scanline, tt.dot
+			p.scroll.v, p.scroll.t = tt.v, tt.t
+			p.run(1)
+			checkEqual(t, "v", tt.wantV, p.scroll.v)
+		})
+	}
+}
+
+func TestPPUFrameTiming(t *testing.T) {
+	t.Parallel()
+
+	const frameDots = ppuDotsPerLine * (ppuPreRenderLine + 1)
+
+	tests := []struct {
+		name     string
+		mask     byte
+		oddFrame bool
+		frames   int
+		want     int // (0, 0) から frames フレーム後の (0, 0) までのドット数
+	}{
+		{name: "when rendering is disabled on odd frame, do not skip dot", mask: 0x00, oddFrame: true, frames: 1, want: frameDots},
+		{name: "when rendering is enabled on even frame, do not skip dot", mask: 0x08, oddFrame: false, frames: 1, want: frameDots},
+		{name: "when rendering is enabled on odd frame, skip last dot of pre-render line", mask: 0x08, oddFrame: true, frames: 1, want: frameDots - 1},
+		{name: "when only sprites are enabled on odd frame, skip last dot of pre-render line", mask: 0x10, oddFrame: true, frames: 1, want: frameDots - 1},
+		{name: "when rendering is enabled for 2 frames, skip a dot only in odd frame", mask: 0x08, oddFrame: false, frames: 2, want: 2*frameDots - 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p, _ := newTestPPU(t)
+			p.mask = ppuMask(tt.mask)
 			p.oddFrame = tt.oddFrame
-			if got := runUntil(t, p, 0, 0); got != tt.want {
-				t.Errorf("wrong dots; got %v, want %v", got, tt.want)
+			got := 0
+			for range tt.frames {
+				p.run(1)
+				got += 1 + runUntil(t, p, 0, 0)
 			}
+			checkEqual(t, "dots", tt.want, got)
 		})
 	}
 }
@@ -509,40 +557,64 @@ func TestPPUFrameTiming(t *testing.T) {
 func TestPPUVBlank(t *testing.T) {
 	t.Parallel()
 
-	p, b := newTestPPU(t)
-	p.ctrl = 0x80
-	p.status = ppuStatus{spriteZeroHit: true, spriteOverflow: true}
-
-	// 241 の dot 1 を処理する直前は VBlank が立っていない
-	runUntil(t, p, ppuVBlankLine, 1)
-	if p.status.vblank || b.nmiRises != 0 {
-		t.Fatalf("VBlank started too early; vblank=%v nmi=%v", p.status.vblank, b.nmiRises)
-	}
-	p.run(1)
-	if !p.status.vblank || b.nmiRises != 1 {
-		t.Fatalf("VBlank did not start; vblank=%v nmi=%v", p.status.vblank, b.nmiRises)
+	tests := []struct {
+		name         string
+		ctrl         byte
+		wantNMIRises int
+	}{
+		{name: "when NMI is enabled, set VBlank and send NMI on dot 1 of line 241", ctrl: 0x80, wantNMIRises: 1},
+		{name: "when NMI is disabled, set VBlank without NMI on dot 1 of line 241", ctrl: 0x00, wantNMIRises: 0},
 	}
 
-	// プリレンダーラインの dot 1 で全フラグが下り、NMI の線も下りる
-	runUntil(t, p, ppuPreRenderLine, 2)
-	if p.status.toByte() != 0 || b.nmi {
-		t.Errorf("flags are not cleared; status=%#02x nmi=%v", p.status.toByte(), b.nmi)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p, b := newTestPPU(t)
+			p.ctrl = ppuCtrl(tt.ctrl)
+			p.status = ppuStatus{spriteZeroHit: true, spriteOverflow: true}
+
+			// 241 の dot 1 を処理する前は VBlank が立っていない
+			runUntil(t, p, ppuVBlankLine, 1)
+			checkEqual(t, "VBlank before dot 1", false, p.status.vblank)
+			p.run(1)
+			checkEqual(t, "VBlank after dot 1", true, p.status.vblank)
+			checkEqual(t, "NMI count", tt.wantNMIRises, b.nmiRises)
+
+			// プリレンダーラインの dot 1 で全フラグが下り、NMI の線も下りる
+			runUntil(t, p, ppuPreRenderLine, 2)
+			checkEqual(t, "status on pre-render line", ppuStatus{}, p.status)
+			checkEqual(t, "NMI line on pre-render line", false, b.nmi)
+		})
 	}
 }
 
 func TestPPURunReturnsFrameOnce(t *testing.T) {
 	t.Parallel()
 
-	p, _ := newTestPPU(t)
-	frames := 0
-	// 描画が無効なら 1 フレームは 341 × 262 ドット。3 フレームぶん、ばらばらの長さで進める
-	for done := 0; done < 3*ppuDotsPerLine*(ppuPreRenderLine+1); done += 1000 {
-		if p.run(1000) {
-			frames++
-		}
+	tests := []struct {
+		name string
+		mask byte
+	}{
+		{name: "when rendering is disabled, return true once per frame", mask: 0x00},
+		{name: "when rendering is enabled, return true once per frame", mask: 0x08},
 	}
-	if frames != 3 {
-		t.Errorf("wrong frame count; got %v, want 3", frames)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p, _ := newTestPPU(t)
+			p.mask = ppuMask(tt.mask)
+			frames := 0
+			// 3 フレームぶん（描画が有効なら 1 ドット短くなる）を、フレームの区切りとずれた長さで進める
+			for done := 0; done < 3*ppuDotsPerLine*(ppuPreRenderLine+1)-1; done += 1000 {
+				if p.run(1000) {
+					frames++
+				}
+			}
+			checkEqual(t, "frames", 3, frames)
+		})
 	}
 }
 
@@ -554,18 +626,18 @@ func setupBackground(b *fakePPUBus) {
 	}
 	b.vram[0x23C0] = 0x01 // 左上の区画だけパレット 1
 	for row := range 8 {
-		// 下位プレーン: 左 4 ドットが 1。上位プレーン: 右 4 ドットが 1
+		// 下位プレーン: 上 4 行の左 4 ドットが 1。上位プレーン: 上 4 行は右 4 ドット、下 4 行は全部が 1
 		if row < 4 {
 			b.vram[0x0010+row] = 0xF0
-		}
-		b.vram[0x0018+row] = 0x0F
-		if row >= 4 {
+			b.vram[0x0018+row] = 0x0F
+		} else {
 			b.vram[0x0018+row] = 0xFF
 		}
 	}
 	b.vram[0x3F00] = 0x0F // 背景色
-	b.vram[0x3F05] = 0x16 // パレット 1・値 1
+	b.vram[0x3F01] = 0x21 // パレット 0・値 1
 	b.vram[0x3F02] = 0x2A // パレット 0・値 2
+	b.vram[0x3F05] = 0x16 // パレット 1・値 1
 	b.vram[0x3F06] = 0x30 // パレット 1・値 2
 }
 
@@ -577,55 +649,60 @@ func colorOf(c byte) color.RGBA {
 func TestPPURenderBackground(t *testing.T) {
 	t.Parallel()
 
+	type point struct {
+		x, y int
+		want byte // パレットに書いた値
+	}
+
 	tests := []struct {
 		name   string
 		mask   byte
+		t      uint16 // 一時 VRAM アドレス（スクロール）
 		fineX  byte
-		points []struct {
-			x, y int
-			want byte
-		}
+		points []point
 	}{
 		{
-			name: "when BG is enabled with left edge, draw tiles with attribute palettes",
-			mask: 0x0A,
-			points: []struct {
-				x, y int
-				want byte
-			}{
-				{0, 0, 0x16}, {3, 3, 0x16}, {4, 0, 0x30}, {0, 4, 0x30}, {15, 15, 0x30}, {20, 0, 0x2A}, {255, 239, 0x2A},
-			},
+			name:   "when BG is enabled with left edge, draw tiles with attribute palettes",
+			mask:   0x0A,
+			points: []point{{0, 0, 0x16}, {3, 3, 0x16}, {4, 0, 0x30}, {0, 4, 0x30}, {15, 15, 0x30}, {16, 0, 0x21}, {20, 0, 0x2A}, {255, 239, 0x2A}},
 		},
 		{
-			name: "when left edge of BG is hidden, draw backdrop in left 8 dots",
-			mask: 0x08,
-			points: []struct {
-				x, y int
-				want byte
-			}{
-				{0, 0, 0x0F}, {7, 7, 0x0F}, {8, 0, 0x16}, {12, 0, 0x30},
-			},
+			name:   "when left edge of BG is hidden, draw backdrop in left 8 dots",
+			mask:   0x08,
+			points: []point{{0, 0, 0x0F}, {7, 7, 0x0F}, {8, 0, 0x16}, {12, 0, 0x30}},
 		},
 		{
-			name:  "when fine X is 2, shift BG left by 2 dots",
-			mask:  0x0A,
-			fineX: 2,
-			points: []struct {
-				x, y int
-				want byte
-			}{
-				{0, 0, 0x16}, {1, 0, 0x16}, {2, 0, 0x30}, {6, 0, 0x16},
-			},
+			name:   "when fine X is 2, shift BG left by 2 dots",
+			mask:   0x0A,
+			fineX:  2,
+			points: []point{{0, 0, 0x16}, {1, 0, 0x16}, {2, 0, 0x30}, {6, 0, 0x16}},
 		},
 		{
-			name: "when rendering is disabled, draw backdrop",
-			mask: 0x00,
-			points: []struct {
-				x, y int
-				want byte
-			}{
-				{0, 0, 0x0F}, {128, 120, 0x0F}, {255, 239, 0x0F},
-			},
+			name:   "when coarse X is 2, start from 3rd tile and continue to next nametable",
+			mask:   0x0A,
+			t:      0x0002,
+			points: []point{{0, 0, 0x21}, {4, 0, 0x2A}, {239, 0, 0x2A}, {240, 0, 0x0F}}, // x = 240 からは何も書いていない右のネームテーブル
+		},
+		{
+			name:   "when fine Y is 4, start from 5th row of tiles",
+			mask:   0x0A,
+			t:      0x4000,
+			points: []point{{0, 0, 0x30}, {4, 0, 0x30}, {0, 4, 0x16}},
+		},
+		{
+			name:   "when only sprites are enabled, draw backdrop",
+			mask:   0x14,
+			points: []point{{0, 0, 0x0F}, {128, 120, 0x0F}},
+		},
+		{
+			name:   "when only left edge of BG is enabled, draw backdrop",
+			mask:   0x02,
+			points: []point{{0, 0, 0x0F}, {128, 120, 0x0F}},
+		},
+		{
+			name:   "when rendering is disabled, draw backdrop",
+			mask:   0x00,
+			points: []point{{0, 0, 0x0F}, {128, 120, 0x0F}, {255, 239, 0x0F}},
 		},
 	}
 
@@ -636,15 +713,14 @@ func TestPPURenderBackground(t *testing.T) {
 			p, b := newTestPPU(t)
 			setupBackground(b)
 			p.mask = ppuMask(tt.mask)
+			p.scroll.t = tt.t
 			p.scroll.x = tt.fineX
-			// プリレンダーラインから始めて、最初の 2 タイルを読み込ませる
+			// プリレンダーラインから始めて、v へのコピーと最初の 2 タイルの読み込みをさせる
 			p.scanline = ppuPreRenderLine
 			runUntil(t, p, ppuPostRenderLine, 0)
 
 			for _, pt := range tt.points {
-				if got, want := p.frame.RGBAAt(pt.x, pt.y), colorOf(pt.want); got != want {
-					t.Errorf("wrong color at (%v, %v); got %v, want %v", pt.x, pt.y, got, want)
-				}
+				checkEqual(t, fmt.Sprintf("color at (%d, %d)", pt.x, pt.y), colorOf(pt.want), p.frame.RGBAAt(pt.x, pt.y))
 			}
 		})
 	}
