@@ -42,7 +42,8 @@ func (p *ppu) stepMask() {
 		if p.maskDelay == 0 {
 			wasRendering := p.renderingLine()
 			p.mask = p.mask&^ppuMaskRenderingBits | p.maskPending&ppuMaskRenderingBits
-			if wasRendering && !p.mask.renderingEnabled() && !p.oamCorruption.pending {
+			// 待っているものがあれば描画中のラインで有効になったときに上書き済みなので、ここで待ちは無い
+			if wasRendering && !p.mask.renderingEnabled() {
 				p.oamCorruption = oamCorruption{pending: true, row: p.eval.addr}
 			}
 		}

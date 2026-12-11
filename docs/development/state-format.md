@@ -90,7 +90,7 @@ nes-go の状態のファイル（`format` が `"nes-go-state"`）も読める�
 
 | キー | 値 |
 |---|---|
-| `registers` | `ppuctrl`・`ppumask`（$2000・$2001 に書いた値）、`vblank`・`sprite_zero_hit`・`sprite_overflow`（PPUSTATUS の各ビット）、`oamaddr`。nes-go の `oamdma`（最後に $4014 に書いた値）は使わないので書かず、あっても読まない |
+| `registers` | `ppuctrl`・`ppumask`（$2000 に書いた値と、いま効いている PPUMASK。PPUMASK の表示のビットは書いてから遅れて効き、まだ効いていない値は `mask_delay` に入る）、`vblank`・`sprite_zero_hit`・`sprite_overflow`（PPUSTATUS の各ビット）、`oamaddr`。nes-go の `oamdma`（最後に $4014 に書いた値）は使わないので書かず、あっても読まない |
 | `internal_registers` | `v`・`t`（15 ビット）・`x`（fine X、3 ビット）・`w`（書き込みトグル） |
 | `background` | BG のシフトレジスタ `pattern_shift_low`・`pattern_shift_high`・`attribute_shift_low`・`attribute_shift_high`（16 ビット）と、次のタイル `next_tile_index`・`next_attribute`（パレット番号 0〜3）・`next_pattern_low`・`next_pattern_high`。属性は、上位 8 ビットが 8 ビットのシフトレジスタ、下位 8 ビットが属性のラッチのビットを 8 個並べ、ラッチを入れてから取得のドット（dot 1〜256・321〜336）でシフトした回数（0〜7）だけ 0 を入れながら左へずらしたもの（nes-go の形と同じ。読むときは bit 7 をラッチとする。シフトは多くて 7 回なので bit 7 は次のタイルの属性のまま残る） |
 | `sprite` | `oam`（256 バイト）と `line_sprites`（描画の回路のスプライト 8 個ぶん。セカンダリ OAM の順に最大 8 個で、後ろの空きの枠（すべて 0）は書かない。`x`（X のカウンタ）・`attribute`・`pattern_low`・`pattern_high`（シフトレジスタ。いまのドットが bit 7、左右反転は済ませたもの）・`sprite_zero`（先頭のスプライトだけ。スプライト0か））。nes-go のファイルの `line_sprites` は次のラインに描くスプライトで、フレームの区切りで保存したものならそのまま同じ意味になる |
@@ -106,7 +106,7 @@ nes-go の状態のファイル（`format` が `"nes-go-state"`）も読める�
 | `sprite_zero_hit_pending` | 前のドットでスプライト0ヒットが起き、次のドットで PPUSTATUS のフラグが立つところなら `true`。無いときは `false` とし、`false` なら書かない |
 | `address_bus` | PPU のアドレスバス `address`（14 ビット）とオクタルラッチ `octal_latch`（アドレスの下位 8 ビット）。無いときは、BG とスプライトの取得が前のドットで出したアドレスとする（取得していないドットでは 0）。そうして決まる値と同じなら書かない |
 | `data_access` | PPUDATA の読み書きの途中 `read`・`write`（bit n は残り n ドットのもの）と書く値 `value`、`$2006` の 2 回目から t を v へ写すまでの残りドット数 `v_update_delay`。無いときは途中のものは無いとし、すべて 0 なら書かない |
-| `mask_delay` | PPUMASK に書いた値 `mask` と、表示のビットが効くまでの残りドット数 `dots`（1〜3）。無いときは待っているものは無いとし、待っていなければ書かない |
+| `mask_delay` | PPUMASK に書いた値 `mask` と、表示のビットが効くまでの残りドット数 `dots`（0〜3。0 なら待っているものは無い）。無いときは待っているものは無いとし、待っていなければ書かない |
 | `oam_corruption` | 待っている OAM の破損で上書きする行 `row`（描画を止めたときのセカンダリ OAM のアドレス、0〜31）。無いときは待っているものは無いとし、待っていなければ書かない |
 
 ### `apu`

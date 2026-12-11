@@ -91,14 +91,15 @@ type ppu struct {
 
 	frame *image.RGBA // 描いている画面。フレームをまたいで同じものを使う
 
-	dot uint16
+	dot      uint16
+	scanline uint16
+	oddFrame bool
+
 	// maskPending は PPUMASK に書いた値で、maskDelay ドットあとに表示のビットを mask へ写す（ppu_mask.go）
 	maskPending ppuMask
 	maskDelay   byte
 	// oamCorruption は描画中に描画を止めたことで起きる OAM の破損の、待っているもの（ppu_mask.go）
 	oamCorruption oamCorruption
-	scanline      uint16
-	oddFrame      bool
 
 	readBuffer byte // PPUDATA の読み出しバッファ
 	ioLatch    byte // I/O ラッチ（書き込み専用のレジスタを読んだときに返る値）
