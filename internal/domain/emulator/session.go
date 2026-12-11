@@ -68,6 +68,12 @@ func (s *Session) PlayScript(script *Script) {
 	}
 }
 
+// StopScript は自動操作スクリプトの再生をやめる。次の Step からは hand を使う。
+func (s *Session) StopScript() {
+	s.script = nil
+	s.scriptDelay = 0
+}
+
 // Playing は自動操作スクリプトを再生中かを返す。
 func (s *Session) Playing() bool {
 	return s.script != nil

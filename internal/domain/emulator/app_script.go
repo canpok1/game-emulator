@@ -1,0 +1,120 @@
+package emulator
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// scriptExt は自動操作スクリプトのファイルの拡張子。
+const scriptExt = ".txt"
+
+// errEmptyScript は自動操作スクリプトに操作が 1 フレームも無いときのエラー。
+var errEmptyScript = errors.New("autoplay script has no frame")
+
+// readScriptFile は path の自動操作スクリプトを読む。
+func (a *App) readScriptFile(path string) (*Script, error) {
+	data, err := a.st.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read autoplay script; path: %v: %w", path, err)
+	}
+	script, err := ParseScript(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse autoplay script; path: %v: %w", path, err)
+	}
+	if script.TotalFrames() == 0 {
+		return nil, fmt.Errorf("failed to play autoplay script; path: %v: %w", path, errEmptyScript)
+	}
+	return script, nil
+}
+
+// PlayScript は path の自動操作スクリプトを再生し、メニューを閉じる。fromPowerOn なら電源を入れ直してから再生する。
+// 再生が終わると手で操作できるように戻る。失敗したときは状態を変えない。ROM を開いていなければ何もしない。
+func (a *App) PlayScript(path string, fromPowerOn bool) error {
+	if a.session == nil {
+		return nil
+	}
+	script, err := a.readScriptFile(path)
+	if err != nil {
+		return err
+	}
+	if fromPowerOn {
+		if err := a.PowerCycle(); err != nil {
+			return fmt.Errorf("failed to power cycle for autoplay script; path: %v: %w", path, err)
+		}
+	}
+	a.session.PlayScript(script)
+	a.menu.close()
+	return nil
+}
+
+// scripts は開いている ROM のフォルダの自動操作スクリプト（.txt）のファイル名を、名前の順に返す。
+func (a *App) scripts() ([]string, error) {
+	entries, err := a.st.ReadDir(filepath.Dir(a.romPath))
+	if err != nil {
+		return nil, fmt.Errorf("failed to list autoplay scripts: %w", err)
+	}
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir && strings.EqualFold(filepath.Ext(e.Name), scriptExt) {
+			names = append(names, e.Name)
+		}
+	}
+	slices.Sort(names)
+	return names, nil
+}
+
+// scriptsPage は ROM と同じフォルダの自動操作スクリプトの一覧。選ぶと、どこから再生するかを選ぶ。
+func (a *App) scriptsPage() *menuPage {
+	// ページの項目は選ぶたびに作り直すので、一覧はページを開いたときに 1 度だけ読む（エラーを何度もログに出さない）
+	names, err := a.scripts()
+	if err != nil {
+		a.err = err
+	}
+	return &menuPage{title: "自動操作スクリプトを再生", build: func(p *menuPage) {
+		switch {
+		case err != nil:
+			p.add("フォルダを開けません", nil)
+		case len(names) == 0:
+			p.add("ROM と同じフォルダに .txt がありません", nil)
+		}
+		dir := filepath.Dir(a.romPath)
+		for _, name := range names {
+			path := filepath.Join(dir, name)
+			p.add(name, func() { a.menu.push(a.scriptStartPage(path)) })
+		}
+		p.add("戻る", a.menu.back)
+	}}
+}
+
+// scriptStartPage は path の自動操作スクリプトを、電源を入れてから再生するか、いまから再生するかを選ぶページ。
+func (a *App) scriptStartPage(path string) *menuPage {
+	play := func(fromPowerOn bool) func() {
+		return func() {
+			if err := a.PlayScript(path, fromPowerOn); err != nil {
+				a.message = filepath.Base(path) + " を再生できません: " + scriptErrorReason(err)
+				a.err = err
+			}
+		}
+	}
+	return &menuPage{title: "再生: " + filepath.Base(path), build: func(p *menuPage) {
+		p.add("電源を入れてから再生する", play(true))
+		p.add("いまから再生する", play(false))
+		p.add("やめる", a.menu.back)
+	}}
+}
+
+// scriptErrorReason は自動操作スクリプトを再生できない理由を、画面に出す文にする。
+func scriptErrorReason(err error) string {
+	switch {
+	case errors.Is(err, errScriptFormat):
+		return "書き方が正しくありません"
+	case errors.Is(err, errEmptyScript):
+		return "操作が書かれていません"
+	default:
+		return fileErrorReason(err)
+	}
+}
