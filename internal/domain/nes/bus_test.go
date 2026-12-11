@@ -32,6 +32,10 @@ type fakeAPU struct {
 	statusReads int
 	writes      map[uint16]byte
 	cycles      uint64
+
+	dmcWanted bool   // DMC がサンプルを待っている
+	dmcAddr   uint16 // DMC が読むアドレス
+	dmcFilled []byte // DMA で渡されたサンプル
 }
 
 func (a *fakeAPU) readStatus() byte {
@@ -49,6 +53,13 @@ func (a *fakeAPU) writeRegister(addr uint16, data byte) {
 }
 
 func (a *fakeAPU) cpuCycles() uint64 { return a.cycles }
+
+func (a *fakeAPU) dmcRequest() (uint16, bool) { return a.dmcAddr, a.dmcWanted }
+
+func (a *fakeAPU) dmcFill(data byte) {
+	a.dmcFilled = append(a.dmcFilled, data)
+	a.dmcWanted = false
+}
 
 // newTestBus は 32KB の PRG-ROM・8KB の CHR-ROM のカートリッジをつないだバスを作る。
 func newTestBus(t *testing.T, flags6 byte) (*bus, *fakePPU, *fakeAPU) {
@@ -179,13 +190,12 @@ func TestBusDummyWrite(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
-		addr      uint16
-		wantPPU   map[uint16]byte
-		wantRAM0  byte
-		wantStall int
+		name     string
+		addr     uint16
+		wantPPU  map[uint16]byte
+		wantRAM0 byte
 	}{
-		{name: "when $4014 is dummy-written, do not start OAMDMA", addr: 0x4014, wantPPU: nil, wantStall: 0},
+		{name: "when $4014 is dummy-written, do not start OAMDMA", addr: 0x4014, wantPPU: nil},
 		{name: "when RAM is dummy-written, write it", addr: 0x0000, wantRAM0: 0xAB},
 		{name: "when $2007 is dummy-written, write to ppu", addr: 0x2007, wantPPU: map[uint16]byte{0x2007: 0xAB}},
 	}
@@ -202,9 +212,7 @@ func TestBusDummyWrite(t *testing.T) {
 			if b.ram[0] != tt.wantRAM0 {
 				t.Errorf("wrong ram $0000\nwant:%#02x\ngot :%#02x", tt.wantRAM0, b.ram[0])
 			}
-			if got := b.takeStallCycles(); got != tt.wantStall {
-				t.Errorf("wrong stall cycles\nwant:%d\ngot :%d", tt.wantStall, got)
-			}
+			checkEqual(t, "OAMDMA pending", false, b.oamDMAPending)
 			if got := b.read(0x5000); got != 0xAB {
 				t.Errorf("wrong open bus\nwant:%#02x\ngot :%#02x", 0xAB, got)
 			}
@@ -223,12 +231,12 @@ func TestBusWrite(t *testing.T) {
 		wantAPU       map[uint16]byte
 		wantIO        map[uint16]byte // $4000 からのオフセットではなくアドレスで書く
 		wantPRGRAM0   byte            // $7000（prgRAM[0x1000]）
-		wantStall     int
+		wantOAMDMA    bool
 		wantReadAfter map[uint16]byte
 	}{
 		{name: "when $1800 is written, write ram $0000", addr: 0x1800, wantRAM0: 0xAB},
 		{name: "when $2006 is written, write to ppu", addr: 0x2006, wantPPU: map[uint16]byte{0x2006: 0xAB}},
-		{name: "when $4014 is written on a put cycle, write to ppu and stall 513 cycles", addr: 0x4014, wantPPU: map[uint16]byte{0x4014: 0xAB}, wantStall: 513, wantIO: map[uint16]byte{0x4014: 0x00}},
+		{name: "when $4014 is written, start OAMDMA at the next read", addr: 0x4014, wantOAMDMA: true, wantIO: map[uint16]byte{0x4014: 0x00}},
 		{name: "when $4000 is written, write to apu and keep the value", addr: 0x4000, wantAPU: map[uint16]byte{0x4000: 0xAB}, wantIO: map[uint16]byte{0x4000: 0xAB}},
 		{name: "when $4013 is written, write to apu", addr: 0x4013, wantAPU: map[uint16]byte{0x4013: 0xAB}, wantIO: map[uint16]byte{0x4013: 0xAB}},
 		{name: "when $4015 is written, write to apu", addr: 0x4015, wantAPU: map[uint16]byte{0x4015: 0xAB}, wantIO: map[uint16]byte{0x4015: 0xAB}},
@@ -246,7 +254,6 @@ func TestBusWrite(t *testing.T) {
 			t.Parallel()
 
 			b, p, a := newTestBus(t, 0)
-			a.cycles = 1 // 1 + 4 は奇数なので put サイクル
 			before := b.io
 			b.write(tt.addr, 0xAB)
 
@@ -274,71 +281,7 @@ func TestBusWrite(t *testing.T) {
 					t.Errorf("wrong value at %#04x\nwant:%#02x\ngot :%#02x", addr, v, got)
 				}
 			}
-			if got := b.takeStallCycles(); got != tt.wantStall {
-				t.Errorf("wrong stall cycles\nwant:%d\ngot :%d", tt.wantStall, got)
-			}
-		})
-	}
-}
-
-func TestBusOAMDMACycles(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		apuCycles uint64
-		want      int
-	}{
-		{name: "when the cycle after the write is a get cycle, stall 514", apuCycles: 2, want: 514},
-		{name: "when the cycle after the write is a put cycle, stall 513", apuCycles: 3, want: 513},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			b, _, a := newTestBus(t, 0)
-			a.cycles = tt.apuCycles
-			b.write(0x4014, 0x02)
-			if got := b.takeStallCycles(); got != tt.want {
-				t.Errorf("wrong stall cycles\nwant:%d\ngot :%d", tt.want, got)
-			}
-			if got := b.takeStallCycles(); got != 0 {
-				t.Errorf("wrong stall cycles after take\nwant:0\ngot :%d", got)
-			}
-		})
-	}
-}
-
-func TestBusAddStallCycles(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		adds []int
-		dma  bool
-		want int
-	}{
-		{name: "when dmc dma stalls, return the added cycles", adds: []int{4}, want: 4},
-		{name: "when dmc dma stalls twice, sum them", adds: []int{4, 3}, want: 7},
-		{name: "when dmc dma and oam dma both stall, sum them", adds: []int{4}, dma: true, want: 517},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			b, _, a := newTestBus(t, 0)
-			a.cycles = 3
-			if tt.dma {
-				b.write(0x4014, 0x02)
-			}
-			for _, c := range tt.adds {
-				b.addStallCycles(c)
-			}
-			if got := b.takeStallCycles(); got != tt.want {
-				t.Errorf("wrong stall cycles\nwant:%d\ngot :%d", tt.want, got)
-			}
+			checkEqual(t, "OAMDMA pending", tt.wantOAMDMA, b.oamDMAPending)
 		})
 	}
 }
@@ -429,6 +372,112 @@ func TestBusWithoutClock(t *testing.T) {
 			if got := b.read(0x0000); got != tt.want {
 				t.Errorf("wrong value\nwant:%#02x\ngot :%#02x", tt.want, got)
 			}
+		})
+	}
+}
+
+// newDMATestBus は、時間を進めるたびに APU のサイクル数（get / put の区別）を進め、進めた回数を数えるバスを作る。
+func newDMATestBus(t *testing.T, apuCycles uint64) (*bus, *fakePPU, *fakeAPU, *int) {
+	t.Helper()
+
+	b, p, a := newTestBus(t, 0)
+	a.cycles = apuCycles
+	ticks := 0
+	b.clock = func() {
+		ticks++
+		a.cycles++
+	}
+	return b, p, a, &ticks
+}
+
+func TestBusOAMDMA(t *testing.T) {
+	t.Parallel()
+
+	// $4014 に書いたあとの読み出しで CPU が止まる。読み出しの 1 サイクルと、止まるサイクルの合計を見る
+	tests := []struct {
+		name      string
+		apuCycles uint64 // 読み出しを始めるときの APU のサイクル数（偶数なら get）
+		want      int
+	}{
+		{name: "when CPU halts on a get cycle, take 1 + 514 cycles", apuCycles: 100, want: 1 + 514},
+		{name: "when CPU halts on a put cycle, take 1 + 513 cycles", apuCycles: 101, want: 1 + 513},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b, p, _, ticks := newDMATestBus(t, 0)
+			for i := range 256 {
+				b.ram[0x0200+i] = byte(i)
+			}
+			b.writeNoTick(0x4014, 0x02)
+			b.apu.(*fakeAPU).cycles = tt.apuCycles
+			b.read(0x0000)
+			checkEqual(t, "cycles", tt.want, *ticks)
+			// 写した最後のバイトが $2004 に書かれている
+			checkEqual(t, "last $2004 write", byte(0xFF), p.writes[0x2004])
+			checkEqual(t, "OAMDMA pending", false, b.oamDMAPending)
+		})
+	}
+}
+
+func TestBusDMCDMA(t *testing.T) {
+	t.Parallel()
+
+	// DMC がサンプルを待っているときの CPU の読み出し。止まる・ダミー・get にそろえる・読み出しのあと、CPU が読む
+	tests := []struct {
+		name       string
+		apuCycles  uint64
+		addr       uint16 // CPU が読むアドレス
+		want       int    // 読み出しの 1 サイクルと止まるサイクルの合計
+		wantStatus int    // $4015 を読んだ回数（止まっているあいだの読み直しを含む）
+		wantPad    int    // コントローラ 1 を読んだ回数
+	}{
+		{name: "when CPU halts on a get cycle, take 1 + 3 cycles", apuCycles: 100, addr: 0x0000, want: 1 + 3},
+		{name: "when CPU halts on a put cycle, take 1 + 4 cycles", apuCycles: 101, addr: 0x0000, want: 1 + 4},
+		{name: "when CPU is halted on $4015, read it again on idle cycles", apuCycles: 100, addr: 0x4015, want: 1 + 3, wantStatus: 3},
+		{name: "when CPU is halted on $4016, clock the controller once per run of reads", apuCycles: 100, addr: 0x4016, want: 1 + 3, wantPad: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b, _, a, ticks := newDMATestBus(t, tt.apuCycles)
+			b.ram[0x0123] = 0x5A
+			a.dmcWanted, a.dmcAddr = true, 0x0123
+			b.read(tt.addr)
+			checkEqual(t, "cycles", tt.want, *ticks)
+			if !reflect.DeepEqual(a.dmcFilled, []byte{0x5A}) {
+				t.Errorf("DMC sample = %v, want [0x5A]", a.dmcFilled)
+			}
+			checkEqual(t, "$4015 reads", tt.wantStatus, a.statusReads)
+			checkEqual(t, "pad reads", tt.wantPad, b.pads[0].readCount)
+		})
+	}
+}
+
+func TestBusDMAWaitsForRead(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+	}{
+		{name: "when DMC waits during a write, do not halt until the next read"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b, _, a, ticks := newDMATestBus(t, 100)
+			a.dmcWanted, a.dmcAddr = true, 0x0000
+			b.write(0x0000, 0x01)
+			checkEqual(t, "cycles after write", 1, *ticks)
+			checkEqual(t, "DMC waits", true, a.dmcWanted)
+			b.read(0x0000)
+			checkEqual(t, "DMC waits after read", false, a.dmcWanted)
 		})
 	}
 }

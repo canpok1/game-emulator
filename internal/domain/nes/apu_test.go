@@ -16,19 +16,22 @@ type apuWrite struct {
 	data byte
 }
 
-// fakeAPUBus は APU からの呼び出しを順に残すバス。read は sample を返す。
+// fakeAPUBus は APU からの呼び出しを順に残すバス。runAPUWithDMC で DMC が読むと sample を渡す。
 type fakeAPUBus struct {
 	sample byte
 	calls  []string
 }
 
-func (b *fakeAPUBus) readDMA(addr uint16) byte {
-	b.calls = append(b.calls, fmt.Sprintf("read $%04X", addr))
-	return b.sample
-}
-
-func (b *fakeAPUBus) addStallCycles(cycles int) {
-	b.calls = append(b.calls, fmt.Sprintf("stall %d", cycles))
+// runAPUWithDMC は cycles サイクル進め、1 サイクルごとに DMC がサンプルを待っていればバスの DMA の代わりに sample を渡す。
+func runAPUWithDMC(a *apu, cycles int) {
+	b, _ := a.bus.(*fakeAPUBus)
+	for range cycles {
+		a.run(1)
+		if addr, ok := a.dmcRequest(); ok {
+			b.calls = append(b.calls, fmt.Sprintf("read $%04X", addr))
+			a.dmcFill(b.sample)
+		}
+	}
 }
 
 func (b *fakeAPUBus) sendIRQ(active bool) {
@@ -647,27 +650,27 @@ func TestAPUDMC(t *testing.T) {
 		wantStatus byte     // 最後に読む $4015
 	}{
 		{
-			// $4015 で始めるとすぐサンプルバッファを埋める。開始直後の読み出し（ロード DMA）は CPU を 3 サイクル止める
-			name: "when DMC is enabled, read first byte from bus and stall CPU 3 cycles",
+			// $4015 で始めるとすぐサンプルバッファを埋める（ロード DMA。CPU を止めるサイクルはバスが数える）
+			name: "when DMC is enabled, read first byte from bus",
 			operate: func(a *apu) {
 				a.writeRegister(0x4012, 0x01) // $C040
 				a.writeRegister(0x4013, 0x01) // 17 バイト
 				a.writeRegister(0x4015, 0x10)
-				a.run(1)
+				runAPUWithDMC(a, 1)
 			},
-			wantCalls:  []string{"read $C040", "stall 3"},
+			wantCalls:  []string{"read $C040"},
 			wantStatus: 0x10,
 		},
 		{
-			// 再生中の読み出し（リロード DMA）は CPU を 4 サイクル止める。レート $F（54 サイクル）で 8 刻みすると 2 バイト目を読む
-			name: "when DMC reads next byte while playing, stall CPU 4 cycles",
+			// 再生中の読み出し（リロード DMA）。レート $F（54 サイクル）で 8 刻みすると 2 バイト目を読む
+			name: "when DMC needs next byte while playing, read it",
 			operate: func(a *apu) {
 				a.writeRegister(0x4010, 0x0F)
 				a.writeRegister(0x4013, 0x01)
 				a.writeRegister(0x4015, 0x10)
-				a.run(54*7 + 1)
+				runAPUWithDMC(a, 54*7+1)
 			},
-			wantCalls:  []string{"read $C000", "stall 3", "read $C001", "stall 4"},
+			wantCalls:  []string{"read $C000", "read $C001"},
 			wantStatus: 0x10,
 		},
 		{
@@ -677,10 +680,10 @@ func TestAPUDMC(t *testing.T) {
 				a.writeRegister(0x4010, 0x8F)
 				a.writeRegister(0x4013, 0x00) // 1 バイト
 				a.writeRegister(0x4015, 0x10)
-				a.run(1)
+				runAPUWithDMC(a, 1)
 				a.readStatus()
 			},
-			wantCalls:  []string{"read $C000", "stall 3", "irq true"},
+			wantCalls:  []string{"read $C000", "irq true"},
 			wantStatus: 0x80,
 		},
 		{
@@ -690,10 +693,10 @@ func TestAPUDMC(t *testing.T) {
 				a.writeRegister(0x4010, 0x8F)
 				a.writeRegister(0x4013, 0x00)
 				a.writeRegister(0x4015, 0x10)
-				a.run(1)
+				runAPUWithDMC(a, 1)
 				a.writeRegister(0x4015, 0x00)
 			},
-			wantCalls:  []string{"read $C000", "stall 3", "irq true", "irq false"},
+			wantCalls:  []string{"read $C000", "irq true", "irq false"},
 			wantStatus: 0x00,
 		},
 		{
@@ -703,25 +706,25 @@ func TestAPUDMC(t *testing.T) {
 				a.writeRegister(0x4010, 0x8F)
 				a.writeRegister(0x4013, 0x00)
 				a.writeRegister(0x4015, 0x10)
-				a.run(1)
+				runAPUWithDMC(a, 1)
 				a.writeRegister(0x4010, 0x0F)
 			},
-			wantCalls:  []string{"read $C000", "stall 3", "irq true", "irq false"},
+			wantCalls:  []string{"read $C000", "irq true", "irq false"},
 			wantStatus: 0x00,
 		},
 		{
 			// 最後のバイトがサンプルバッファに残っているうちに $4015 で始め直すと、その場では読まない。
-			// 次の読み出しはバッファが空になってからのリロード DMA なので 4 サイクル止める
-			name: "when DMC is restarted while sample buffer is filled, next read stalls 4 cycles",
+			// 次の読み出しはバッファが空になってからのリロード DMA
+			name: "when DMC is restarted while sample buffer is filled, read after the buffer empties",
 			operate: func(a *apu) {
 				a.writeRegister(0x4010, 0x0F)
 				a.writeRegister(0x4013, 0x00) // 1 バイト
 				a.writeRegister(0x4015, 0x10)
-				a.run(1)                      // 1 バイト目を読んで終わる（バッファには残っている）
+				runAPUWithDMC(a, 1)           // 1 バイト目を読んで終わる（バッファには残っている）
 				a.writeRegister(0x4015, 0x10) // 始め直す
-				a.run(54 * 7)                 // 8 刻み目でバッファが空になり、読む（1 バイトなのでまた終わる）
+				runAPUWithDMC(a, 54*7)        // 8 刻み目でバッファが空になり、読む（1 バイトなのでまた終わる）
 			},
-			wantCalls:  []string{"read $C000", "stall 3", "read $C000", "stall 4"},
+			wantCalls:  []string{"read $C000", "read $C000"},
 			wantStatus: 0x00,
 		},
 	}
@@ -766,7 +769,7 @@ func TestAPUDMCSound(t *testing.T) {
 			a.writeRegister(0x4013, 0xFF)
 			a.writeRegister(0x4015, 0x10)
 			// フィルタを通す前の変化を見るため、最初の数サンプルと、少し進めたあとのサンプルを比べる（90 Hz のハイパスが効く前）
-			a.run(2000)
+			runAPUWithDMC(a, 2000)
 			samples := a.takeAudio()
 			first := samples[0]
 			last := samples[len(samples)-1]

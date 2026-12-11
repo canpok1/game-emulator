@@ -6,7 +6,7 @@ package nes
 type busPPU interface {
 	// readRegister は $2000〜$3FFF（8バイトごとのミラー）を読む。
 	readRegister(addr uint16) byte
-	// writeRegister は $2000〜$3FFF と $4014（OAMDMA）に書く。
+	// writeRegister は $2000〜$3FFF に書く（OAMDMA は $2004 に書く）。
 	writeRegister(addr uint16, data byte)
 }
 
@@ -20,6 +20,10 @@ type busAPU interface {
 	writeRegister(addr uint16, data byte)
 	// cpuCycles は電源投入から進めた CPU サイクル数を返す。
 	cpuCycles() uint64
+	// dmcRequest は DMC がサンプルの読み出し（DMA）を待っていれば、読むアドレスと true を返す。
+	dmcRequest() (uint16, bool)
+	// dmcFill は DMA で読んだサンプルを DMC に渡す。
+	dmcFill(data byte)
 }
 
 // busCPU はバスから見た CPU（割り込みの線）。
@@ -29,9 +33,6 @@ type busCPU interface {
 	// receiveIRQ は IRQ の線の状態を受け取る。
 	receiveIRQ(active bool)
 }
-
-// oamDMABaseCycles は OAMDMA で CPU が止まる基本のサイクル数（止まる 1 + 読み書き 256 回ずつ）。
-const oamDMABaseCycles = 513
 
 // bus は CPU と PPU のアドレス空間をつなぐ。
 type bus struct {
@@ -47,9 +48,18 @@ type bus struct {
 	apu  busAPU
 	pads [2]controller
 
-	padStrobe   bool // $4016 の bit 0。1 のあいだは A ボタンの状態を返し続ける
-	openBus     byte // CPU のデータバスに最後に載った値。何もつながっていないアドレスを読むとこれが返る
-	stallCycles int  // OAMDMA などで CPU が止まるサイクル数（CPU が takeStallCycles で受け取る）
+	padStrobe bool // $4016 の bit 0。1 のあいだは A ボタンの状態を返し続ける
+	openBus   byte // CPU のデータバスに最後に載った値。何もつながっていないアドレスを読むとこれが返る
+	// stallCycles は前の版の状態のファイルにあった、CPU を止めるサイクル数。読み込んだら次の命令のあとで進める（いまは DMA を命令の中で行うので常に 0）
+	stallCycles int
+
+	oamDMAPending bool // $4014 に書かれ、次の CPU の読み出しのサイクルで OAMDMA を始める
+	oamDMAPage    byte // OAMDMA で写すページ
+	dmaCycles     int  // DMA で CPU を止めたサイクル数（CPU が命令のサイクル数に足す）
+
+	// 直前のサイクルが DMA で止まった CPU の読み直しだったか、とそのアドレス（コントローラを続けて読むときの判定）
+	lastCycleRead bool
+	lastReadAddr  uint16
 
 	// clock は CPU の 1 サイクルぶん PPU・APU を進める。CPU の読み書きのたびに、読み書きの前に呼ぶ。nil なら何もしない（バスだけのテスト）
 	clock func()
@@ -62,8 +72,12 @@ func newBus(cart *cartridge) *bus {
 
 // read は CPU のアドレス addr を読み、読んだ値をデータバスに残す。読む前に 1 サイクルぶん時間を進める。
 func (b *bus) read(addr uint16) byte {
+	b.serviceDMA(addr, true)
 	b.tick()
-	return b.readDMA(addr)
+	data := b.cpuRead(addr)
+	// 続けて読む判定は DMA で止まっているあいだの読み直しだけに使う。ふつうの命令が同じポートを続けて読むことは無い
+	b.lastCycleRead = false
+	return data
 }
 
 // readDMA は時間を進めずに addr を読む（read の中身）。DMA のサイクルは CPU を止めるサイクルとして別に数えるので、DMC の読み出しはこれを使う。
@@ -123,6 +137,7 @@ func (b *bus) readMemory(addr uint16) byte {
 // write は CPU のアドレス addr に書く。書いた値はデータバスに残る。
 func (b *bus) write(addr uint16, data byte) {
 	b.tick()
+	b.lastCycleRead = false
 	b.writeNoTick(addr, data)
 }
 
@@ -135,9 +150,9 @@ func (b *bus) writeNoTick(addr uint16, data byte) {
 	case addr <= 0x3FFF:
 		b.ppu.writeRegister(addr, data)
 	case addr == 0x4014:
-		// 転送のあいだ CPU は止まる
-		b.ppu.writeRegister(addr, data)
-		b.stallCycles += b.oamDMACycles()
+		// 次の CPU の読み出しのサイクルで CPU を止めて写す
+		b.oamDMAPending = true
+		b.oamDMAPage = data
 	case addr == 0x4016:
 		// ストローブは両方のコントローラに効く
 		b.padStrobe = data&0x01 != 0
@@ -162,6 +177,7 @@ func (b *bus) writeNoTick(addr uint16, data byte) {
 // DMA は書き込みのサイクルでは始まらず、すぐあとの本当の書き込みのあとに、その値のページで1回だけ行われるため。
 func (b *bus) dummyWrite(addr uint16, data byte) {
 	b.tick()
+	b.lastCycleRead = false
 	if addr == 0x4014 {
 		b.openBus = data
 		return
@@ -171,7 +187,9 @@ func (b *bus) dummyWrite(addr uint16, data byte) {
 
 // idle は読み書きせずに CPU の 1 サイクルぶん時間を進める。
 func (b *bus) idle() {
+	b.serviceDMA(0, false)
 	b.tick()
+	b.lastCycleRead = false
 }
 
 // tick は CPU の 1 サイクルぶん PPU・APU を進める。
@@ -181,19 +199,16 @@ func (b *bus) tick() {
 	}
 }
 
-// oamDMACycles は OAMDMA で CPU が止まるサイクル数。止まるのは書き込みの次のサイクルで、そこが get サイクルなら
-// 読み出しを get サイクルにそろえる 1 サイクルが入って 514、put サイクルなら 513。
-// 書き込みのサイクルはもう APU に数えてあるので、APU のサイクル数が次のサイクルの番号になる。
-func (b *bus) oamDMACycles() int {
-	if isGetCycle(b.apu.cpuCycles()) {
-		return oamDMABaseCycles + 1
-	}
-	return oamDMABaseCycles
-}
-
 // isGetCycle は CPU サイクル c が get サイクル（偶数）かを返す。
 func isGetCycle(c uint64) bool {
 	return c%2 == 0
+}
+
+// takeDMACycles は DMA で CPU を止めたサイクル数を返し、0 に戻す。
+func (b *bus) takeDMACycles() int {
+	c := b.dmaCycles
+	b.dmaCycles = 0
+	return c
 }
 
 // takeStallCycles は OAMDMA などで CPU が止まるサイクル数を返し、0 に戻す。
@@ -201,11 +216,6 @@ func (b *bus) takeStallCycles() int {
 	c := b.stallCycles
 	b.stallCycles = 0
 	return c
-}
-
-// addStallCycles は CPU を止めるサイクル数を足す（DMC がサンプルを読むときの DMA）。
-func (b *bus) addStallCycles(cycles int) {
-	b.stallCycles += cycles
 }
 
 // readPPU は PPU のアドレス空間（14 ビット）を読む。

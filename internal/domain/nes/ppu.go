@@ -47,8 +47,6 @@ type ppuBus interface {
 	// readPPU・writePPU は PPU のアドレス空間（14 ビット）を読み書きする。
 	readPPU(addr uint16) byte
 	writePPU(addr uint16, data byte)
-	// readDMA は CPU のアドレス空間を、時間を進めずに読む（OAMDMA の転送元。転送のサイクルは CPU を止めるサイクルとしてバスが数える）。
-	readDMA(addr uint16) byte
 	// sendNMI は NMI の線の状態（VBlank かつ NMI 有効）を CPU へ伝える。
 	sendNMI(active bool)
 }
@@ -132,13 +130,8 @@ func (p *ppu) readRegister(addr uint16) byte {
 	return data
 }
 
-// writeRegister は $2000〜$3FFF と $4014（OAMDMA）に書く。
+// writeRegister は $2000〜$3FFF に書く。
 func (p *ppu) writeRegister(addr uint16, data byte) {
-	if addr == 0x4014 {
-		p.execOAMDMA(data)
-		return
-	}
-
 	p.ioLatch = data
 
 	if p.ignoreWrites && ignoredAfterPowerOn(addr) {
@@ -182,16 +175,6 @@ func (p *ppu) writeOAM(addr, data byte) {
 		data &= 0xE3
 	}
 	p.oam[addr] = data
-}
-
-// execOAMDMA は CPU のアドレス空間の $XX00〜$XXFF を OAM へ転送する（OAMADDR から書き始める）。
-// 転送のあいだ CPU が止まるサイクル数はバスが数える。
-func (p *ppu) execOAMDMA(page byte) {
-	base := uint16(page) << 8
-	for low := uint16(0); low <= 0xFF; low++ {
-		p.writeOAM(p.oamAddr, p.bus.readDMA(base|low))
-		p.oamAddr++
-	}
 }
 
 // ignoredAfterPowerOn は、電源投入直後に書き込みを無視するレジスタ（$2000・$2001・$2005・$2006）か。

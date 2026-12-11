@@ -42,6 +42,8 @@ type cpuBus interface {
 	peek(addr uint16) byte
 	// takeStallCycles は OAMDMA などで CPU が止まるサイクル数を返し、0 に戻す。
 	takeStallCycles() int
+	// takeDMACycles は、CPU の読み出しの前に DMA で止まっていたサイクル数を返し、0 に戻す（時間はもう進んでいる）。
+	takeDMACycles() int
 	// idle はバスに触らずに 1 サイクル進める（DMA で止まっているサイクル・STP で止まっているサイクル）。
 	idle()
 }
@@ -109,7 +111,7 @@ func (c *cpu) step() int {
 		c.execute()
 	}
 	c.stall()
-	return c.cycles
+	return c.cycles + c.bus.takeDMACycles()
 }
 
 // interruptPoll は、あるサイクルの終わりに割り込みを判定した結果。

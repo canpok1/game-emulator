@@ -438,14 +438,14 @@ func TestNESFrameEndInInstruction(t *testing.T) {
 func TestNESOAMDMAStall(t *testing.T) {
 	t.Parallel()
 
-	// RAM に置いた STA $4014（4 サイクル目に書く）を実行し、止まるサイクルを含めたサイクル数を見る
+	// RAM に置いた STA $4014（4 サイクル目に書く）と NOP を実行する。OAMDMA は次の命令の最初の読み出しで CPU を止めて行う
 	tests := []struct {
 		name      string
 		apuCycles uint64 // 命令を始める前の APU のサイクル数
-		want      int
+		want      int    // NOP のサイクル数（止まるサイクルを含む）
 	}{
-		{name: "when the cycle after the write is a get cycle, take 4 + 514 cycles", apuCycles: 100, want: 4 + 514},
-		{name: "when the cycle after the write is a put cycle, take 4 + 513 cycles", apuCycles: 101, want: 4 + 513},
+		{name: "when the cycle after the write is a get cycle, NOP takes 2 + 514 cycles", apuCycles: 100, want: 2 + 514},
+		{name: "when the cycle after the write is a put cycle, NOP takes 2 + 513 cycles", apuCycles: 101, want: 2 + 513},
 	}
 
 	for _, tt := range tests {
@@ -454,11 +454,23 @@ func TestNESOAMDMAStall(t *testing.T) {
 
 			n := newTestNESInternal(t)
 			n.step(machine.Input{})
-			copy(n.bus.ram[0x0300:], []byte{0x8D, 0x14, 0x40}) // STA $4014
+			copy(n.bus.ram[0x0300:], []byte{0x8D, 0x14, 0x40, 0xEA}) // STA $4014; NOP
+			for i := range 256 {
+				n.bus.ram[0x0200+i] = byte(i)
+			}
+			n.ppu.oamAddr = 0x10
 			n.cpu.pc = 0x0300
 			n.cpu.a = 0x02
 			n.apu.cycles = tt.apuCycles
-			checkEqual(t, "cycles", tt.want, n.cpu.step())
+			checkEqual(t, "STA cycles", 4, n.cpu.step())
+			checkEqual(t, "NOP cycles", tt.want, n.cpu.step())
+			// OAM[$10] にページの先頭、OAM[$0F] にページの最後が入り、OAMADDR は一周して戻る
+			checkEqual(t, "OAM[$10]", byte(0x00), n.ppu.oam[0x10])
+			checkEqual(t, "OAM[$11]", byte(0x01), n.ppu.oam[0x11])
+			checkEqual(t, "OAM[$0F]", byte(0xFF), n.ppu.oam[0x0F])
+			checkEqual(t, "OAMADDR", byte(0x10), n.ppu.oamAddr)
+			// OAM[$1E] は属性のバイトなので bit 2〜4 が落ちる（$0E → $02）
+			checkEqual(t, "OAM[$1E]", byte(0x02), n.ppu.oam[0x1E])
 		})
 	}
 }

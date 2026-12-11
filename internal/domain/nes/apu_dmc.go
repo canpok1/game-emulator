@@ -16,6 +16,8 @@ type apuDMC struct {
 
 	timerPeriod uint16 // 出力レベルを変える間隔（CPU サイクル）
 	timerValue  uint16
+	// timerReloaded はこの CPU サイクルでタイマーが周期を入れ直したか。同じサイクルの $4010 の書き込みは新しい周期で入れ直させる
+	timerReloaded bool
 
 	sampleAddress uint16 // $4012 から決まる開始アドレス
 	sampleLength  uint16 // $4013 から決まるバイト数
@@ -48,6 +50,10 @@ func (d *apuDMC) writeControl(data byte) {
 	d.irqEnabled = (data & 0x80) == 0x80
 	d.loop = (data & 0x40) == 0x40
 	d.timerPeriod = dmcRateTable[data&0x0F]
+	if d.timerReloaded {
+		// タイマーが入れ直すのと同じサイクルに書くと、新しい周期で入れ直す（AccuracyCoin の DMC Reload Timing のコメント）
+		d.timerValue = d.timerPeriod - 1
+	}
 	if !d.irqEnabled {
 		d.irqFlag = false
 	}
@@ -120,11 +126,13 @@ func (d *apuDMC) fill(data byte) {
 
 // clockTimer は CPU サイクルごとに呼ぶ。timerPeriod サイクルごとに出力ユニットを 1 回刻む
 func (d *apuDMC) clockTimer() {
+	d.timerReloaded = false
 	if d.timerValue > 0 {
 		d.timerValue--
 		return
 	}
 	d.timerValue = d.timerPeriod - 1
+	d.timerReloaded = true
 	d.clockOutput()
 }
 

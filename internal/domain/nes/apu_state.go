@@ -14,9 +14,10 @@ type apuState struct {
 	Triangle       apuTriangleState        `json:"triangle"`
 	Noise          apuNoiseState           `json:"noise"`
 	DMC            apuDMCState             `json:"dmc"`
-	DMCLoadPending bool                    `json:"dmc_load_pending"`
-	Cycles         uint64                  `json:"cpu_cycles"`
-	IRQActive      bool                    `json:"irq_line"`
+	// DMCLoadPending は前の版が使っていた、ロード DMA を待っているか。いまは DMA の待ちを DMC のバッファで決めるので、読まずに常に false を書く
+	DMCLoadPending bool   `json:"dmc_load_pending"`
+	Cycles         uint64 `json:"cpu_cycles"`
+	IRQActive      bool   `json:"irq_line"`
 }
 
 type apuFrameCounterState struct {
@@ -121,9 +122,8 @@ func (a *apu) state() apuState {
 			SampleBuffer: a.dmc.sampleBuffer, BufferFilled: a.dmc.bufferFilled,
 			Shift: a.dmc.shift, BitsRemaining: a.dmc.bitsRemaining, Silence: a.dmc.silence, OutputLevel: a.dmc.outputLevel,
 		},
-		DMCLoadPending: a.dmcLoadPending,
-		Cycles:         a.cycles,
-		IRQActive:      a.irqActive,
+		Cycles:    a.cycles,
+		IRQActive: a.irqActive,
 	}
 	for _, l := range a.lengthCounters {
 		s.LengthCounters = append(s.LengthCounters, apuLengthCounterState{Enabled: l.enabled, Halt: l.halt, Value: l.counter})
@@ -213,7 +213,6 @@ func (a *apu) setState(s apuState) {
 		sampleBuffer: d.SampleBuffer, bufferFilled: d.BufferFilled,
 		shift: d.Shift, bitsRemaining: d.BitsRemaining, silence: d.Silence, outputLevel: d.OutputLevel,
 	}
-	a.dmcLoadPending = s.DMCLoadPending
 	a.cycles = s.Cycles
 	a.irqActive = s.IRQActive
 }
