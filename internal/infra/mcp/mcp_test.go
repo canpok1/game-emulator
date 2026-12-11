@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -309,5 +310,25 @@ func TestToolList(t *testing.T) {
 	want := []string{"hold_buttons", "list_roms", "list_states", "load_state", "open_rom", "pause", "play_script", "power_cycle", "press_buttons", "resume", "save_state", "screenshot", "stop_script"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("wrong tools\nwant:%#v\ngot :%#v", want, got)
+	}
+}
+
+// TestHandler は、Handler が Streamable HTTP でツールを受け付けるかを確かめる。
+func TestHandler(t *testing.T) {
+	t.Parallel()
+
+	c := &fakeController{}
+	srv := httptest.NewServer(Handler(NewServer(c, "test")))
+	defer srv.Close()
+	cs, err := sdk.NewClient(&sdk.Implementation{Name: "test"}, nil).Connect(t.Context(), &sdk.StreamableClientTransport{Endpoint: srv.URL}, nil)
+	if err != nil {
+		t.Fatalf("failed to connect: %v", err)
+	}
+	defer func() { _ = cs.Close() }()
+	if _, err := cs.CallTool(t.Context(), &sdk.CallToolParams{Name: "pause"}); err != nil {
+		t.Fatalf("failed to call tool: %v", err)
+	}
+	if want := []string{"pause"}; !reflect.DeepEqual(c.calls, want) {
+		t.Errorf("wrong calls\nwant:%#v\ngot :%#v", want, c.calls)
 	}
 }

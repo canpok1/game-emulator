@@ -209,25 +209,25 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name:       "when mcp address is not localhost, fail with usage error",
-			args:       []string{"-mcp", "example.com:8765", testROM},
+			args:       []string{"-mcp-listen-addr", "example.com:8765", testROM},
 			wantCode:   2,
 			wantStdout: "",
 		},
 		{
 			name:       "when mcp address has no port, fail with usage error",
-			args:       []string{"-mcp", "localhost", testROM},
+			args:       []string{"-mcp-listen-addr", "localhost", testROM},
 			wantCode:   2,
 			wantStdout: "",
 		},
 		{
 			name:       "when flag comes after ROM, fail with usage error",
-			args:       []string{testROM, "-mcp", "localhost:8765"},
+			args:       []string{testROM, "-mcp-listen-addr", "localhost:8765"},
 			wantCode:   2,
 			wantStdout: "",
 		},
 		{
-			name:       "when window ROM does not exist with -mcp, fail before listening",
-			args:       []string{"-mcp", "127.0.0.1:0", "missing.nes"},
+			name:       "when window ROM does not exist with mcp listen addr, fail before listening",
+			args:       []string{"-mcp-listen-addr", "127.0.0.1:0", "missing.nes"},
 			wantCode:   1,
 			wantStdout: "",
 		},
@@ -255,7 +255,7 @@ func TestRun(t *testing.T) {
 	}
 }
 
-// TestRunMCPPortInUse は、-mcp のポートを使えないときに、ウィンドウを開く前に失敗するかを確かめる。
+// TestRunMCPPortInUse は、-mcp-listen-addr のポートを使えないときに、ウィンドウを開く前に失敗するかを確かめる。
 func TestRunMCPPortInUse(t *testing.T) {
 	t.Parallel()
 
@@ -265,7 +265,7 @@ func TestRunMCPPortInUse(t *testing.T) {
 	}
 	defer func() { _ = ln.Close() }()
 	var stdout, stderr bytes.Buffer
-	if got := run([]string{"-mcp", ln.Addr().String(), testROM}, &stdout, &stderr); got != 1 {
+	if got := run([]string{"-mcp-listen-addr", ln.Addr().String(), testROM}, &stdout, &stderr); got != 1 {
 		t.Errorf("wrong exit code\nwant:%d\ngot :%d\nstderr:%s", 1, got, stderr.String())
 	}
 	if !strings.Contains(stderr.String(), "failed to listen for mcp") {
@@ -367,6 +367,33 @@ func TestParseAddrRanges(t *testing.T) {
 			}
 			if !reflect.DeepEqual(tt.want, got) {
 				t.Errorf("wrong ranges\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestCheckMCPAddr(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		addr    string
+		wantErr bool
+	}{
+		{name: "when host is localhost, accept", addr: "localhost:8765"},
+		{name: "when host is IPv4 loopback, accept", addr: "127.0.0.1:8765"},
+		{name: "when host is IPv6 loopback, accept", addr: "[::1]:8765"},
+		{name: "when host is all interfaces, fail", addr: "0.0.0.0:8765", wantErr: true},
+		{name: "when host is empty, fail", addr: ":8765", wantErr: true},
+		{name: "when host is other computer, fail", addr: "192.168.0.2:8765", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if err := checkMCPAddr(tt.addr); (err != nil) != tt.wantErr {
+				t.Errorf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
 			}
 		})
 	}

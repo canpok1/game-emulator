@@ -13,7 +13,7 @@ import (
 	"github.com/canpok1/game-emulator/internal/infra/mcp"
 )
 
-// errMCPAddr は -mcp に、自分の PC の中からしかつながらないアドレス（localhost・127.0.0.1・::1）以外が指定されたときのエラー。
+// errMCPAddr は -mcp-listen-addr に、自分の PC の中からしかつながらないアドレス（localhost・127.0.0.1・::1）以外が指定されたときのエラー。
 var errMCPAddr = errors.New("mcp address must be localhost")
 
 // checkMCPAddr は addr が「ホスト:ポート」で、ホストが自分の PC の中からしかつながらないものかを確かめる。

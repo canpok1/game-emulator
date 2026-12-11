@@ -18,6 +18,7 @@
 ```bash
 # 実行
 go run ./cmd/game-emulator [ROM かフォルダ]  # ウィンドウで動かす（省略すると ROM を選ぶ画面から始まる）
+go run ./cmd/game-emulator -mcp-listen-addr localhost:8765 [ROM かフォルダ]  # ウィンドウで動かし、AI が MCP で操作できるようにする（README の「AI に操作させる」）
 go run ./cmd/game-emulator headless -stop-frame 60 <ROM>  # 画面を出さずに動かす（ウィンドウも Xvfb も要らない。使い方は README）
 go run ./cmd/game-emulator -version     # 版を表示する
 

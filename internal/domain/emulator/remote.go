@@ -105,7 +105,7 @@ type ROMList struct {
 // 人にできない操作（メモリを読む・1 フレームずつ進める・速さを変える）は出さない。
 type Remote struct {
 	app  *App
-	reqs chan func()
+	reqs chan func(closed bool) // 頼まれたこと。closed が true なら行わずに断る
 	now  func() time.Time
 
 	buttons  atomic.Uint32 // 外から押しているボタン（machine.Buttons）
@@ -120,7 +120,7 @@ type Remote struct {
 }
 
 func newRemote(a *App) *Remote {
-	r := &Remote{app: a, reqs: make(chan func(), 16), now: time.Now}
+	r := &Remote{app: a, reqs: make(chan func(closed bool), 16), now: time.Now}
 	if a.opts.Clock != nil {
 		r.now = a.opts.Clock.Now
 	}
@@ -138,7 +138,9 @@ func (a *App) RunRemote() {
 	for {
 		select {
 		case fn := <-r.reqs:
-			fn()
+			fn(false)
+			// 同じティックで続けて頼まれたこと（resume のすぐあとの press_buttons など）が、いまの状態を見られるように、1 つごとに更新する
+			r.running.Store(a.Running())
 		default:
 			r.running.Store(a.Running())
 			return
@@ -157,17 +159,28 @@ func (a *App) Step(hand machine.Buttons) machine.Output {
 	return out
 }
 
-// do は fn をゲームループで行い、終わるまで待つ。待つのをやめたら、fn はあとで行わない（AI がやり直したときに二重に行わないため）。
+// 頼んだことの進み具合（Remote.do）。
+const (
+	reqWaiting   int32 = iota // まだ始めていない
+	reqStarted                // ゲームループで始めた。終わるまで待つ
+	reqAbandoned              // 待つのをやめた。あとで行わない
+)
+
+// do は fn をゲームループで行い、終わるまで待つ。始まる前に待つのをやめたら、fn はあとで行わない
+// （AI がやり直したときに二重に行わないため）。始まったあとは、終わるまで待って結果を返す。
 func (r *Remote) do(ctx context.Context, fn func(a *App) error) error {
 	r.touch()
 	if r.closed.Load() {
 		return errRemoteClosed
 	}
 	done := make(chan error, 1)
-	var abandoned atomic.Bool
-	req := func() {
-		if abandoned.Load() {
-			done <- ErrRemoteTimeout
+	var state atomic.Int32
+	req := func(closed bool) {
+		if closed {
+			done <- errRemoteClosed
+			return
+		}
+		if !state.CompareAndSwap(reqWaiting, reqStarted) {
 			return
 		}
 		done <- fn(r.app)
@@ -181,26 +194,48 @@ func (r *Remote) do(ctx context.Context, fn func(a *App) error) error {
 	case <-timer.C:
 		return ErrRemoteTimeout
 	}
+	var stopErr error
 	select {
 	case err := <-done:
 		return err
 	case <-ctx.Done():
-		abandoned.Store(true)
-		return fmt.Errorf("failed to wait for game loop: %w", ctx.Err())
+		stopErr = fmt.Errorf("failed to wait for game loop: %w", ctx.Err())
 	case <-timer.C:
-		abandoned.Store(true)
-		return ErrRemoteTimeout
+		stopErr = ErrRemoteTimeout
 	}
+	if state.CompareAndSwap(reqWaiting, reqAbandoned) {
+		return stopErr
+	}
+	// もう始まっているので、行ったかどうかを正しく返すために終わるまで待つ
+	return <-done
 }
 
 func (r *Remote) touch() {
 	r.lastCall.Store(r.now().UnixNano())
 }
 
-// close はウィンドウを閉じたことを覚え、それからの依頼をすぐ断る。
+// close はウィンドウを閉じたことを覚え、それからの依頼と、まだ行っていない依頼を断る。
 func (r *Remote) close() {
 	r.closed.Store(true)
 	r.release()
+	for {
+		select {
+		case fn := <-r.reqs:
+			fn(true)
+		default:
+			return
+		}
+	}
+}
+
+// reset は外から押しているボタンを離し、前の画面を忘れる。電源を入れ直したときと、ステートを読み込んだときに呼ぶ
+// （前のゲームの画面を新しいゲームの画面として返さないように）。
+func (r *Remote) reset() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.releaseAt = 0
+	r.buttons.Store(0)
+	r.screen = nil
 }
 
 // Active は外から操作されているか（ボタンを押しているか、最後に頼まれてから RemoteActiveDuration が経っていないか）を返す。
@@ -226,7 +261,9 @@ func (r *Remote) release() {
 }
 
 // Hold は bs を押したままにする（0 なら全部離す）。キーボードやゲームパッドで押しているボタンとは別に数え、どちらかが押していれば押していることになる。
-// ROM を開いていないときと、自動操作スクリプトを再生しているとき（ボタンがゲームに届かない）は押さずにエラーを返す。離すのはいつでもできる。
+// ゲームを進めていない（ROM が無い・メニューを開いている）ときと、自動操作スクリプトを再生しているとき（ボタンがゲームに届かない）は
+// 押さずにエラーを返す。離すのはいつでもできる。押したままメニューを開いても離さない（閉じると、また押していることになる）。
+// 電源を入れ直したときと、ステートを読み込んだときは離す。
 func (r *Remote) Hold(ctx context.Context, bs machine.Buttons) error {
 	if bs == 0 {
 		r.touch()
@@ -234,11 +271,9 @@ func (r *Remote) Hold(ctx context.Context, bs machine.Buttons) error {
 		return nil
 	}
 	return r.do(ctx, func(a *App) error {
-		if a.session == nil {
-			return fmt.Errorf("failed to hold buttons: %w", errRemoteNotRunning)
-		}
-		if a.session.Playing() {
-			return fmt.Errorf("failed to hold buttons: %w", errRemoteScript)
+		// メニューを開いているあいだに押すと、閉じた瞬間からゲームに入るので断る（人の手の入力も、閉じたあと一度離すまで入れない）
+		if err := a.checkPlaying(); err != nil {
+			return fmt.Errorf("failed to hold buttons: %w", err)
 		}
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -295,13 +330,13 @@ func (r *Remote) waitFrames(ctx context.Context, n uint64) error {
 	ticker := time.NewTicker(2 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		r.mu.Lock()
-		frames := r.frames
-		r.mu.Unlock()
-		if frames >= n {
+		if r.drawnFrames() >= n {
 			return nil
 		}
-		if !r.running.Load() || r.closed.Load() {
+		if r.closed.Load() {
+			return fmt.Errorf("failed to keep pressing buttons: %w", errRemoteClosed)
+		}
+		if !r.running.Load() {
 			return fmt.Errorf("failed to keep pressing buttons: %w", errRemotePaused)
 		}
 		select {
@@ -310,6 +345,13 @@ func (r *Remote) waitFrames(ctx context.Context, n uint64) error {
 		case <-ticker.C:
 		}
 	}
+}
+
+// drawnFrames は Step で描いたフレームの数を返す。
+func (r *Remote) drawnFrames() uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.frames
 }
 
 // frame は Step で画面を描いたあとに呼ぶ。画面を写し、Press で押したボタンを離す時なら離す。
@@ -450,8 +492,7 @@ func (r *Remote) PowerCycle(ctx context.Context) error {
 	})
 }
 
-// PlayScript は path の自動操作スクリプトを再生する。fromPowerOn なら電源を入れ直してから再生する。
-// 外から押しているボタンは離す（再生中はゲームに届かないため）。
+// PlayScript は path の自動操作スクリプトを再生する。fromPowerOn なら電源を入れ直してから再生する。外から押しているボタンは離す。
 func (r *Remote) PlayScript(ctx context.Context, path string, fromPowerOn bool) error {
 	return r.do(ctx, func(a *App) error {
 		if a.session == nil {
@@ -460,7 +501,6 @@ func (r *Remote) PlayScript(ctx context.Context, path string, fromPowerOn bool) 
 		if err := a.PlayScript(path, fromPowerOn); err != nil {
 			return fmt.Errorf("failed to play autoplay script from remote: %w", err)
 		}
-		r.release()
 		return nil
 	})
 }
@@ -536,7 +576,6 @@ func (r *Remote) LoadState(ctx context.Context, path, scriptPath string) error {
 		}
 		if script != nil {
 			a.session.PlayScript(script)
-			r.release()
 		}
 		return nil
 	})

@@ -3,7 +3,9 @@ package emulator
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -213,7 +215,9 @@ func TestRemotePress(t *testing.T) {
 			}
 			stop := runLoop(t, app, tt.hand)
 			err := app.Remote().Press(t.Context(), tt.buttons, tt.duration)
-			time.Sleep(10 * time.Millisecond) // 離したあとのフレームも進める
+			if err == nil {
+				waitFrames(t, app.Remote(), 2) // 離したあとのフレームも進める
+			}
 			stop()
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
@@ -248,7 +252,7 @@ func TestRemotePressStopsWhenMenuOpens(t *testing.T) {
 	stop := runLoop(t, app, 0)
 	errc := make(chan error, 1)
 	go func() { errc <- r.Press(t.Context(), machine.Buttons(machine.ButtonA), MaxPressDuration) }()
-	time.Sleep(20 * time.Millisecond)
+	waitPressed(t, r)
 	if err := r.Pause(t.Context()); err != nil {
 		t.Fatalf("failed to pause: %v", err)
 	}
@@ -262,6 +266,26 @@ func TestRemotePressStopsWhenMenuOpens(t *testing.T) {
 	}
 }
 
+// waitPressed は外からボタンを押すまで待つ。
+func waitPressed(t *testing.T, r *Remote) {
+	t.Helper()
+	for r.Buttons() == 0 {
+		select {
+		case <-t.Context().Done():
+			t.Fatal("buttons are not pressed")
+		case <-time.After(time.Millisecond):
+		}
+	}
+}
+
+// waitFrames は Step をあと n 回行うまで待つ。
+func waitFrames(t *testing.T, r *Remote, n uint64) {
+	t.Helper()
+	if err := r.waitFrames(t.Context(), r.drawnFrames()+n); err != nil {
+		t.Fatalf("failed to wait frames: %v", err)
+	}
+}
+
 func TestRemoteHold(t *testing.T) {
 	t.Parallel()
 
@@ -271,124 +295,380 @@ func TestRemoteHold(t *testing.T) {
 	if err := r.Hold(t.Context(), machine.Buttons(machine.ButtonB)); err != nil {
 		t.Fatalf("failed to hold: %v", err)
 	}
-	time.Sleep(10 * time.Millisecond)
+	waitFrames(t, r, 2)
 	if err := r.Hold(t.Context(), 0); err != nil {
 		t.Fatalf("failed to release: %v", err)
 	}
-	time.Sleep(10 * time.Millisecond) // 離したあとのフレームも進める
-	if err := r.Pause(t.Context()); err != nil {
-		t.Fatalf("failed to pause: %v", err)
-	}
+	waitFrames(t, r, 2)
 	stop()
 	pads := fakeMachineOf(t, app).pads
 	both := machine.Buttons(machine.ButtonA | machine.ButtonB)
-	if len(pads) == 0 || pads[0] != both {
-		t.Fatalf("wrong first pad\nwant:%#v\ngot :%#v", both, pads)
+	if !slices.Contains(pads, both) {
+		t.Errorf("wrong pads, held button is not pressed with hand\nwant:%#v in it\ngot :%#v", both, pads)
 	}
 	if last := pads[len(pads)-1]; last != machine.Buttons(machine.ButtonA) {
 		t.Errorf("wrong last pad\nwant:%#v\ngot :%#v", machine.Buttons(machine.ButtonA), last)
 	}
 }
 
+// TestRemoteOperations は、メニューでできる操作を外から頼んだときの結果を確かめる。ケースごとに ROM を開いた App を作り、
+// setup で状態を整えてから（ゲームループを回す前に）、op を頼む。
 func TestRemoteOperations(t *testing.T) {
 	t.Parallel()
 
-	app := newTestApp(t, false)
-	st := app.st.(*fakeStorage)
-	st.files["/r/play.txt"] = []byte("5 A\n")
-	r := app.Remote()
-	stop := runLoop(t, app, 0)
-	defer stop()
-	ctx := t.Context()
+	held := machine.Buttons(machine.ButtonB)
+	tests := []struct {
+		name    string
+		noROM   bool
+		noClock bool
+		setup   func(t *testing.T, a *App)
+		op      func(ctx context.Context, r *Remote) error
+		wantErr error  // errors.Is で比べる。anyErr ならエラーであればよい
+		check   func(t *testing.T, a *App)
+	}{
+		{
+			name:    "when pause without ROM, fail",
+			noROM:   true,
+			op:      func(ctx context.Context, r *Remote) error { return r.Pause(ctx) },
+			wantErr: errRemoteNotRunning,
+		},
+		{
+			name:    "when hold without ROM, fail",
+			noROM:   true,
+			op:      func(ctx context.Context, r *Remote) error { return r.Hold(ctx, held) },
+			wantErr: errRemoteNotRunning,
+		},
+		{
+			name:    "when open missing ROM, fail and keep running ROM",
+			op:      func(ctx context.Context, r *Remote) error { return r.OpenPath(ctx, "/r/missing.nes") },
+			wantErr: anyErr,
+			check:   wantROM("/r/fake.nes"),
+		},
+		{
+			name:  "when open ROM, run it",
+			noROM: true,
+			op:    func(ctx context.Context, r *Remote) error { return r.OpenPath(ctx, "/r/fake.nes") },
+			check: wantROM("/r/fake.nes"),
+		},
+		{
+			name: "when pause, open menu",
+			op:   func(ctx context.Context, r *Remote) error { return r.Pause(ctx) },
+			check: func(t *testing.T, a *App) {
+				t.Helper()
+				st := a.windowStatus()
+				if !st.Paused || st.MenuTitle != "メニュー - fake.nes" || len(st.MenuItems) == 0 || st.MenuItems[0] != "ゲームに戻る" {
+					t.Errorf("wrong status after pause\ngot :%#v", st)
+				}
+			},
+		},
+		{
+			name:  "when resume, close menu",
+			setup: func(_ *testing.T, a *App) { a.OpenMenu() },
+			op:    func(ctx context.Context, r *Remote) error { return r.Resume(ctx) },
+			check: func(t *testing.T, a *App) {
+				t.Helper()
+				if !a.Running() {
+					t.Error("wrong running\nwant:true\ngot :false")
+				}
+			},
+		},
+		{
+			name:    "when hold while menu is open, fail",
+			setup:   func(_ *testing.T, a *App) { a.OpenMenu() },
+			op:      func(ctx context.Context, r *Remote) error { return r.Hold(ctx, held) },
+			wantErr: errRemotePaused,
+		},
+		{
+			name:    "when hold while autoplay script is playing, fail",
+			setup:   playScript("/r/play.txt"),
+			op:      func(ctx context.Context, r *Remote) error { return r.Hold(ctx, held) },
+			wantErr: errRemoteScript,
+		},
+		{
+			name: "when save state, write state next to ROM",
+			op: func(ctx context.Context, r *Remote) error {
+				path, err := r.SaveState(ctx)
+				if err == nil && path != "/r/fake-20261211-120304.state" {
+					return fmt.Errorf("wrong path: %v: %w", path, anyErr)
+				}
+				return err
+			},
+			check: wantFile("/r/fake-20261211-120304.state"),
+		},
+		{
+			name:    "when save state without clock, fail",
+			noClock: true,
+			op: func(ctx context.Context, r *Remote) error {
+				_, err := r.SaveState(ctx)
+				return err
+			},
+			wantErr: errRemoteNoStateClock,
+		},
+		{
+			name:  "when list states, return paths newest first",
+			setup: saveStates(2),
+			op: func(ctx context.Context, r *Remote) error {
+				paths, err := r.ListStates(ctx)
+				if want := []string{"/r/fake-20261211-120304-2.state", "/r/fake-20261211-120304.state"}; err == nil && !reflect.DeepEqual(paths, want) {
+					return fmt.Errorf("wrong paths: %#v: %w", paths, anyErr)
+				}
+				return err
+			},
+		},
+		{
+			name:  "when load state with script, load and play script and release held buttons",
+			setup: func(t *testing.T, a *App) { t.Helper(); saveStates(1)(t, a); holdButtons(held)(t, a) },
+			op: func(ctx context.Context, r *Remote) error {
+				return r.LoadState(ctx, "/r/fake-20261211-120304.state", "/r/play.txt")
+			},
+			check: func(t *testing.T, a *App) {
+				t.Helper()
+				st := a.windowStatus()
+				if !st.Script || st.ScriptTotal != 5 || a.Remote().Buttons() != 0 {
+					t.Errorf("wrong status after load\ngot :%#v, buttons %#v", st, a.Remote().Buttons())
+				}
+			},
+		},
+		{
+			name:  "when load state with missing script, fail without loading",
+			setup: saveStates(1),
+			op: func(ctx context.Context, r *Remote) error {
+				return r.LoadState(ctx, "/r/fake-20261211-120304.state", "/r/missing.txt")
+			},
+			wantErr: anyErr,
+			check: func(t *testing.T, a *App) {
+				t.Helper()
+				if m := fakeMachineOf(t, a); m.loadData != nil {
+					t.Errorf("wrong state, it is loaded\ngot :%q", m.loadData)
+				}
+			},
+		},
+		{
+			name:  "when stop script, stop it",
+			setup: playScript("/r/play.txt"),
+			op:    func(ctx context.Context, r *Remote) error { return r.StopScript(ctx) },
+			check: func(t *testing.T, a *App) {
+				t.Helper()
+				if a.Session().Playing() {
+					t.Error("wrong playing\nwant:false\ngot :true")
+				}
+			},
+		},
+		{
+			name:  "when play script from power-on, power cycle and play",
+			setup: holdButtons(held),
+			op:    func(ctx context.Context, r *Remote) error { return r.PlayScript(ctx, "/r/play.txt", true) },
+			check: func(t *testing.T, a *App) {
+				t.Helper()
+				if !a.Session().Playing() || a.Remote().Buttons() != 0 {
+					t.Errorf("wrong script\nwant:playing, no buttons\ngot :%v, %#v", a.Session().Playing(), a.Remote().Buttons())
+				}
+			},
+		},
+		{
+			name:  "when power cycle, release held buttons",
+			setup: holdButtons(held),
+			op:    func(ctx context.Context, r *Remote) error { return r.PowerCycle(ctx) },
+			check: func(t *testing.T, a *App) {
+				t.Helper()
+				if a.Remote().Buttons() != 0 {
+					t.Errorf("wrong remote buttons after power cycle\nwant:0\ngot :%#v", a.Remote().Buttons())
+				}
+			},
+		},
+	}
 
-	if err := r.Pause(ctx); !errors.Is(err, errRemoteNotRunning) {
-		t.Errorf("wrong error of pause without ROM\nwant:%v\ngot :%v", errRemoteNotRunning, err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			st := newFakeStorage(map[string]string{"/r/fake.nes": "rom", "/r/play.txt": "5 A\n"})
+			opts := AppOptions{}
+			if !tt.noClock {
+				opts.Clock = testClock()
+			}
+			a := NewApp(NewCatalog(fakeFactory{system: machine.SystemNES, ext: ".nes"}), st, opts)
+			if !tt.noROM {
+				if err := a.Open("/r/fake.nes"); err != nil {
+					t.Fatalf("failed to open ROM: %v", err)
+				}
+			}
+			if tt.setup != nil {
+				tt.setup(t, a)
+			}
+			stop := runLoop(t, a, 0)
+			err := tt.op(t.Context(), a.Remote())
+			stop()
+			switch {
+			case tt.wantErr == anyErr && err == nil, tt.wantErr != anyErr && !errors.Is(err, tt.wantErr):
+				t.Fatalf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
+			}
+			if tt.check != nil {
+				tt.check(t, a)
+			}
+		})
 	}
-	if err := r.OpenPath(ctx, "/r/missing.nes"); err == nil {
-		t.Error("wrong error of opening missing ROM\nwant:error\ngot :nil")
+}
+
+// anyErr は、どのエラーでもよいことを表す（TestRemoteOperations）。
+var anyErr = errors.New("any error")
+
+func wantROM(path string) func(t *testing.T, a *App) {
+	return func(t *testing.T, a *App) {
+		t.Helper()
+		if a.ROMPath() != path {
+			t.Errorf("wrong ROM\nwant:%q\ngot :%q", path, a.ROMPath())
+		}
 	}
-	if err := r.OpenPath(ctx, "/r/fake.nes"); err != nil {
-		t.Fatalf("failed to open ROM: %v", err)
+}
+
+func wantFile(path string) func(t *testing.T, a *App) {
+	return func(t *testing.T, a *App) {
+		t.Helper()
+		if _, ok := a.st.(*fakeStorage).files[path]; !ok {
+			t.Errorf("wrong files\nwant:%q in it\ngot :%v", path, a.st.(*fakeStorage).files)
+		}
 	}
-	st1, err := r.Status(ctx)
-	if err != nil {
-		t.Fatalf("failed to get status: %v", err)
+}
+
+func playScript(path string) func(t *testing.T, a *App) {
+	return func(t *testing.T, a *App) {
+		t.Helper()
+		if err := a.PlayScript(path, false); err != nil {
+			t.Fatalf("failed to play script: %v", err)
+		}
 	}
-	if want := (WindowStatus{Running: true, ROM: "/r/fake.nes"}); !reflect.DeepEqual(st1, want) {
-		t.Errorf("wrong status after open\nwant:%#v\ngot :%#v", want, st1)
+}
+
+func saveStates(n int) func(t *testing.T, a *App) {
+	return func(t *testing.T, a *App) {
+		t.Helper()
+		for range n {
+			if _, err := a.SaveState(); err != nil {
+				t.Fatalf("failed to save state: %v", err)
+			}
+		}
 	}
-	if err := r.Pause(ctx); err != nil {
-		t.Fatalf("failed to pause: %v", err)
+}
+
+// holdButtons は外からボタンを押したままにし、画面を 1 枚覚えさせる。
+func holdButtons(bs machine.Buttons) func(t *testing.T, a *App) {
+	return func(t *testing.T, a *App) {
+		t.Helper()
+		a.remote.buttons.Store(uint32(bs))
+		a.Step(0)
 	}
-	st2, err := r.Status(ctx)
-	if err != nil {
-		t.Fatalf("failed to get status: %v", err)
+}
+
+func TestRemoteForgetsScreen(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		op   func(t *testing.T, a *App)
+	}{
+		{
+			name: "when power cycle, forget screen of previous game",
+			op: func(t *testing.T, a *App) {
+				t.Helper()
+				if err := a.PowerCycle(); err != nil {
+					t.Fatalf("failed to power cycle: %v", err)
+				}
+			},
+		},
+		{
+			name: "when load state, forget screen before loading",
+			op: func(t *testing.T, a *App) {
+				t.Helper()
+				saveStates(1)(t, a)
+				if err := a.LoadState("/r/fake-20261211-120304.state"); err != nil {
+					t.Fatalf("failed to load state: %v", err)
+				}
+			},
+		},
 	}
-	if !st2.Paused || st2.MenuTitle != "メニュー - fake.nes" || len(st2.MenuItems) == 0 || st2.MenuItems[0] != "ゲームに戻る" {
-		t.Errorf("wrong status after pause\ngot :%#v", st2)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := newTestApp(t, true)
+			holdButtons(machine.Buttons(machine.ButtonA))(t, a)
+			tt.op(t, a)
+			if a.Remote().Screenshot() != nil || a.Remote().Buttons() != 0 {
+				t.Errorf("wrong remote\nwant:no screen, no buttons\ngot :screen %v, buttons %#v", a.Remote().Screenshot() != nil, a.Remote().Buttons())
+			}
+		})
 	}
-	if err := r.Resume(ctx); err != nil {
-		t.Fatalf("failed to resume: %v", err)
-	}
-	path, err := r.SaveState(ctx)
-	if err != nil || path != "/r/fake-20261211-120304.state" {
-		t.Fatalf("wrong saved state\nwant:%v\ngot :%v (%v)", "/r/fake-20261211-120304.state", path, err)
-	}
-	states, err := r.ListStates(ctx)
-	if err != nil || !reflect.DeepEqual(states, []string{path}) {
-		t.Errorf("wrong states\nwant:%#v\ngot :%#v (%v)", []string{path}, states, err)
-	}
-	if err := r.LoadState(ctx, path, "/r/missing.txt"); err == nil {
-		t.Error("wrong error of loading state with missing script\nwant:error\ngot :nil")
-	}
-	if err := r.Hold(ctx, machine.Buttons(machine.ButtonB)); err != nil {
-		t.Fatalf("failed to hold: %v", err)
-	}
-	if err := r.LoadState(ctx, path, "/r/play.txt"); err != nil {
-		t.Fatalf("failed to load state: %v", err)
-	}
-	if r.Buttons() != 0 {
-		t.Errorf("wrong remote buttons after playing script\nwant:0\ngot :%#v", r.Buttons())
-	}
-	if err := r.Hold(ctx, machine.Buttons(machine.ButtonB)); !errors.Is(err, errRemoteScript) {
-		t.Errorf("wrong error of hold while script\nwant:%v\ngot :%v", errRemoteScript, err)
-	}
-	if err := r.StopScript(ctx); err != nil {
-		t.Fatalf("failed to stop script: %v", err)
-	}
-	if err := r.PlayScript(ctx, "/r/play.txt", true); err != nil {
+}
+
+func TestRemoteStatusScript(t *testing.T) {
+	t.Parallel()
+
+	app := newTestApp(t, true)
+	app.st.(*fakeStorage).files["/r/play.txt"] = []byte("100 A\n")
+	if err := app.PlayScript("/r/play.txt", false); err != nil {
 		t.Fatalf("failed to play script: %v", err)
 	}
-	if err := r.PowerCycle(ctx); err != nil {
-		t.Fatalf("failed to power cycle: %v", err)
+	for range 3 {
+		app.Step(0)
 	}
-	list, err := r.ListROMs(ctx)
+	stop := runLoop(t, app, 0)
+	defer stop()
+	st, err := app.Remote().Status(t.Context())
 	if err != nil {
-		t.Fatalf("failed to list roms: %v", err)
+		t.Fatalf("failed to get status: %v", err)
 	}
-	if want := (ROMList{}); !reflect.DeepEqual(list, want) {
-		t.Errorf("wrong rom list without config\nwant:%#v\ngot :%#v", want, list)
+	// 電源を入れた直後に再生を始めたので、3 回進めるとスクリプトは 2 フレーム目まで使っている（Session.PlayScript）
+	if !st.Script || st.ScriptFrame < 2 || st.ScriptTotal != 100 {
+		t.Errorf("wrong script progress\nwant:playing, 2 frames or more of 100\ngot :%#v", st)
 	}
 }
 
 func TestRemoteListROMs(t *testing.T) {
 	t.Parallel()
 
-	app, st := newROMApp(t, nil)
-	st.files["/g/a.nes"] = []byte("rom")
-	st.files["/g/b.nes"] = []byte("rom")
-	if err := app.OpenPath("/g"); err != nil {
-		t.Fatalf("failed to open folder: %v", err)
+	tests := []struct {
+		name   string
+		folder bool
+		want   ROMList
+	}{
+		{
+			name:   "when ROM folder is set, list recent and folder ROMs with reasons",
+			folder: true,
+			want: ROMList{
+				Recent:     []string{"/r/a.nes"},
+				Folder:     "/g",
+				FolderROMs: []string{"/g/a.nes", "/g/bad.nes（開けません: 対応していない形式です）"},
+			},
+		},
+		{
+			name: "when ROM folder is not set, list recent only",
+			want: ROMList{Recent: []string{"/r/a.nes"}},
+		},
 	}
-	stop := runLoop(t, app, 0)
-	defer stop()
-	list, err := app.Remote().ListROMs(t.Context())
-	if err != nil {
-		t.Fatalf("failed to list roms: %v", err)
-	}
-	want := ROMList{Folder: "/g", FolderROMs: []string{"/g/a.nes", "/g/b.nes"}}
-	if !reflect.DeepEqual(list, want) {
-		t.Errorf("wrong rom list\nwant:%#v\ngot :%#v", want, list)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			app, _ := newROMApp(t, map[string]string{"/r/a.nes": "rom", "/g/a.nes": "rom", "/g/bad.nes": "bad"})
+			if err := app.Open("/r/a.nes"); err != nil {
+				t.Fatalf("failed to open ROM: %v", err)
+			}
+			if tt.folder {
+				app.setROMDir("/g")
+			}
+			stop := runLoop(t, app, 0)
+			defer stop()
+			list, err := app.Remote().ListROMs(t.Context())
+			if err != nil {
+				t.Fatalf("failed to list roms: %v", err)
+			}
+			if !reflect.DeepEqual(list, tt.want) {
+				t.Errorf("wrong rom list\nwant:%#v\ngot :%#v", tt.want, list)
+			}
+		})
 	}
 }
 
@@ -412,9 +692,22 @@ func TestRemoteClosed(t *testing.T) {
 	t.Parallel()
 
 	app := newTestApp(t, true)
+	holdButtons(machine.Buttons(machine.ButtonA))(t, app)
+	// ゲームループが受け取る前に閉じた依頼も断る
+	errc := make(chan error, 1)
+	go func() { errc <- app.Remote().Pause(t.Context()) }()
+	for len(app.remote.reqs) == 0 {
+		time.Sleep(time.Millisecond)
+	}
 	app.Close()
+	if err := <-errc; !errors.Is(err, errRemoteClosed) {
+		t.Errorf("wrong error of waiting request\nwant:%v\ngot :%v", errRemoteClosed, err)
+	}
 	if err := app.Remote().Pause(t.Context()); !errors.Is(err, errRemoteClosed) {
-		t.Errorf("wrong error\nwant:%v\ngot :%v", errRemoteClosed, err)
+		t.Errorf("wrong error after close\nwant:%v\ngot :%v", errRemoteClosed, err)
+	}
+	if app.Remote().Buttons() != 0 {
+		t.Errorf("wrong buttons after close\nwant:0\ngot :%#v", app.Remote().Buttons())
 	}
 }
 
@@ -435,5 +728,9 @@ func TestRemoteActive(t *testing.T) {
 	setClock(clock, clock.now.Add(time.Second))
 	if r.Active() {
 		t.Error("wrong active long after call\nwant:false\ngot :true")
+	}
+	r.buttons.Store(uint32(machine.ButtonA))
+	if !r.Active() {
+		t.Error("wrong active while buttons are pressed\nwant:true\ngot :false")
 	}
 }

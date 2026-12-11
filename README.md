@@ -8,6 +8,7 @@ Go で書く、複数のゲーム機に対応したエミュレータ。NES（�
 
 ```bash
 ./game-emulator [ROM かフォルダ]         # ウィンドウで動かす（無ければ ROM を選ぶ画面から）
+./game-emulator -mcp-listen-addr localhost:8765 [ROM かフォルダ]  # ウィンドウで動かし、AI が MCP で操作できるようにする
 ./game-emulator headless [フラグ] <ROM>  # 画面を出さずに動かす
 ./game-emulator -version                 # 版を表示する
 ```
@@ -31,7 +32,7 @@ Go で書く、複数のゲーム機に対応したエミュレータ。NES（�
 
 ### AI に操作させる（MCP）
 
-`game-emulator -mcp localhost:8765 [ROM かフォルダ]` で起動すると、AI（Claude など）が MCP（Model Context Protocol、Streamable HTTP）でウィンドウを操作できる。MCP のクライアントには `http://localhost:8765/` を登録する。待ち受けるのは自分の PC の中（`localhost`・`127.0.0.1`・`::1`）だけ。フラグは ROM やフォルダより前に書く。
+`game-emulator -mcp-listen-addr localhost:8765 [ROM かフォルダ]` で起動すると、AI（Claude など）が MCP（Model Context Protocol、Streamable HTTP）でウィンドウを操作できる。MCP のクライアントには `http://localhost:8765/` を登録する。待ち受けるのは自分の PC の中（`localhost`・`127.0.0.1`・`::1`）だけ。フラグは ROM やフォルダより前に書く。
 
 AI ができるのは、人がウィンドウを見てキーボードやメニューでするのと同じ操作だけ。メモリを読む・1 フレームずつ進める・速さを変えるといった人にできない操作と、ウィンドウを閉じる操作は出さない（調べものは「画面なしで動かす」で行う）。ゲームは AI が考えているあいだも進む。
 
@@ -39,7 +40,7 @@ AI ができるのは、人がウィンドウを見てキーボードやメニ�
 |---|---|
 | `screenshot` | いまの画面（PNG）と、ウィンドウに出ていること（ROM・止めているか・メニューの項目・知らせ・自動操作スクリプトの進み具合） |
 | `press_buttons` | ボタンを決めた長さ（ミリ秒、10 秒まで）押して離し、離したあとの画面を返す。メニューを開いているあいだと自動操作スクリプトの再生中は断る |
-| `hold_buttons` | ボタンを押したままにする（空なら全部離す） |
+| `hold_buttons` | ボタンを押したままにする（空なら全部離す）。`press_buttons` と同じときに断る。電源の入れ直し・別の ROM・ステートの読み込み・自動操作スクリプトの再生で離す |
 | `pause`・`resume` | メニューを開いてゲームを止める・メニューを閉じてゲームに戻る |
 | `open_rom`・`list_roms` | ROM かフォルダを開く（ドラッグ&ドロップと同じ）・最近使った ROM と ROM のフォルダの中の一覧 |
 | `power_cycle` | 電源を入れ直す |
