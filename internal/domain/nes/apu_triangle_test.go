@@ -86,7 +86,7 @@ func TestAPUTriangleLengthCounter(t *testing.T) {
 	tests := []struct {
 		name          string
 		disableLength bool // 5 ステップ進めたあとに $4015 で無効にして長さカウンタを 0 にするか
-		want          byte // さらに clockTimer を 5 回呼んだあとの出力
+		want          byte // さらに 5 ステップぶん（clockTimer 15 回）進めたあとの出力
 	}{
 		{
 			// 周期 2 なら clockTimer 3 回で 1 ステップ進む。10 ステップ進んで 15 から 5 になる

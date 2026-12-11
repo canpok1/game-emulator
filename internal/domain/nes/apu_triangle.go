@@ -46,7 +46,7 @@ func (t *apuTriangle) writeTimerHigh(data byte) {
 	t.reloadFlag = true
 }
 
-// clockTimer はCPU サイクルごとに呼ぶ（矩形波と違い APU サイクルではない）。
+// clockTimer は CPU サイクルごとに呼ぶ（矩形波と違い APU サイクルではない）。
 // タイマーが 0 から t に戻るときに、長さカウンタと線形カウンタがどちらも 0 でなければシーケンサを進める
 func (t *apuTriangle) clockTimer() {
 	if t.timerValue > 0 {

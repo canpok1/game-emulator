@@ -68,7 +68,7 @@ func (p *apuPulse) writeTimerHigh(data byte) {
 	p.envelope.restart()
 }
 
-// clockTimer はAPU サイクル（CPU 2 サイクル）ごとに呼ぶ。タイマーが 0 から t に戻るときにシーケンサを進める
+// clockTimer は APU サイクル（CPU 2 サイクル）ごとに呼ぶ。タイマーが 0 から t に戻るときにシーケンサを進める
 func (p *apuPulse) clockTimer() {
 	if p.timerValue == 0 {
 		p.timerValue = p.timerPeriod

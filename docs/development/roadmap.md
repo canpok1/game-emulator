@@ -14,7 +14,7 @@
 
 ## 既知の課題
 
-nes-go から引き継いだ、実機（[docs/spec/nes/](../spec/nes/README.md)）とのずれ。移植が終わるまでは直さない。
+nes-go から引き継いだ、実機（[docs/spec/nes/](../spec/nes/README.md)）とのずれと、仕様に明記が無いために選んだ振る舞い。移植が終わるまでは直さない。
 
 ### CPU
 

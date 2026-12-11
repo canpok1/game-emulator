@@ -12,7 +12,7 @@ type apuEnvelope struct {
 	decay    byte // 減衰レベル（15〜0）
 }
 
-// newAPUEnvelope は電源投入時のエンベロープを作る。
+// newAPUEnvelope は電源投入時のエンベロープを作る
 func newAPUEnvelope() *apuEnvelope {
 	return &apuEnvelope{}
 }

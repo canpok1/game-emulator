@@ -143,17 +143,32 @@ func TestAPUPulseOutputGate(t *testing.T) {
 func TestAPUPulseLengthCounterGate(t *testing.T) {
 	t.Parallel()
 
-	l := newAPULengthCounter()
-	l.setEnabled(true)
-	p := newAPUPulse(true, l)
-	p.writeControl(0xF9)
-	p.writeTimerLow(0x00)
-	p.writeTimerHigh(0x09)
+	tests := []struct {
+		name          string
+		disableLength bool // $4015 で無効にして長さカウンタを 0 にするか
+		want          byte
+	}{
+		{name: "when length counter is nonzero, output volume", disableLength: false, want: 9},
+		{name: "when length counter is 0, output 0", disableLength: true, want: 0},
+	}
 
-	l.setEnabled(false)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	if got := p.output(); got != 0 {
-		t.Errorf("wrong output when length counter is 0\nwant:%v\ngot :%v", 0, got)
+			l := newAPULengthCounter()
+			l.setEnabled(true)
+			p := newAPUPulse(true, l)
+			p.writeControl(0xF9)
+			p.writeTimerLow(0x00)
+			p.writeTimerHigh(0x09)
+			if tt.disableLength {
+				l.setEnabled(false)
+			}
+			if got := p.output(); got != tt.want {
+				t.Errorf("wrong output\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
 	}
 }
 
@@ -214,6 +229,33 @@ func TestAPUPulseSweep(t *testing.T) {
 			wantTimers:     []uint16{0x80, 0x80, 0x40, 0x40},
 		},
 		{
+			// 目標の周期 $400 + $400 = $800 は $7FF を超えるので無音になり、周期は変わらない
+			name:           "when sweep target exceeds 0x7FF, period does not change",
+			onesComplement: true,
+			sweep:          0x80,
+			timer:          0x400,
+			halfFrames:     1,
+			wantTimers:     []uint16{0x400},
+		},
+		{
+			// 周期が 8 未満なら無音になり、周期は変わらない
+			name:           "when period is less than 8, period does not change",
+			onesComplement: true,
+			sweep:          0x81,
+			timer:          0x007,
+			halfFrames:     1,
+			wantTimers:     []uint16{0x007},
+		},
+		{
+			// 矩形波 1・シフト 1 の負方向：8 - 4 - 1 = 3。次は 3 < 8 で無音なので変わらない
+			name:           "when sweeping down reaches below 8, stop changing period",
+			onesComplement: true,
+			sweep:          0x89,
+			timer:          0x008,
+			halfFrames:     2,
+			wantTimers:     []uint16{0x003, 0x003},
+		},
+		{
 			// 無効なら周期は変わらない
 			name:           "when sweep is disabled, period does not change",
 			onesComplement: true,
@@ -245,7 +287,7 @@ func TestAPUPulseSweep(t *testing.T) {
 	}
 }
 
-func TestAPUPulseclockQuarterFrame(t *testing.T) {
+func TestAPUPulseClockQuarterFrame(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -274,6 +316,96 @@ func TestAPUPulseclockQuarterFrame(t *testing.T) {
 			}
 			if got := p.output(); got != tt.want {
 				t.Errorf("wrong output\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestAPUPulseWriteRegisters(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		operate    func(p *apuPulse)
+		wantPeriod uint16
+		wantStep   byte
+		wantVolume byte // エンベロープの音量
+	}{
+		{
+			name: "when timer low and high are written, combine 11 bit period",
+			operate: func(p *apuPulse) {
+				p.writeTimerLow(0xAB)
+				p.writeTimerHigh(0xFD) // 上位 3 ビットは 5
+			},
+			wantPeriod: 0x5AB,
+		},
+		{
+			name: "when timer high is written, reset sequencer step and restart envelope",
+			operate: func(p *apuPulse) {
+				p.writeControl(0x80) // デューティ 2・エンベロープ
+				p.writeTimerLow(0x10)
+				p.writeTimerHigh(0x08)
+				p.clockTimer() // ステップ 1
+				for range 5 {
+					p.clockQuarterFrame() // 減衰レベル 11
+				}
+				p.writeTimerHigh(0x08)
+				p.clockQuarterFrame() // リスタートで 15
+			},
+			wantPeriod: 0x010,
+			wantStep:   0,
+			wantVolume: 15,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p := newTestPulse(true)
+			tt.operate(p)
+			if p.timerPeriod != tt.wantPeriod {
+				t.Errorf("wrong period\nwant:%#v\ngot :%#v", tt.wantPeriod, p.timerPeriod)
+			}
+			if p.step != tt.wantStep {
+				t.Errorf("wrong step\nwant:%v\ngot :%v", tt.wantStep, p.step)
+			}
+			if got := p.envelope.output(); got != tt.wantVolume {
+				t.Errorf("wrong volume\nwant:%v\ngot :%v", tt.wantVolume, got)
+			}
+		})
+	}
+}
+
+// 長さカウンタの停止フラグは各チャンネルのレジスタの bit で決まる
+func TestAPUChannelsLengthHalt(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		write func(l *apuLengthCounter)
+		want  byte // 長さカウンタを 10 にしてから半フレームを 2 回進めたあとの値
+	}{
+		{name: "when pulse control bit 5 is 1, halt length counter", write: func(l *apuLengthCounter) { newAPUPulse(true, l).writeControl(0x20) }, want: 10},
+		{name: "when pulse control bit 5 is 0, decrement length counter", write: func(l *apuLengthCounter) { newAPUPulse(true, l).writeControl(0xDF) }, want: 8},
+		{name: "when triangle linear counter bit 7 is 1, halt length counter", write: func(l *apuLengthCounter) { newAPUTriangle(l).writeLinearCounter(0x80) }, want: 10},
+		{name: "when triangle linear counter bit 7 is 0, decrement length counter", write: func(l *apuLengthCounter) { newAPUTriangle(l).writeLinearCounter(0x7F) }, want: 8},
+		{name: "when noise control bit 5 is 1, halt length counter", write: func(l *apuLengthCounter) { newAPUNoise(l).writeControl(0x20) }, want: 10},
+		{name: "when noise control bit 5 is 0, decrement length counter", write: func(l *apuLengthCounter) { newAPUNoise(l).writeControl(0xDF) }, want: 8},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			l := newAPULengthCounter()
+			l.setEnabled(true)
+			l.load(0x00)
+			tt.write(l)
+			l.clock()
+			l.clock()
+			if got := l.value(); got != tt.want {
+				t.Errorf("wrong length counter\nwant:%v\ngot :%v", tt.want, got)
 			}
 		})
 	}

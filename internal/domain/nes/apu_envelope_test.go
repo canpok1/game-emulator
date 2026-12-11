@@ -76,3 +76,39 @@ func TestAPUEnvelope(t *testing.T) {
 		})
 	}
 }
+
+func TestAPUEnvelopeRestart(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		control byte
+		before  int // リスタートの前の四分フレームの回数
+		want    []byte
+	}{
+		{name: "when restarted while decaying, decay level returns to 15", control: 0x00, before: 5, want: []byte{15, 14}},
+		{name: "when constant volume with loop, output V", control: 0x33, before: 20, want: []byte{3, 3}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := newAPUEnvelope()
+			e.writeControl(tt.control)
+			e.restart()
+			for range tt.before {
+				e.clock()
+			}
+			e.restart()
+			var got []byte
+			for range len(tt.want) {
+				e.clock()
+				got = append(got, e.output())
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("wrong output\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
+	}
+}

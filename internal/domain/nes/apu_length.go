@@ -15,7 +15,7 @@ type apuLengthCounter struct {
 	counter byte
 }
 
-// newAPULengthCounter は電源投入時の長さカウンタ（無効・値 0）を作る。
+// newAPULengthCounter は電源投入時の長さカウンタ（無効・値 0）を作る
 func newAPULengthCounter() *apuLengthCounter {
 	return &apuLengthCounter{}
 }

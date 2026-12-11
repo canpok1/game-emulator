@@ -88,8 +88,22 @@ func TestAPUNoisePeriod(t *testing.T) {
 		period byte // $400E の P
 		want   int  // シフトレジスタが進む間隔（CPU サイクル）
 	}{
+		// docs/spec/nes/apu.md の「ノイズ」の周期表
 		{name: "when P is 0, shift every 4 CPU cycles", period: 0x00, want: 4},
+		{name: "when P is 1, shift every 8 CPU cycles", period: 0x01, want: 8},
+		{name: "when P is 2, shift every 16 CPU cycles", period: 0x02, want: 16},
+		{name: "when P is 3, shift every 32 CPU cycles", period: 0x03, want: 32},
+		{name: "when P is 4, shift every 64 CPU cycles", period: 0x04, want: 64},
+		{name: "when P is 5, shift every 96 CPU cycles", period: 0x05, want: 96},
+		{name: "when P is 6, shift every 128 CPU cycles", period: 0x06, want: 128},
+		{name: "when P is 7, shift every 160 CPU cycles", period: 0x07, want: 160},
 		{name: "when P is 8, shift every 202 CPU cycles", period: 0x08, want: 202},
+		{name: "when P is 9, shift every 254 CPU cycles", period: 0x09, want: 254},
+		{name: "when P is 10, shift every 380 CPU cycles", period: 0x0A, want: 380},
+		{name: "when P is 11, shift every 508 CPU cycles", period: 0x0B, want: 508},
+		{name: "when P is 12, shift every 762 CPU cycles", period: 0x0C, want: 762},
+		{name: "when P is 13, shift every 1016 CPU cycles", period: 0x0D, want: 1016},
+		{name: "when P is 14, shift every 2034 CPU cycles", period: 0x0E, want: 2034},
 		{name: "when P is 15, shift every 4068 CPU cycles", period: 0x0F, want: 4068},
 	}
 
@@ -109,7 +123,7 @@ func TestAPUNoisePeriod(t *testing.T) {
 				n.clockTimer()
 				cycles++
 				if cycles > 14*tt.want+1 {
-					t.Fatalf("output did not become 0")
+					t.Fatalf("wrong output after %v cycles\nwant:0\ngot :%v", cycles, n.output())
 				}
 			}
 			if cycles != 14*tt.want {
@@ -125,8 +139,15 @@ func TestAPUNoiseOutput(t *testing.T) {
 	tests := []struct {
 		name          string
 		disableLength bool // $4015 で無効にして長さカウンタを 0 にするか
+		noShift       bool // シフトレジスタを進めない（電源投入時の 1 のまま）
 		want          byte
 	}{
+		{
+			// 電源投入時のシフトレジスタは 1 で、bit 0 が 1 なので無音
+			name:    "when bit 0 is 1, output 0",
+			noShift: true,
+			want:    0,
+		},
 		{
 			// シフトレジスタの bit 0 が 0 なら、エンベロープの音量を出す
 			name:          "when bit 0 is 0 and length counter is nonzero, output volume",
@@ -150,7 +171,9 @@ func TestAPUNoiseOutput(t *testing.T) {
 			n := newAPUNoise(l)
 			n.writeControl(0x3F)
 			n.writeLength(0x08)
-			n.clockTimer() // 1 → 0x4000：bit 0 が 0
+			if !tt.noShift {
+				n.clockTimer() // 1 → 0x4000：bit 0 が 0
+			}
 			if tt.disableLength {
 				l.setEnabled(false)
 			}
@@ -161,7 +184,7 @@ func TestAPUNoiseOutput(t *testing.T) {
 	}
 }
 
-func TestAPUNoiseclockQuarterFrame(t *testing.T) {
+func TestAPUNoiseClockQuarterFrame(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {

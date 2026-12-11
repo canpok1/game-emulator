@@ -46,7 +46,7 @@ func (n *apuNoise) writeLength(data byte) {
 	n.envelope.restart()
 }
 
-// clockTimer はCPU サイクルごとに呼ぶ。timerPeriod サイクルごとにシフトレジスタを 1 ビット右へ進める
+// clockTimer は CPU サイクルごとに呼ぶ。timerPeriod サイクルごとにシフトレジスタを 1 ビット右へ進める
 func (n *apuNoise) clockTimer() {
 	if n.timerValue > 0 {
 		n.timerValue--
