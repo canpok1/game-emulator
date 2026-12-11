@@ -43,7 +43,7 @@ nes-go の状態のファイル（`format` が `"nes-go-state"`）も読める�
 
 ## NES
 
-`machine` の中身。キーは nes-go の状態のファイル（`format` が `nes-go-state`、`version` 1）の中身と同じにしてあり、それに省略できるキー（`cpu` の `irq_poll_i`・`jammed`・`interrupt_poll`、`bus` の `open_bus`・`oam_dma_pending`・`oam_dma_page`、`ppu` の `ignore_writes`・`io_latch_decay`・`sprite_evaluation`・`sprite_fetch`・`sprite_zero_hit_pending`・`address_bus`・`data_access`）を足している。nes-go のファイルの `format` は知らないキーとして無視し、`rom_sha256` はあればカートリッジの PRG-ROM と CHR-ROM の SHA-256 と比べる（違えば断る）。そのため nes-go のファイルもそのまま読める（`test/it/state_test.go` が nes-go で保存したファイルで確かめる）。
+`machine` の中身。キーは nes-go の状態のファイル（`format` が `nes-go-state`、`version` 1）の中身と同じにしてあり、それに省略できるキー（`cpu` の `irq_poll_i`・`jammed`・`interrupt_poll`、`bus` の `open_bus`・`oam_dma_pending`・`oam_dma_page`、`ppu` の `ignore_writes`・`io_latch_decay`・`sprite_evaluation`・`sprite_fetch`・`sprite_zero_hit_pending`・`address_bus`・`data_access`・`mask_delay`・`oam_corruption`）を足している。nes-go のファイルの `format` は知らないキーとして無視し、`rom_sha256` はあればカートリッジの PRG-ROM と CHR-ROM の SHA-256 と比べる（違えば断る）。そのため nes-go のファイルもそのまま読める（`test/it/state_test.go` が nes-go で保存したファイルで確かめる）。
 
 ```json
 {
@@ -106,6 +106,8 @@ nes-go の状態のファイル（`format` が `"nes-go-state"`）も読める�
 | `sprite_zero_hit_pending` | 前のドットでスプライト0ヒットが起き、次のドットで PPUSTATUS のフラグが立つところなら `true`。無いときは `false` とし、`false` なら書かない |
 | `address_bus` | PPU のアドレスバス `address`（14 ビット）とオクタルラッチ `octal_latch`（アドレスの下位 8 ビット）。無いときは、BG とスプライトの取得が前のドットで出したアドレスとする（取得していないドットでは 0）。そうして決まる値と同じなら書かない |
 | `data_access` | PPUDATA の読み書きの途中 `read`・`write`（bit n は残り n ドットのもの）と書く値 `value`、`$2006` の 2 回目から t を v へ写すまでの残りドット数 `v_update_delay`。無いときは途中のものは無いとし、すべて 0 なら書かない |
+| `mask_delay` | PPUMASK に書いた値 `mask` と、表示のビットが効くまでの残りドット数 `dots`（1〜3）。無いときは待っているものは無いとし、待っていなければ書かない |
+| `oam_corruption` | 待っている OAM の破損で上書きする行 `row`（描画を止めたときのセカンダリ OAM のアドレス、0〜31）。無いときは待っているものは無いとし、待っていなければ書かない |
 
 ### `apu`
 

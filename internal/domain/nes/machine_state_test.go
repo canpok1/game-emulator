@@ -233,7 +233,7 @@ func TestNESLoadStatePartial(t *testing.T) {
 		{
 			// nes-go の状態のファイルには無い、省略できるキー
 			name: "when optional keys are given, load them",
-			data: `{"version":1,"cpu":{"interrupt_poll":{"nmi":true,"irq":true},"jammed":true},"bus":{"open_bus":64,"oam_dma_pending":true,"oam_dma_page":2},"ppu":{"ignore_writes":true,"io_latch_decay":[1,2,3,4,5,1,2,3],"sprite_evaluation":{"secondary_oam":"` + strings.Repeat("11", secondaryOAMSize) + `","buffer":34,"secondary_oam_address":5,"secondary_oam_full":true,"step":2,"ninth_found":true,"oamaddr_wrapped":true,"sprite_zero_found":true,"reset_delay":2},"sprite_fetch":{"y":1,"tile":2,"attribute":3},"sprite_zero_hit_pending":true,"address_bus":{"address":4660,"octal_latch":86},"data_access":{"read":64,"write":8,"value":7,"v_update_delay":3}}}`,
+			data: `{"version":1,"cpu":{"interrupt_poll":{"nmi":true,"irq":true},"jammed":true},"bus":{"open_bus":64,"oam_dma_pending":true,"oam_dma_page":2},"ppu":{"ignore_writes":true,"io_latch_decay":[1,2,3,4,5,1,2,3],"sprite_evaluation":{"secondary_oam":"` + strings.Repeat("11", secondaryOAMSize) + `","buffer":34,"secondary_oam_address":5,"secondary_oam_full":true,"step":2,"ninth_found":true,"oamaddr_wrapped":true,"sprite_zero_found":true,"reset_delay":2},"sprite_fetch":{"y":1,"tile":2,"attribute":3},"sprite_zero_hit_pending":true,"address_bus":{"address":4660,"octal_latch":86},"data_access":{"read":64,"write":8,"value":7,"v_update_delay":3},"mask_delay":{"mask":24,"dots":2},"oam_corruption":{"row":5}}}`,
 			want: func(n *nes) {
 				for i := range n.ppu.eval.secondary {
 					n.ppu.eval.secondary[i] = 0x11
@@ -246,6 +246,8 @@ func TestNESLoadStatePartial(t *testing.T) {
 				n.ppu.addressBus, n.ppu.octalLatch = 0x1234, 0x56
 				n.ppu.data = ppuDataAccess{read: 0x40, write: 0x08, value: 7}
 				n.ppu.vUpdateDelay = 3
+				n.ppu.maskPending, n.ppu.maskDelay = 0x18, 2
+				n.ppu.oamCorruption = oamCorruption{pending: true, row: 5}
 				n.ppu.ignoreWrites = true
 				n.ppu.ioLatchDecay = [8]uint8{1, 2, 3, 4, 5, 1, 2, 3}
 				n.cpu.pending = interruptPoll{nmi: true, irq: true}
@@ -331,7 +333,7 @@ func TestNESSaveStateOptionalKeys(t *testing.T) {
 				// I/O ラッチの全ビットを入れ直した直後（キーが無いときに読み込む値）
 				n.ppu.ioLatchDecay = fullIOLatchDecay()
 			},
-			wantKeys: map[string]bool{"cpu.irq_poll_i": false, "cpu.interrupt_poll": false, "cpu.jammed": false, "bus.open_bus": false, "bus.oam_dma_pending": false, "bus.oam_dma_page": false, "ppu.ignore_writes": false, "ppu.io_latch_decay": false, "ppu.sprite_evaluation": false, "ppu.sprite_fetch": false, "ppu.sprite_zero_hit_pending": false, "ppu.address_bus": false, "ppu.data_access": false},
+			wantKeys: map[string]bool{"cpu.irq_poll_i": false, "cpu.interrupt_poll": false, "cpu.jammed": false, "bus.open_bus": false, "bus.oam_dma_pending": false, "bus.oam_dma_page": false, "ppu.ignore_writes": false, "ppu.io_latch_decay": false, "ppu.sprite_evaluation": false, "ppu.sprite_fetch": false, "ppu.sprite_zero_hit_pending": false, "ppu.address_bus": false, "ppu.data_access": false, "ppu.mask_delay": false, "ppu.oam_corruption": false},
 		},
 		{
 			name: "when optional values are set, save their keys",
@@ -348,9 +350,11 @@ func TestNESSaveStateOptionalKeys(t *testing.T) {
 				n.ppu.vUpdateDelay = 1
 				// 描画していないときに求め直すと 0 になるので、0 でなければ書く
 				n.ppu.addressBus = 0x1234
+				n.ppu.maskDelay = 1
+				n.ppu.oamCorruption.pending = true
 			},
 			// 電源投入直後なので ignore_writes も入る
-			wantKeys: map[string]bool{"cpu.irq_poll_i": false, "cpu.interrupt_poll": true, "cpu.jammed": true, "bus.open_bus": true, "bus.oam_dma_pending": true, "bus.oam_dma_page": true, "ppu.ignore_writes": true, "ppu.io_latch_decay": true, "ppu.sprite_evaluation": true, "ppu.sprite_fetch": true, "ppu.sprite_zero_hit_pending": true, "ppu.address_bus": true, "ppu.data_access": true},
+			wantKeys: map[string]bool{"cpu.irq_poll_i": false, "cpu.interrupt_poll": true, "cpu.jammed": true, "bus.open_bus": true, "bus.oam_dma_pending": true, "bus.oam_dma_page": true, "ppu.ignore_writes": true, "ppu.io_latch_decay": true, "ppu.sprite_evaluation": true, "ppu.sprite_fetch": true, "ppu.sprite_zero_hit_pending": true, "ppu.address_bus": true, "ppu.data_access": true, "ppu.mask_delay": true, "ppu.oam_corruption": true},
 		},
 	}
 
@@ -435,6 +439,8 @@ func TestNESLoadStateError(t *testing.T) {
 		{name: "when PPU address bus is out of range, fail", data: `{"version":1,"ppu":{"address_bus":{"address":16384,"octal_latch":0}}}`, wantErr: errStateFormat, wantMsg: "address_bus"},
 		{name: "when PPUDATA access is out of range, fail", data: `{"version":1,"ppu":{"data_access":{"read":128,"write":0,"value":0,"v_update_delay":0}}}`, wantErr: errStateFormat, wantMsg: "data_access.read"},
 		{name: "when v update delay is out of range, fail", data: `{"version":1,"ppu":{"data_access":{"read":0,"write":0,"value":0,"v_update_delay":5}}}`, wantErr: errStateFormat, wantMsg: "v_update_delay"},
+		{name: "when PPUMASK delay is out of range, fail", data: `{"version":1,"ppu":{"mask_delay":{"mask":0,"dots":4}}}`, wantErr: errStateFormat, wantMsg: "mask_delay.dots"},
+		{name: "when OAM corruption row is out of range, fail", data: `{"version":1,"ppu":{"oam_corruption":{"row":32}}}`, wantErr: errStateFormat, wantMsg: "oam_corruption.row"},
 		{name: "when secondary OAM reset delay is out of range, fail", data: `{"version":1,"ppu":{"sprite_evaluation":{"secondary_oam":"` + strings.Repeat("FF", secondaryOAMSize) + `","reset_delay":3}}}`, wantErr: errStateFormat, wantMsg: "reset_delay"},
 		{name: "when sprite evaluation step is out of range, fail", data: `{"version":1,"ppu":{"sprite_evaluation":{"secondary_oam":"` + strings.Repeat("FF", secondaryOAMSize) + `","step":4}}}`, wantErr: errStateFormat, wantMsg: "sprite_evaluation.step"},
 		{name: "when PPU delay is out of range, fail", data: `{"version":1,"nes":{"ppu_delay_cycle":8}}`, wantErr: errStateFormat, wantMsg: "ppu_delay_cycle"},

@@ -131,7 +131,7 @@ $0489	SpriteZeroHits	Suddenly Resize Sprite	PASS
 $0494	SpriteZeroHits	Misaligned OAM DMA	PASS
 $0458	SpriteZeroHits	Arbitrary Sprite zero	PASS
 $045A	SpriteZeroHits	Misaligned OAM behavior	PASS
-$047B	SpriteZeroHits	OAM Corruption	FAIL(2)
+$047B	SpriteZeroHits	OAM Corruption	PASS
 $0482	PPUMisc	t Register Quirks	PASS
 $045B	PPUMisc	Address $2004 behavior	PASS
 $0480	PPUMisc	INC $4014	PASS
@@ -141,10 +141,10 @@ $048C	PPUMisc	$2004 Stress Test	FAIL(2)
 $048E	PPUMisc	$2007 Stress Test	FAIL(2)
 $0481	AdvancedBGEval	Attributes As Tiles	PASS
 $0483	AdvancedBGEval	Stale BG Shift Registers	PASS
-$0487	AdvancedBGEval	BG Serial In	FAIL(2)
+$0487	AdvancedBGEval	BG Serial In	PASS
 $0491	AdvancedBGEval	ALE + Read	PASS
 $0492	AdvancedBGEval	Hybrid Addresses	PASS
 $0484	AdvancedSpriteEval	Sprites On Scanline 0	PASS
 $048F	AdvancedSpriteEval	Stale Sprite Shift Regs	PASS
-$0493	AdvancedSpriteEval	Frozen OAM2 Increment	FAIL(2)
-$0495	AdvancedSpriteEval	Misaligned OAM2 Address	FAIL(3)
+$0493	AdvancedSpriteEval	Frozen OAM2 Increment	FAIL(3)
+$0495	AdvancedSpriteEval	Misaligned OAM2 Address	FAIL(4)

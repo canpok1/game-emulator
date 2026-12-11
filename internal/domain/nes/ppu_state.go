@@ -32,6 +32,10 @@ type ppuState struct {
 	AddressBus *ppuAddressBusState `json:"address_bus,omitempty"`
 	// DataAccess は PPUDATA の読み書きと、$2006 から v へ写すまでの途中の状態（nes-go には無い）。無ければ途中のものは無い
 	DataAccess *ppuDataAccessState `json:"data_access,omitempty"`
+	// MaskDelay は PPUMASK に書いて、表示のビットがまだ効いていない値（nes-go には無い）。無ければ待っているものは無い
+	MaskDelay *ppuMaskDelayState `json:"mask_delay,omitempty"`
+	// OAMCorruption は待っている OAM の破損（nes-go には無い）。無ければ待っているものは無い
+	OAMCorruption *oamCorruptionState `json:"oam_corruption,omitempty"`
 	// SpriteZeroHitPending は前のドットでスプライト0ヒットが起き、次のドットでフラグが立つところなら true（nes-go には無い）
 	SpriteZeroHitPending bool `json:"sprite_zero_hit_pending,omitempty"`
 }
@@ -54,6 +58,17 @@ type spriteEvaluationState struct {
 type ppuAddressBusState struct {
 	Address    uint16 `json:"address"`
 	OctalLatch byte   `json:"octal_latch"`
+}
+
+// ppuMaskDelayState は PPUMASK に書いた値と、表示のビットが効くまでの残りドット数。
+type ppuMaskDelayState struct {
+	Mask byte `json:"mask"`
+	Dots byte `json:"dots"`
+}
+
+// oamCorruptionState は待っている OAM の破損で上書きする行（描画を止めたときのセカンダリ OAM のアドレス）。
+type oamCorruptionState struct {
+	Row byte `json:"row"`
 }
 
 // ppuDataAccessState は PPUDATA の読み書きと、$2006 から v へ写すまでの途中の状態。
@@ -194,6 +209,12 @@ func (p *ppu) state() ppuState {
 	if d := (ppuDataAccessState{Read: p.data.read, Write: p.data.write, Value: p.data.value, VUpdateDelay: p.vUpdateDelay}); d != (ppuDataAccessState{}) {
 		s.DataAccess = &d
 	}
+	if p.maskDelay > 0 {
+		s.MaskDelay = &ppuMaskDelayState{Mask: byte(p.maskPending), Dots: p.maskDelay}
+	}
+	if p.oamCorruption.pending {
+		s.OAMCorruption = &oamCorruptionState{Row: p.oamCorruption.row}
+	}
 	if f := (spriteFetchState{Y: p.sprites.fetchY, Tile: p.sprites.fetchTile, Attribute: p.sprites.fetchAttribute}); f != (spriteFetchState{}) {
 		s.SpriteFetch = &f
 	}
@@ -246,6 +267,12 @@ func (s *ppuState) validate() error {
 			checkStateRange("ppu.data_access.write", int(d.Write), 1<<(ppuDataAccessDots+1)-1),
 			checkStateRange("ppu.data_access.v_update_delay", int(d.VUpdateDelay), ppuVUpdateDots),
 		)
+	}
+	if m := s.MaskDelay; m != nil {
+		errs = append(errs, checkStateRange("ppu.mask_delay.dots", int(m.Dots), ppuMaskDelayDots))
+	}
+	if c := s.OAMCorruption; c != nil {
+		errs = append(errs, checkStateRange("ppu.oam_corruption.row", int(c.Row), oamCorruptionRows-1))
 	}
 	if len(s.Sprite.Lines) > maxLineSprites {
 		errs = append(errs, fmt.Errorf("failed to validate NES state, too many line sprites; key: ppu.sprite.line_sprites, max: %v, got: %v", maxLineSprites, len(s.Sprite.Lines)))
@@ -300,6 +327,14 @@ func (p *ppu) setState(s ppuState) {
 	if d := s.DataAccess; d != nil {
 		p.data = ppuDataAccess{read: d.Read, write: d.Write, value: d.Value}
 		p.vUpdateDelay = d.VUpdateDelay
+	}
+	p.maskPending, p.maskDelay = 0, 0
+	if m := s.MaskDelay; m != nil {
+		p.maskPending, p.maskDelay = ppuMask(m.Mask), m.Dots
+	}
+	p.oamCorruption = oamCorruption{}
+	if c := s.OAMCorruption; c != nil {
+		p.oamCorruption = oamCorruption{pending: true, row: c.Row}
 	}
 	if a := s.AddressBus; a != nil {
 		p.addressBus, p.octalLatch = a.Address, a.OctalLatch
