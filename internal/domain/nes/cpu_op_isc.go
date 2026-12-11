@@ -7,20 +7,6 @@ func opISC(c *cpu, o *opcode, operand []byte) int {
 	c.traceData(b)
 	inc := b + 1
 	c.bus.write(addr, inc)
-	ans := uint16(c.a) - uint16(inc)
-	if !c.flag(flagC) {
-		ans--
-	}
-	before := c.a
-	c.a = byte(ans)
-	c.setFlag(flagN, c.a&0x80 != 0)
-	// nes-go と同じく、V は足す前の M の符号で判定する
-	if before&0x80 == b&0x80 {
-		c.setFlag(flagV, false)
-	} else {
-		c.setOverflow(before, c.a)
-	}
-	c.setFlag(flagZ, c.a == 0)
-	c.setFlag(flagC, ans&0xFF00 == 0)
+	c.addWithCarry(^inc)
 	return o.cycles
 }

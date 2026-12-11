@@ -1,7 +1,7 @@
 package nes
 
-// opSTP は STP。非公式（JAM）。CPU を止める。PC をこの命令に戻し、同じ命令を実行し続ける。
+// opSTP は STP。非公式（JAM）。CPU を止める。RESET まで命令も NMI・IRQ も受け付けない。
 func opSTP(c *cpu, o *opcode, operand []byte) int {
-	c.pc--
+	c.jammed = true
 	return o.cycles
 }

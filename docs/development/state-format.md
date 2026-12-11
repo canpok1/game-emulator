@@ -82,6 +82,8 @@ nes-go の状態のファイル（`format` が `"nes-go-state"`）も読める�
 | `nmi_pending` | 次の命令の前に NMI を受け付けるか |
 | `nmi_line` | NMI 線の状態（立ち上がりで NMI を出すため、前の値を覚える） |
 | `irq_line` | IRQ 線の状態 |
+| `irq_poll_i` | CLI・SEI・PLP の直後だけある。次の命令の前に IRQ を受け付けるか決めるときに使う I（`4` か `0`。I を変える前の値） |
+| `jammed` | STP で CPU が止まっているときだけ `true` で入る（無ければ止まっていない） |
 
 ### `ppu`
 
