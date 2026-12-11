@@ -72,18 +72,20 @@ func (a *App) newStatePath() (string, error) {
 	return "", fmt.Errorf("failed to name state file; base: %v: %w", base, errStateNameTaken)
 }
 
-// LoadState は path のステートを読み込み、メニューを閉じる。失敗したときは状態を変えない。ROM を開いていなければ何もしない。
+// LoadState は path のステートを読み込み、再生中の自動操作スクリプトを止め、メニューを閉じる。失敗したときは状態を変えない。ROM を開いていなければ何もしない。
 func (a *App) LoadState(path string) error {
 	if a.session == nil {
 		return nil
 	}
 	data, err := a.st.ReadFile(path)
 	if err != nil {
-		return fmt.Errorf("failed to read state file for app: %w", err)
+		return fmt.Errorf("failed to read state file; path: %v: %w", path, err)
 	}
 	if err := a.session.LoadState(data); err != nil {
 		return fmt.Errorf("failed to load state from app; path: %v: %w", path, err)
 	}
+	// 再生中の自動操作スクリプトは、読み込んだ状態には合わないので止める（電源を入れ直したときと同じ）
+	a.session.StopScript()
 	a.menu.close()
 	return nil
 }

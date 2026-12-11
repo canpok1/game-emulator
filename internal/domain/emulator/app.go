@@ -276,6 +276,12 @@ func (a *App) mainPage() *menuPage {
 		if a.session != nil {
 			p.title = "メニュー - " + filepath.Base(a.romPath)
 			p.add("ゲームに戻る", a.menu.close)
+			if a.session.Playing() {
+				p.add("自動操作を止める", func() {
+					a.session.StopScript()
+					a.menu.close()
+				})
+			}
 			p.add("電源を入れ直す", func() {
 				if err := a.PowerCycle(); err != nil {
 					a.err = fmt.Errorf("failed to power cycle from menu: %w", err)
@@ -285,6 +291,7 @@ func (a *App) mainPage() *menuPage {
 				p.add("ステートを保存する", a.saveStateAction)
 			}
 			p.add("ステートを読み込む...", func() { a.menu.push(a.statesPage()) })
+			p.add("自動操作スクリプトを再生...", func() { a.menu.push(a.scriptsPage()) })
 		} else {
 			p.title = "game-emulator"
 			p.add("ROM やフォルダをここへドラッグ&ドロップしても開けます", nil)

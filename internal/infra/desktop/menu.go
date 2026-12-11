@@ -183,14 +183,17 @@ func (g *game) drawMenu(screen *ebiten.Image) {
 	}
 }
 
-// drawHint は画面の下に、メニューの開き方を描く。
-func (g *game) drawHint(screen *ebiten.Image) {
+// playingText は自動操作スクリプトを再生しているあいだ、画面の下に出す文。
+const playingText = "自動操作スクリプトを再生中（Esc / ホームボタン / SELECT+START: メニュー）"
+
+// drawHint は画面の下に、案内の文 hint（メニューの開き方など）を 1 行描く。
+func (g *game) drawHint(screen *ebiten.Image, hint string) {
 	l := g.menuLayout()
 	g.face.Size = l.fontSize * 0.8
 	sw, sh := float32(screen.Bounds().Dx()), float32(screen.Bounds().Dy())
 	h := float32(l.line * 0.8)
 	vector.FillRect(screen, 0, sh-h, sw, h, menuBackColor, false)
-	g.drawText(screen, truncateRight(hintText, float64(sw)-l.margin, g.face), l.margin/2, float64(sh-h)+(float64(h)-g.face.Size)/2, menuTextColor)
+	g.drawText(screen, truncateRight(hint, float64(sw)-l.margin, g.face), l.margin/2, float64(sh-h)+(float64(h)-g.face.Size)/2, menuTextColor)
 }
 
 // drawText は s を (x, y) を左上にして描く。s は printable と truncateRight を通しておく。

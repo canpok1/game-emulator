@@ -183,8 +183,13 @@ func (g *game) Draw(screen *ebiten.Image) {
 		g.drawMenu(screen)
 		return
 	}
-	if g.app.Session() != nil && g.hintLeft > 0 {
-		g.drawHint(screen)
+	s := g.app.Session()
+	switch {
+	case s == nil:
+	case s.Playing():
+		g.drawHint(screen, playingText)
+	case g.hintLeft > 0:
+		g.drawHint(screen, hintText)
 	}
 }
 
