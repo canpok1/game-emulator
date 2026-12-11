@@ -95,6 +95,12 @@ type ppu struct {
 	scanline uint16
 	oddFrame bool
 
+	// maskPending は PPUMASK に書いた値で、maskDelay ドットあとに表示のビットを mask へ写す（ppu_mask.go）
+	maskPending ppuMask
+	maskDelay   byte
+	// oamCorruption は描画中に描画を止めたことで起きる OAM の破損の、待っているもの（ppu_mask.go）
+	oamCorruption oamCorruption
+
 	readBuffer byte // PPUDATA の読み出しバッファ
 	ioLatch    byte // I/O ラッチ（書き込み専用のレジスタを読んだときに返る値）
 	// data は PPUDATA の読み書きの途中の状態
@@ -236,7 +242,7 @@ func (p *ppu) writeRegister(addr uint16, data byte) {
 		// VBlank 中に NMI を有効にすると、すぐに NMI が出る
 		p.sendNMI()
 	case 1:
-		p.mask = ppuMask(data)
+		p.writeMask(data)
 	case 2:
 		// PPUSTATUS は読み出し専用。書いても I/O ラッチが変わるだけ
 	case 3:
@@ -316,6 +322,7 @@ func (p *ppu) run(dots int) bool {
 // 次の仕様にしたがって更新する（docs/spec/nes/ppu.md）
 // https://www.nesdev.org/wiki/PPU_rendering
 func (p *ppu) step() {
+	p.stepMask()
 	if p.spriteZeroHitPending {
 		p.spriteZeroHitPending = false
 		p.status.spriteZeroHit = true

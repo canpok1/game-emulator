@@ -97,6 +97,9 @@ func (n *nes) LoadState(data []byte) error {
 	// address_bus が無い状態は、取得が前のドットで出したアドレスとする（ppu.setState）。data_access が無い状態は途中のものが無い
 	s.PPU.AddressBus = nil
 	s.PPU.DataAccess = nil
+	// mask_delay・oam_corruption が無い状態は待っているものが無い
+	s.PPU.MaskDelay = nil
+	s.PPU.OAMCorruption = nil
 	if err := json.Unmarshal(data, &s); err != nil {
 		return fmt.Errorf("failed to load NES state: %w: %w", errStateFormat, err)
 	}
