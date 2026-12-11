@@ -57,3 +57,13 @@ logger.Info("rom loaded", slog.String("path", path), slog.Int("size", len(rom)))
 
 - 公開する識別子には `// 名前 ...` で始まるコメントを付ける（revive の exported）。コメントの本文は日本語でよい
 - パッケージにはパッケージコメント（`// Package 名前 は ...`）を付ける
+
+## コマンドのオプション名
+
+利用者が打つオプション名（`game-emulator headless -stop-frame` など）は、名前だけで「何をするか」と「何についての値か」が分かるようにする。ヘルプや README を読まないと意味が分からない名前にしない。
+
+- 動詞か目的語を入れる。`-frames`（何をするフレーム数か分からない）ではなく `-stop-frame`、`-watch`（何を見るか分からない）ではなく `-print-memory`
+- 対象を省かない。`-out`（何の出力先か分からない）ではなく `-screenshot-dir`、`-save-frame`（画面の保存と読める）ではなく `-save-state-frame`
+- `input`・`data`・`file` のような汎用の語だけにしない。`-input` ではなく `-autoplay`（自動操作スクリプト）
+- 同じ仲間のオプションは頭をそろえる（`-screenshot-frames`・`-screenshot-every`・`-screenshot-dir`、`-load-state`・`-save-state`・`-save-state-frame`）
+- 単語はハイフンでつなぐ小文字にする（`-stop-frame`）
