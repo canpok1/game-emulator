@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"image"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -62,6 +63,10 @@ func TestRun(t *testing.T) {
 		{name: "when save frame is given without path, fail", opts: Options{Frames: 2, SaveStateFrame: 1}, wantErr: errOptions},
 		{name: "when shot frame is after last frame, fail", opts: Options{Frames: 2, ShotFrames: map[int]bool{3: true}}, wantErr: errOptions},
 		{name: "when shot every is negative, fail", opts: Options{Frames: 2, ShotEvery: -1}, wantErr: errOptions},
+		{name: "when trace frames are given without trace path, fail", opts: Options{Frames: 2, TraceStartFrame: 1}, wantErr: errOptions},
+		{name: "when trace stop frame is before start frame, fail", opts: Options{Frames: 4, TracePath: "t.log", TraceStartFrame: 3, TraceStopFrame: 2}, wantErr: errOptions},
+		{name: "when trace start frame is after last frame, fail", opts: Options{Frames: 2, TracePath: "t.log", TraceStartFrame: 3}, wantErr: errOptions},
+		{name: "when machine cannot trace, fail", opts: Options{Frames: 2, TracePath: "t.log"}, wantErr: errTraceUnsupported},
 		{name: "when out dir does not exist, fail", opts: Options{Frames: 2, ShotEvery: 1}, outDir: "missing", wantErr: errOptions},
 	}
 
@@ -80,6 +85,9 @@ func TestRun(t *testing.T) {
 			if opts.SaveStatePath != "" {
 				opts.SaveStatePath = filepath.Join(dir, opts.SaveStatePath)
 			}
+			if opts.TracePath != "" {
+				opts.TracePath = filepath.Join(dir, opts.TracePath)
+			}
 			err := Run(emulator.NewSession(fakeMachine{}, []byte("rom")), opts)
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
@@ -91,6 +99,59 @@ func TestRun(t *testing.T) {
 				if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
 					t.Errorf("wrong files\nwant:%v exists\ngot :%v", f, err)
 				}
+			}
+		})
+	}
+}
+
+// fakeTracer は実行ログを書けるハード。実行ログを取っているあいだは、フレームごとに「run」と書く。
+type fakeTracer struct {
+	fakeMachine
+	w io.Writer
+}
+
+func (m *fakeTracer) RunFrame(in machine.Input) machine.Output {
+	if m.w != nil {
+		_, _ = io.WriteString(m.w, "run\n")
+	}
+	return m.fakeMachine.RunFrame(in)
+}
+
+func (m *fakeTracer) SetTrace(w io.Writer) { m.w = w }
+
+func TestRunTrace(t *testing.T) {
+	t.Parallel()
+
+	// 実行ログは決めたフレームのあいだだけ書き、フレームの頭に区切りの行を入れる
+	tests := []struct {
+		name        string
+		start, stop int
+		want        string
+	}{
+		{name: "when no frames are given, trace all frames", want: "--- frame 1 ---\nrun\n--- frame 2 ---\nrun\n--- frame 3 ---\nrun\n"},
+		{name: "when start and stop are given, trace only those frames", start: 2, stop: 2, want: "--- frame 2 ---\nrun\n"},
+		{name: "when only start is given, trace to last frame", start: 3, want: "--- frame 3 ---\nrun\n"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			path := filepath.Join(t.TempDir(), "t.log")
+			m := &fakeTracer{}
+			opts := Options{Frames: 3, TracePath: path, TraceStartFrame: tt.start, TraceStopFrame: tt.stop, Log: io.Discard}
+			if err := Run(emulator.NewSession(m, []byte("rom")), opts); err != nil {
+				t.Fatalf("failed to run: %v", err)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("failed to read trace: %v", err)
+			}
+			if string(got) != tt.want {
+				t.Errorf("wrong trace\nwant:%q\ngot :%q", tt.want, got)
+			}
+			if m.w != nil {
+				t.Errorf("wrong tracer after run\nwant:stopped\ngot :still tracing")
 			}
 		})
 	}

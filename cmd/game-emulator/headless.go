@@ -36,6 +36,9 @@ func runHeadless(st emulator.Storage, args []string, stdout, stderr io.Writer) e
 	shots := fs.String("screenshot-frames", "", "PNG を保存するフレーム番号（カンマ区切り）")
 	shotEvery := fs.Int("screenshot-every", 0, "このフレーム数ごとに PNG を保存する（0 なら保存しない）")
 	out := fs.String("screenshot-dir", ".", "PNG の保存先ディレクトリ")
+	traceFile := fs.String("trace-file", "", "実行ログ（CPU の命令ごとの 1 行と、その命令の I/O レジスタ $2000〜$401F の読み書きを PPU の位置つきで 1 回 1 行）の保存先。とても大きくなるので -trace-start-frame・-trace-stop-frame で範囲をしぼる")
+	traceStart := fs.Int("trace-start-frame", 0, "-trace-file に書き始めるフレーム番号（0 なら最初のフレームから）")
+	traceStop := fs.Int("trace-stop-frame", 0, "-trace-file に書くのをこのフレームで終える（0 なら最後のフレームまで）")
 	watch := fs.String("print-memory", "", "PNG を保存するときと最後に値を表示する CPU のアドレス（16進、カンマ区切り。例: 0x0770,0x075F）")
 	if err := fs.Parse(args); err != nil {
 		return fmt.Errorf("%w: %w", errParseFlags, err)
@@ -45,7 +48,8 @@ func runHeadless(st emulator.Storage, args []string, stdout, stderr io.Writer) e
 	}
 	romPath := fs.Arg(0)
 
-	opts := headless.Options{ShotEvery: *shotEvery, OutDir: *out, SaveStatePath: *saveState, SaveStateFrame: *saveFrame, Log: stdout}
+	opts := headless.Options{ShotEvery: *shotEvery, OutDir: *out, SaveStatePath: *saveState, SaveStateFrame: *saveFrame, Log: stdout,
+		TracePath: *traceFile, TraceStartFrame: *traceStart, TraceStopFrame: *traceStop}
 	var err error
 	if opts.ShotFrames, err = parseFrameSet(*shots); err != nil {
 		return err
@@ -87,7 +91,7 @@ func runHeadless(st emulator.Storage, args []string, stdout, stderr io.Writer) e
 		}
 	}
 	if err := opts.Validate(); err != nil {
-		return fmt.Errorf("failed to parse headless args, check -stop-frame, -autoplay, -save-state, -save-state-frame, -screenshot-frames and -screenshot-dir: %w: %w", errHeadlessArgs, err)
+		return fmt.Errorf("failed to parse headless args, check -stop-frame, -autoplay, -save-state, -save-state-frame, -screenshot-frames, -screenshot-dir and -trace-*: %w: %w", errHeadlessArgs, err)
 	}
 
 	if err := headless.Run(session, opts); err != nil {

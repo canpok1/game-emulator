@@ -2,6 +2,7 @@ package nes
 
 import (
 	"fmt"
+	"io"
 
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
@@ -68,6 +69,8 @@ type nes struct {
 	frameEnded bool
 
 	audio []machine.StereoSample
+
+	traceOut io.Writer // 実行ログの書き出し先（trace.go）。nil なら取らない
 }
 
 // newNES は cart を差して電源を入れた NES を作る。sampleRate が 0 なら音のサンプルを作らない。
@@ -128,6 +131,7 @@ func (n *nes) step(in machine.Input) bool {
 		t.cycle = n.cycles
 	}
 	n.cpu.step()
+	n.writeTrace()
 	return n.takeFrameReady()
 }
 
