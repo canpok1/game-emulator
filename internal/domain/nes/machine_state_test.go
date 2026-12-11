@@ -218,6 +218,16 @@ func TestNESLoadStatePartial(t *testing.T) {
 			},
 		},
 		{
+			// nes-go の状態のファイルには無い、省略できるキー
+			name: "when optional keys are given, load them",
+			data: `{"version":1,"cpu":{"irq_poll_i":4,"jammed":true},"bus":{"open_bus":64}}`,
+			want: func(n *nes) {
+				n.cpu.irqPollI, n.cpu.hasIRQPollI = flagI, true
+				n.cpu.jammed = true
+				n.bus.openBus = 0x40
+			},
+		},
+		{
 			// nes-go の状態のファイルの rom_sha256 が buildProgramROM の PRG-ROM と CHR-ROM の SHA-256 と同じなら読める
 			name: "when nes-go rom_sha256 matches cartridge, load it",
 			data: `{"version":1,"rom_sha256":"` + testProgramROMHash + `"}`,
@@ -251,6 +261,57 @@ func TestNESLoadStatePartial(t *testing.T) {
 			want := newNES(t)
 			tt.want(want)
 			checkEqual(t, "state", stateJSON(t, want), stateJSON(t, n))
+		})
+	}
+}
+
+func TestNESSaveStateOptionalKeys(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		setup    func(n *nes)
+		wantKeys map[string]bool // キー（cpu.jammed など）があるか
+	}{
+		{
+			name:     "when optional values are zero, omit their keys",
+			setup:    func(*nes) {},
+			wantKeys: map[string]bool{"cpu.irq_poll_i": false, "cpu.jammed": false, "bus.open_bus": false},
+		},
+		{
+			name: "when optional values are set, save their keys",
+			setup: func(n *nes) {
+				n.cpu.irqPollI, n.cpu.hasIRQPollI = 0, true
+				n.cpu.jammed = true
+				n.bus.openBus = 0x40
+			},
+			wantKeys: map[string]bool{"cpu.irq_poll_i": true, "cpu.jammed": true, "bus.open_bus": true},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			n := newTestNESInternal(t)
+			tt.setup(n)
+			data, err := n.SaveState()
+			if err != nil {
+				t.Fatalf("failed to save state: %v", err)
+			}
+			var s map[string]json.RawMessage
+			if err := json.Unmarshal(data, &s); err != nil {
+				t.Fatalf("failed to parse state: %v", err)
+			}
+			for key, want := range tt.wantKeys {
+				part, name, _ := strings.Cut(key, ".")
+				var fields map[string]json.RawMessage
+				if err := json.Unmarshal(s[part], &fields); err != nil {
+					t.Fatalf("failed to parse state; key: %v: %v", part, err)
+				}
+				_, got := fields[name]
+				checkEqual(t, key, want, got)
+			}
 		})
 	}
 }

@@ -36,7 +36,7 @@ const oamDMABaseCycles = 513
 // bus は CPU と PPU のアドレス空間をつなぐ。
 type bus struct {
 	ram  [0x0800]byte // $0000〜$07FF（$1FFF までミラー）
-	io   [0x0020]byte // $4000〜$401F に最後に書いた値（読み出しには使わない。$4000〜$4014 は読むとオープンバス）
+	io   [0x0020]byte // $4000〜$401F に最後に書いた値。読み出しには使わない（読むとオープンバス）が、nes-go の状態のファイルと同じ形にするため持つ
 	cart *cartridge
 
 	nametables [4][0x0400]byte // ネームテーブルと属性テーブル。2面を使うか4面を使うかはカートリッジのミラーリングで決まる
@@ -65,7 +65,7 @@ func (b *bus) read(addr uint16) byte {
 		data = b.ppu.readRegister(addr)
 	case addr == 0x4015:
 		// $4015 は CPU の中のレジスタで、読むあいだ外のデータバスは切り離される。データバスの値は変わらず、bit 5 はその値
-		return b.apu.readStatus() | b.openBus&0x20
+		return b.apu.readStatus() | b.openBus&apuStatusOpenBusMask
 	case addr == 0x4016:
 		data = b.pads[0].read(b.padStrobe, true) | b.openBus&padOpenBusMask
 	case addr == 0x4017:
@@ -77,6 +77,9 @@ func (b *bus) read(addr uint16) byte {
 	return data
 }
 
+// apuStatusOpenBusMask は $4015 の読み出しでオープンバスになるビット（bit 5）。
+const apuStatusOpenBusMask byte = 0x20
+
 // padOpenBusMask は $4016・$4017 の読み出しでオープンバスになるビット（bit 7〜5）。
 const padOpenBusMask byte = 0xE0
 
@@ -87,7 +90,7 @@ func (b *bus) peek(addr uint16) byte {
 	case addr >= 0x2000 && addr <= 0x3FFF:
 		return 0
 	case addr == 0x4015:
-		return b.apu.peekStatus() | b.openBus&0x20
+		return b.apu.peekStatus() | b.openBus&apuStatusOpenBusMask
 	case addr == 0x4016:
 		return b.pads[0].read(b.padStrobe, false) | b.openBus&padOpenBusMask
 	case addr == 0x4017:

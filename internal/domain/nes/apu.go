@@ -130,7 +130,7 @@ func (a *apu) writeRegister(addr uint16, data byte) {
 }
 
 // readStatus は $4015 を読む。フレーム割り込みフラグが下りる（DMC の割り込みフラグは下りない）。
-// オープンバスの bit 5 は 0 を返す。
+// オープンバスの bit 5 は 0 を返す（バスがデータバスの値を足す）。
 func (a *apu) readStatus() byte {
 	data := a.peekStatus()
 	a.frameCounter.clearIRQFlag()

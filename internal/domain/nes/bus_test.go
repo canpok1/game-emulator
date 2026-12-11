@@ -109,14 +109,18 @@ func TestBusPeek(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
-		addr uint16
-		want []byte // 3回 peek した値
+		name    string
+		openBus byte
+		addr    uint16
+		want    []byte // 3回 peek した値
 	}{
 		{name: "when ppu register is peeked, return 0 without reading ppu", addr: 0x2002, want: []byte{0, 0, 0}},
 		{name: "when $4015 is peeked, return the status without reading apu", addr: 0x4015, want: []byte{0x40, 0x40, 0x40}},
 		{name: "when $4016 is peeked, keep returning the next bit", addr: 0x4016, want: []byte{1, 1, 1}},
 		{name: "when $4017 is peeked, keep returning the next bit", addr: 0x4017, want: []byte{0, 0, 0}},
+		{name: "when $4015 is peeked, take bit 5 from open bus", openBus: 0xFF, addr: 0x4015, want: []byte{0x60, 0x60, 0x60}},
+		{name: "when $4016 is peeked, take bits 7-5 from open bus", openBus: 0xFF, addr: 0x4016, want: []byte{0xE1, 0xE1, 0xE1}},
+		{name: "when $5000 is peeked, return open bus", openBus: 0x50, addr: 0x5000, want: []byte{0x50, 0x50, 0x50}},
 	}
 
 	for _, tt := range tests {
@@ -126,6 +130,7 @@ func TestBusPeek(t *testing.T) {
 			b, p, a := newTestBus(t, 0)
 			b.pads[0].load(machine.Buttons(machine.ButtonA))
 			b.pads[1].load(machine.Buttons(machine.ButtonB))
+			b.openBus = tt.openBus
 			got := []byte{b.peek(tt.addr), b.peek(tt.addr), b.peek(tt.addr)}
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("wrong values\nwant:%#v\ngot :%#v", tt.want, got)
@@ -149,7 +154,12 @@ func TestBusOpenBus(t *testing.T) {
 		{name: "when PRG-ROM is read, leave the value on the bus", act: func(b *bus) { b.read(0x8001) }, want: 0x01},
 		{name: "when a value is written, leave it on the bus", act: func(b *bus) { b.write(0x0000, 0x34) }, want: 0x34},
 		{name: "when $4015 is read, keep the bus unchanged", act: func(b *bus) { b.write(0x0000, 0x56); b.read(0x4015) }, want: 0x56},
-		{name: "when $4016 is read, leave the read value on the bus", act: func(b *bus) { b.write(0x0000, 0x40); b.read(0x4016) }, want: 0x40},
+		{name: "when $4016 is read, leave the read value on the bus", act: func(b *bus) {
+			b.pads[0].load(machine.Buttons(machine.ButtonA))
+			b.write(0x0000, 0xFF)
+			b.read(0x4016)
+		}, want: 0xE1},
+		{name: "when an address is peeked, keep the bus unchanged", act: func(b *bus) { b.write(0x0000, 0x56); b.peek(0x8001); b.peek(0x4016) }, want: 0x56},
 	}
 
 	for _, tt := range tests {
