@@ -55,11 +55,13 @@ type ppuBus interface {
 type ppu struct {
 	bus ppuBus
 
-	ctrl    ppuCtrl // $2000 に書いた値
-	mask    ppuMask // $2001 に書いた値
-	status  ppuStatus
-	oamAddr byte // $2003
-	oam     [256]byte
+	ctrl   ppuCtrl // $2000 に書いた値
+	mask   ppuMask // $2001 に書いた値
+	status ppuStatus
+	// vblankSuppressed は VBlank フラグが立つ直前のドットで $2002 を読んだか。そのフレームはフラグを立てない（NMI も出ない）
+	vblankSuppressed bool
+	oamAddr          byte // $2003
+	oam              [256]byte
 
 	scroll  ppuScroll     // 内部レジスタ v・t・x・w
 	bg      ppuBackground // BG のシフトレジスタ
@@ -99,6 +101,10 @@ func (p *ppu) readRegister(addr uint16) byte {
 		data = p.status.toByte() | (p.ioLatch & 0x1F)
 		p.scroll.clearW()
 		p.status.vblank = false
+		if p.scanline == ppuVBlankLine && p.dot == 1 {
+			// VBlank フラグが立つ直前（次に進むドットで立つ）に読むと、0 が読め、そのフレームはフラグが立たない
+			p.vblankSuppressed = true
+		}
 		// VBlank フラグが下りたので、NMI の線も下ろす
 		p.sendNMI()
 	case 4:
@@ -273,8 +279,12 @@ func (p *ppu) step() {
 	}
 
 	if p.scanline == ppuVBlankLine && p.dot == 1 {
-		p.status.vblank = true
-		p.sendNMI()
+		if p.vblankSuppressed {
+			p.vblankSuppressed = false
+		} else {
+			p.status.vblank = true
+			p.sendNMI()
+		}
 	}
 
 	if preRenderLine && p.dot == 1 {

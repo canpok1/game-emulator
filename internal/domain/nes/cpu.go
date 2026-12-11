@@ -61,7 +61,8 @@ type cpu struct {
 
 	shouldReset bool
 	shouldNMI   bool
-	nmiLine     bool // 前に受け取った NMI 線の状態（下りから上りへ変わったときに割り込む）
+	nmiLine     bool // サイクルの終わりに見た NMI 線の状態（下りから上りへ変わったときに割り込む）
+	nmiLevel    bool // いまの NMI 線の状態。サイクルの終わりに nmiLine と比べる
 	irqLine     bool // IRQ 線の状態（レベルで受けるので、線が立っているあいだ I = 0 なら割り込む）
 
 	// pending は、前の命令の中で割り込みを判定した結果。次の step で受け付ける
@@ -197,6 +198,7 @@ func (c *cpu) instructionPoll() interruptPoll {
 
 // endCycle は 1 サイクルの終わりに割り込みを判定して残す。
 func (c *cpu) endCycle() {
+	c.sampleNMI()
 	c.pollPrev = c.pollCur
 	c.pollCur = interruptPoll{nmi: c.shouldNMI, irq: c.irqLine && c.p&flagI == 0}
 	if c.cycles == 1 {
@@ -303,12 +305,18 @@ func (c *cpu) readWord(addr uint16) uint16 {
 	return uint16(h)<<8 | uint16(l)
 }
 
-// receiveNMI は NMI 線の状態を受け取る。下りから上りへ変わったときに、次の step で NMI を受け付ける。
-func (c *cpu) receiveNMI(active bool) {
-	if !c.nmiLine && active {
+// sampleNMI はサイクルの終わりに NMI 線を見て、上がっていれば NMI を覚える。
+// サイクルの途中で上がってもすぐ下りれば（$2002 を読んだときなど）割り込まない。DMA で止まっているサイクルではバスが呼ぶ。
+func (c *cpu) sampleNMI() {
+	if c.nmiLevel && !c.nmiLine {
 		c.shouldNMI = true
 	}
-	c.nmiLine = active
+	c.nmiLine = c.nmiLevel
+}
+
+// receiveNMI は NMI 線の状態を受け取る。サイクルの終わりに見て、下りから上りへ変わっていれば NMI を受け付ける。
+func (c *cpu) receiveNMI(active bool) {
+	c.nmiLevel = active
 }
 
 // receiveIRQ は IRQ 線の状態を受け取る（レベルで受ける）。

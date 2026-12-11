@@ -83,8 +83,8 @@ $0415	UnofficialOps_Immediates	$AB LXA #Immediate	PASS
 $0416	UnofficialOps_Immediates	$CB AXS #Immediate	PASS
 $0417	UnofficialOps_Immediates	$EB SBC #Immediate	PASS
 $0461	CPUInterrupts	Interrupt flag latency	PASS
-$0462	CPUInterrupts	NMI Overlap BRK	FAIL(2)
-$0463	CPUInterrupts	NMI Overlap IRQ	FAIL(1)
+$0462	CPUInterrupts	NMI Overlap BRK	PASS
+$0463	CPUInterrupts	NMI Overlap IRQ	PASS
 $046C	DMATests	DMA + Open Bus	PASS
 $0488	DMATests	DMA + $2002 Read	FAIL(2)
 $044C	DMATests	DMA + $2007 Read	PASS
@@ -102,7 +102,7 @@ $0468	APUTiming	Frame Counter 4-step	PASS
 $0469	APUTiming	Frame Counter 5-step	PASS
 $046A	APUTiming	Delta Modulation Channel	FAIL(21)
 $045C	APUTiming	APU Register Activation	FAIL(4)
-$045F	APUTiming	Controller Strobing	FAIL(4)
+$045F	APUTiming	Controller Strobing	PASS
 $047A	APUTiming	Controller Clocking	PASS
 $0460	CPUBehavior2	Instruction Timing	PASS
 $046D	CPUBehavior2	Implied Dummy Reads	PASS
@@ -117,13 +117,13 @@ $0404	PPUBehavior	PPU Register Mirroring	PASS
 $044E	PPUBehavior	PPU Register Open Bus	FAIL(5)
 $0476	PPUBehavior	PPU Read Buffer	PASS
 $047E	PPUBehavior	Palette RAM Quirks	FAIL(6)
-$0450	PPUTiming	VBlank beginning	FAIL(1)
+$0450	PPUTiming	VBlank beginning	PASS
 $0451	PPUTiming	VBlank end	PASS
 $0452	PPUTiming	NMI Control	PASS
-$0453	PPUTiming	NMI Timing	FAIL(1)
-$0454	PPUTiming	NMI Suppression	FAIL(1)
-$0455	PPUTiming	NMI at VBlank end	FAIL(1)
-$0456	PPUTiming	NMI disabled at VBlank	FAIL(1)
+$0453	PPUTiming	NMI Timing	PASS
+$0454	PPUTiming	NMI Suppression	PASS
+$0455	PPUTiming	NMI at VBlank end	PASS
+$0456	PPUTiming	NMI disabled at VBlank	PASS
 $0459	SpriteZeroHits	Sprite overflow behavior	PASS
 $0457	SpriteZeroHits	Sprite 0 Hit behavior	PASS
 $048D	SpriteZeroHits	$2002 flag timing	FAIL(1)

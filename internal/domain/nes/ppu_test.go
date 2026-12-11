@@ -851,3 +851,41 @@ func TestPPUBackdropColor(t *testing.T) {
 		})
 	}
 }
+
+func TestPPUVBlankReadRace(t *testing.T) {
+	t.Parallel()
+
+	// VBlank フラグが立つ前後のドットで $2002 を読む。readAt は読むときに次に進むドット（241 ラインの dot）
+	tests := []struct {
+		name         string
+		readAt       uint16
+		wantRead     byte // 読んだ値の bit 7
+		wantVBlank   bool // 読んで 1 ドット進めたあとのフラグ
+		wantNMIRises int
+	}{
+		{name: "when read 2 dots before the flag is set, read 0 and set the flag", readAt: 0, wantRead: 0x00, wantVBlank: true, wantNMIRises: 1},
+		{name: "when read just before the flag is set, read 0 and never set the flag in this frame", readAt: 1, wantRead: 0x00, wantVBlank: false, wantNMIRises: 0},
+		{name: "when read just after the flag is set, read 1 and clear the flag", readAt: 2, wantRead: 0x80, wantVBlank: false, wantNMIRises: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p, b := newTestPPU(t)
+			p.ctrl = ppuCtrl(0x80)
+			runUntil(t, p, ppuVBlankLine, tt.readAt)
+			got := p.readRegister(0x2002) & 0x80
+			if tt.readAt < 2 {
+				runUntil(t, p, ppuVBlankLine, 2)
+			}
+			checkEqual(t, "read", tt.wantRead, got)
+			checkEqual(t, "VBlank", tt.wantVBlank, p.status.vblank)
+			checkEqual(t, "NMI rises", tt.wantNMIRises, b.nmiRises)
+			// 次のフレームではまたフラグが立つ
+			p.run(1)
+			runUntil(t, p, ppuVBlankLine, 2)
+			checkEqual(t, "VBlank in next frame", true, p.status.vblank)
+		})
+	}
+}

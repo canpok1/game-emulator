@@ -331,7 +331,8 @@ func TestNESInterruptWiring(t *testing.T) {
 			n := newTestNESInternal(t)
 			tt.operate(n)
 			checkEqual(t, "IRQ line", tt.wantIRQ, n.cpu.irqLine)
-			checkEqual(t, "NMI", tt.wantNMI, n.cpu.shouldNMI)
+			// NMI は線の状態を見る（割り込むかは CPU がサイクルの終わりに決める）
+			checkEqual(t, "NMI line", tt.wantNMI, n.cpu.nmiLevel)
 		})
 	}
 }
@@ -347,11 +348,12 @@ func TestNESTick(t *testing.T) {
 	tests := []struct {
 		name           string
 		ppuDelayCycles int
-		wantPPUDots    int
+		wantPPUDots    int // tick（読み書きの前）で進むドット数
+		wantEndDots    int // tickEnd（読み書きのあと）で進むドット数
 		wantDelay      int
 	}{
-		{name: "when PPU is running, advance PPU 3 dots and APU 1 cycle", ppuDelayCycles: 0, wantPPUDots: 3, wantDelay: 0},
-		{name: "when PPU is delayed after power-on, advance only APU and count down the delay", ppuDelayCycles: 2, wantPPUDots: 0, wantDelay: 1},
+		{name: "when PPU is running, advance PPU 2 dots and APU 1 cycle before access and 1 dot after", ppuDelayCycles: 0, wantPPUDots: 2, wantEndDots: 1, wantDelay: 0},
+		{name: "when PPU is delayed after power-on, advance only APU and count down the delay", ppuDelayCycles: 2, wantPPUDots: 0, wantEndDots: 0, wantDelay: 1},
 	}
 
 	for _, tt := range tests {
@@ -367,6 +369,9 @@ func TestNESTick(t *testing.T) {
 			checkEqual(t, "APU cycles", uint64(1), n.apu.cycles-apuBefore)
 			checkEqual(t, "cycles", 1, n.cycles-cyclesBefore)
 			checkEqual(t, "PPU delay", tt.wantDelay, n.ppuDelayCycles)
+			n.tickEnd()
+			checkEqual(t, "PPU dots after access", tt.wantPPUDots+tt.wantEndDots, ppuPosition(n.ppu)-before)
+			checkEqual(t, "APU cycles after access", uint64(1), n.apu.cycles-apuBefore)
 		})
 	}
 }
