@@ -783,3 +783,34 @@ func TestCPUInterruptHijackIRQ(t *testing.T) {
 		})
 	}
 }
+
+func TestCPUNMISampledAtCycleEnd(t *testing.T) {
+	t.Parallel()
+
+	// NMI 線はサイクルの終わりに見る。NOP の 1 サイクル目の読み出しのあとで線を動かす
+	tests := []struct {
+		name    string
+		lines   []bool // 1 サイクル目の中で、順に receiveNMI に渡す線の状態
+		wantNMI bool
+	}{
+		{name: "when NMI line rises and stays high, take NMI", lines: []bool{true}, wantNMI: true},
+		{name: "when NMI line rises and falls in the same cycle, ignore it", lines: []bool{true, false}, wantNMI: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c, b := newTestCPU(t, []byte{0xEA, 0xEA})
+			b.reads, b.writes = nil, nil
+			b.raiseAt = 1
+			b.raise = func() {
+				for _, l := range tt.lines {
+					c.receiveNMI(l)
+				}
+			}
+			c.step()
+			checkEqual(t, "NMI", tt.wantNMI, c.pending.nmi)
+		})
+	}
+}

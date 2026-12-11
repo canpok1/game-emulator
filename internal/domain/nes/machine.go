@@ -55,7 +55,8 @@ type nes struct {
 	ppu *ppu
 	apu *apu
 
-	ppuDelayCycles int // PPU を止めておく残りの CPU サイクル数
+	ppuDelayCycles int  // PPU を止めておく残りの CPU サイクル数
+	ppuSkipEnd     bool // このサイクルは PPU を止めているので、読み書きのあとも進めない
 	// cpuBeforeCycles は、まだ PPU・APU を進めていない CPU のサイクル数（状態のファイルの互換用）。
 	// nes-go と前の版の状態のファイルを読み込んだときだけ値が入り、次の step の頭で進めて 0 にする
 	cpuBeforeCycles int
@@ -81,6 +82,7 @@ func newNES(cart *cartridge, sampleRate int) *nes {
 	n.apu = newAPU(b, sampleRate)
 	b.apu = n.apu
 	b.clock = n.tick
+	b.clockEnd = n.tickEnd
 	return n
 }
 
@@ -110,6 +112,7 @@ func (n *nes) step(in machine.Input) bool {
 		n.cpuBeforeCycles = 0
 		for range pending {
 			n.tick()
+			n.tickEnd()
 		}
 		if n.takeFrameReady() {
 			return true
@@ -126,15 +129,39 @@ func (n *nes) step(in machine.Input) bool {
 	return n.takeFrameReady()
 }
 
-// tick は CPU の 1 サイクルぶん PPU（3 ドット）と APU を進める。バスが CPU の読み書きのたびに呼ぶ。
+// ppuDotsBeforeAccess は CPU の 1 サイクル（PPU の 3 ドット）のうち、CPU が読み書きする前に進むドット数。
+// 残りのドットは読み書きのあと、サイクルの終わり（割り込みの判定）の前に進む。
+const ppuDotsBeforeAccess = 2
+
+// ppuDotsPerCPUCycle は CPU の 1 サイクルで PPU が進むドット数（NTSC）。
+const ppuDotsPerCPUCycle = 3
+
+// tick は CPU の 1 サイクルのうち、読み書きの前のぶん PPU と APU を進める。バスが CPU の読み書きのたびに、読み書きの前に呼ぶ。
 func (n *nes) tick() {
 	if n.ppuDelayCycles > 0 {
 		n.ppuDelayCycles--
-	} else if n.ppu.run(3) {
-		n.frameReady = true
+		n.ppuSkipEnd = true
+	} else {
+		n.runPPU(ppuDotsBeforeAccess)
 	}
 	n.apu.run(1)
 	n.cycles++
+}
+
+// tickEnd は CPU の 1 サイクルのうち、読み書きのあとのぶん PPU を進める。バスが読み書きのあとに呼ぶ。
+func (n *nes) tickEnd() {
+	if n.ppuSkipEnd {
+		n.ppuSkipEnd = false
+		return
+	}
+	n.runPPU(ppuDotsPerCPUCycle - ppuDotsBeforeAccess)
+}
+
+// runPPU は PPU を dots ドット進め、画面を描き終えたら印を付ける。
+func (n *nes) runPPU(dots int) {
+	if n.ppu.run(dots) {
+		n.frameReady = true
+	}
 }
 
 // takeFrameReady は PPU が画面を描き終えていれば、次の step で入力を入れるようにして true を返す。

@@ -55,6 +55,7 @@ func (c *cpu) setState(s cpuState) {
 	c.shouldNMI = s.ShouldNMI
 	c.irqLine = s.IRQLine
 	c.nmiLine = s.NMILine
+	c.nmiLevel = s.NMILine
 	c.jammed = s.Jammed
 	if s.InterruptPoll != nil {
 		c.pending = interruptPoll{nmi: s.InterruptPoll.NMI, irq: s.InterruptPoll.IRQ}

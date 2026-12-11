@@ -48,7 +48,7 @@ type bus struct {
 	apu  busAPU
 	pads [2]controller
 
-	padStrobe bool // $4016 の bit 0。1 のあいだは A ボタンの状態を返し続ける
+	padStrobe bool // コントローラへ出しているストローブ（$4016 の bit 0 を put サイクルで移したもの）。1 のあいだは A ボタンの状態を返し続ける
 	openBus   byte // CPU のデータバスに最後に載った値。何もつながっていないアドレスを読むとこれが返る
 	// stallCycles は前の版の状態のファイルにあった、CPU を止めるサイクル数。読み込んだら次の命令のあとで進める（いまは DMA を命令の中で行うので常に 0）
 	stallCycles int
@@ -61,8 +61,10 @@ type bus struct {
 	lastCycleRead bool
 	lastReadAddr  uint16
 
-	// clock は CPU の 1 サイクルぶん PPU・APU を進める。CPU の読み書きのたびに、読み書きの前に呼ぶ。nil なら何もしない（バスだけのテスト）
+	// clock は CPU の 1 サイクルのうち、読み書きの前のぶん PPU・APU を進める。CPU の読み書きのたびに、読み書きの前に呼ぶ。nil なら何もしない（バスだけのテスト）
 	clock func()
+	// clockEnd は CPU の 1 サイクルのうち、読み書きのあとのぶん PPU を進める。読み書きのあとに呼ぶ。nil なら何もしない
+	clockEnd func()
 }
 
 // newBus は電源を入れた直後のバスを作る。cpu・ppu・apu はあとからつなぐ（つなぐ前に読み書きしない）。
@@ -70,11 +72,12 @@ func newBus(cart *cartridge) *bus {
 	return &bus{cart: cart}
 }
 
-// read は CPU のアドレス addr を読み、読んだ値をデータバスに残す。読む前に 1 サイクルぶん時間を進める。
+// read は CPU のアドレス addr を読み、読んだ値をデータバスに残す。CPU の 1 サイクルぶん時間を進め、そのあいだに読む。
 func (b *bus) read(addr uint16) byte {
 	b.serviceDMA(addr, true)
 	b.tick()
 	data := b.cpuRead(addr)
+	b.tickEnd()
 	// 続けて読む判定は DMA で止まっているあいだの読み直しだけに使う。ふつうの命令が同じポートを続けて読むことは無い
 	b.lastCycleRead = false
 	return data
@@ -139,6 +142,7 @@ func (b *bus) write(addr uint16, data byte) {
 	b.tick()
 	b.lastCycleRead = false
 	b.writeNoTick(addr, data)
+	b.tickEnd()
 }
 
 // writeNoTick は時間を進めずに addr に書く（write と dummyWrite の中身）。
@@ -154,12 +158,7 @@ func (b *bus) writeNoTick(addr uint16, data byte) {
 		b.oamDMAPending = true
 		b.oamDMAPage = data
 	case addr == 0x4016:
-		// ストローブは両方のコントローラに効く
-		b.padStrobe = data&0x01 != 0
-		if b.padStrobe {
-			b.pads[0].readCount = 0
-			b.pads[1].readCount = 0
-		}
+		// コントローラへの出力（ストローブ）は、次の put サイクルの頭で io の値を移す（latchPadStrobe）
 		b.io[addr-0x4000] = data
 	case addr <= 0x401F:
 		b.io[addr-0x4000] = data
@@ -180,22 +179,44 @@ func (b *bus) dummyWrite(addr uint16, data byte) {
 	b.lastCycleRead = false
 	if addr == 0x4014 {
 		b.openBus = data
-		return
+	} else {
+		b.writeNoTick(addr, data)
 	}
-	b.writeNoTick(addr, data)
+	b.tickEnd()
 }
 
 // idle は読み書きせずに CPU の 1 サイクルぶん時間を進める。
 func (b *bus) idle() {
 	b.serviceDMA(0, false)
 	b.tick()
+	b.tickEnd()
 	b.lastCycleRead = false
 }
 
-// tick は CPU の 1 サイクルぶん PPU・APU を進める。
+// tick は CPU の 1 サイクルのうち、読み書きの前のぶん PPU・APU を進める。
 func (b *bus) tick() {
+	if !isGetCycle(b.apu.cpuCycles()) {
+		b.latchPadStrobe()
+	}
 	if b.clock != nil {
 		b.clock()
+	}
+}
+
+// latchPadStrobe は $4016 に書いた bit 0 をコントローラへのストローブに移す。CPU が get サイクルから put サイクルへ移るときにだけ移る。
+// ストローブは両方のコントローラに効き、1 のあいだは読み出し位置を A に戻す。
+func (b *bus) latchPadStrobe() {
+	b.padStrobe = b.io[0x4016-0x4000]&0x01 != 0
+	if b.padStrobe {
+		b.pads[0].readCount = 0
+		b.pads[1].readCount = 0
+	}
+}
+
+// tickEnd は CPU の 1 サイクルのうち、読み書きのあとのぶん PPU を進める。
+func (b *bus) tickEnd() {
+	if b.clockEnd != nil {
+		b.clockEnd()
 	}
 }
 

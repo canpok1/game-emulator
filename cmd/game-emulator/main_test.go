@@ -25,9 +25,9 @@ func TestRun(t *testing.T) {
 	}{
 		{
 			name:       "when headless runs frames, print last frame and watch values",
-			args:       []string{"headless", "-stop-frame", "3", "-print-memory", "0x0000,37", testROM},
+			args:       []string{"headless", "-stop-frame", "3", "-print-memory", "0x0001,37", testROM},
 			wantCode:   0,
-			wantStdout: "frame 3: done 0000=3D 0037=00\n",
+			wantStdout: "frame 3: done 0001=04 0037=00\n",
 		},
 		{
 			name:       "when headless has no ROM, fail",

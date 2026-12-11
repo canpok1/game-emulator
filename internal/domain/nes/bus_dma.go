@@ -46,8 +46,7 @@ func (b *bus) serviceDMA(haltAddr uint16, hasHaltAddr bool) {
 				b.apu.dmcFill(b.readDMA(addr))
 			}
 			b.lastCycleRead = false
-			dmcWaited = 0
-			continue
+			dmcWaited = -1 // 下で 1 足して 0 に戻る
 		case get && oamActive && !oamLatched && oamCount < oamDMABytes:
 			oamLatch = b.readDMA(oamSrc | uint16(oamCount))
 			oamLatched = true
@@ -61,6 +60,7 @@ func (b *bus) serviceDMA(haltAddr uint16, hasHaltAddr bool) {
 			// DMA がバスを使わないサイクル（ダミー・get / put にそろえるサイクル）では、CPU が止まった読み出しを繰り返す
 			b.repeatHaltedRead(haltAddr, hasHaltAddr)
 		}
+		b.tickEnd()
 		if dmcWanted {
 			dmcWaited++
 		}
