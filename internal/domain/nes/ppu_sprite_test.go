@@ -2,6 +2,7 @@ package nes
 
 import (
 	"fmt"
+	"reflect"
 	"testing"
 )
 
@@ -90,6 +91,54 @@ func TestPPUSpritesEvaluate(t *testing.T) {
 			want: []lineSprite{{x: 40, attribute: 0x80, patternL: 0x37, patternH: 0x3F, isZero: true}},
 		},
 		{
+			name:     "when next line is last row of 8x16 sprite, fetch it",
+			oam:      newOAM(spriteOAM{10, 0x12, 0, 40}),
+			scanline: 25, height: 16,
+			// テーブル 0・タイル $13・行 7
+			want: []lineSprite{{x: 40, patternL: 0x37, patternH: 0x3F, isZero: true}},
+		},
+		{
+			name:     "when next line is below 8x16 sprite, skip it",
+			oam:      newOAM(spriteOAM{10, 0x12, 0, 40}),
+			scanline: 26, height: 16,
+			want: []lineSprite{},
+		},
+		{
+			name:     "when 8x16 sprite has even tile, ignore pattern table S",
+			oam:      newOAM(spriteOAM{10, 0x12, 0, 40}),
+			scanline: 10, height: 16, table: 1,
+			// テーブル 0・タイル $12・行 0
+			want: []lineSprite{{x: 40, patternL: 0x20, patternH: 0x28, isZero: true}},
+		},
+		{
+			name:     "when sprite is flipped both ways, fetch row from bottom and reverse bits",
+			oam:      newOAM(spriteOAM{10, 0x12, 0xC0, 40}),
+			scanline: 10, height: 8,
+			// 行 0 → 7: $27 → $E4、$2F → $F4
+			want: []lineSprite{{x: 40, attribute: 0xC0, patternL: 0xE4, patternH: 0xF4, isZero: true}},
+		},
+		{
+			name:     "when 8x16 sprite is flipped horizontally, reverse bits",
+			oam:      newOAM(spriteOAM{10, 0x13, 0x40, 40}),
+			scanline: 18, height: 16,
+			// テーブル 1・タイル $13・行 0: $1130 → $0C、$1138 → $1C
+			want: []lineSprite{{x: 40, attribute: 0x40, patternL: 0x0C, patternH: 0x1C, isZero: true}},
+		},
+		{
+			name: "when exactly 8 sprites cover next line, do not set overflow",
+			oam: newOAM(
+				spriteOAM{5, 1, 0, 1}, spriteOAM{5, 1, 0, 2}, spriteOAM{5, 1, 0, 3}, spriteOAM{5, 1, 0, 4},
+				spriteOAM{5, 1, 0, 5}, spriteOAM{5, 1, 0, 6}, spriteOAM{5, 1, 0, 7}, spriteOAM{5, 1, 0, 8},
+			),
+			scanline: 5, height: 8,
+			want: []lineSprite{
+				{x: 1, patternL: 0x10, patternH: 0x18, isZero: true}, {x: 2, patternL: 0x10, patternH: 0x18},
+				{x: 3, patternL: 0x10, patternH: 0x18}, {x: 4, patternL: 0x10, patternH: 0x18},
+				{x: 5, patternL: 0x10, patternH: 0x18}, {x: 6, patternL: 0x10, patternH: 0x18},
+				{x: 7, patternL: 0x10, patternH: 0x18}, {x: 8, patternL: 0x10, patternH: 0x18},
+			},
+		},
+		{
 			name: "when 9 sprites cover next line, keep first 8 in OAM order and set overflow",
 			oam: newOAM(
 				spriteOAM{0xF0, 0, 0, 0}, // 0 番は掛からない
@@ -115,7 +164,9 @@ func TestPPUSpritesEvaluate(t *testing.T) {
 			var s ppuSprites
 			overflow := s.evaluate(tt.oam, tt.scanline, tt.height, tt.table, patternVRAM)
 			checkEqual(t, "overflow", tt.wantOverflow, overflow)
-			checkEqual(t, "sprites", fmt.Sprintf("%+v", tt.want), fmt.Sprintf("%+v", s.lines[:s.count]))
+			if got := s.lines[:s.count]; !reflect.DeepEqual(tt.want, got) {
+				t.Errorf("wrong sprites\nwant:%#v\ngot :%#v", tt.want, got)
+			}
 		})
 	}
 }
@@ -180,6 +231,7 @@ func TestPPURenderSprites(t *testing.T) {
 	tests := []struct {
 		name         string
 		mask         byte
+		ctrl         byte
 		sprites      []spriteOAM
 		blankBG      bool // BG を透明（タイル 0）にする
 		points       []point
@@ -221,6 +273,41 @@ func TestPPURenderSprites(t *testing.T) {
 			sprites:     []spriteOAM{{20, 2, 0x00, 4}},
 			points:      []point{{4, 21, 0x2A}, {7, 21, 0x2A}, {8, 21, 0x05}, {11, 21, 0x05}},
 			wantZeroHit: true,
+		},
+		{
+			name:        "when left edge of sprites is shown, draw sprite in left 8 dots",
+			mask:        0x1E,
+			sprites:     []spriteOAM{{20, 2, 0x00, 4}},
+			points:      []point{{4, 21, 0x05}, {7, 21, 0x05}},
+			wantZeroHit: true,
+		},
+		{
+			name:    "when sprite pattern table S is 1, fetch 8x8 sprite from $1000",
+			mask:    0x1E,
+			ctrl:    0x08,
+			sprites: []spriteOAM{{0xF0, 2, 0, 0}, {20, 2, 0x00, 30}},
+			// $1000 の側には何も書いていないので透明
+			points: []point{{30, 21, 0x2A}},
+		},
+		{
+			name:    "when sprites are 8x16, draw 16 lines with tile and next tile",
+			mask:    0x1E,
+			ctrl:    0x20,
+			sprites: []spriteOAM{{0xF0, 2, 0, 0}, {20, 2, 0x00, 30}},
+			// タイル 2 は全ドットが値 3、タイル 3 は空なので下半分は透明
+			points: []point{{30, 21, 0x05}, {30, 28, 0x05}, {30, 29, 0x2A}, {30, 36, 0x2A}},
+		},
+		{
+			name:    "when BG is disabled, do not set sprite 0 hit",
+			mask:    0x14,
+			sprites: []spriteOAM{{20, 2, 0x00, 30}},
+			points:  []point{{30, 21, 0x05}, {38, 21, 0x0F}},
+		},
+		{
+			name:    "when sprite 0 is transparent over BG, do not set sprite 0 hit",
+			mask:    0x1E,
+			sprites: []spriteOAM{{20, 0, 0x00, 30}},
+			points:  []point{{30, 21, 0x2A}},
 		},
 		{
 			name:    "when sprites are disabled, draw only BG",
@@ -266,6 +353,7 @@ func TestPPURenderSprites(t *testing.T) {
 			}
 			p.oam = *newOAM(tt.sprites...)
 			p.mask = ppuMask(tt.mask)
+			p.ctrl = ppuCtrl(tt.ctrl)
 			p.scanline = ppuPreRenderLine
 			runUntil(t, p, ppuPostRenderLine, 0)
 
@@ -282,12 +370,12 @@ func TestPPUSpritesOnPreRenderLine(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
-		y    byte
-		want byte // ライン 0 の X 30 のパレットに書いた値
+		name      string
+		y         byte
+		wantLine1 byte // ライン 1 の X 30 のパレットに書いた値（ライン 0 はいつも BG）
 	}{
-		{name: "when sprite Y is 0, draw it from line 1 and not on line 0", y: 0, want: 0x2A},
-		{name: "when sprite Y is $FF, do not draw it on line 0", y: 0xFF, want: 0x2A},
+		{name: "when sprite Y is 0, draw it from line 1 and not on line 0", y: 0, wantLine1: 0x05},
+		{name: "when sprite Y is $FF, draw it on neither line 0 nor line 1", y: 0xFF, wantLine1: 0x2A},
 	}
 
 	for _, tt := range tests {
@@ -302,9 +390,10 @@ func TestPPUSpritesOnPreRenderLine(t *testing.T) {
 			p.sprites.count = 1
 			p.sprites.lines[0] = lineSprite{x: 30, patternL: 0xFF, patternH: 0xFF}
 			p.scanline = ppuPreRenderLine
-			runUntil(t, p, 1, 0)
+			runUntil(t, p, 2, 0)
 
-			checkEqual(t, "color at (30, 0)", colorOf(tt.want), p.frame.RGBAAt(30, 0))
+			checkEqual(t, "color at (30, 0)", colorOf(0x2A), p.frame.RGBAAt(30, 0))
+			checkEqual(t, "color at (30, 1)", colorOf(tt.wantLine1), p.frame.RGBAAt(30, 1))
 		})
 	}
 }
