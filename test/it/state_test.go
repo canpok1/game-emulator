@@ -202,8 +202,11 @@ func TestSessionScriptTiming(t *testing.T) {
 			s.Step(0)
 		}
 	})
-	if !reflect.DeepEqual(normalizeState(t, want), normalizeState(t, got)) {
-		t.Errorf("wrong state\nwant:same as RunFrame with the script input\ngot :different")
+	wantState, gotState := normalizeState(t, want), normalizeState(t, got)
+	for key, w := range wantState {
+		if !reflect.DeepEqual(w, gotState[key]) {
+			t.Errorf("wrong state; key: %v\nwant:same as RunFrame with the script input\ngot :different", key)
+		}
 	}
 }
 

@@ -88,7 +88,8 @@ func (c *cpu) step() int {
 		return interruptCycles
 	}
 	if c.jammed {
-		return jammedCycles
+		// DMA で止まるサイクルは、止まっているあいだも取り出して時間を進める
+		return jammedCycles + c.bus.takeStallCycles()
 	}
 
 	irqMasked := c.p & flagI

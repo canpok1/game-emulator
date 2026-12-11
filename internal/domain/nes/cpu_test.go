@@ -161,6 +161,7 @@ func TestCPUStep(t *testing.T) {
 			b.mem[0x01FC] = 0x34
 			b.mem[0x01FD] = 0x12
 		}, want: cpuRegs{p: 0xE3, pc: 0x1234}, wantCycles: 6},
+		{name: "when PHP, push P with B and bit 5 set even if bit 5 of P is clear", prog: []byte{0x08}, setup: func(c *cpu, _ *fakeCPUBus) { c.p = flagC }, wantS: true, want: cpuRegs{s: 0xFC, p: flagC, pc: pc(1)}, wantMem: map[uint16]byte{0x01FD: flagC | flagB | flagR}, wantCycles: 3},
 		{name: "when NOP, only advance PC", prog: []byte{0xEA}, want: cpuRegs{p: p0, pc: pc(1)}, wantCycles: 2},
 		// DMA などで止まったサイクル
 		{name: "when bus stalls, add stall cycles", prog: []byte{0xEA}, setup: func(_ *cpu, b *fakeCPUBus) { b.stall = 513 }, want: cpuRegs{p: p0, pc: pc(1)}, wantCycles: 515},
@@ -373,7 +374,16 @@ func TestCPUInterruptPollTiming(t *testing.T) {
 			wantPC: testProgramStart + 1,
 		},
 		{
-			name:   "when STP has stopped the CPU and RESET comes, start again from reset vector",
+			name:   "when STP has stopped the CPU, ignore IRQ even if I is clear",
+			prog:   []byte{0x02, 0xEA},
+			setup:  func(c *cpu, _ *fakeCPUBus) { c.p = flagR },
+			act:    func(c *cpu) { c.receiveIRQ(true) },
+			steps:  2,
+			wantPC: testProgramStart + 1,
+		},
+		{
+			// RESET でベクタ（STP の位置）から始め直し、もう一度 STP を実行して PC が 1 進む
+			name:   "when STP has stopped the CPU and RESET comes, run again from reset vector",
 			prog:   []byte{0x02, 0xEA},
 			act:    func(c *cpu) { c.shouldReset = true },
 			steps:  2,

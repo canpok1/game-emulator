@@ -14,4 +14,4 @@ CPU・PPU・APU を進める順番、割り込みの配線、コントローラ�
 - [docs/spec/nes/apu.md](../../docs/spec/nes/apu.md#フレームカウンタ4017)（フレーム IRQ）
 - [docs/spec/nes/controller.md](../../docs/spec/nes/controller.md)（コントローラ）
 
-nes-go から引き継いだ、実機とのずれは [docs/development/roadmap.md](../../docs/development/roadmap.md#既知の課題) の「本体（CPU・PPU・APU の同期）」にある。移植が終わるまでは直さない。
+nes-go から引き継いだ、実機とのずれは [docs/development/roadmap.md](../../docs/development/roadmap.md#既知の課題) の「本体（CPU・PPU・APU の同期）」と「CPU」にある。移植が終わったので、小さいものから直している。
