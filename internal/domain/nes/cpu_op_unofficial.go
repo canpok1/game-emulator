@@ -30,10 +30,11 @@ func opRRA(c *cpu, o *opcode, operand []byte) {
 
 // opDCP は DCP。M から 1 を引いて書き（DEC）、A と比べる（CMP）。
 func opDCP(c *cpu, o *opcode, operand []byte) {
-	c.compare(c.a, c.modify(o, operand, decrement))
+	ans := c.modify(o, operand, decrement)
+	c.compare(c.a, ans)
 }
 
-// opISC は ISC（実行ログでは ISB と書く）。M に 1 を足して書き（INC）、A から引く（SBC）。
+// opISC は ISC（実行ログでは nestest.log と同じく ISB と書く）。M に 1 を足して書き（INC）、A から引く（SBC）。
 func opISC(c *cpu, o *opcode, operand []byte) {
 	c.addWithCarry(^c.modify(o, operand, increment))
 }
