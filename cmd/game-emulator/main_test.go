@@ -34,7 +34,7 @@ func TestRun(t *testing.T) {
 			wantStdout: "",
 		},
 		{
-			name:       "when headless has neither frames nor input, fail",
+			name:       "when headless has neither frames nor autoplay, fail",
 			args:       []string{"headless", testROM},
 			wantCode:   2,
 			wantStdout: "",
@@ -82,14 +82,14 @@ func TestRun(t *testing.T) {
 			wantStdout: "",
 		},
 		{
-			name:       "when headless input script does not exist, fail",
-			args:       []string{"headless", "-input", "missing.txt", testROM},
+			name:       "when headless autoplay script does not exist, fail",
+			args:       []string{"headless", "-autoplay", "missing.txt", testROM},
 			wantCode:   1,
 			wantStdout: "",
 		},
 		{
-			name:       "when headless input script is broken, fail",
-			args:       []string{"headless", "-input", "main.go", testROM},
+			name:       "when headless autoplay script is broken, fail",
+			args:       []string{"headless", "-autoplay", "main.go", testROM},
 			wantCode:   1,
 			wantStdout: "",
 		},
@@ -183,7 +183,7 @@ func TestRun(t *testing.T) {
 	}
 }
 
-// TestRunHeadlessFiles は、headless で入力スクリプトを再生して PNG と状態を保存し、その状態から続きを動かせるかを確かめる。
+// TestRunHeadlessFiles は、headless で自動操作スクリプトを再生して PNG と状態を保存し、その状態から続きを動かせるかを確かめる。
 // 後の手順は前の手順が保存した状態を使う通しのテストなので、テーブルの手順を t.Run に分けずに順に動かす。
 func TestRunHeadlessFiles(t *testing.T) {
 	t.Parallel()
@@ -204,7 +204,7 @@ func TestRunHeadlessFiles(t *testing.T) {
 	}{
 		{
 			name: "when script is played, save PNG and state at given frames",
-			args: []string{"headless", "-input", script, "-shots", "1,200", "-out", dir, "-save-state", state, "-save-frame", "150", testROM},
+			args: []string{"headless", "-autoplay", script, "-shots", "1,200", "-out", dir, "-save-state", state, "-save-frame", "150", testROM},
 			wantStdout: []string{
 				"frame 1: <dir>/frame000001.png",
 				"frame 150: state saved: " + state,

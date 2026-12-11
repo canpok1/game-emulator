@@ -12,10 +12,10 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
-// errScriptFormat は入力スクリプトの書式が正しくないときのエラー。
+// errScriptFormat は自動操作スクリプトの書式が正しくないときのエラー。
 var errScriptFormat = errors.New("invalid input script")
 
-// scriptButtons は入力スクリプトに書けるボタンの名前（大文字小文字は問わない）。
+// scriptButtons は自動操作スクリプトに書けるボタンの名前（大文字小文字は問わない）。
 var scriptButtons = map[string]machine.Button{
 	"A":      machine.ButtonA,
 	"B":      machine.ButtonB,
@@ -31,23 +31,23 @@ var scriptButtons = map[string]machine.Button{
 	"RIGHT":  machine.ButtonRight,
 }
 
-// maxScriptStepFrames は入力スクリプトの 1 行に書けるフレーム数の上限（60 fps で 1 年より長い）。
+// maxScriptStepFrames は自動操作スクリプトの 1 行に書けるフレーム数の上限（60 fps で 1 年より長い）。
 // 合計が int からあふれないようにする。
 const maxScriptStepFrames = 1 << 31
 
-// Script は入力スクリプト。フレームごとに 1P のボタンを決める。
+// Script は自動操作スクリプト。フレームごとに 1P のボタンを決める。
 type Script struct {
 	steps []scriptStep
 	ends  []int // steps[i] の最後のフレームの次（電源投入や読み込みから数えたフレーム番号）
 }
 
-// scriptStep は入力スクリプトの 1 行。frames フレームのあいだ buttons を押す。
+// scriptStep は自動操作スクリプトの 1 行。frames フレームのあいだ buttons を押す。
 type scriptStep struct {
 	frames  int
 	buttons machine.Buttons
 }
 
-// ParseScript は入力スクリプトを読む。書式は nes-go の入力スクリプトに X・Y・L・R を足したもので、
+// ParseScript は自動操作スクリプトを読む。書式は nes-go の自動操作スクリプトに X・Y・L・R を足したもので、
 // nes-go のスクリプトはそのまま読める。
 //
 // 1 行に「フレーム数 ボタン...」を書く。ボタンは A B X Y L R SELECT START UP DOWN LEFT RIGHT（大文字小文字は問わない）。
