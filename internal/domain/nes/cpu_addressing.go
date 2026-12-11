@@ -1,0 +1,131 @@
+package nes
+
+// 仕様: docs/spec/nes/cpu.md#アドレッシングモード
+
+// addressingMode はアドレッシングモード。
+type addressingMode uint8
+
+// アドレッシングモード。
+const (
+	modeImplied addressingMode = iota
+	modeAccumulator
+	modeImmediate
+	modeZeroPage
+	modeZeroPageX
+	modeZeroPageY
+	modeAbsolute
+	modeAbsoluteX
+	modeAbsoluteY
+	modeRelative
+	modeIndirect  // JMP ($nnnn)
+	modeIndirectX // ($nn,X)
+	modeIndirectY // ($nn),Y
+)
+
+// operandSize は命令に続くオペランドのバイト数を返す。
+func (m addressingMode) operandSize() int {
+	switch m {
+	case modeImplied, modeAccumulator:
+		return 0
+	case modeAbsolute, modeAbsoluteX, modeAbsoluteY, modeIndirect:
+		return 2
+	case modeImmediate, modeZeroPage, modeZeroPageX, modeZeroPageY, modeRelative, modeIndirectX, modeIndirectY:
+		return 1
+	}
+	return 0
+}
+
+// address はオペランドから実効アドレスを作る。pageCrossed は、インデックスを足して（または分岐で）ページをまたいだか。
+// 間接のモードは、ここでバスを読む。
+func (c *cpu) address(mode addressingMode, op []byte) (addr uint16, pageCrossed bool) {
+	switch mode {
+	case modeAbsolute:
+		addr = uint16(op[1])<<8 | uint16(op[0])
+		c.traceAddress(addr)
+	case modeZeroPage:
+		addr = uint16(op[0])
+		c.traceAddress(addr)
+	case modeZeroPageX:
+		addr = uint16(op[0] + c.x)
+		c.traceAddress(addr)
+	case modeZeroPageY:
+		addr = uint16(op[0] + c.y)
+		c.traceAddress(addr)
+	case modeAbsoluteX, modeAbsoluteY:
+		base := uint16(op[1])<<8 | uint16(op[0])
+		c.traceAddress(base)
+		index := c.x
+		if mode == modeAbsoluteY {
+			index = c.y
+		}
+		addr = base + uint16(index)
+		c.traceAddress(addr)
+		pageCrossed = addr&0xFF00 != base&0xFF00
+	case modeRelative:
+		addr = c.pc + uint16(int8(op[0]))
+		c.traceAddress(addr)
+		pageCrossed = addr&0xFF00 != c.pc&0xFF00
+	case modeIndirectX:
+		ptr := op[0] + c.x
+		c.traceAddress(uint16(ptr))
+		l := c.bus.read(uint16(ptr))
+		h := c.bus.read(uint16(ptr + 1))
+		addr = uint16(h)<<8 | uint16(l)
+		c.traceAddress(addr)
+	case modeIndirectY:
+		ptr := op[0]
+		h := c.bus.read(uint16(ptr + 1))
+		l := c.bus.read(uint16(ptr))
+		base := uint16(h)<<8 | uint16(l)
+		c.traceAddress(base)
+		addr = base + uint16(c.y)
+		c.traceAddress(addr)
+		pageCrossed = addr&0xFF00 != base&0xFF00
+	case modeIndirect:
+		ptr := uint16(op[1])<<8 | uint16(op[0])
+		// 6502 のバグ：上位バイトを読むアドレスは、下位バイトだけが繰り上がらずに1つ進む
+		ptrH := uint16(op[1])<<8 | uint16(op[0]+1)
+		c.traceAddress(ptr)
+		l := c.bus.read(ptr)
+		h := c.bus.read(ptrH)
+		addr = uint16(h)<<8 | uint16(l)
+		c.traceAddress(addr)
+	case modeImplied, modeAccumulator, modeImmediate:
+	}
+	return addr, pageCrossed
+}
+
+// operandValue は Immediate ならオペランドを、そうでなければ実効アドレスを読んだ値を返す。
+func (c *cpu) operandValue(mode addressingMode, op []byte) (v byte, pageCrossed bool) {
+	if mode == modeImmediate {
+		v = op[0]
+	} else {
+		var addr uint16
+		addr, pageCrossed = c.address(mode, op)
+		v = c.bus.read(addr)
+	}
+	c.traceData(v)
+	return v, pageCrossed
+}
+
+// traceAddress は実行ログにアドレスを足す。
+func (c *cpu) traceAddress(addr uint16) {
+	if c.trace != nil {
+		c.trace.addresses = append(c.trace.addresses, addr)
+	}
+}
+
+// traceData は実行ログに命令が扱った値を残す。
+func (c *cpu) traceData(v byte) {
+	if c.trace != nil {
+		c.trace.data = v
+		c.trace.hasData = true
+	}
+}
+
+// tracePeek は実行ログ用に、状態を変えずに addr の値を読んで残す。書き込む命令が書く前の値を見せるのに使う。
+func (c *cpu) tracePeek(addr uint16) {
+	if c.trace != nil {
+		c.traceData(c.bus.peek(addr))
+	}
+}
