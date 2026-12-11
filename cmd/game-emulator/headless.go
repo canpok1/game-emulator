@@ -12,7 +12,6 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 	"github.com/canpok1/game-emulator/internal/infra/headless"
-	"github.com/canpok1/game-emulator/internal/infra/storage"
 )
 
 // errHeadlessArgs は headless の引数の組み合わせが正しくないときのエラー。
@@ -21,7 +20,7 @@ var errHeadlessArgs = errors.New("invalid headless args")
 // runHeadless は画面を出さずに ROM を動かす。
 //
 //	game-emulator headless [フラグ] <ROM>
-func runHeadless(args []string, stdout, stderr io.Writer) error {
+func runHeadless(st emulator.Storage, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("game-emulator headless", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
@@ -54,15 +53,15 @@ func runHeadless(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 
-	session, err := openSession(storage.OS{}, romPath, machine.Options{})
+	session, err := openSession(st, romPath, machine.Options{})
 	if err != nil {
 		return err
 	}
 
 	if *loadState != "" {
-		data, err := storage.OS{}.ReadFile(*loadState)
+		data, err := st.ReadFile(*loadState)
 		if err != nil {
-			return fmt.Errorf("failed to read state; path: %v: %w", *loadState, err)
+			return fmt.Errorf("failed to read state: %w", err)
 		}
 		if err := session.LoadState(data); err != nil {
 			return fmt.Errorf("failed to load state; path: %v: %w", *loadState, err)
@@ -71,7 +70,7 @@ func runHeadless(args []string, stdout, stderr io.Writer) error {
 
 	opts.Frames = *stopFrame
 	if *autoplay != "" {
-		script, err := readScript(*autoplay)
+		script, err := readScript(st, *autoplay)
 		if err != nil {
 			return err
 		}
@@ -90,14 +89,14 @@ func runHeadless(args []string, stdout, stderr io.Writer) error {
 	return nil
 }
 
-func readScript(path string) (*emulator.Script, error) {
-	data, err := storage.OS{}.ReadFile(path)
+func readScript(st emulator.Storage, path string) (*emulator.Script, error) {
+	data, err := st.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("failed to open autoplay script; path: %v: %w", path, err)
+		return nil, fmt.Errorf("failed to read autoplay script: %w", err)
 	}
 	script, err := emulator.ParseScript(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("failed to read autoplay script; path: %v: %w", path, err)
+		return nil, fmt.Errorf("failed to parse autoplay script; path: %v: %w", path, err)
 	}
 	return script, nil
 }

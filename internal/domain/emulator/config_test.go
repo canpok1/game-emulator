@@ -13,9 +13,16 @@ func TestLoadConfig(t *testing.T) {
 	tests := []struct {
 		name    string
 		files   map[string]string
+		readErr error
 		want    *Config
 		wantErr bool
 	}{
+		{
+			name:    "when read fails, return empty config and error",
+			readErr: errors.New("permission denied"),
+			want:    &Config{},
+			wantErr: true,
+		},
 		{
 			name:  "when config does not exist, return empty config",
 			files: nil,
@@ -38,7 +45,9 @@ func TestLoadConfig(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := LoadConfig(newFakeStorage(tt.files), "/conf/config.json")
+			st := newFakeStorage(tt.files)
+			st.readErr = tt.readErr
+			got, err := LoadConfig(st, "/conf/config.json")
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
 			}
@@ -142,6 +151,58 @@ func TestConfigAddRecentROM(t *testing.T) {
 			c.AddRecentROM(tt.add)
 			if !reflect.DeepEqual(c.RecentROMs, tt.want) {
 				t.Errorf("wrong recent ROMs\nwant:%#v\ngot :%#v", tt.want, c.RecentROMs)
+			}
+		})
+	}
+}
+
+func TestRememberROM(t *testing.T) {
+	t.Parallel()
+
+	const configPath = "/conf/config.json"
+	tests := []struct {
+		name       string
+		files      map[string]string
+		writeErr   error
+		wantErr    bool
+		wantConfig string // 呼んだあとの設定のファイルの中身
+	}{
+		{
+			name:       "when config does not exist, save ROM as recent",
+			files:      nil,
+			wantConfig: "{\n  \"recent_roms\": [\n    \"/r/a.nes\"\n  ]\n}\n",
+		},
+		{
+			name:       "when ROM is already listed, move it first and keep ROM dir",
+			files:      map[string]string{configPath: `{"recent_roms":["/r/b.nes","/r/a.nes"],"rom_dir":"/r"}`},
+			wantConfig: "{\n  \"recent_roms\": [\n    \"/r/a.nes\",\n    \"/r/b.nes\"\n  ],\n  \"rom_dir\": \"/r\"\n}\n",
+		},
+		{
+			name:       "when config is broken, return error and do not overwrite it",
+			files:      map[string]string{configPath: `{"recent_roms":`},
+			wantErr:    true,
+			wantConfig: `{"recent_roms":`,
+		},
+		{
+			name:     "when write fails, return error",
+			files:    nil,
+			writeErr: errors.New("disk full"),
+			wantErr:  true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			st := newFakeStorage(tt.files)
+			st.writeErr = tt.writeErr
+			err := RememberROM(st, configPath, "/r/a.nes")
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
+			}
+			if got := string(st.files[configPath]); got != tt.wantConfig {
+				t.Errorf("wrong config file\nwant:%q\ngot :%q", tt.wantConfig, got)
 			}
 		})
 	}

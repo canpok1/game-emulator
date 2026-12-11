@@ -9,9 +9,10 @@ import (
 	"strings"
 )
 
-// fakeStorage はテスト用の、メモリに置くファイル。パスは / 区切り。
+// fakeStorage はテスト用の、メモリに置くファイル。パスは / 区切りで、/ で終わらない。
 type fakeStorage struct {
 	files    map[string][]byte
+	readErr  error // あれば ReadFile で返す
 	writeErr error // あれば WriteFile で返す
 }
 
@@ -24,6 +25,9 @@ func newFakeStorage(files map[string]string) *fakeStorage {
 }
 
 func (st *fakeStorage) ReadFile(p string) ([]byte, error) {
+	if st.readErr != nil {
+		return nil, st.readErr
+	}
 	data, ok := st.files[p]
 	if !ok {
 		return nil, fmt.Errorf("fake file not found; path: %v: %w", p, fs.ErrNotExist)
@@ -54,9 +58,8 @@ func (st *fakeStorage) ReadDir(dir string) ([]DirEntry, error) {
 		seen[name] = true
 		entries = append(entries, DirEntry{Name: path.Base(name), IsDir: isDir})
 	}
-	if len(entries) == 0 {
-		return nil, fmt.Errorf("fake dir not found; dir: %v: %w", dir, fs.ErrNotExist)
-	}
+	// フォルダは持たないので、空のフォルダも無いフォルダも空の一覧を返す
+	entries = append([]DirEntry{}, entries...)
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
 	return entries, nil
 }

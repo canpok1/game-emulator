@@ -15,18 +15,23 @@ func TestOSWriteFile(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name   string
-		before string // 空でなければ、先に置いておく中身
-		path   string // 一時フォルダからの相対パス
+		name       string
+		before     string      // 空でなければ、先に置いておく中身
+		beforeMode os.FileMode // 先に置いておくファイルのパーミッション
+		path       string      // 一時フォルダからの相対パス
+		wantMode   os.FileMode
 	}{
 		{
-			name: "when file does not exist, create it with parent dirs",
-			path: "a/b/config.json",
+			name:     "when file does not exist, create it with parent dirs",
+			path:     "a/b/config.json",
+			wantMode: newFileMode,
 		},
 		{
-			name:   "when file exists, replace it",
-			before: "old content that is longer",
-			path:   "config.json",
+			name:       "when file exists, replace it",
+			before:     "old content that is longer",
+			beforeMode: 0o600,
+			path:       "config.json",
+			wantMode:   0o600,
 		},
 	}
 
@@ -37,7 +42,7 @@ func TestOSWriteFile(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, tt.path)
 			if tt.before != "" {
-				if err := os.WriteFile(path, []byte(tt.before), 0o600); err != nil {
+				if err := os.WriteFile(path, []byte(tt.before), tt.beforeMode); err != nil {
 					t.Fatalf("failed to prepare file: %v", err)
 				}
 			}
@@ -50,6 +55,13 @@ func TestOSWriteFile(t *testing.T) {
 			}
 			if string(got) != "new" {
 				t.Errorf("wrong content\nwant:%q\ngot :%q", "new", got)
+			}
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatalf("failed to stat file: %v", err)
+			}
+			if info.Mode().Perm() != tt.wantMode {
+				t.Errorf("wrong mode\nwant:%v\ngot :%v", tt.wantMode, info.Mode().Perm())
 			}
 			// 一時ファイルが残っていない
 			des, err := os.ReadDir(filepath.Dir(path))
@@ -66,9 +78,87 @@ func TestOSWriteFile(t *testing.T) {
 func TestOSReadFile(t *testing.T) {
 	t.Parallel()
 
-	_, err := (OS{}).ReadFile(filepath.Join(t.TempDir(), "missing.json"))
-	if !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("wrong error\nwant:%v\ngot :%v", fs.ErrNotExist, err)
+	tests := []struct {
+		name         string
+		content      string // 空でなければ、先に置いておく中身
+		want         string
+		wantNotExist bool
+	}{
+		{
+			name:    "when file exists, return content",
+			content: "rom",
+			want:    "rom",
+		},
+		{
+			name:         "when file does not exist, return error wrapping fs.ErrNotExist",
+			wantNotExist: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			path := filepath.Join(t.TempDir(), "file")
+			if tt.content != "" {
+				if err := os.WriteFile(path, []byte(tt.content), 0o600); err != nil {
+					t.Fatalf("failed to prepare file: %v", err)
+				}
+			}
+			got, err := (OS{}).ReadFile(path)
+			if errors.Is(err, fs.ErrNotExist) != tt.wantNotExist {
+				t.Fatalf("wrong error\nwant not exist:%v\ngot :%v", tt.wantNotExist, err)
+			}
+			if string(got) != tt.want {
+				t.Errorf("wrong content\nwant:%q\ngot :%q", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestOSWriteFileFails(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		path string // 一時フォルダからの相対パス。一時フォルダには file というファイルがある
+	}{
+		{
+			name: "when parent is a file, return error and keep the file",
+			path: "file/config.json",
+		},
+		{
+			name: "when path is a dir, return error and leave no temp file",
+			path: "dir",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "file"), []byte("keep"), 0o600); err != nil {
+				t.Fatalf("failed to prepare file: %v", err)
+			}
+			if err := os.Mkdir(filepath.Join(dir, "dir"), 0o755); err != nil {
+				t.Fatalf("failed to prepare dir: %v", err)
+			}
+			if err := (OS{}).WriteFile(filepath.Join(dir, tt.path), []byte("new")); err == nil {
+				t.Fatalf("wrong error\nwant:error\ngot :<nil>")
+			}
+			got, err := os.ReadFile(filepath.Join(dir, "file"))
+			if err != nil || string(got) != "keep" {
+				t.Errorf("wrong file\nwant:%q\ngot :%q, %v", "keep", got, err)
+			}
+			des, err := os.ReadDir(dir)
+			if err != nil {
+				t.Fatalf("failed to read dir: %v", err)
+			}
+			if len(des) != 2 {
+				t.Errorf("wrong files in dir (temp file is left)\nwant:%d\ngot :%d", 2, len(des))
+			}
+		})
 	}
 }
 
@@ -76,10 +166,18 @@ func TestOSReadDir(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name  string
-		files []string // 一時フォルダに作るファイル（/ で終わればフォルダ）
-		want  []emulator.DirEntry
+		name         string
+		files        []string // 一時フォルダに作るファイル（/ で終わればフォルダ）
+		dir          string   // 読むフォルダ（一時フォルダからの相対パス）
+		want         []emulator.DirEntry
+		wantNotExist bool
 	}{
+		{
+			name:         "when dir does not exist, return error wrapping fs.ErrNotExist",
+			dir:          "missing",
+			want:         nil,
+			wantNotExist: true,
+		},
 		{
 			name:  "when dir has files and dirs, return them in name order",
 			files: []string{"b.nes", "a.gb", "sub/"},
@@ -109,22 +207,13 @@ func TestOSReadDir(t *testing.T) {
 					t.Fatalf("failed to prepare %v: %v", f, err)
 				}
 			}
-			got, err := (OS{}).ReadDir(dir)
-			if err != nil {
-				t.Fatalf("failed to read dir: %v", err)
+			got, err := (OS{}).ReadDir(filepath.Join(dir, tt.dir))
+			if errors.Is(err, fs.ErrNotExist) != tt.wantNotExist {
+				t.Fatalf("wrong error\nwant not exist:%v\ngot :%v", tt.wantNotExist, err)
 			}
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("wrong entries\nwant:%#v\ngot :%#v", tt.want, got)
 			}
 		})
-	}
-}
-
-func TestOSReadDirMissing(t *testing.T) {
-	t.Parallel()
-
-	_, err := (OS{}).ReadDir(filepath.Join(t.TempDir(), "missing"))
-	if !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("wrong error\nwant:%v\ngot :%v", fs.ErrNotExist, err)
 	}
 }

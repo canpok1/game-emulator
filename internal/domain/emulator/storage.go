@@ -1,7 +1,8 @@
 package emulator
 
 // Storage はファイルの読み書き（ポート）。インフラ層が実装する（internal/infra/storage）。テストではメモリの偽物を使う。
-// ROM・設定・電池付き RAM・ステート・自動操作スクリプトのファイルはすべてこれを通して読み書きする。
+// ROM・設定・ステート・自動操作スクリプトを読むのと、設定を書くのに使う。電池付き RAM・ステートの書き込みも、作るときにこれを通す
+// （headless が書く PNG とステートは、いまは internal/infra/headless が直接書いている）。
 type Storage interface {
 	// ReadFile はファイルの中身を返す。ファイルが無いときのエラーは fs.ErrNotExist を包む。
 	ReadFile(path string) ([]byte, error)

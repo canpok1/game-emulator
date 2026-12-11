@@ -25,8 +25,7 @@ type windowOptions struct {
 
 // runWindow はウィンドウを開いて ROM を動かし、ウィンドウが閉じられるまで戻らない。
 // 開いた ROM は設定（config.json）の最近使った ROM に足す。設定を読み書きできなくても遊べるように、そのときはログに出して続ける。
-func runWindow(romPath string, wo windowOptions, logger *slog.Logger) error {
-	st := storage.OS{}
+func runWindow(st emulator.Storage, romPath string, wo windowOptions, logger *slog.Logger) error {
 	mo := machine.Options{SampleRate: desktop.SampleRate}
 	if wo.disableSound {
 		mo.SampleRate = 0
@@ -46,25 +45,18 @@ func runWindow(romPath string, wo windowOptions, logger *slog.Logger) error {
 }
 
 // rememberROM は romPath を設定の最近使った ROM の先頭に足して保存する。失敗してもログに出すだけにする。
-func rememberROM(st storage.OS, romPath string, logger *slog.Logger) {
+func rememberROM(st emulator.Storage, romPath string, logger *slog.Logger) {
 	abs, err := filepath.Abs(romPath)
 	if err != nil {
 		logger.Warn("failed to get absolute ROM path, recent ROMs are not updated", slog.String("path", romPath), slog.Any("error", err))
 		return
 	}
-	path, err := storage.ConfigPath()
+	configPath, err := storage.ConfigPath()
 	if err != nil {
 		logger.Warn("failed to get config path, recent ROMs are not updated", slog.Any("error", err))
 		return
 	}
-	c, err := emulator.LoadConfig(st, path)
-	if err != nil {
-		// 壊れた設定は上書きしない（手で直せば、ほかの設定も残る）
-		logger.Warn("failed to load config, recent ROMs are not updated", slog.String("path", path), slog.Any("error", err))
-		return
-	}
-	c.AddRecentROM(abs)
-	if err := emulator.SaveConfig(st, path, c); err != nil {
-		logger.Warn("failed to save config, recent ROMs are not updated", slog.String("path", path), slog.Any("error", err))
+	if err := emulator.RememberROM(st, configPath, abs); err != nil {
+		logger.Warn("failed to update recent ROMs", slog.String("config_path", configPath), slog.Any("error", err))
 	}
 }

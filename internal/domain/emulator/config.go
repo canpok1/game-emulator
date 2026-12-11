@@ -12,6 +12,7 @@ import (
 const MaxRecentROMs = 10
 
 // Config は起動をまたいで覚えておく設定（config.json）。OS の設定フォルダに置く。
+// 知らないキーは読むときに捨て、保存し直すと消える（新しい版で足したキーは、古い版で保存すると消える）。
 type Config struct {
 	// RecentROMs は最近使った ROM の絶対パス。新しい順。
 	RecentROMs []string `json:"recent_roms"`
@@ -60,4 +61,19 @@ func (c *Config) AddRecentROM(path string) {
 		recent = recent[:MaxRecentROMs]
 	}
 	c.RecentROMs = slices.Clip(recent)
+}
+
+// RememberROM は configPath の設定を読み、最近使った ROM の先頭に romPath（絶対パス）を足して保存する。
+// 設定が壊れていて読めないときは上書きせずにエラーを返す（手で直せば、ほかの設定も残る）。
+// 設定が読み書きできなくても遊べるように、呼ぶ側はエラーをログに出して続けてよい。
+func RememberROM(st Storage, configPath, romPath string) error {
+	c, err := LoadConfig(st, configPath)
+	if err != nil {
+		return fmt.Errorf("failed to remember ROM, config is not overwritten: %w", err)
+	}
+	c.AddRecentROM(romPath)
+	if err := SaveConfig(st, configPath, c); err != nil {
+		return fmt.Errorf("failed to remember ROM: %w", err)
+	}
+	return nil
 }

@@ -2,7 +2,6 @@
 package storage
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,9 +14,6 @@ const appDirName = "game-emulator"
 
 // configFileName は設定のファイル名。
 const configFileName = "config.json"
-
-// errNoConfigDir は OS の設定フォルダが分からないときのエラー。
-var errNoConfigDir = errors.New("config dir is unknown")
 
 // OS は OS のファイルを読み書きする。
 type OS struct{}
@@ -33,9 +29,18 @@ func (OS) ReadFile(path string) ([]byte, error) {
 	return data, nil
 }
 
-// WriteFile は同じフォルダの一時ファイルに書いてから名前を変えて置き換える。途中で失敗しても前の中身は残る。
+// newFileMode は WriteFile で新しく作るファイルのパーミッション。
+const newFileMode = 0o644
+
+// WriteFile は同じフォルダの一時ファイルに書いてディスクへ書き出し（Sync）、名前を変えて置き換える。
+// 途中で失敗しても、書き込みの直後に電源が落ちても、前の中身か新しい中身のどちらかが残る。
+// パーミッションは、置き換えるファイルがあればそれに合わせ、無ければ newFileMode にする。
 func (OS) WriteFile(path string, data []byte) error {
 	dir := filepath.Dir(path)
+	mode := os.FileMode(newFileMode)
+	if info, err := os.Stat(path); err == nil {
+		mode = info.Mode().Perm()
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("failed to make dir; dir: %v: %w", dir, err)
 	}
@@ -48,6 +53,16 @@ func (OS) WriteFile(path string, data []byte) error {
 		_ = f.Close()
 		_ = os.Remove(tmp)
 		return fmt.Errorf("failed to write temp file; path: %v: %w", tmp, err)
+	}
+	if err := f.Chmod(mode); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return fmt.Errorf("failed to chmod temp file; path: %v: %w", tmp, err)
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return fmt.Errorf("failed to sync temp file; path: %v: %w", tmp, err)
 	}
 	if err := f.Close(); err != nil {
 		_ = os.Remove(tmp)
@@ -79,7 +94,7 @@ func (OS) ReadDir(dir string) ([]emulator.DirEntry, error) {
 func ConfigPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
-		return "", fmt.Errorf("failed to get config path: %w: %w", errNoConfigDir, err)
+		return "", fmt.Errorf("failed to get config dir: %w", err)
 	}
 	return filepath.Join(dir, appDirName, configFileName), nil
 }

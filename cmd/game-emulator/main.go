@@ -19,6 +19,7 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 	"github.com/canpok1/game-emulator/internal/domain/nes"
+	"github.com/canpok1/game-emulator/internal/infra/storage"
 )
 
 // version はリリースのときに GoReleaser が -ldflags "-X main.version=..." で埋め込む。
@@ -34,7 +35,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
 
 	if len(args) > 0 && args[0] == "headless" {
-		if err := runHeadless(args[1:], stdout, stderr); err != nil {
+		if err := runHeadless(storage.OS{}, args[1:], stdout, stderr); err != nil {
 			return exitCode(logger, err)
 		}
 		return 0
@@ -66,7 +67,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return exitCode(logger, fmt.Errorf("failed to parse args, want one ROM; args: %q: %w", fs.Args(), errWindowArgs))
 	}
 
-	if err := runWindow(fs.Arg(0), wo, logger); err != nil {
+	if err := runWindow(storage.OS{}, fs.Arg(0), wo, logger); err != nil {
 		return exitCode(logger, err)
 	}
 	return 0
@@ -106,7 +107,7 @@ func newCatalog() *emulator.Catalog {
 func openSession(st emulator.Storage, romPath string, opts machine.Options) (*emulator.Session, error) {
 	rom, err := st.ReadFile(romPath)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read ROM; path: %v: %w", romPath, err)
+		return nil, fmt.Errorf("failed to read ROM: %w", err)
 	}
 	m, _, err := newCatalog().Open(filepath.Base(romPath), rom, opts)
 	if err != nil {
