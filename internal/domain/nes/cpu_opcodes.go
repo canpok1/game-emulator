@@ -14,7 +14,7 @@ type opcode struct {
 	exec       opFunc
 }
 
-// opcodes はオペコードで引く命令の表。256 個すべてを埋める（非公式の命令を含む）。命令の本体は1命令1ファイル（cpu_op_<命令>.go）に置く。
+// opcodes はオペコードで引く命令の表。256 個すべてを埋める（非公式の命令を含む）。命令の本体は種類ごとに cpu_op_<種類>.go に置く。
 var opcodes = [256]opcode{
 	0x00: {"BRK", modeImplied, true, opBRK},
 	0x01: {"ORA", modeIndirectX, true, opORA},
