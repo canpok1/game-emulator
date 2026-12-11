@@ -63,3 +63,15 @@ func (st *fakeStorage) ReadDir(dir string) ([]DirEntry, error) {
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
 	return entries, nil
 }
+
+func (st *fakeStorage) IsDir(p string) (bool, error) {
+	if _, ok := st.files[p]; ok {
+		return false, nil
+	}
+	for f := range st.files {
+		if strings.HasPrefix(f, p+"/") {
+			return true, nil
+		}
+	}
+	return false, fmt.Errorf("fake path not found; path: %v: %w", p, fs.ErrNotExist)
+}

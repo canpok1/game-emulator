@@ -3,6 +3,9 @@ package emulator
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
@@ -33,4 +36,26 @@ func (c *Catalog) Open(name string, rom []byte, opts machine.Options) (machine.M
 		return m, f.System(), nil
 	}
 	return nil, "", fmt.Errorf("failed to open ROM, no system detects it; name: %v: %w", name, errUnknownROM)
+}
+
+// IsROMName は、ファイル名の拡張子が登録したハードのどれかの ROM の拡張子かを返す（大文字小文字は問わない）。
+func (c *Catalog) IsROMName(name string) bool {
+	ext := strings.ToLower(filepath.Ext(name))
+	for _, f := range c.factories {
+		if slices.Contains(f.Extensions(), ext) {
+			return true
+		}
+	}
+	return false
+}
+
+// Check は ROM を開けるかを確かめ、ハードの種類を返す。開けないときは理由のエラーを返す（ROM の一覧に理由を出すため）。
+func (c *Catalog) Check(name string, rom []byte) (machine.System, error) {
+	_, system, err := c.Open(name, rom, machine.Options{})
+	return system, err
+}
+
+// IsUnknownROM は、err がどのハードの ROM でもないことによるものかを返す。
+func IsUnknownROM(err error) bool {
+	return errors.Is(err, errUnknownROM)
 }

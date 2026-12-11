@@ -10,6 +10,8 @@ type Storage interface {
 	WriteFile(path string, data []byte) error
 	// ReadDir はフォルダの中身を名前の順に返す。
 	ReadDir(dir string) ([]DirEntry, error)
+	// IsDir は path がフォルダかを返す。無いときのエラーは fs.ErrNotExist を包む。
+	IsDir(path string) (bool, error)
 }
 
 // DirEntry はフォルダの中のファイル 1 つ。

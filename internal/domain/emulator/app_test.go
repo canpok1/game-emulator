@@ -15,7 +15,7 @@ var testControls = []string{"■ キーボード", "十字: 矢印キー"}
 func newTestApp(t *testing.T, open bool) *App {
 	t.Helper()
 	st := newFakeStorage(map[string]string{"/r/fake.nes": "rom"})
-	a := NewApp(NewCatalog(fakeFactory{system: machine.SystemNES, ext: ".nes"}), st, machine.Options{}, testControls)
+	a := NewApp(NewCatalog(fakeFactory{system: machine.SystemNES, ext: ".nes"}), st, AppOptions{Controls: testControls})
 	if open {
 		if err := a.Open("/r/fake.nes"); err != nil {
 			t.Fatalf("failed to open ROM: %v", err)
@@ -84,7 +84,7 @@ func TestAppMenu(t *testing.T) {
 			keys:        nil,
 			wantVisible: true,
 			wantFrames:  3,
-			wantTitle:   "メニュー",
+			wantTitle:   "メニュー - fake.nes",
 		},
 		{
 			name:        "when back game is chosen, menu closes and game runs",
@@ -106,25 +106,25 @@ func TestAppMenu(t *testing.T) {
 		},
 		{
 			name:        "when controls is chosen, controls page opens",
-			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyEnter},
+			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
 			wantVisible: true,
 			wantFrames:  3,
 			wantTitle:   "操作方法",
 		},
 		{
 			name:        "when back key is pressed on controls page, first page shows again",
-			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyBack},
+			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyBack},
 			wantVisible: true,
 			wantFrames:  3,
-			wantTitle:   "メニュー",
+			wantTitle:   "メニュー - fake.nes",
 		},
 		{
 			name:        "when quit is chosen, quit is requested",
-			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
+			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
 			wantVisible: true,
 			wantQuit:    true,
 			wantFrames:  3,
-			wantTitle:   "メニュー",
+			wantTitle:   "メニュー - fake.nes",
 		},
 		{
 			name:        "when page down then down, cursor stays at last item and quit is requested",
@@ -132,7 +132,7 @@ func TestAppMenu(t *testing.T) {
 			wantVisible: true,
 			wantQuit:    true,
 			wantFrames:  3,
-			wantTitle:   "メニュー",
+			wantTitle:   "メニュー - fake.nes",
 		},
 	}
 
@@ -187,14 +187,14 @@ func TestAppMenuMouse(t *testing.T) {
 			point:      2,
 			click:      -1,
 			wantCursor: 2,
-			wantTitle:  "メニュー",
+			wantTitle:  "メニュー - fake.nes",
 		},
 		{
 			name:       "when mouse points outside items, cursor stays",
 			point:      10,
 			click:      -1,
 			wantCursor: 0,
-			wantTitle:  "メニュー",
+			wantTitle:  "メニュー - fake.nes",
 		},
 		{
 			name:        "when first row is clicked, game runs",
@@ -203,9 +203,9 @@ func TestAppMenuMouse(t *testing.T) {
 			wantRunning: true,
 		},
 		{
-			name:       "when third row is clicked, controls page opens",
+			name:       "when fourth row is clicked, controls page opens",
 			point:      -1,
-			click:      2,
+			click:      3,
 			wantCursor: 2,
 			wantTitle:  "操作方法",
 		},
@@ -360,8 +360,7 @@ func TestAppMenuWithoutROM(t *testing.T) {
 	t.Parallel()
 
 	a := newTestApp(t, false)
-	a.OpenMenu()
-	want := []string{"操作方法", "終了する"}
+	want := []string{"ROM やフォルダをここへドラッグ&ドロップしても開けます", "フォルダをたどって選ぶ...", "操作方法", "終了する"}
 	if got := a.MenuView(10).Items; !reflect.DeepEqual(got, want) {
 		t.Errorf("wrong items\nwant:%#v\ngot :%#v", want, got)
 	}
@@ -378,7 +377,7 @@ func TestAppPowerCycleFailure(t *testing.T) {
 
 	st := newFakeStorage(map[string]string{"/r/fake.nes": "rom"})
 	factory := &switchableFactory{}
-	a := NewApp(NewCatalog(factory), st, machine.Options{}, testControls)
+	a := NewApp(NewCatalog(factory), st, AppOptions{Controls: testControls})
 	if err := a.Open("/r/fake.nes"); err != nil {
 		t.Fatalf("failed to open ROM: %v", err)
 	}
@@ -405,6 +404,8 @@ type switchableFactory struct {
 }
 
 func (f *switchableFactory) System() machine.System { return machine.SystemNES }
+
+func (f *switchableFactory) Extensions() []string { return []string{".nes"} }
 
 func (f *switchableFactory) Detect(name string, rom []byte) bool {
 	return fakeFactory{ext: ".nes"}.Detect(name, rom)

@@ -5,7 +5,7 @@ import "testing"
 func TestMenuLayoutRow(t *testing.T) {
 	t.Parallel()
 
-	// 高さ 480 なら文字は 20、1 行は 30、余白は 20、項目は 65 から 13 行
+	// 高さ 480 なら文字は 20、1 行は 30、余白は 20、項目は 65 から 12 行（いちばん下の 1 行は知らせに空ける）
 	l := newMenuLayout(480)
 	tests := []struct {
 		name string
@@ -15,8 +15,8 @@ func TestMenuLayoutRow(t *testing.T) {
 		{name: "when y is above items, return -1", y: 64, want: -1},
 		{name: "when y is at top of first item, return 0", y: 65, want: 0},
 		{name: "when y is in third item, return 2", y: 65 + 30*2 + 29, want: 2},
-		{name: "when y is in last item, return last row", y: 65 + 30*12, want: 12},
-		{name: "when y is below items, return -1", y: 65 + 30*13, want: -1},
+		{name: "when y is in last item, return last row", y: 65 + 30*11, want: 11},
+		{name: "when y is below items, return -1", y: 65 + 30*12, want: -1},
 	}
 
 	for _, tt := range tests {

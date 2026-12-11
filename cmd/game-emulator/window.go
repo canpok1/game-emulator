@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
@@ -23,40 +24,55 @@ type windowOptions struct {
 	disableSound bool
 }
 
-// runWindow はウィンドウを開いて ROM を動かし、ウィンドウが閉じられるまで戻らない。
-// 開いた ROM は設定（config.json）の最近使った ROM に足す。設定を読み書きできなくても遊べるように、そのときはログに出して続ける。
-func runWindow(st emulator.Storage, romPath string, wo windowOptions, logger *slog.Logger) error {
+// runWindow はウィンドウを開き、ウィンドウが閉じられるか、メニューで終了するまで戻らない。
+// path が空なら ROM を選ぶ画面から始め、ROM のファイルならそれを、フォルダならフォルダで起動する。
+// path を開けないときは、ウィンドウを開く前に失敗する。
+func runWindow(st emulator.Storage, path string, wo windowOptions, logger *slog.Logger) error {
 	mo := machine.Options{SampleRate: desktop.SampleRate}
 	if wo.disableSound {
 		mo.SampleRate = 0
 	}
-	// ROM を開けないときは、ウィンドウを開く前に失敗する
-	app := emulator.NewApp(newCatalog(), st, mo, desktop.Controls())
-	if err := app.Open(romPath); err != nil {
-		return fmt.Errorf("failed to start window, rom cannot be opened; path: %v: %w", romPath, err)
+	ao := emulator.AppOptions{Machine: mo, Controls: desktop.Controls()}
+	// 設定のフォルダやホームが分からなくても遊べるように、ログに出して続ける
+	if configPath, err := storage.ConfigPath(); err != nil {
+		logger.Warn("failed to get config path, recent roms and rom folder are not remembered", slog.Any("error", err))
+	} else {
+		ao.ConfigPath = configPath
 	}
-	rememberROM(st, romPath, logger)
+	ao.HomeDir = homeDir(logger)
 
-	opts := desktop.Options{Title: "game-emulator - " + filepath.Base(romPath), Scale: windowScale, DisableSound: wo.disableSound}
+	app := emulator.NewApp(newCatalog(), st, ao)
+	if path != "" {
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			return fmt.Errorf("failed to get absolute path; path: %v: %w", path, err)
+		}
+		if err := app.OpenPath(abs); err != nil {
+			return fmt.Errorf("failed to start window, path cannot be opened; path: %v: %w", path, err)
+		}
+	}
+	if err := app.TakeError(); err != nil {
+		logger.Warn("failed to update config", slog.Any("error", err))
+	}
+
+	opts := desktop.Options{Title: "game-emulator", Scale: windowScale, DisableSound: wo.disableSound}
 	if err := desktop.Run(app, opts); err != nil {
-		return fmt.Errorf("failed to run window; rom: %v: %w", romPath, err)
+		return fmt.Errorf("failed to run window: %w", err)
 	}
 	return nil
 }
 
-// rememberROM は romPath を設定の最近使った ROM の先頭に足して保存する。失敗してもログに出すだけにする。
-func rememberROM(st emulator.Storage, romPath string, logger *slog.Logger) {
-	abs, err := filepath.Abs(romPath)
-	if err != nil {
-		logger.Warn("failed to get absolute ROM path, recent ROMs are not updated", slog.String("path", romPath), slog.Any("error", err))
-		return
+// homeDir は「フォルダをたどって選ぶ」で最初に開くフォルダを返す。ホームが分からなければ今いるフォルダにする。
+func homeDir(logger *slog.Logger) string {
+	home, err := os.UserHomeDir()
+	if err == nil {
+		return home
 	}
-	configPath, err := storage.ConfigPath()
-	if err != nil {
-		logger.Warn("failed to get config path, recent ROMs are not updated", slog.Any("error", err))
-		return
+	logger.Warn("failed to get home dir, current dir is used", slog.Any("error", err))
+	wd, err := filepath.Abs(".")
+	if err == nil {
+		return wd
 	}
-	if err := emulator.RememberROM(st, configPath, abs); err != nil {
-		logger.Warn("failed to update recent ROMs", slog.String("config_path", configPath), slog.Any("error", err))
-	}
+	logger.Warn("failed to get current dir", slog.Any("error", err))
+	return string(filepath.Separator)
 }

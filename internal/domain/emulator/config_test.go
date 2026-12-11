@@ -156,7 +156,7 @@ func TestConfigAddRecentROM(t *testing.T) {
 	}
 }
 
-func TestRememberROM(t *testing.T) {
+func TestUpdateConfig(t *testing.T) {
 	t.Parallel()
 
 	const configPath = "/conf/config.json"
@@ -197,7 +197,7 @@ func TestRememberROM(t *testing.T) {
 
 			st := newFakeStorage(tt.files)
 			st.writeErr = tt.writeErr
-			err := RememberROM(st, configPath, "/r/a.nes")
+			err := UpdateConfig(st, configPath, func(c *Config) { c.AddRecentROM("/r/a.nes") })
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
 			}

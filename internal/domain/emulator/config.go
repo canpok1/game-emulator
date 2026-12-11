@@ -63,17 +63,17 @@ func (c *Config) AddRecentROM(path string) {
 	c.RecentROMs = slices.Clip(recent)
 }
 
-// RememberROM は configPath の設定を読み、最近使った ROM の先頭に romPath（絶対パス）を足して保存する。
+// UpdateConfig は configPath の設定を読み、update で書き換えて保存する。
 // 設定が壊れていて読めないときは上書きせずにエラーを返す（手で直せば、ほかの設定も残る）。
 // 設定が読み書きできなくても遊べるように、呼ぶ側はエラーをログに出して続けてよい。
-func RememberROM(st Storage, configPath, romPath string) error {
+func UpdateConfig(st Storage, configPath string, update func(c *Config)) error {
 	c, err := LoadConfig(st, configPath)
 	if err != nil {
-		return fmt.Errorf("failed to remember ROM, config is not overwritten: %w", err)
+		return fmt.Errorf("failed to update config, config is not overwritten: %w", err)
 	}
-	c.AddRecentROM(romPath)
+	update(c)
 	if err := SaveConfig(st, configPath, c); err != nil {
-		return fmt.Errorf("failed to remember ROM: %w", err)
+		return fmt.Errorf("failed to update config: %w", err)
 	}
 	return nil
 }

@@ -61,6 +61,8 @@ type fakeFactory struct {
 
 func (f fakeFactory) System() machine.System { return f.system }
 
+func (f fakeFactory) Extensions() []string { return []string{f.ext} }
+
 func (f fakeFactory) Detect(name string, _ []byte) bool {
 	return len(name) >= len(f.ext) && name[len(name)-len(f.ext):] == f.ext
 }
