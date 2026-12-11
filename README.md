@@ -104,6 +104,8 @@ xattr -d com.apple.quarantine ./game-emulator
 
 ソースから動かす・ビルドする手順と開発ルールは [docs/development/contributing.md](docs/development/contributing.md) にある。
 
+どこから読めばよいかは、Claude Code に「オンボーディングして」と頼むと、その時点のコードから読む順・図・確認課題をまとめたカリキュラムを作る（`.claude/skills/onboarding/`）。構成がよく変わるため、固定の入門ドキュメントは置いていない。
+
 ```bash
 go run ./cmd/game-emulator [ROM かフォルダ]
 make check   # golangci-lint・govulncheck・go mod tidy の差分
