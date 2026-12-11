@@ -132,6 +132,14 @@ func (a *apu) writeRegister(addr uint16, data byte) {
 // readStatus は $4015 を読む。フレーム割り込みフラグが下りる（DMC の割り込みフラグは下りない）。
 // オープンバスの bit 5 は 0 を返す。
 func (a *apu) readStatus() byte {
+	data := a.peekStatus()
+	a.frameCounter.clearIRQFlag()
+	a.updateIRQ()
+	return data
+}
+
+// peekStatus は $4015 の値を、フレーム割り込みフラグを下ろさずに返す。
+func (a *apu) peekStatus() byte {
 	var data byte
 	for i, l := range a.lengthCounters {
 		if l.isActive() {
@@ -147,9 +155,6 @@ func (a *apu) readStatus() byte {
 	if a.dmc.irqRaised() {
 		data |= 0x80
 	}
-
-	a.frameCounter.clearIRQFlag()
-	a.updateIRQ()
 	return data
 }
 

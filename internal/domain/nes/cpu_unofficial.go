@@ -9,7 +9,7 @@ const unstableMagic byte = 0xFF
 // value AND (オペランドのアドレスの上位バイト + 1) を書く。index を足してページをまたいだときは、
 // 書き込み先の上位バイトも書く値に置き換わる。
 func (c *cpu) storeANDedWithHigh(mode addressingMode, operand []byte, value, index byte) {
-	addr, pageCrossed := c.address(mode, operand)
+	addr, pageCrossed := c.writeAddress(mode, operand)
 	base := addr - uint16(index)
 	data := value & (byte(base>>8) + 1)
 	if pageCrossed {

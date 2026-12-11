@@ -21,6 +21,9 @@ const (
 	vectorIRQ   uint16 = 0xFFFE
 )
 
+// opcodeJSR は JSR のオペコード。オペランドの上位バイトを読むのが戻り先を積んだあとなので、step が特別に扱う。
+const opcodeJSR = 0x20
+
 // jammedCycles は STP で止まっているあいだ、step 1回で進めるサイクル数。
 const jammedCycles = 1
 
@@ -112,7 +115,12 @@ func (c *cpu) step() int {
 	o := &opcodes[code]
 
 	var buf [2]byte
-	operand := buf[:o.mode.operandSize()]
+	size := o.mode.operandSize()
+	if code == opcodeJSR {
+		// JSR は戻り先を積んでから、オペランドの上位バイトを読む（opJSR が読む）
+		size = 1
+	}
+	operand := buf[:size]
 	for i := range operand {
 		operand[i] = c.fetch()
 	}

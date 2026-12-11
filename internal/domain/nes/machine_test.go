@@ -242,7 +242,7 @@ func TestNESReadMemory(t *testing.T) {
 			name:    "when $4015 is read after frame IRQ, keep IRQ",
 			prepare: func(n *nes) { n.apu.run(frameFourStepIRQ1Cycle) },
 			addr:    0x4015,
-			want:    0xFF, // 電源投入時に入っている値（nestest.log に合わせたもの）
+			want:    0x40, // フレーム割り込みフラグ（読んでも下ろさない）
 			check: func(t *testing.T, n *nes) {
 				t.Helper()
 				checkEqual(t, "IRQ line", true, n.cpu.irqLine)
