@@ -46,9 +46,11 @@ NTSC 版の PPU の要約。PPU は CPU とは別のアドレス空間（14 ビ�
 - ラッチの値は、入れ直されないビットから時間がたつと 0 に消える（Wiki: 少なくとも 1 ビットが 3〜30ms で消え、PPU が温まっているほど早い）。アナログな動きなので決まった長さは無い
 - 描画中の OAMDATA への書き込みは OAM を変えず、OAMADDR がおかしな増え方をする（上位 6 ビットだけが増える。つまり +4。AccuracyCoin のソースのコメントによると、下位 2 ビットは 0 になる）。OAM は VBlank 中に OAMDMA で書くのがふつう
 - 描画が有効（PPUMASK の bit 3 か bit 4 が 1）なとき、可視ラインとプリレンダーラインの dot 257〜320 では、OAMADDR が 0 に設定される
+- PPUMASK の BG・スプライトの表示と左端 8 ドットのビット（b・s・m・M）は、CPU が書いてから M2 が下がって 2〜3 ドット後に効く（CPU と PPU の位置関係による）。スプライト評価の回路にはさらに 1〜2 ドット遅れて伝わる。グレースケールと色の強調は 1〜2 ドット後に効く（AccuracyCoin の BG Serial In・OAM Corruption のコメント、TriCNES の PPU_Update2001Delay）
+- **OAM の破損。** 描画中（可視ラインかプリレンダーライン）に描画を無効にすると、そのときのセカンダリ OAM のアドレス n を覚え、次に描画中のラインで描画が有効になった最初のドットで、OAM の行 n（`n*8`〜`n*8+7`）を行 0（`$00`〜`$07`）の値で上書きし、セカンダリ OAM の n 番目を 0 番目の値で上書きする。VBlank のあいだに有効にしても起きず、プリレンダーラインに入ってから起きる（AccuracyCoin の OAM Corruption のコメント、TriCNES の CorruptOAM）
 - グレースケール（PPUMASK の G）は、出す色の値を `$30` と AND する。色の強調は、強調しない 2 つの色の成分を暗くする
 
-出典: [PPU registers](https://www.nesdev.org/wiki/PPU_registers)（ラッチと消えかたは [PPU registers#MMIO registers](https://www.nesdev.org/wiki/PPU_registers#MMIO_registers)）
+出典: [PPU registers](https://www.nesdev.org/wiki/PPU_registers)（ラッチと消えかたは [PPU registers#MMIO registers](https://www.nesdev.org/wiki/PPU_registers#MMIO_registers)）、PPUMASK の遅れと OAM の破損は AccuracyCoin のソース（`test/roms/accuracycoin/` の上流）と、その作者の TriCNES（Wiki に無いドット単位の動き）
 
 ### PPUADDR（`$2006`）と PPUDATA（`$2007`）
 
