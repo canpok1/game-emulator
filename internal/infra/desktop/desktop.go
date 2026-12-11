@@ -58,10 +58,11 @@ type game struct {
 
 func (g *game) Update() error {
 	out := g.session.Step(pressedButtons(defaultKeyBindings, ebiten.IsKeyPressed))
-	g.frame = out.Frame
-	if g.frame == nil {
+	if out.Frame == nil {
+		// 画面が来なかったときは前の画面を出し続ける
 		return nil
 	}
+	g.frame = out.Frame
 	if w, h := g.frame.Rect.Dx(), g.frame.Rect.Dy(); w != g.width || h != g.height {
 		// ハードの画面の大きさが変わったら（ROM を開き直したときなど）、ウィンドウの大きさも合わせ直す
 		g.width, g.height = w, h
@@ -80,10 +81,25 @@ func (g *game) Draw(screen *ebiten.Image) {
 		}
 		g.screen = ebiten.NewImage(g.width, g.height)
 	}
-	g.screen.WritePixels(g.frame.Pix)
+	g.screen.WritePixels(packedPixels(g.frame))
 	screen.DrawImage(g.screen, nil)
 }
 
 func (g *game) Layout(_, _ int) (int, int) {
 	return g.width, g.height
+}
+
+// packedPixels は、img の画素を行の間に隙間なく並べたバイト列を返す（WritePixels が求める形）。
+// NewRGBA で作った (0,0) から始まる画像なら Pix をそのまま返し、SubImage などで行の間に隙間があれば詰め直す。
+func packedPixels(img *image.RGBA) []byte {
+	w, h := img.Rect.Dx(), img.Rect.Dy()
+	if img.Stride == 4*w && len(img.Pix) == 4*w*h {
+		return img.Pix
+	}
+	out := make([]byte, 0, 4*w*h)
+	for y := img.Rect.Min.Y; y < img.Rect.Max.Y; y++ {
+		i := img.PixOffset(img.Rect.Min.X, y)
+		out = append(out, img.Pix[i:i+4*w]...)
+	}
+	return out
 }

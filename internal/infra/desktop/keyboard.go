@@ -13,6 +13,7 @@ type keyBinding struct {
 }
 
 // defaultKeyBindings はキーボードの既定の割り当て。A・B・X・Y・L・R は同じ文字のキーにする（nes-go の A・B・Shift・Space・矢印を引き継ぐ）。
+// ebiten のキーは US 配列での位置を表すので、AZERTY などの配列では刻印の文字と合わないことがある。
 var defaultKeyBindings = []keyBinding{
 	{button: machine.ButtonUp, key: ebiten.KeyArrowUp},
 	{button: machine.ButtonDown, key: ebiten.KeyArrowDown},
