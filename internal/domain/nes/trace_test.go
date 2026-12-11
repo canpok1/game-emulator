@@ -24,7 +24,7 @@ func TestNESTraceMemoryAccess(t *testing.T) {
 		{name: "when PPU register is written, record write", access: func(n *nes) { n.bus.write(0x2001, 0x1E) }, want: []memoryAccess{{kind: accessWrite, addr: 0x2001, data: 0x1E}}},
 		{name: "when controller is read, record read value", access: func(n *nes) { n.bus.read(0x4016) }, want: []memoryAccess{{kind: accessRead, addr: 0x4016, data: 0x40}}},
 		{name: "when dummy write is done, mark it", access: func(n *nes) { n.bus.dummyWrite(0x4000, 0x12) }, want: []memoryAccess{{kind: accessDummyWrite, addr: 0x4000, data: 0x12}}},
-		{name: "when halted CPU reads again, mark it", access: func(n *nes) { n.bus.repeatHaltedRead(0x4016, true) }, want: []memoryAccess{{kind: accessHaltedRead, addr: 0x4016, data: 0x40, dot: 10}}}, // 止まったサイクルの読み直しは時間を進めない
+		{name: "when halted CPU reads again, mark it", access: func(n *nes) { n.bus.repeatHaltedRead(0x4016, true, false) }, want: []memoryAccess{{kind: accessHaltedRead, addr: 0x4016, data: 0x40, dot: 10}}}, // 止まったサイクルの読み直しは時間を進めない
 		{name: "when last I/O register is written, record write", access: func(n *nes) { n.bus.write(0x401F, 0x01) }, want: []memoryAccess{{kind: accessWrite, addr: 0x401F, data: 0x01}}},
 		{name: "when address after I/O registers is written, record nothing", access: func(n *nes) { n.bus.write(0x4020, 0x01) }, want: nil},
 		{name: "when RAM mirror before PPU is written, record nothing", access: func(n *nes) { n.bus.write(0x1FFF, 0x01) }, want: nil},

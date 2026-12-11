@@ -40,8 +40,6 @@ var stateSkipFields = map[string]string{
 	"nes.apu.pulse2.onesComplement": "矩形波 1 か 2 かで決まる定数",
 	"nes.apu.dmc.timerReloaded":     "そのサイクルの書き込みだけが見る。次のサイクルの初めに下りる",
 	"nes.bus.dmaCycles":             "命令の中だけ数える。step から戻るときは 0",
-	"nes.bus.lastCycleRead":         "DMA で止まったあいだだけ使う。命令の切れ目では常に false",
-	"nes.bus.lastReadAddr":          "DMA で止まったあいだだけ使う。命令の切れ目では意味を持たない",
 	"nes.bus.cart.header":           "ROM の中身",
 	"nes.bus.cart.prgROM":           "ROM の中身",
 	"nes.bus.cart.chrWritable":      "ROM の中身",
