@@ -29,6 +29,7 @@ func runHeadless(st emulator.Storage, args []string, stdout, stderr io.Writer) e
 	}
 	stopFrame := fs.Int("stop-frame", 0, "このフレームまで動かして止める（0 なら自動操作スクリプトの長さ + 1。-autoplay が無く -save-state があれば、動かさずに保存する）")
 	autoplay := fs.String("autoplay", "", "自動操作スクリプトのパス（書式は README）。-load-state があれば読み込んだ直後のフレームから効く")
+	loadSav := fs.String("load-battery-sav", "", "電池付き RAM をこのファイル（ROM名.sav）から読む（読むだけで書かない。省略すると .sav を読まない）")
 	loadState := fs.String("load-state", "", "電源を入れる代わりに、この状態のファイル（.state、または nes-go の状態のファイル）から始める")
 	saveState := fs.String("save-state", "", "状態のファイルの保存先。-save-state-frame のフレームのあとに保存する")
 	saveFrame := fs.Int("save-state-frame", 0, "-save-state で保存するフレーム番号（0 なら最後のフレーム）")
@@ -56,6 +57,12 @@ func runHeadless(st emulator.Storage, args []string, stdout, stderr io.Writer) e
 	session, err := openSession(st, romPath, machine.Options{})
 	if err != nil {
 		return err
+	}
+
+	if *loadSav != "" {
+		if err := loadBatteryFile(st, session, *loadSav); err != nil {
+			return err
+		}
 	}
 
 	if *loadState != "" {
@@ -136,4 +143,16 @@ func splitList(s string) []string {
 		}
 	}
 	return out
+}
+
+// loadBatteryFile は path の .sav を、session のハードの電池付き RAM に読む。
+func loadBatteryFile(st emulator.Storage, session *emulator.Session, path string) error {
+	data, err := st.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("failed to read battery sav; path: %v: %w", path, err)
+	}
+	if err := emulator.LoadBattery(session, data); err != nil {
+		return fmt.Errorf("failed to load battery sav; path: %v: %w", path, err)
+	}
+	return nil
 }

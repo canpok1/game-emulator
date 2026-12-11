@@ -10,7 +10,7 @@
 | インフラ層 | `internal/infra/<名前>/` | 外部のライブラリや OS を包む。外部依存ごとに1パッケージ |
 | ドメイン層 | `internal/domain/<名前>/` | エミュレータの機能すべて。ハード（`machine`・`nes`・`gb`）と、エミュレータの機能（`emulator`） |
 
-いまあるのは `cmd/game-emulator`・`internal/infra/desktop`・`internal/infra/headless`・`internal/infra/storage`・`internal/domain/machine`・`internal/domain/nes`・`internal/domain/emulator`（ROM の判定・自動操作スクリプト・ステートのファイル・セッション・速さ合わせ・設定・ファイルの読み書きのポート・ウィンドウ版の `App`（ROM を選んで開く・フォルダで起動・メニュー・ステートの保存と読み込み・自動操作スクリプトの再生・表示の設定・終了）まで）。下の表のパッケージは、進め方（[roadmap.md](./roadmap.md)）に沿って足していく。
+いまあるのは `cmd/game-emulator`・`internal/infra/desktop`・`internal/infra/headless`・`internal/infra/storage`・`internal/domain/machine`・`internal/domain/nes`・`internal/domain/emulator`（ROM の判定・自動操作スクリプト・ステートのファイル・セッション・速さ合わせ・設定・ファイルの読み書きのポート・ウィンドウ版の `App`（ROM を選んで開く・フォルダで起動・メニュー・ステートの保存と読み込み・自動操作スクリプトの再生・表示の設定・電池付き RAM の .sav・終了）まで）。下の表のパッケージは、進め方（[roadmap.md](./roadmap.md)）に沿って足していく。
 
 ### パッケージ
 
@@ -21,10 +21,10 @@
 | `internal/infra/headless` | 画面なしで全速で動かし、画面を PNG に、状態をファイルに書く（WAV・MP4 はこれから）。自動操作スクリプトの解析と再生は `emulator` |
 | `internal/infra/storage` | ファイルの読み書き（ROM・ステート・自動操作スクリプトの読み込みと、設定の読み書き。フォルダの一覧と、パスがフォルダかの判定。電池付き RAM とステートの書き込みも、作るときにここを通す）。`emulator.Storage` の実装。書き込みは一時ファイルに書いてから名前を変えて置き換える。設定のファイルは OS の設定フォルダの `game-emulator/config.json` |
 | `internal/infra/mcp` | MCP の SDK を包む（AI が人と同じ操作をする） |
-| `internal/domain/machine` | ハードに共通の interface（`Machine`・`Factory`）と入出力の型 |
+| `internal/domain/machine` | ハードに共通の interface（`Machine`・`Factory`、任意の `Battery`・`MemoryReader`・`Tracer`）と入出力の型 |
 | `internal/domain/nes` | NES。CPU・PPU・APU・カートリッジはファイルで分ける |
 | `internal/domain/gb` | GB（白黒）。同じくファイルで分ける |
-| `internal/domain/emulator` | エミュレータの機能（ハードを回すセッション・ウィンドウ版の速さ合わせ（音の再生か経過時間に合わせて 1 ティックに 0〜2 フレーム進める）・メニュー・ROM の判定と一覧・設定・自動操作スクリプト・ステートのファイル・外からの操作）。ファイルで分ける |
+| `internal/domain/emulator` | エミュレータの機能（ハードを回すセッション・ウィンドウ版の速さ合わせ（音の再生か経過時間に合わせて 1 ティックに 0〜2 フレーム進める）・メニュー・ROM の判定と一覧・設定・自動操作スクリプト・ステートのファイル・電池付き RAM の `.sav`（書き込みと控え）・外からの操作）。ファイルで分ける |
 
 - 層の外に、開発用のパッケージが3つある。`tools/ruleguard`（golangci-lint の ruleguard のルール。ruleguard が dsl パッケージを go.mod から探すのでモジュールに含める）、`test/rules`（リポジトリの構成のテスト）、`test/it`（結合テスト。ハードは公開している `Factory` だけを使う）。テストの置き場所は [testing.md](./testing.md)、テスト用 ROM は `test/roms/` に置く
 - パッケージは細かく分けない。`nes`・`gb`・`emulator` はそれぞれ1パッケージで、部品はファイルで分ける。分けるのはインフラ（外部依存ごと）だけ

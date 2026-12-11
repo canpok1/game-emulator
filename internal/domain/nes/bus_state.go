@@ -75,6 +75,8 @@ func (b *bus) setState(s busState) {
 	copy(b.ram[:], s.RAM)
 	copy(b.io[:], s.IO)
 	copy(b.cart.prgRAM[:], s.PRGRAM)
+	// 電池付き RAM が読み込んだ中身に変わったので、.sav に書き戻すように印を付ける
+	b.cart.prgRAMDirty = true
 	if b.cart.chrWritable {
 		copy(b.cart.chr, s.CHRRAM)
 	}

@@ -1,6 +1,7 @@
 ---
 paths:
   - "internal/domain/nes/cartridge*.go"
+  - "internal/domain/nes/machine_battery*.go"
 ---
 
 # NES のカートリッジ（iNES・マッパー）を触るときに読む仕様

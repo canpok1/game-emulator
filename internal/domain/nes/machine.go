@@ -20,6 +20,7 @@ var (
 	_ machine.Factory      = Factory{}
 	_ machine.Machine      = (*nes)(nil)
 	_ machine.MemoryReader = (*nes)(nil)
+	_ machine.Battery      = (*nes)(nil)
 )
 
 // System は NES を返す。

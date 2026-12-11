@@ -51,6 +51,8 @@ func Run(app *emulator.App, opts Options) error {
 	ebiten.SetWindowSize(defaultScreenWidth*d.Scale, defaultScreenHeight*d.Scale)
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 	ebiten.SetFullscreen(d.Fullscreen)
+	// ウィンドウを閉じるときに、Update で .sav を書いてから終わる
+	ebiten.SetWindowClosingHandled(true)
 	g := &game{
 		app:     app,
 		title:   opts.Title,
@@ -67,7 +69,11 @@ func Run(app *emulator.App, opts Options) error {
 		}
 		g.player = player
 	}
-	if err := ebiten.RunGame(g); err != nil && !errors.Is(err, ebiten.Termination) {
+	err = ebiten.RunGame(g)
+	// Update で閉じるのを受け取らずに終わったときも、書き換わった電池付き RAM を .sav に書く（2 度目は何もしない）
+	app.Close()
+	g.logError()
+	if err != nil && !errors.Is(err, ebiten.Termination) {
 		return fmt.Errorf("failed to run game: %w", err)
 	}
 	return nil
@@ -112,12 +118,14 @@ func (g *game) Update() error {
 	}
 	g.menuInput.update(g.app, &g.gamepads, g.menuLayout())
 	g.applyDisplay()
-	if err := g.app.TakeError(); err != nil {
-		slog.Error("failed to do menu action", slog.Any("error", err))
-	}
-	if g.app.QuitRequested() {
+	g.app.SaveBattery()
+	if g.app.QuitRequested() || ebiten.IsWindowBeingClosed() {
+		// 終わる前に、書き換わった電池付き RAM を .sav に書く
+		g.app.Close()
+		g.logError()
 		return ebiten.Termination
 	}
+	g.logError()
 	g.followROM()
 	if !g.app.Running() {
 		return nil
@@ -226,6 +234,13 @@ func fitRect(w, h, outW, outH int) (scale, x, y float64) {
 func (g *game) Layout(outsideWidth, outsideHeight int) (int, int) {
 	w, h := g.LayoutF(float64(outsideWidth), float64(outsideHeight))
 	return int(w), int(h)
+}
+
+// logError はメニューの操作などで App に残ったエラーをログに出す。
+func (g *game) logError() {
+	if err := g.app.TakeError(); err != nil {
+		slog.Error("failed to do app action", slog.Any("error", err))
+	}
 }
 
 // applyDisplay は App の表示の設定が変わっていたら、ウィンドウに映す。

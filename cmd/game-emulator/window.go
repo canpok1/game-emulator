@@ -49,7 +49,7 @@ func runWindow(st emulator.Storage, path string, wo windowOptions, logger *slog.
 		}
 	}
 	if err := app.TakeError(); err != nil {
-		logger.Warn("failed to update config", slog.Any("error", err))
+		logger.Warn("failed to prepare window", slog.Any("error", err))
 	}
 
 	opts := desktop.Options{Title: "game-emulator", DisableSound: wo.disableSound}

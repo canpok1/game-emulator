@@ -1,0 +1,155 @@
+package emulator
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/canpok1/game-emulator/internal/domain/machine"
+)
+
+// batteryExt は電池付き RAM のファイル（ROM と同じフォルダの ROM名.sav）の拡張子。
+const batteryExt = ".sav"
+
+// batteryBackupExt は、ステートを読み込む前に .sav を控えるファイル（ROM名-日時.sav.bak）の拡張子。
+const batteryBackupExt = ".sav.bak"
+
+// BatterySaveInterval は電池付き RAM が書き換わってから .sav に書くまでの間隔。
+const BatterySaveInterval = 3 * time.Second
+
+// batteryFile は開いている ROM の電池付き RAM と、それを書く .sav。
+type batteryFile struct {
+	m    machine.Battery // nil なら電池付き RAM が無い（.sav を読み書きしない）
+	path string          // .sav のパス
+	// writable は .sav に書いてよいか。.sav を読めなかった（壊れている・大きさが違う）ときは、中身を消さないように書かない
+	writable bool
+	// pending は前に .sav へ書けなかったか。ハードの書き換わった印は写したときに消えるので、書けなかったことはこちらで覚える
+	pending  bool
+	lastSave time.Time // 最後に .sav を確かめた時刻。ゼロなら数え始めていない
+}
+
+// BatteryPath は romPath の ROM の電池付き RAM のファイル（ROM と同じフォルダの ROM名.sav）のパスを返す。
+func BatteryPath(romPath string) string {
+	return strings.TrimSuffix(romPath, filepath.Ext(romPath)) + batteryExt
+}
+
+// switchSession は開いている ROM と Session を替える。前の Session の電池付き RAM を .sav に書いてから、新しい Session の
+// 電池付き RAM を .sav から戻す（ROM を開いたとき・電源を入れ直したとき）。
+func (a *App) switchSession(romPath string, rom []byte, s *Session) {
+	a.flushBatteryOrLog()
+	a.romPath, a.rom, a.session = romPath, rom, s
+	a.battery = batteryFile{}
+	b, ok := s.Machine().(machine.Battery)
+	if !ok || !b.HasBattery() {
+		return
+	}
+	a.battery = batteryFile{m: b, path: BatteryPath(romPath), writable: true}
+	data, err := a.st.ReadFile(a.battery.path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if err == nil {
+		err = b.LoadBatteryRAM(data)
+	}
+	if err != nil {
+		a.battery.writable = false
+		a.addErr(fmt.Errorf("failed to load battery file, it is not overwritten; path: %v: %w", a.battery.path, err))
+	}
+}
+
+// batteryActive は開いている ROM の電池付き RAM を .sav に書いているかを返す。
+func (a *App) batteryActive() bool {
+	return a.battery.m != nil && a.battery.writable
+}
+
+// flushBattery は電池付き RAM が書き換わっていれば（前に書けなかったときも）.sav に書く。
+func (a *App) flushBattery() error {
+	if !a.batteryActive() || (!a.battery.m.BatteryDirty() && !a.battery.pending) {
+		return nil
+	}
+	if err := a.st.WriteFile(a.battery.path, a.battery.m.BatteryRAM()); err != nil {
+		a.battery.pending = true
+		return fmt.Errorf("failed to write battery file; path: %v: %w", a.battery.path, err)
+	}
+	a.battery.pending = false
+	return nil
+}
+
+// flushBatteryOrLog は flushBattery の失敗をログ用に残す。
+func (a *App) flushBatteryOrLog() {
+	if err := a.flushBattery(); err != nil {
+		a.addErr(err)
+	}
+}
+
+// SaveBattery は、前に確かめてから BatterySaveInterval 経ったら、書き換わった電池付き RAM を .sav に書く。
+// インフラ層が毎ティック呼ぶ。時計が無ければ何もしない（閉じるときの Close だけで書く）。
+func (a *App) SaveBattery() {
+	if !a.batteryActive() || a.opts.Clock == nil {
+		return
+	}
+	now := a.opts.Clock.Now()
+	if a.battery.lastSave.IsZero() {
+		a.battery.lastSave = now
+		return
+	}
+	if now.Sub(a.battery.lastSave) < BatterySaveInterval {
+		return
+	}
+	a.battery.lastSave = now
+	a.flushBatteryOrLog()
+}
+
+// Close は終わるとき（ウィンドウを閉じた・メニューで終了した）に呼ぶ。書き換わった電池付き RAM を .sav に書く。
+// 何度呼んでもよい（書き換わっていなければ何もしない）。
+func (a *App) Close() {
+	a.flushBatteryOrLog()
+}
+
+// errNoBattery は電池付き RAM を持たない ROM に .sav を読ませようとしたときのエラー。
+var errNoBattery = errors.New("rom has no battery RAM")
+
+// LoadBattery は s のハードの電池付き RAM を data（.sav の中身）にする。画面なし（headless の -load-battery-sav）で使う。
+// ハードか ROM が電池付き RAM を持たなければ、エラーを返す。
+func LoadBattery(s *Session, data []byte) error {
+	b, ok := s.Machine().(machine.Battery)
+	if !ok || !b.HasBattery() {
+		return fmt.Errorf("failed to load battery RAM, rom has no battery RAM: %w", errNoBattery)
+	}
+	if err := b.LoadBatteryRAM(data); err != nil {
+		return fmt.Errorf("failed to load battery RAM: %w", err)
+	}
+	return nil
+}
+
+// errBatteryBackup は .sav の控えを作れないときのエラー。
+var errBatteryBackup = errors.New("battery file cannot be backed up")
+
+// backupBattery は .sav があれば、ROM と同じフォルダの ROM名-日時.sav.bak に写す（ステートを読み込んで電池付き RAM が
+// 替わったあと、それを .sav に書く前）。電池付き RAM が無いか、.sav がまだ無ければ何もしない。
+func (a *App) backupBattery() error {
+	if !a.batteryActive() {
+		return nil
+	}
+	data, err := a.st.ReadFile(a.battery.path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("failed to read battery file for backup: %w: %w", errBatteryBackup, err)
+	}
+	if a.opts.Clock == nil {
+		return fmt.Errorf("failed to back up battery file, no clock to name it; path: %v: %w", a.battery.path, errBatteryBackup)
+	}
+	path, err := a.newDatedPath(batteryBackupExt)
+	if err != nil {
+		return fmt.Errorf("failed to name battery backup: %w: %w", errBatteryBackup, err)
+	}
+	if err := a.st.WriteFile(path, data); err != nil {
+		return fmt.Errorf("failed to write battery backup; path: %v: %w: %w", path, errBatteryBackup, err)
+	}
+	return nil
+}

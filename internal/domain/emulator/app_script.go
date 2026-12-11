@@ -72,7 +72,7 @@ func (a *App) scriptsPage() *menuPage {
 	// ページの項目は選ぶたびに作り直すので、一覧はページを開いたときに 1 度だけ読む（エラーを何度もログに出さない）
 	names, err := a.scripts()
 	if err != nil {
-		a.err = err
+		a.addErr(err)
 	}
 	return &menuPage{title: "自動操作スクリプトを再生", build: func(p *menuPage) {
 		switch {
@@ -96,7 +96,7 @@ func (a *App) scriptStartPage(path string) *menuPage {
 		return func() {
 			if err := a.PlayScript(path, fromPowerOn); err != nil {
 				a.message = filepath.Base(path) + " を再生できません: " + scriptErrorReason(err)
-				a.err = err
+				a.addErr(err)
 			}
 		}
 	}

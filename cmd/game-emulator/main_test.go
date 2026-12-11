@@ -96,6 +96,12 @@ func TestRun(t *testing.T) {
 			wantStdout: "",
 		},
 		{
+			name:       "when headless sav is given for ROM without battery, fail",
+			args:       []string{"headless", "-load-battery-sav", "main.go", "-stop-frame", "1", testROM},
+			wantCode:   1,
+			wantStdout: "",
+		},
+		{
 			name:       "when headless state does not exist, fail",
 			args:       []string{"headless", "-load-state", "missing.state", "-stop-frame", "1", testROM},
 			wantCode:   1,

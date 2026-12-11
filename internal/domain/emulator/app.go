@@ -48,6 +48,8 @@ type App struct {
 	display        Display // 表示の設定。起動時に設定から読み、変えたら設定に覚える
 	maxWindowScale int     // モニタに収まる倍率の上限。0 なら決めていない（MaxWindowScale）
 
+	battery batteryFile // 開いている ROM の電池付き RAM と .sav
+
 	// configErr は最後に設定を読めなかったときのエラーの文。メニューを作り直すたびに同じエラーをログに出さないように使う
 	configErr string
 }
@@ -59,6 +61,11 @@ func NewApp(catalog *Catalog, st Storage, opts AppOptions) *App {
 	a.display = displayFromConfig(a.config())
 	a.OpenMenu()
 	return a
+}
+
+// addErr はログに出すエラーを足す。TakeError で取り出すまでに起きたエラーは、すべてまとめて返す。
+func (a *App) addErr(err error) {
+	a.err = errors.Join(a.err, err)
 }
 
 // TakeError はメニューの操作で起きたエラー（設定を保存できなかった・電源の入れ直しに失敗したなど）を返し、忘れる。
@@ -118,7 +125,7 @@ func (a *App) Open(romPath string) error {
 	if err != nil {
 		return err
 	}
-	a.romPath, a.rom, a.session = romPath, rom, s
+	a.switchSession(romPath, rom, s)
 	a.menu.close()
 	a.message = ""
 	a.updateConfig(func(c *Config) { c.AddRecentROM(romPath) })
@@ -142,7 +149,7 @@ func (a *App) PowerCycle() error {
 	if err != nil {
 		return err
 	}
-	a.session = s
+	a.switchSession(a.romPath, a.rom, s)
 	a.menu.close()
 	return nil
 }
@@ -215,7 +222,7 @@ func (a *App) Drop(paths []string) {
 	if err := a.OpenPath(paths[0]); err != nil {
 		a.OpenMenu()
 		a.message = openErrorMessage(filepath.Base(paths[0]), err)
-		a.err = fmt.Errorf("failed to open dropped path; path: %v: %w", paths[0], err)
+		a.addErr(fmt.Errorf("failed to open dropped path; path: %v: %w", paths[0], err))
 	}
 }
 
@@ -244,7 +251,7 @@ func (a *App) config() *Config {
 		a.configErr = ""
 	case err.Error() != a.configErr:
 		a.configErr = err.Error()
-		a.err = err
+		a.addErr(err)
 	}
 	return c
 }
@@ -255,7 +262,7 @@ func (a *App) updateConfig(update func(c *Config)) {
 		return
 	}
 	if err := UpdateConfig(a.st, a.opts.ConfigPath, update); err != nil {
-		a.err = err
+		a.addErr(err)
 	}
 }
 
@@ -268,7 +275,7 @@ func (a *App) openAction(path string) func() {
 	return func() {
 		if err := a.Open(path); err != nil {
 			a.message = openErrorMessage(filepath.Base(path), err)
-			a.err = fmt.Errorf("failed to open rom from menu; path: %v: %w", path, err)
+			a.addErr(fmt.Errorf("failed to open rom from menu; path: %v: %w", path, err))
 		}
 	}
 }
@@ -288,7 +295,7 @@ func (a *App) mainPage() *menuPage {
 			}
 			p.add("電源を入れ直す", func() {
 				if err := a.PowerCycle(); err != nil {
-					a.err = fmt.Errorf("failed to power cycle from menu: %w", err)
+					a.addErr(fmt.Errorf("failed to power cycle from menu: %w", err))
 				}
 			})
 			if a.opts.Clock != nil {
