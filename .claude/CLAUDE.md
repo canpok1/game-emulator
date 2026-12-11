@@ -22,7 +22,7 @@ game-emulator は Go で書く、複数のゲーム機に対応したエミュ�
 | テストの書き方（テーブル駆動・テスト用 ROM） | [docs/development/testing.md](../docs/development/testing.md) |
 | 状態のファイル（ステート）の形式 | [docs/development/state-format.md](../docs/development/state-format.md) |
 | 自己レビューと PR を出すときのルール | [docs/development/review.md](../docs/development/review.md) |
-| レビューの観点（重要度・報告しないもの・規約・テスト・ドキュメント・ハードの仕様） | [REVIEW.md](../REVIEW.md) |
+| レビューの観点（重要度・報告しないもの・規約・テスト・ドキュメント・理解しやすさ・ハードの仕様） | [REVIEW.md](../REVIEW.md) |
 | 進め方 | [docs/development/roadmap.md](../docs/development/roadmap.md) |
 | ハードの仕様の要約 | [docs/spec/README.md](../docs/spec/README.md) |
 
@@ -41,7 +41,7 @@ game-emulator は Go で書く、複数のゲーム機に対応したエミュ�
 ## レビュー
 
 - 変更をレビューするとき（`/code-review` を含む）は、[REVIEW.md](../REVIEW.md) の観点・重要度・報告しないものに従う
-- 「自己レビューして」と頼まれたら、`make check`・`make test` を実行したうえで、`/code-review` と `spec-reviewer`・`coding-rule-reviewer`・`test-reviewer`・`doc-sync-reviewer` の4つのエージェントを同時に動かし、指摘をまとめて報告する（[review.md](../docs/development/review.md#自己レビューの手順)）
+- 「自己レビューして」と頼まれたら、`make check`・`make test` を実行したうえで、`/code-review` と `spec-reviewer`・`coding-rule-reviewer`・`test-reviewer`・`readability-reviewer`・`doc-sync-reviewer` の5つのエージェントを同時に動かし、指摘をまとめて報告する（[review.md](../docs/development/review.md#自己レビューの手順)）
 
 ## GitHub の Issue と PR
 
