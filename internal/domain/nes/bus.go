@@ -84,16 +84,16 @@ func (b *bus) read(addr uint16) byte {
 	b.serviceDMA(addr, true)
 	b.tick()
 	data := b.cpuRead(addr)
-	access := b.traceAccess(false, false, addr)
+	access, traced := b.traceAccess(ioRead, addr)
 	b.tickEnd()
 	if isPPUStatus(addr) {
 		// PPUSTATUS のスプライトのフラグは、読み出しの終わり（VBlank フラグより 2 ドットほどあと）の値が返る
 		data = b.ppu.latchSpriteFlags(data)
 		b.openBus = data
 	}
-	if access != nil {
+	if traced {
 		access.data = data
-		b.ioTrace.record(*access)
+		b.ioTrace.record(access)
 	}
 	// 続けて読む判定は DMA で止まっているあいだの読み直しだけに使う。ふつうの命令が同じポートを続けて読むことは無い
 	b.lastCycleRead = false
@@ -164,24 +164,24 @@ func (b *bus) write(addr uint16, data byte) {
 	b.tick()
 	b.lastCycleRead = false
 	b.writeNoTick(addr, data)
-	b.recordWrite(false, addr, data)
+	b.recordAccess(ioWrite, addr, data)
 	b.tickEnd()
 }
 
-// traceAccess は実行ログを取っていて addr が I/O レジスタなら、今の PPU の位置の読み書きを返す（data は呼ぶ側が入れる）。
-func (b *bus) traceAccess(write, dummy bool, addr uint16) *ioAccess {
+// traceAccess は実行ログを取っていて addr が I/O レジスタなら、今の PPU の位置の読み書きと true を返す（data は呼ぶ側が入れる）。
+func (b *bus) traceAccess(kind ioAccessKind, addr uint16) (ioAccess, bool) {
 	if b.ioTrace == nil || !isIORegister(addr) {
-		return nil
+		return ioAccess{}, false
 	}
 	scanline, dot := b.ioTrace.position()
-	return &ioAccess{write: write, dummy: dummy, addr: addr, scanline: scanline, dot: dot}
+	return ioAccess{kind: kind, addr: addr, scanline: scanline, dot: dot}, true
 }
 
-// recordWrite は実行ログを取っていて addr が I/O レジスタなら、書き込みを残す。
-func (b *bus) recordWrite(dummy bool, addr uint16, data byte) {
-	if a := b.traceAccess(true, dummy, addr); a != nil {
+// recordAccess は実行ログを取っていて addr が I/O レジスタなら、今の PPU の位置で読み書きを残す。
+func (b *bus) recordAccess(kind ioAccessKind, addr uint16, data byte) {
+	if a, ok := b.traceAccess(kind, addr); ok {
 		a.data = data
-		b.ioTrace.record(*a)
+		b.ioTrace.record(a)
 	}
 }
 
@@ -222,7 +222,7 @@ func (b *bus) dummyWrite(addr uint16, data byte) {
 	} else {
 		b.writeNoTick(addr, data)
 	}
-	b.recordWrite(true, addr, data)
+	b.recordAccess(ioDummyWrite, addr, data)
 	b.tickEnd()
 }
 

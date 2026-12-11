@@ -50,9 +50,11 @@ func (o Options) Validate() error {
 		return fmt.Errorf("failed to validate options, save frame is out of frames; save frame: %v, frames: %v: %w", o.SaveStateFrame, o.Frames, errOptions)
 	case o.SaveStateFrame != 0 && o.SaveStatePath == "":
 		return fmt.Errorf("failed to validate options, save frame needs save state path; save frame: %v: %w", o.SaveStateFrame, errOptions)
+	case o.TracePath != "" && o.Frames == 0:
+		return fmt.Errorf("failed to validate options, trace needs frames to run; trace path: %v: %w", o.TracePath, errOptions)
 	case o.TracePath == "" && (o.TraceStartFrame != 0 || o.TraceStopFrame != 0):
 		return fmt.Errorf("failed to validate options, trace frames need trace path; start: %v, stop: %v: %w", o.TraceStartFrame, o.TraceStopFrame, errOptions)
-	case o.TraceStartFrame < 0 || o.TraceStopFrame < 0 || (o.TraceStopFrame != 0 && o.TraceStopFrame < o.TraceStartFrame) || o.TraceStartFrame > o.Frames:
+	case o.TraceStartFrame < 0 || o.TraceStopFrame < 0 || (o.TraceStopFrame != 0 && o.TraceStopFrame < o.TraceStartFrame) || o.TraceStartFrame > o.Frames || o.TraceStopFrame > o.Frames:
 		return fmt.Errorf("failed to validate options, trace frames are out of frames; start: %v, stop: %v, frames: %v: %w", o.TraceStartFrame, o.TraceStopFrame, o.Frames, errOptions)
 	case o.ShotEvery < 0:
 		return fmt.Errorf("failed to validate options, shot every is negative; shot every: %v: %w", o.ShotEvery, errOptions)

@@ -54,6 +54,12 @@ func TestRun(t *testing.T) {
 			wantStdout: "",
 		},
 		{
+			name:       "when headless trace frame is given without trace file, fail with usage error",
+			args:       []string{"headless", "-stop-frame", "2", "-trace-start-frame", "1", testROM},
+			wantCode:   2,
+			wantStdout: "",
+		},
+		{
 			name:       "when headless frames is negative, fail with usage error",
 			args:       []string{"headless", "-stop-frame", "-1", testROM},
 			wantCode:   2,
@@ -249,6 +255,12 @@ func TestRunHeadlessFiles(t *testing.T) {
 			name:       "when state is loaded, count frames from it",
 			args:       []string{"headless", "-load-state", state, "-stop-frame", "2", testROM},
 			wantStdout: []string{"frame 2: done"},
+		},
+		{
+			name:       "when trace file is given, write trace of given frame",
+			args:       []string{"headless", "-load-state", state, "-stop-frame", "2", "-trace-file", filepath.Join(dir, "trace.log"), "-trace-start-frame", "2", testROM},
+			wantStdout: []string{"frame 2: done"},
+			wantFiles:  []string{"trace.log"},
 		},
 		{
 			name:       "when frames is 0 with save state, save without running",

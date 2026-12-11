@@ -83,7 +83,7 @@ func (b *bus) repeatHaltedRead(addr uint16, hasAddr bool) {
 		b.lastCycleRead = false
 		return
 	}
-	b.cpuRead(addr)
+	b.recordAccess(ioHaltedRead, addr, b.cpuRead(addr))
 }
 
 // cpuRead は CPU の読み出し 1 サイクルぶんを、時間を進めずに行う。

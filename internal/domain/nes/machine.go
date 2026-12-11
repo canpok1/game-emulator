@@ -22,6 +22,7 @@ var (
 	_ machine.Machine      = (*nes)(nil)
 	_ machine.MemoryReader = (*nes)(nil)
 	_ machine.Battery      = (*nes)(nil)
+	_ machine.Tracer       = (*nes)(nil)
 )
 
 // System は NES を返す。

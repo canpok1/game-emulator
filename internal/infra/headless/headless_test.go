@@ -66,6 +66,8 @@ func TestRun(t *testing.T) {
 		{name: "when trace frames are given without trace path, fail", opts: Options{Frames: 2, TraceStartFrame: 1}, wantErr: errOptions},
 		{name: "when trace stop frame is before start frame, fail", opts: Options{Frames: 4, TracePath: "t.log", TraceStartFrame: 3, TraceStopFrame: 2}, wantErr: errOptions},
 		{name: "when trace start frame is after last frame, fail", opts: Options{Frames: 2, TracePath: "t.log", TraceStartFrame: 3}, wantErr: errOptions},
+		{name: "when trace path is given with frames 0, fail", opts: Options{Frames: 0, SaveStatePath: "s.state", TracePath: "t.log"}, wantErr: errOptions},
+		{name: "when trace stop frame is after last frame, fail", opts: Options{Frames: 2, TracePath: "t.log", TraceStopFrame: 3}, wantErr: errOptions},
 		{name: "when machine cannot trace, fail", opts: Options{Frames: 2, TracePath: "t.log"}, wantErr: errTraceUnsupported},
 		{name: "when out dir does not exist, fail", opts: Options{Frames: 2, ShotEvery: 1}, outDir: "missing", wantErr: errOptions},
 	}

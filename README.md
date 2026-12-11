@@ -42,7 +42,7 @@ ROM を全速で動かし、指定のフレームの画面を PNG に、状態�
 | `-save-state FILE`・`-save-state-frame N` | N フレーム目（省略すると最後）のあとに状態を保存する |
 | `-screenshot-frames N,N,...`・`-screenshot-every N`・`-screenshot-dir DIR` | 指定のフレームの画面を `DIR/frame000123.png` に保存する（`DIR` は既にあるもの） |
 | `-print-memory ADDR,...` | PNG を保存するときと最後に、CPU のメモリの値を表示する（16 進） |
-| `-trace-file FILE`・`-trace-start-frame N`・`-trace-stop-frame N` | デバッグ用。N〜N フレーム目（省略すると最初・最後）の実行ログを書く。CPU の命令ごとに 1 行（nestest.log の形）と、その命令が I/O レジスタ（`$2000`〜`$401F`）を読み書きした 1 回ごとに 1 行（読み書きした瞬間の PPU のライン・ドットつき）。1 フレームで約 1 万行になる |
+| `-trace-file FILE`・`-trace-start-frame N`・`-trace-stop-frame N` | デバッグ用。N〜N フレーム目（省略すると最初・最後）の実行ログを書く。CPU の命令ごとに 1 行（nestest.log の形）と、その命令が I/O レジスタ（`$2000`〜`$401F`）を読み書きした 1 回ごとに 1 行（読み書きした瞬間の PPU の位置つき。DMA の読み出しは書かない）。1 フレームで約 1 万行になる。いまは NES のみで、ほかのハードではエラー |
 
 ```bash
 # 600 フレーム目まで動かしながら自動操作スクリプトを電源投入から再生し、600 フレーム目の画面を PNG に保存する
