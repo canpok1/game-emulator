@@ -10,7 +10,12 @@ module="$(go list -m)"
 
 echo "# 調査結果"
 echo
-echo "- 基準: $(git rev-parse --abbrev-ref HEAD) $(git rev-parse --short HEAD)（$(git log -1 --format=%cd --date=format:%Y-%m-%d)）"
+# 最近の変更は main に入ったものから数える（作業ブランチの未マージのコミットを混ぜない）
+base="origin/main"
+git rev-parse --verify --quiet "${base}" > /dev/null || base="HEAD"
+
+echo "- 作業ツリー: $(git rev-parse --abbrev-ref HEAD) $(git rev-parse --short HEAD)（$(git log -1 --format=%cd --date=format:%Y-%m-%d)）"
+echo "- main: $(git rev-parse --short "${base}")（$(git log -1 --format=%cd --date=format:%Y-%m-%d "${base}")、${base}。fetch していなければ古いことがある）"
 echo "- モジュール: ${module}"
 echo
 
@@ -111,14 +116,14 @@ for d in docs/spec/*/; do
 done
 echo
 
-echo "## 最近の変更（main に入った直近 20 件）"
+echo "## 最近の変更（${base} の直近 20 件）"
 echo
 echo '```'
-git log -20 --format='%h %cd %s' --date=format:%Y-%m-%d
+git log -20 --format='%h %cd %s' --date=format:%Y-%m-%d "${base}"
 echo '```'
 echo
 echo "直近 20 件でよく変わったファイル（上位 15）:"
 echo
 echo '```'
-git log -20 --name-only --format= | grep -v '^$' | sort | uniq -c | sort -rn | head -15
+git log -20 --name-only --format= "${base}" | grep -v '^$' | sort | uniq -c | sort -rn | head -15
 echo '```'
