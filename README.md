@@ -1,16 +1,27 @@
 # game-emulator
 
-Go で書く、複数のゲーム機に対応したエミュレータ。NES（ファミコン）と GB（ゲームボーイ、白黒）を動かすことを目指している。いまは NES を画面なし（`game-emulator headless`）で動かせる。ウィンドウはまだハローワールドの段階。
+Go で書く、複数のゲーム機に対応したエミュレータ。NES（ファミコン）と GB（ゲームボーイ、白黒）を動かすことを目指している。いまは NES をウィンドウと画面なし（`game-emulator headless`）で動かせる。ウィンドウ版の音・ゲームパッド・メニューはこれから。
 
 ## 使い方
 
 [Releases](https://github.com/canpok1/game-emulator/releases) から OS に合ったファイルを取得して展開する。
 
 ```bash
-./game-emulator                          # ウィンドウを開く（まだハローワールド）
+./game-emulator <ROM>                    # ウィンドウで ROM を動かす
 ./game-emulator headless [フラグ] <ROM>  # 画面を出さずに動かす
 ./game-emulator -version                 # 版を表示する
 ```
+
+### ウィンドウで動かす
+
+`game-emulator <ROM>` でウィンドウを開き、電源を入れたところから始まる。ウィンドウを閉じると終わる。キーボードの割り当ては次のとおり。
+
+| ボタン | キー |
+|---|---|
+| 十字 | 矢印キー |
+| A・B・X・Y・L・R | 同じ文字のキー（A・B・X・Y・L・R） |
+| START | Space |
+| SELECT | Shift |
 
 ### 画面なしで動かす
 
@@ -57,7 +68,7 @@ xattr -d com.apple.quarantine ./game-emulator
 ソースから動かす・ビルドする手順と開発ルールは [docs/development/contributing.md](docs/development/contributing.md) にある。
 
 ```bash
-go run ./cmd/game-emulator
+go run ./cmd/game-emulator <ROM>
 make check   # golangci-lint・govulncheck・go mod tidy の差分
 make test
 ```
