@@ -1,14 +1,6 @@
 package nes
 
-import (
-	"errors"
-	"fmt"
-)
-
 // 仕様: docs/spec/nes/cpu.md
-
-// errUnsupportedOpcode はオペコードの表に無い命令を実行しようとしたときのエラー。
-var errUnsupportedOpcode = errors.New("unsupported opcode")
 
 // P（ステータスレジスタ）のビット。
 const (
@@ -76,31 +68,28 @@ func newCPU(bus cpuBus) *cpu {
 }
 
 // step は1命令（または割り込みの受け付け）を実行し、かかったサイクル数を返す。
-func (c *cpu) step() (int, error) {
+func (c *cpu) step() int {
 	if c.trace != nil {
 		c.trace.begin(c)
 	}
 
 	if c.shouldReset {
 		c.reset()
-		return interruptCycles, nil
+		return interruptCycles
 	}
 	if c.shouldNMI {
 		c.interrupt(vectorNMI)
 		c.shouldNMI = false
-		return interruptCycles, nil
+		return interruptCycles
 	}
 	if c.irqLine && c.p&flagI == 0 {
 		// IRQ 線は割り込みの原因が下ろすまで立ったままなので、ここでは下ろさない
 		c.interrupt(vectorIRQ)
-		return interruptCycles, nil
+		return interruptCycles
 	}
 
 	code := c.fetch()
 	o := &opcodes[code]
-	if o.exec == nil {
-		return 0, fmt.Errorf("failed to execute, opcode is not in the table; opcode: %#02x, pc: %#04x: %w", code, c.pc-1, errUnsupportedOpcode)
-	}
 
 	var buf [2]byte
 	operand := buf[:o.mode.operandSize()]
@@ -114,7 +103,7 @@ func (c *cpu) step() (int, error) {
 	}
 
 	cycles := o.exec(c, o, operand)
-	return cycles + c.bus.takeStallCycles(), nil
+	return cycles + c.bus.takeStallCycles()
 }
 
 // fetch は PC の1バイトを読み、PC を進める。
