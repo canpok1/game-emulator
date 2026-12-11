@@ -95,7 +95,7 @@ func parseINESHeader(rom []byte) (inesHeader, error) {
 func newCartridge(rom []byte) (*cartridge, error) {
 	h, err := parseINESHeader(rom)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to load cartridge: %w", err)
 	}
 	if h.mapper != 0 {
 		return nil, fmt.Errorf("failed to load cartridge, only mapper 0 is supported; mapper: %d: %w", h.mapper, errUnsupportedMapper)

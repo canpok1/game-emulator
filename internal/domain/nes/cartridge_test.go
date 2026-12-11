@@ -23,6 +23,14 @@ func buildROM(t *testing.T, prgUnits, chrUnits, flags6, flags7 byte) []byte {
 	return rom
 }
 
+// patchROM は rom の i バイト目を反転した ROM を返す。
+func patchROM(t *testing.T, rom []byte, i int) []byte {
+	t.Helper()
+
+	rom[i] ^= 0xFF
+	return rom
+}
+
 func TestParseINESHeader(t *testing.T) {
 	t.Parallel()
 
@@ -228,7 +236,8 @@ func TestCartridgeNametable(t *testing.T) {
 		{name: "when vertical, $2800 is table 0", flags6: 0x01, addr: 0x2800, wantTable: 0, wantOffset: 0},
 		{name: "when vertical, $2C05 is table 1", flags6: 0x01, addr: 0x2C05, wantTable: 1, wantOffset: 5},
 		{name: "when four screen, $2C00 is table 3", flags6: 0x08, addr: 0x2C00, wantTable: 3, wantOffset: 0},
-		{name: "when $3000 is read, it mirrors $2000", flags6: 0x01, addr: 0x33C0, wantTable: 0, wantOffset: 0x3C0},
+		{name: "when $3000 is read, it mirrors $2000", flags6: 0x01, addr: 0x3000, wantTable: 0, wantOffset: 0},
+		{name: "when $33C0 is read, it mirrors the attribute table at $23C0", flags6: 0x01, addr: 0x33C0, wantTable: 0, wantOffset: 0x3C0},
 	}
 
 	for _, tt := range tests {
@@ -262,9 +271,21 @@ func TestCartridgeHash(t *testing.T) {
 			wantEqual: true,
 		},
 		{
-			name:      "when prg-rom differs, hash differs",
+			name:      "when only trainer exists, hash is the same",
 			a:         buildROM(t, 1, 1, 0x00, 0),
-			b:         buildROM(t, 2, 1, 0x00, 0),
+			b:         buildROM(t, 1, 1, 0x04, 0),
+			wantEqual: true,
+		},
+		{
+			name:      "when a byte of prg-rom differs, hash differs",
+			a:         buildROM(t, 1, 1, 0x00, 0),
+			b:         patchROM(t, buildROM(t, 1, 1, 0x00, 0), inesHeaderSize+0x10),
+			wantEqual: false,
+		},
+		{
+			name:      "when a byte of chr-rom differs, hash differs",
+			a:         buildROM(t, 1, 1, 0x00, 0),
+			b:         patchROM(t, buildROM(t, 1, 1, 0x00, 0), inesHeaderSize+prgROMUnit+0x10),
 			wantEqual: false,
 		},
 	}
@@ -283,6 +304,46 @@ func TestCartridgeHash(t *testing.T) {
 			}
 			if got := ca.hash == cb.hash; got != tt.wantEqual {
 				t.Errorf("wrong hash comparison\nwant equal:%v\ngot :%v", tt.wantEqual, got)
+			}
+		})
+	}
+}
+
+func TestNewCartridgeCopiesROM(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		index int
+		read  func(c *cartridge) byte
+		want  byte
+	}{
+		{
+			name:  "when prg-rom of the source is changed, cartridge keeps the old value",
+			index: inesHeaderSize + 0x05,
+			read:  func(c *cartridge) byte { return c.readPRG(0x8005) },
+			want:  0x05,
+		},
+		{
+			name:  "when chr-rom of the source is changed, cartridge keeps the old value",
+			index: inesHeaderSize + prgROMUnit + 0x05,
+			read:  func(c *cartridge) byte { return c.readCHR(0x0005) },
+			want:  0xC5,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rom := buildROM(t, 1, 1, 0, 0)
+			c, err := newCartridge(rom)
+			if err != nil {
+				t.Fatalf("failed to create cartridge: %v", err)
+			}
+			rom[tt.index] ^= 0xFF
+			if got := tt.read(c); got != tt.want {
+				t.Errorf("wrong value\nwant:%#v\ngot :%#v", tt.want, got)
 			}
 		})
 	}
