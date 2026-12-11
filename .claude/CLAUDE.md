@@ -15,6 +15,7 @@ game-emulator は Go で書く、複数のゲーム機に対応したエミュ�
 
 | 内容 | ドキュメント |
 |---|---|
+| 使い方（ウィンドウ・画面なし・自動操作スクリプト・MCP） | [docs/usage/](../docs/usage/) |
 | よく使うコマンド・開発ルールを強制するツール・CI・ブランチと PR タイトル・リリース | [docs/development/contributing.md](../docs/development/contributing.md) |
 | 層とパッケージの構成・依存の向き | [docs/development/architecture.md](../docs/development/architecture.md) |
 | コーディング規約（エラー・ログ・命名・文言の言語・コマンドのオプション名） | [docs/development/coding-rules.md](../docs/development/coding-rules.md) |

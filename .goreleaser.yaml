@@ -69,6 +69,11 @@ archives:
     files:
       - README.md
       - LICENSE
+      # README と利用者向けのドキュメントから相対リンクしているものを、同じ配置で入れる（開発者向けのドキュメントへのリンクは配布物の中では切れる）
+      - docs/usage/*.md
+      - docs/images/*.png
+      - docs/development/state-format.md
+      - docs/development/roadmap.md
       # メニューのフォント（M PLUS 1p）は実行ファイルに埋め込んで配るので、OFL に従ってライセンス文を添える
       - src: internal/infra/desktop/fonts/mplus1p/OFL.txt
         dst: licenses/M-PLUS-1p-OFL.txt

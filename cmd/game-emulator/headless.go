@@ -28,7 +28,7 @@ func runHeadless(st emulator.Storage, args []string, stdout, stderr io.Writer) e
 		fs.PrintDefaults()
 	}
 	stopFrame := fs.Int("stop-frame", 0, "このフレームまで動かして止める（0 なら自動操作スクリプトの長さ + 1。-autoplay が無く -save-state があれば、動かさずに保存する）")
-	autoplay := fs.String("autoplay", "", "自動操作スクリプトのパス（書式は README）。-load-state があれば読み込んだ直後のフレームから効く")
+	autoplay := fs.String("autoplay", "", "自動操作スクリプトのパス（書式は docs/usage/autoplay-script.md）。-load-state があれば読み込んだ直後のフレームから効く")
 	loadSav := fs.String("load-battery-sav", "", "電池付き RAM をこのファイル（ROM名.sav）から読む（読むだけで書かない。省略すると .sav を読まない）")
 	loadState := fs.String("load-state", "", "電源を入れる代わりに、この状態のファイル（.state）から始める")
 	saveState := fs.String("save-state", "", "状態のファイルの保存先。-save-state-frame のフレームのあとに保存する")

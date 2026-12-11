@@ -119,7 +119,7 @@ echo
 
 echo "## ドキュメントの見出し"
 echo
-for f in README.md REVIEW.md docs/development/*.md docs/spec/README.md docs/spec/*/README.md; do
+for f in README.md REVIEW.md docs/usage/*.md docs/development/*.md docs/spec/README.md docs/spec/*/README.md; do
   [ -f "$f" ] || continue
   echo "### $f"
   grep -E '^#{1,3} ' "$f" | sed 's/^/    /'

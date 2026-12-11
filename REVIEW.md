@@ -38,7 +38,7 @@ test-reviewer エージェントが見る。根拠は docs/development/testing.m
 
 doc-sync-reviewer エージェントが見る。
 
-- パッケージ構成・依存の向き・コマンド・Makefile・CI・ルールを変えたのに、docs/development/、.claude/CLAUDE.md、.claude/rules/、README.md、このファイルが古いままになっていないか
+- パッケージ構成・依存の向き・コマンド・Makefile・CI・ルールを変えたのに、docs/development/、.claude/CLAUDE.md、.claude/rules/、README.md、docs/usage/（使い方）、このファイルが古いままになっていないか
 - PR タイトルの種別の一覧（.github/pr-title-types.txt、docs/development/contributing.md の表、.goreleaser.yaml の changelog）が食い違っていないか
 - ドキュメント同士で食い違いやリンク切れがないか
 - docs/spec/ を変えたとき、docs/spec/README.md の「書き方のルール」（節ごとに出典の URL がある、実装の現状を書かない）に沿っているか。表と `.claude/rules/spec-*.md` の `paths` がそろっているか
