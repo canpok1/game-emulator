@@ -1,0 +1,147 @@
+package nes
+
+import (
+	"errors"
+	"fmt"
+)
+
+// ppuState は PPU の状態。描いている途中の画面は含めない（読み込んだ次のフレームで描き直される）。
+type ppuState struct {
+	Registers         ppuRegistersState         `json:"registers"`
+	InternalRegisters ppuInternalRegistersState `json:"internal_registers"`
+	Background        ppuBackgroundState        `json:"background"`
+	Sprite            ppuSpriteState            `json:"sprite"`
+	Dot               uint16                    `json:"dot"`
+	Scanline          uint16                    `json:"scanline"`
+	OddFrame          bool                      `json:"odd_frame"`
+	ReadBuffer        byte                      `json:"read_buffer"`
+	IOLatch           byte                      `json:"io_latch"`
+	Rendered          bool                      `json:"frame_returned"`
+}
+
+// ppuRegistersState は $2000〜$2003 のレジスタ。nes-go の oamdma（最後に $4014 へ書いた値）は使わないので持たない。
+type ppuRegistersState struct {
+	Ctrl           byte `json:"ppuctrl"`
+	Mask           byte `json:"ppumask"`
+	VBlank         bool `json:"vblank"`
+	SpriteZeroHit  bool `json:"sprite_zero_hit"`
+	SpriteOverflow bool `json:"sprite_overflow"`
+	OAMAddr        byte `json:"oamaddr"`
+}
+
+// ppuInternalRegistersState は内部レジスタ v・t・x・w。
+type ppuInternalRegistersState struct {
+	V uint16 `json:"v"`
+	T uint16 `json:"t"`
+	X byte   `json:"x"`
+	W byte   `json:"w"`
+}
+
+// ppuBackgroundState は BG のシフトレジスタと次のタイル。
+type ppuBackgroundState struct {
+	PatternL      uint16 `json:"pattern_shift_low"`
+	PatternH      uint16 `json:"pattern_shift_high"`
+	AttributeL    uint16 `json:"attribute_shift_low"`
+	AttributeH    uint16 `json:"attribute_shift_high"`
+	NextTile      byte   `json:"next_tile_index"`
+	NextAttribute byte   `json:"next_attribute"`
+	NextPatternL  byte   `json:"next_pattern_low"`
+	NextPatternH  byte   `json:"next_pattern_high"`
+}
+
+// ppuSpriteState は OAM と、次のラインに描くスプライト（OAM の番号の小さい順）。
+type ppuSpriteState struct {
+	OAM   hexBytes          `json:"oam"`
+	Lines []lineSpriteState `json:"line_sprites"`
+}
+
+// lineSpriteState は次のラインに描くスプライト 1 個。
+type lineSpriteState struct {
+	X         byte `json:"x"`
+	Attribute byte `json:"attribute"`
+	PatternL  byte `json:"pattern_low"`
+	PatternH  byte `json:"pattern_high"`
+	IsZero    bool `json:"sprite_zero"`
+}
+
+func (p *ppu) state() ppuState {
+	s := ppuState{
+		Registers: ppuRegistersState{
+			Ctrl:           byte(p.ctrl),
+			Mask:           byte(p.mask),
+			VBlank:         p.status.vblank,
+			SpriteZeroHit:  p.status.spriteZeroHit,
+			SpriteOverflow: p.status.spriteOverflow,
+			OAMAddr:        p.oamAddr,
+		},
+		InternalRegisters: ppuInternalRegistersState{V: p.scroll.v, T: p.scroll.t, X: p.scroll.x, W: p.scroll.w},
+		Background: ppuBackgroundState{
+			PatternL:      p.bg.patternL,
+			PatternH:      p.bg.patternH,
+			AttributeL:    p.bg.attributeL,
+			AttributeH:    p.bg.attributeH,
+			NextTile:      p.bg.nextTile,
+			NextAttribute: p.bg.nextAttribute,
+			NextPatternL:  p.bg.nextPatternL,
+			NextPatternH:  p.bg.nextPatternH,
+		},
+		Sprite: ppuSpriteState{
+			OAM:   hexBytes(append([]byte(nil), p.oam[:]...)),
+			Lines: make([]lineSpriteState, 0, p.sprites.count),
+		},
+		Dot:        p.dot,
+		Scanline:   p.scanline,
+		OddFrame:   p.oddFrame,
+		ReadBuffer: p.readBuffer,
+		IOLatch:    p.ioLatch,
+		Rendered:   p.rendered,
+	}
+	for _, l := range p.sprites.lines[:p.sprites.count] {
+		s.Sprite.Lines = append(s.Sprite.Lines, lineSpriteState{X: l.x, Attribute: l.attribute, PatternL: l.patternL, PatternH: l.patternH, IsZero: l.isZero})
+	}
+	return s
+}
+
+func (s *ppuState) validate() error {
+	r := s.InternalRegisters
+	errs := []error{
+		checkStateRange("ppu.dot", int(s.Dot), ppuDotsPerLine-1),
+		checkStateRange("ppu.scanline", int(s.Scanline), ppuPreRenderLine),
+		checkStateRange("ppu.internal_registers.v", int(r.V), 0x7FFF),
+		checkStateRange("ppu.internal_registers.t", int(r.T), 0x7FFF),
+		checkStateRange("ppu.internal_registers.x", int(r.X), 7),
+		checkStateRange("ppu.internal_registers.w", int(r.W), 1),
+		checkStateRange("ppu.background.next_attribute", int(s.Background.NextAttribute), 3),
+		checkStateSize("ppu.sprite.oam", s.Sprite.OAM, oamSprites*4),
+	}
+	if len(s.Sprite.Lines) > maxLineSprites {
+		errs = append(errs, fmt.Errorf("failed to validate NES state, too many line sprites; key: ppu.sprite.line_sprites, max: %v, got: %v", maxLineSprites, len(s.Sprite.Lines)))
+	}
+	return errors.Join(errs...)
+}
+
+// setState は validate を通った状態を戻す。
+func (p *ppu) setState(s ppuState) {
+	r := s.Registers
+	p.ctrl = ppuCtrl(r.Ctrl)
+	p.mask = ppuMask(r.Mask)
+	p.status = ppuStatus{vblank: r.VBlank, spriteZeroHit: r.SpriteZeroHit, spriteOverflow: r.SpriteOverflow}
+	p.oamAddr = r.OAMAddr
+	p.scroll = ppuScroll{v: s.InternalRegisters.V, t: s.InternalRegisters.T, x: s.InternalRegisters.X, w: s.InternalRegisters.W}
+	b := s.Background
+	p.bg = ppuBackground{
+		patternL: b.PatternL, patternH: b.PatternH, attributeL: b.AttributeL, attributeH: b.AttributeH,
+		nextTile: b.NextTile, nextAttribute: b.NextAttribute, nextPatternL: b.NextPatternL, nextPatternH: b.NextPatternH,
+	}
+	copy(p.oam[:], s.Sprite.OAM)
+	p.sprites = ppuSprites{count: len(s.Sprite.Lines)}
+	for i, l := range s.Sprite.Lines {
+		p.sprites.lines[i] = lineSprite{x: l.X, attribute: l.Attribute, patternL: l.PatternL, patternH: l.PatternH, isZero: l.IsZero}
+	}
+	p.dot = s.Dot
+	p.scanline = s.Scanline
+	p.oddFrame = s.OddFrame
+	p.readBuffer = s.ReadBuffer
+	p.ioLatch = s.IOLatch
+	p.rendered = s.Rendered
+}

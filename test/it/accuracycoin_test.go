@@ -112,11 +112,7 @@ func runAccuracyCoin(t *testing.T) machine.MemoryReader {
 		t.Fatalf("failed to create NES; path: %v: %v", accuracyCoinROMPath, err)
 	}
 	for i := range accuracyCoinFrames {
-		var in machine.Input
-		if i >= accuracyCoinStartFrom && i < accuracyCoinStartTo {
-			in.Pads[0] = machine.Buttons(machine.ButtonStart)
-		}
-		m.RunFrame(in)
+		m.RunFrame(accuracyCoinInput(i))
 	}
 	mem, ok := m.(machine.MemoryReader)
 	if !ok {

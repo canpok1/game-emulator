@@ -2,7 +2,6 @@ package nes
 
 import (
 	"errors"
-	"fmt"
 	"testing"
 
 	"github.com/canpok1/game-emulator/internal/domain/machine"
@@ -192,48 +191,11 @@ func TestNESOutput(t *testing.T) {
 	}
 }
 
-func TestNESInfoAndState(t *testing.T) {
+func TestNESInfo(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name    string
-		check   func(m machine.Machine) error // 返したエラーを wantErr と比べる
-		wantErr error
-	}{
-		{
-			name: "when Info is called, return NES and NTSC frame rate",
-			check: func(m machine.Machine) error {
-				if got, want := m.Info(), (machine.Info{System: machine.SystemNES, FPS: 60.0988}); got != want {
-					return fmt.Errorf("wrong info: want %v, got %v", want, got)
-				}
-				return nil
-			},
-		},
-		{
-			name: "when SaveState is called, return not supported",
-			check: func(m machine.Machine) error {
-				_, err := m.SaveState()
-				return err
-			},
-			wantErr: errStateNotSupported,
-		},
-		{
-			name:    "when LoadState is called, return not supported",
-			check:   func(m machine.Machine) error { return m.LoadState(nil) },
-			wantErr: errStateNotSupported,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			err := tt.check(newTestNES(t, 0))
-			if !errors.Is(err, tt.wantErr) {
-				t.Errorf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
-			}
-		})
-	}
+	want := machine.Info{System: machine.SystemNES, FPS: 60.0988}
+	checkEqual(t, "info", want, newTestNES(t, 0).Info())
 }
 
 func TestNESReadMemory(t *testing.T) {

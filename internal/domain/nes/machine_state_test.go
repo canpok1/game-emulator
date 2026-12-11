@@ -1,0 +1,370 @@
+package nes
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"unsafe"
+
+	"github.com/canpok1/game-emulator/internal/domain/machine"
+)
+
+// stateSkipFields は状態に入れないフィールド（nes からのパス）と、その理由。
+var stateSkipFields = map[string]string{
+	"nes.audio":                     "RunFrame が返す音の置き場所",
+	"nes.cpu.trace":                 "実行ログ",
+	"nes.cpu.resetPC":               "nestest の自動実行用",
+	"nes.cpu.hasResetPC":            "nestest の自動実行用",
+	"nes.ppu.frame":                 "描いている画面。読み込んだ次のフレームで描き直される",
+	"nes.apu.sampler":               "音を間引く途中経過。読み込んだあとも鳴らしている続きのまま使う",
+	"nes.apu.pulse1.onesComplement": "矩形波 1 か 2 かで決まる定数",
+	"nes.apu.pulse2.onesComplement": "矩形波 1 か 2 かで決まる定数",
+	"nes.bus.cart.header":           "ROM の中身",
+	"nes.bus.cart.prgROM":           "ROM の中身",
+	"nes.bus.cart.chrWritable":      "ROM の中身",
+	"nes.bus.cart.hash":             "ROM の中身",
+	"nes.bus.pads[0].pressed":       "読み込んだ次の RunFrame で入れ直す",
+	"nes.bus.pads[1].pressed":       "読み込んだ次の RunFrame で入れ直す",
+}
+
+// walkState は v の中の値を、stateSkipFields とバス・interface を除いて 1 つずつ visit に渡す。
+// ポインタはたどる。バイトのスライスと配列は 1 つの値として渡す。
+func walkState(t *testing.T, v reflect.Value, path string, visit func(path string, v reflect.Value)) {
+	t.Helper()
+
+	if _, ok := stateSkipFields[path]; ok {
+		return
+	}
+	switch v.Kind() {
+	case reflect.Pointer:
+		if !v.IsNil() {
+			walkState(t, v.Elem(), path, visit)
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			walkState(t, v.Field(i), path+"."+v.Type().Field(i).Name, visit)
+		}
+	case reflect.Array, reflect.Slice:
+		if v.Type().Elem().Kind() == reflect.Uint8 {
+			visit(path, v)
+			return
+		}
+		for i := range v.Len() {
+			walkState(t, v.Index(i), fmt.Sprintf("%v[%v]", path, i), visit)
+		}
+	case reflect.Interface, reflect.Func, reflect.Map, reflect.Chan:
+		// 部品どうしのつながり
+	default:
+		visit(path, v)
+	}
+}
+
+// fillState は状態に入るすべての値を value（bool は true、バイト列は全バイト value）にする。
+// 1 はどのキーでも範囲に入る。
+func fillState(t *testing.T, n *nes, value int) {
+	t.Helper()
+
+	walkState(t, reflect.ValueOf(n), "nes", func(_ string, v reflect.Value) {
+		w := reflect.NewAt(v.Type(), unsafe.Pointer(v.UnsafeAddr())).Elem() // 非公開のフィールドに書くため
+		switch w.Kind() {
+		case reflect.Bool:
+			w.SetBool(true)
+		case reflect.Int, reflect.Int64:
+			w.SetInt(int64(value))
+		case reflect.Uint8, reflect.Uint16, reflect.Uint64:
+			w.SetUint(uint64(value))
+		case reflect.Array, reflect.Slice:
+			for i := range w.Len() {
+				w.Index(i).SetUint(uint64(value))
+			}
+		default:
+			t.Fatalf("failed to fill state, unknown kind; kind: %v", w.Kind())
+		}
+	})
+	// 次のラインのスプライトは count 個だけが状態に入る
+	n.ppu.sprites.count = maxLineSprites
+}
+
+// collectState は状態に入る値をパスごとの文字列にする。
+func collectState(t *testing.T, n *nes) map[string]string {
+	t.Helper()
+
+	values := map[string]string{}
+	walkState(t, reflect.ValueOf(n), "nes", func(path string, v reflect.Value) {
+		values[path] = fmt.Sprint(v)
+	})
+	return values
+}
+
+// newStateTestNES は CHR-RAM のカートリッジ（chr_ram を状態に入れる）を差した NES を作る。
+func newStateTestNES(t *testing.T) *nes {
+	t.Helper()
+
+	cart, err := newCartridge(buildROM(t, 2, 0, 0, 0))
+	if err != nil {
+		t.Fatalf("failed to create cartridge: %v", err)
+	}
+	return newNES(cart, 0)
+}
+
+func TestNESStateAllFields(t *testing.T) {
+	t.Parallel()
+
+	// 部品にフィールドを足して状態に入れ忘れると、読み込んだあとにその値が戻らずここで失敗する。
+	// 状態に入れないフィールドは stateSkipFields に理由と一緒に書く
+	src := newStateTestNES(t)
+	fillState(t, src, 1)
+	data, err := src.SaveState()
+	if err != nil {
+		t.Fatalf("failed to save state: %v", err)
+	}
+	// 読み込む側は別の値で埋めておき、電源を入れた直後の値がたまたま 1 のフィールドも入れ忘れを見つけられるようにする
+	dst := newStateTestNES(t)
+	fillState(t, dst, 2)
+	if err := dst.LoadState(data); err != nil {
+		t.Fatalf("failed to load state: %v", err)
+	}
+
+	want, got := collectState(t, src), collectState(t, dst)
+	for path, w := range want {
+		if got[path] != w {
+			t.Errorf("wrong value after load; path: %v\nwant:%v\ngot :%v", path, w, got[path])
+		}
+	}
+}
+
+func TestNESStateContinue(t *testing.T) {
+	t.Parallel()
+
+	a := machine.Buttons(machine.ButtonA)
+	inputs := []machine.Buttons{0, a, a, 0, a, 0, 0, a}
+
+	tests := []struct {
+		name       string
+		saveAfter  int // この回数だけ RunFrame してから保存する
+		sampleRate int
+	}{
+		{name: "when saved right after power-on, continue the same", saveAfter: 0},
+		{name: "when saved after first frame, continue the same", saveAfter: 1},
+		{name: "when saved after 3 frames, continue the same", saveAfter: 3, sampleRate: 48000},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := newTestNES(t, tt.sampleRate)
+			for i := range tt.saveAfter {
+				src.RunFrame(machine.Input{Pads: [4]machine.Buttons{inputs[i]}})
+			}
+			data, err := src.SaveState()
+			if err != nil {
+				t.Fatalf("failed to save state: %v", err)
+			}
+			dst := newTestNES(t, tt.sampleRate)
+			dst.RunFrame(machine.Input{}) // 読み込む前の状態が残らないことも確かめる
+			if err := dst.LoadState(data); err != nil {
+				t.Fatalf("failed to load state: %v", err)
+			}
+
+			for i := tt.saveAfter; i < len(inputs); i++ {
+				in := machine.Input{Pads: [4]machine.Buttons{inputs[i]}}
+				want := src.RunFrame(in).Frame.Pix
+				got := dst.RunFrame(in).Frame.Pix
+				if !reflect.DeepEqual(want, got) {
+					t.Fatalf("wrong frame after load; frame: %v", i)
+				}
+				wantState, _ := src.SaveState()
+				gotState, _ := dst.SaveState()
+				checkEqual(t, fmt.Sprintf("state after frame %v", i), string(wantState), string(gotState))
+			}
+		})
+	}
+}
+
+func TestNESLoadStatePartial(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		data   string
+		chrRAM bool         // CHR-RAM のカートリッジで読み込むか
+		want   func(n *nes) // 電源を入れた直後の NES を、読み込んだあとに期待する状態にする
+	}{
+		{
+			name: "when only version is given, become power-on state",
+			data: `{"version":1}`,
+			want: func(*nes) {},
+		},
+		{
+			name: "when unknown keys are given, ignore them",
+			data: `{"version":1,"unknown":1,"cpu":{"unknown":2,"registers":{"a":5}}}`,
+			want: func(n *nes) { n.cpu.a = 5 },
+		},
+		{
+			name: "when part of keys are given, others become power-on values",
+			data: `{"version":1,"ppu":{"dot":10},"bus":{"pad_strobe":true}}`,
+			want: func(n *nes) {
+				n.ppu.dot = 10
+				n.bus.padStrobe = true
+			},
+		},
+		{
+			// カートリッジの RAM も電源を入れた直後（0）に戻る
+			name:   "when CHR-RAM and PRG-RAM are not given, they become zero",
+			data:   `{"version":1}`,
+			chrRAM: true,
+			want:   func(*nes) {},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			newNES := newTestNESInternal
+			if tt.chrRAM {
+				newNES = newStateTestNES
+			}
+			n := newNES(t)
+			n.RunFrame(machine.Input{})
+			n.RunFrame(machine.Input{})
+			n.bus.cart.chr[0] ^= 0xFF // CHR-ROM なら書き換えても状態に入らない
+			n.bus.cart.prgRAM[0] = 0x12
+			if err := n.LoadState([]byte(tt.data)); err != nil {
+				t.Fatalf("failed to load state: %v", err)
+			}
+			want := newNES(t)
+			tt.want(want)
+			checkEqual(t, "state", stateJSON(t, want), stateJSON(t, n))
+		})
+	}
+}
+
+func TestNESLoadStateError(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		data    string
+		chrRAM  bool // CHR-RAM のカートリッジで読み込むか
+		wantErr error
+		wantMsg string // エラーの文言に含まれるキー
+	}{
+		{name: "when data is not JSON, fail", data: "not json", wantErr: errStateFormat},
+		{name: "when data is empty, fail", data: "", wantErr: errStateFormat},
+		{name: "when version is missing, fail", data: `{"cpu":{}}`, wantErr: errStateFormat, wantMsg: "version"},
+		{name: "when version is newer, fail", data: `{"version":2}`, wantErr: errStateVersion},
+		{name: "when value has wrong type, fail", data: `{"version":1,"cpu":{"registers":{"a":"x"}}}`, wantErr: errStateFormat},
+		{name: "when bytes are not hex, fail", data: `{"version":1,"bus":{"wram":"zz"}}`, wantErr: errStateFormat},
+		{name: "when dot is out of range, fail", data: `{"version":1,"ppu":{"dot":341}}`, wantErr: errStateFormat, wantMsg: "ppu.dot"},
+		{name: "when scanline is out of range, fail", data: `{"version":1,"ppu":{"scanline":262}}`, wantErr: errStateFormat, wantMsg: "ppu.scanline"},
+		{name: "when fine X is out of range, fail", data: `{"version":1,"ppu":{"internal_registers":{"x":8}}}`, wantErr: errStateFormat, wantMsg: "internal_registers.x"},
+		{name: "when OAM has wrong size, fail", data: `{"version":1,"ppu":{"sprite":{"oam":"00"}}}`, wantErr: errStateFormat, wantMsg: "ppu.sprite.oam"},
+		{name: "when too many line sprites, fail", data: `{"version":1,"ppu":{"sprite":{"line_sprites":[{},{},{},{},{},{},{},{},{}]}}}`, wantErr: errStateFormat, wantMsg: "line_sprites"},
+		{name: "when pulse duty is out of range, fail", data: `{"version":1,"apu":{"pulse1":{"duty":4}}}`, wantErr: errStateFormat, wantMsg: "apu.pulse1.duty"},
+		{name: "when envelope volume is out of range, fail", data: `{"version":1,"apu":{"noise":{"envelope":{"volume":16}}}}`, wantErr: errStateFormat, wantMsg: "apu.noise.envelope.volume"},
+		{name: "when length counters are missing one, fail", data: `{"version":1,"apu":{"length_counters":[{},{},{}]}}`, wantErr: errStateFormat, wantMsg: "length_counters"},
+		{name: "when frame counter cycle is out of range, fail", data: `{"version":1,"apu":{"frame_counter":{"cycle":37283}}}`, wantErr: errStateFormat, wantMsg: "frame_counter.cycle"},
+		{name: "when RAM has wrong size, fail", data: `{"version":1,"bus":{"wram":"00"}}`, wantErr: errStateFormat, wantMsg: "bus.wram"},
+		{name: "when name tables are 2, fail", data: `{"version":1,"bus":{"name_tables":["",""]}}`, wantErr: errStateFormat, wantMsg: "name_tables"},
+		{name: "when pad read count is out of range, fail", data: `{"version":1,"bus":{"pad_read_counts":[9,0]}}`, wantErr: errStateFormat, wantMsg: "pad_read_counts[0]"},
+		{name: "when stall cycles are out of range, fail", data: `{"version":1,"bus":{"stall_cycles":1025}}`, wantErr: errStateFormat, wantMsg: "stall_cycles"},
+		{name: "when PPU delay is out of range, fail", data: `{"version":1,"nes":{"ppu_delay_cycle":8}}`, wantErr: errStateFormat, wantMsg: "ppu_delay_cycle"},
+		{name: "when CPU cycles before is negative, fail", data: `{"version":1,"nes":{"cpu_before_cycle":-1}}`, wantErr: errStateFormat, wantMsg: "cpu_before_cycle"},
+		{name: "when CHR-ROM cartridge gets CHR-RAM, fail", data: `{"version":1,"bus":{"chr_ram":"00"}}`, wantErr: errStateFormat, wantMsg: "bus.chr_ram"},
+		{name: "when bytes have odd length, fail", data: `{"version":1,"bus":{"wram":"0"}}`, wantErr: errStateFormat},
+		{name: "when CPU cycles are negative, fail", data: `{"version":1,"nes":{"cpu_cycle":-1}}`, wantErr: errStateFormat, wantMsg: "nes.cpu_cycle"},
+		{name: "when VRAM address is over 15 bits, fail", data: `{"version":1,"ppu":{"internal_registers":{"v":32768}}}`, wantErr: errStateFormat, wantMsg: "internal_registers.v"},
+		{name: "when write toggle is over 1, fail", data: `{"version":1,"ppu":{"internal_registers":{"w":2}}}`, wantErr: errStateFormat, wantMsg: "internal_registers.w"},
+		{name: "when next attribute is over 3, fail", data: `{"version":1,"ppu":{"background":{"next_attribute":4}}}`, wantErr: errStateFormat, wantMsg: "next_attribute"},
+		{name: "when triangle step is over 31, fail", data: `{"version":1,"apu":{"triangle":{"step":32}}}`, wantErr: errStateFormat, wantMsg: "apu.triangle.step"},
+		{name: "when pulse timer is over 11 bits, fail", data: `{"version":1,"apu":{"pulse2":{"timer_period":2048}}}`, wantErr: errStateFormat, wantMsg: "apu.pulse2.timer_period"},
+		{name: "when DMC output level is over 127, fail", data: `{"version":1,"apu":{"dmc":{"output_level":128}}}`, wantErr: errStateFormat, wantMsg: "apu.dmc.output_level"},
+		{name: "when DMC bits remaining is over 8, fail", data: `{"version":1,"apu":{"dmc":{"bits_remaining":9}}}`, wantErr: errStateFormat, wantMsg: "apu.dmc.bits_remaining"},
+		{name: "when noise shift is over 15 bits, fail", data: `{"version":1,"apu":{"noise":{"shift":32768}}}`, wantErr: errStateFormat, wantMsg: "apu.noise.shift"},
+		{name: "when $4017 write delay is over 4, fail", data: `{"version":1,"apu":{"frame_counter":{"write_delay":5}}}`, wantErr: errStateFormat, wantMsg: "write_delay"},
+		{name: "when name table has wrong size, fail", data: `{"version":1,"bus":{"name_tables":["","","",""]}}`, wantErr: errStateFormat, wantMsg: "name_tables[0]"},
+		{name: "when palette has wrong size, fail", data: `{"version":1,"bus":{"palettes":"00"}}`, wantErr: errStateFormat, wantMsg: "bus.palettes"},
+		{name: "when CHR-RAM has wrong size, fail", data: `{"version":1,"bus":{"chr_ram":"00"}}`, chrRAM: true, wantErr: errStateFormat, wantMsg: "bus.chr_ram"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			n := newTestNESInternal(t)
+			if tt.chrRAM {
+				n = newStateTestNES(t)
+			}
+			n.RunFrame(machine.Input{})
+			before := stateJSON(t, n)
+
+			err := n.LoadState([]byte(tt.data))
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
+			}
+			if !strings.Contains(err.Error(), tt.wantMsg) {
+				t.Errorf("wrong error message\nwant:contains %#v\ngot :%v", tt.wantMsg, err)
+			}
+			// 失敗したときは状態を変えない
+			checkEqual(t, "state", before, stateJSON(t, n))
+		})
+	}
+}
+
+func TestNESSaveStateFormat(t *testing.T) {
+	t.Parallel()
+
+	data, err := newStateTestNES(t).SaveState()
+	if err != nil {
+		t.Fatalf("failed to save state: %v", err)
+	}
+	var got map[string]json.RawMessage
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatalf("failed to parse state: %v", err)
+	}
+	keys := make([]string, 0, len(got))
+	for k := range got {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	checkEqual(t, "keys", "[apu bus cpu nes ppu version]", fmt.Sprint(keys))
+	// キーは nes-go の状態のファイルと同じ（外側の format・rom_sha256 はエミュレータの機能が付ける）。
+	// 部品の中のキーがすべて読み書きされることは TestNESStateAllFields、nes-go の中身と同じ形かはここで一部を確かめる
+	tests := []struct {
+		name string
+		key  string
+		want string
+	}{
+		{name: "when saved, version is 1", key: "version", want: "1"},
+		{name: "when saved after power-on, PPU delay is 7", key: "nes", want: `{"ppu_delay_cycle":7,"cpu_before_cycle":0,"frame_ended":false,"cpu_cycle":0}`},
+		{name: "when saved after power-on, CPU waits reset", key: "cpu", want: `{"registers":{"a":0,"x":0,"y":0,"s":253,"p":36,"pc":0},"reset_pending":true,"nmi_pending":false,"irq_line":false,"nmi_line":false}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var compact bytes.Buffer
+			if err := json.Compact(&compact, got[tt.key]); err != nil {
+				t.Fatalf("failed to compact %v: %v", tt.key, err)
+			}
+			checkEqual(t, tt.key, tt.want, compact.String())
+		})
+	}
+}
+
+func stateJSON(t *testing.T, n *nes) string {
+	t.Helper()
+
+	data, err := n.SaveState()
+	if err != nil {
+		t.Fatalf("failed to save state: %v", err)
+	}
+	return string(data)
+}
