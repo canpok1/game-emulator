@@ -37,6 +37,7 @@ func startMCP(addr string, r *emulator.Remote, logger *slog.Logger) (stop func()
 	if err != nil {
 		return nil, fmt.Errorf("failed to listen for mcp; addr: %v: %w", addr, err)
 	}
+	r.Enable()
 	srv := &http.Server{Handler: mcp.Handler(mcp.NewServer(r, version)), ReadHeaderTimeout: 10 * time.Second}
 	logger.Info("mcp server started", slog.String("url", "http://"+ln.Addr().String()+"/"))
 	go func() {

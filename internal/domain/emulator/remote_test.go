@@ -556,6 +556,7 @@ func saveStates(n int) func(t *testing.T, a *App) {
 func holdButtons(bs machine.Buttons) func(t *testing.T, a *App) {
 	return func(t *testing.T, a *App) {
 		t.Helper()
+		a.remote.Enable()
 		a.remote.buttons.Store(uint32(bs))
 		a.Step(0)
 	}
@@ -733,5 +734,120 @@ func TestRemoteActive(t *testing.T) {
 	r.buttons.Store(uint32(machine.ButtonA))
 	if !r.Active() {
 		t.Error("wrong active while buttons are pressed\nwant:true\ngot :false")
+	}
+}
+
+func TestWithoutOpposites(t *testing.T) {
+	t.Parallel()
+
+	b := func(bs ...machine.Button) machine.Buttons {
+		var out machine.Buttons
+		for _, x := range bs {
+			out = out.With(x)
+		}
+		return out
+	}
+	tests := []struct {
+		name string
+		in   machine.Buttons
+		want machine.Buttons
+	}{
+		{
+			name: "when no opposite directions, keep buttons",
+			in:   b(machine.ButtonUp, machine.ButtonLeft, machine.ButtonA),
+			want: b(machine.ButtonUp, machine.ButtonLeft, machine.ButtonA),
+		},
+		{
+			name: "when left and right are both pressed, release both",
+			in:   b(machine.ButtonLeft, machine.ButtonRight, machine.ButtonUp, machine.ButtonB),
+			want: b(machine.ButtonUp, machine.ButtonB),
+		},
+		{
+			name: "when up and down are both pressed, release both",
+			in:   b(machine.ButtonUp, machine.ButtonDown, machine.ButtonRight),
+			want: b(machine.ButtonRight),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := withoutOpposites(tt.in); got != tt.want {
+				t.Errorf("wrong buttons\nwant:%#v\ngot :%#v", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestAppStepCombinesButtons(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		hand   machine.Buttons
+		remote machine.Buttons
+		want   machine.Buttons
+	}{
+		{
+			name:   "when hand and remote press different buttons, press both",
+			hand:   machine.Buttons(machine.ButtonA),
+			remote: machine.Buttons(machine.ButtonRight),
+			want:   machine.Buttons(machine.ButtonA | machine.ButtonRight),
+		},
+		{
+			name:   "when hand and remote press opposite directions, release both",
+			hand:   machine.Buttons(machine.ButtonLeft | machine.ButtonB),
+			remote: machine.Buttons(machine.ButtonRight),
+			want:   machine.Buttons(machine.ButtonB),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := newTestApp(t, true)
+			a.remote.buttons.Store(uint32(tt.remote))
+			a.Step(tt.hand)
+			if got := fakeMachineOf(t, a).lastIn.Pads[0]; got != tt.want {
+				t.Errorf("wrong pad\nwant:%#v\ngot :%#v", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestRemotePressFailsWhenGameRestarts(t *testing.T) {
+	t.Parallel()
+
+	app := newTestApp(t, true)
+	r := app.Remote()
+	stop := runLoop(t, app, 0)
+	defer stop()
+	errc := make(chan error, 1)
+	go func() { errc <- r.Press(t.Context(), machine.Buttons(machine.ButtonA), 200*time.Millisecond) }()
+	waitPressed(t, r)
+	if err := r.PowerCycle(t.Context()); err != nil {
+		t.Fatalf("failed to power cycle: %v", err)
+	}
+	if err := <-errc; !errors.Is(err, errRemoteReset) {
+		t.Errorf("wrong error\nwant:%v\ngot :%v", errRemoteReset, err)
+	}
+}
+
+func TestRemoteStatusKeepsMenuView(t *testing.T) {
+	t.Parallel()
+
+	a := newTestApp(t, true)
+	a.OpenMenu()
+	a.MenuView(3)
+	a.Press(MenuKeyPageDown)
+	before := a.MenuView(3)
+	st := a.windowStatus()
+	if after := a.MenuView(3); !reflect.DeepEqual(after, before) {
+		t.Errorf("wrong menu view after status\nwant:%#v\ngot :%#v", before, after)
+	}
+	if len(st.MenuItems) <= 3 {
+		t.Errorf("wrong menu items, not all items\ngot :%#v", st.MenuItems)
 	}
 }
