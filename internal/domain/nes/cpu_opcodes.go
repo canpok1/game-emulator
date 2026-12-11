@@ -3,7 +3,7 @@ package nes
 // 仕様: docs/spec/nes/cpu.md
 
 // opFunc は1命令の本体。オペランド（0〜2バイト）を受け取る。
-// かかったサイクル数は、バスを読み書きした回数で決まる（何もしないサイクルもダミーの読み書きをする）。
+// かかったサイクル数は、cpu の read・write・dummyWrite・idle を呼んだ回数で決まる（何もしないサイクルもふつうはダミーの読み書きをする。idle は STP だけ）。
 type opFunc func(c *cpu, o *opcode, operand []byte)
 
 // opcode はオペコードごとの命令・アドレッシングモード。
