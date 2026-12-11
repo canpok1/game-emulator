@@ -15,7 +15,7 @@ import (
 )
 
 // testProgramROMHash は buildProgramROM の PRG-ROM と CHR-ROM をつなげたものの SHA-256（nes-go の rom_sha256 の決め方）。
-const testProgramROMHash = "85c69e4e53082cec1d316fb8dc79d1dc31bee16b36eac8c2dbfa38db18eed28e"
+const testProgramROMHash = "91d1dfa47dc13b0b1de95d872fdbe872521048b5d2ebea82f5e7200d8ffa484f"
 
 // stateSkipFields は状態に入れないフィールド（nes からのパス）と、その理由。
 var stateSkipFields = map[string]string{
@@ -220,8 +220,9 @@ func TestNESLoadStatePartial(t *testing.T) {
 		{
 			// nes-go の状態のファイルには無い、省略できるキー
 			name: "when optional keys are given, load them",
-			data: `{"version":1,"cpu":{"irq_poll_i":4,"jammed":true},"bus":{"open_bus":64}}`,
+			data: `{"version":1,"cpu":{"irq_poll_i":4,"jammed":true},"bus":{"open_bus":64},"ppu":{"ignore_writes":true}}`,
 			want: func(n *nes) {
+				n.ppu.ignoreWrites = true
 				n.cpu.irqPollI, n.cpu.hasIRQPollI = flagI, true
 				n.cpu.jammed = true
 				n.bus.openBus = 0x40
@@ -259,6 +260,8 @@ func TestNESLoadStatePartial(t *testing.T) {
 				t.Fatalf("failed to load state: %v", err)
 			}
 			want := newNES(t)
+			// ignore_writes が無ければ、PPU は電源投入直後の書き込みを無視する期間を過ぎたものとする
+			want.ppu.ignoreWrites = false
 			tt.want(want)
 			checkEqual(t, "state", stateJSON(t, want), stateJSON(t, n))
 		})
@@ -275,8 +278,8 @@ func TestNESSaveStateOptionalKeys(t *testing.T) {
 	}{
 		{
 			name:     "when optional values are zero, omit their keys",
-			setup:    func(*nes) {},
-			wantKeys: map[string]bool{"cpu.irq_poll_i": false, "cpu.jammed": false, "bus.open_bus": false},
+			setup:    func(n *nes) { n.ppu.ignoreWrites = false },
+			wantKeys: map[string]bool{"cpu.irq_poll_i": false, "cpu.jammed": false, "bus.open_bus": false, "ppu.ignore_writes": false},
 		},
 		{
 			name: "when optional values are set, save their keys",
@@ -285,7 +288,8 @@ func TestNESSaveStateOptionalKeys(t *testing.T) {
 				n.cpu.jammed = true
 				n.bus.openBus = 0x40
 			},
-			wantKeys: map[string]bool{"cpu.irq_poll_i": true, "cpu.jammed": true, "bus.open_bus": true},
+			// 電源投入直後なので ignore_writes も入る
+			wantKeys: map[string]bool{"cpu.irq_poll_i": true, "cpu.jammed": true, "bus.open_bus": true, "ppu.ignore_writes": true},
 		},
 	}
 

@@ -30,8 +30,11 @@ func (c ppuCtrl) vramIncrement() uint16 {
 	return 1
 }
 
-// ppuMask は PPUMASK（$2001、BGRs bMmG）。色の強調とグレースケールは使っていない。
+// ppuMask は PPUMASK（$2001、BGRs bMmG）。色の強調は使っていない。
 type ppuMask byte
+
+// grayscale は G（グレースケール）。
+func (m ppuMask) grayscale() bool { return m&0x01 != 0 }
 
 // spriteEnabled は s（スプライトを描く）。
 func (m ppuMask) spriteEnabled() bool { return m&0x10 != 0 }

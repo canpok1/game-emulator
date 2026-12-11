@@ -43,7 +43,7 @@ nes-go の状態のファイル（`format` が `"nes-go-state"`）も読める�
 
 ## NES
 
-`machine` の中身。キーは nes-go の状態のファイル（`format` が `nes-go-state`、`version` 1）の中身と同じにしてあり、それに省略できるキー（`cpu` の `irq_poll_i`・`jammed`、`bus` の `open_bus`）を足している。nes-go のファイルの `format` は知らないキーとして無視し、`rom_sha256` はあればカートリッジの PRG-ROM と CHR-ROM の SHA-256 と比べる（違えば断る）。そのため nes-go のファイルもそのまま読める（`test/it/state_test.go` が nes-go で保存したファイルで確かめる）。
+`machine` の中身。キーは nes-go の状態のファイル（`format` が `nes-go-state`、`version` 1）の中身と同じにしてあり、それに省略できるキー（`cpu` の `irq_poll_i`・`jammed`、`bus` の `open_bus`、`ppu` の `ignore_writes`）を足している。nes-go のファイルの `format` は知らないキーとして無視し、`rom_sha256` はあればカートリッジの PRG-ROM と CHR-ROM の SHA-256 と比べる（違えば断る）。そのため nes-go のファイルもそのまま読める（`test/it/state_test.go` が nes-go で保存したファイルで確かめる）。
 
 ```json
 {
@@ -98,6 +98,7 @@ nes-go の状態のファイル（`format` が `"nes-go-state"`）も読める�
 | `read_buffer` | PPUDATA の読み出しバッファ |
 | `io_latch` | PPU の I/O ラッチ（書き込み専用のレジスタを読んだときに返る値） |
 | `frame_returned` | このフレームの画面をもう渡したか |
+| `ignore_writes` | 電源投入直後で、最初のプリレンダーラインまで `$2000`・`$2001`・`$2005`・`$2006` への書き込みを無視しているあいだだけ `true` で入る。キーが無いとき（`ppu` ごと無いときも）は、ほかのキーと違って電源投入直後の値（`true`）ではなく `false` にする。そのため nes-go のファイルを読んでも書き込みを無視しない |
 
 ### `apu`
 

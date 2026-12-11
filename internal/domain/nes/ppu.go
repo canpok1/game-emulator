@@ -29,6 +29,14 @@ const (
 	ppuDotCopyVerticalLast  = 304
 	// ppuDotOddFrameSkip は、描画が有効な奇数フレームでプリレンダーラインを打ち切るドット。この次が (0, 0) になる
 	ppuDotOddFrameSkip = 339
+	// ppuDotSecondaryOAMClearLast はセカンダリ OAM を $FF で埋める範囲（dot 1〜）の最後
+	ppuDotSecondaryOAMClearLast = 64
+	// 描画が有効なとき、可視ラインとプリレンダーラインで OAMADDR を 0 にする範囲
+	ppuDotOAMAddrResetFirst = 257
+	ppuDotOAMAddrResetLast  = 320
+
+	// grayscaleMask は、グレースケールのときに色と AND する値（明るさだけを残し、色相を 0 にする）
+	grayscaleMask = 0x30
 
 	// paletteBase はパレットの先頭のアドレス。ここの色が背景色
 	paletteBase = 0x3F00
@@ -69,13 +77,18 @@ type ppu struct {
 	ioLatch    byte // I/O ラッチ（書き込み専用のレジスタを読んだときに返る値）
 
 	rendered bool // このフレームの画面をもう返したか
+
+	// ignoreWrites は電源投入直後で、$2000・$2001・$2005・$2006 への書き込みを無視しているあいだ true。
+	// 最初のプリレンダーラインで false になる
+	ignoreWrites bool
 }
 
 // newPPU は電源を入れた直後の PPU を作る。
 func newPPU(bus ppuBus) *ppu {
 	return &ppu{
-		bus:   bus,
-		frame: image.NewRGBA(image.Rect(0, 0, screenWidth, screenHeight)),
+		bus:          bus,
+		frame:        image.NewRGBA(image.Rect(0, 0, screenWidth, screenHeight)),
+		ignoreWrites: true,
 	}
 }
 
@@ -88,9 +101,15 @@ func (p *ppu) readRegister(addr uint16) byte {
 		data = p.status.toByte() | (p.ioLatch & 0x1F)
 		p.scroll.clearW()
 		p.status.vblank = false
+		// VBlank フラグが下りたので、NMI の線も下ろす
+		p.sendNMI()
 	case 4:
-		// OAMDATA: 読んでも OAMADDR は増えない
-		data = p.oam[p.oamAddr]
+		// OAMDATA: 読んでも OAMADDR は増えない。描画中の可視ラインの dot 1〜64 はセカンダリ OAM を $FF で埋めているので $FF
+		if p.clearingSecondaryOAM() {
+			data = 0xFF
+		} else {
+			data = p.oam[p.oamAddr]
+		}
 	case 7:
 		// PPUDATA: パレット以外は1回遅れて読める
 		vramAddr := p.scroll.vramAddress()
@@ -122,6 +141,11 @@ func (p *ppu) writeRegister(addr uint16, data byte) {
 
 	p.ioLatch = data
 
+	if p.ignoreWrites && ignoredAfterPowerOn(addr) {
+		// 電源投入直後は、最初のプリレンダーラインまで無視する
+		return
+	}
+
 	switch addr % 8 {
 	case 0:
 		p.ctrl = ppuCtrl(data)
@@ -135,6 +159,11 @@ func (p *ppu) writeRegister(addr uint16, data byte) {
 	case 3:
 		p.oamAddr = data
 	case 4:
+		if p.renderingLine() {
+			// 描画中は OAM を変えず、OAMADDR の上位 6 ビットだけが増える
+			p.oamAddr += 4
+			return
+		}
 		p.writeOAM(p.oamAddr, data)
 		p.oamAddr++
 	case 5:
@@ -163,6 +192,25 @@ func (p *ppu) execOAMDMA(page byte) {
 		p.writeOAM(p.oamAddr, p.bus.read(base|low))
 		p.oamAddr++
 	}
+}
+
+// ignoredAfterPowerOn は、電源投入直後に書き込みを無視するレジスタ（$2000・$2001・$2005・$2006）か。
+func ignoredAfterPowerOn(addr uint16) bool {
+	switch addr % 8 {
+	case 0, 1, 5, 6:
+		return true
+	}
+	return false
+}
+
+// renderingLine は描画が有効で、可視ラインかプリレンダーラインにいるか（描画中か）。
+func (p *ppu) renderingLine() bool {
+	return p.mask.renderingEnabled() && (p.scanline < screenHeight || p.scanline == ppuPreRenderLine)
+}
+
+// clearingSecondaryOAM は、描画中の可視ラインの dot 1〜64（セカンダリ OAM を $FF で埋めている）か。
+func (p *ppu) clearingSecondaryOAM() bool {
+	return p.mask.renderingEnabled() && p.scanline < screenHeight && p.dot >= 1 && p.dot <= ppuDotSecondaryOAMClearLast
 }
 
 // sendNMI は NMI の線の状態（VBlank かつ NMI 有効）を CPU へ伝える。
@@ -203,8 +251,12 @@ func (p *ppu) step() {
 		if renderingEnabled {
 			p.renderPixel()
 		} else {
-			// 描画が無効なときは背景色を出す
-			p.setPixel(int(p.dot)-1, int(p.scanline), p.bus.readPPU(paletteBase))
+			// 描画が無効なときは背景色を出す。v がパレットを指していれば、その色を出す
+			addr := uint16(paletteBase)
+			if v := p.scroll.vramAddress(); v >= paletteBase {
+				addr = v
+			}
+			p.setPixel(int(p.dot)-1, int(p.scanline), p.bus.readPPU(addr))
 		}
 	}
 
@@ -232,6 +284,9 @@ func (p *ppu) step() {
 		if preRenderLine && p.dot >= ppuDotCopyVerticalFirst && p.dot <= ppuDotCopyVerticalLast {
 			p.scroll.copyVertical()
 		}
+		if p.dot >= ppuDotOAMAddrResetFirst && p.dot <= ppuDotOAMAddrResetLast {
+			p.oamAddr = 0
+		}
 	}
 
 	if p.scanline == ppuVBlankLine && p.dot == 1 {
@@ -240,6 +295,7 @@ func (p *ppu) step() {
 	}
 
 	if preRenderLine && p.dot == 1 {
+		p.ignoreWrites = false
 		p.status.vblank = false
 		p.status.spriteZeroHit = false
 		p.status.spriteOverflow = false
@@ -302,8 +358,13 @@ func (p *ppu) renderPixel() {
 }
 
 // setPixel は (x, y) のドットを、パレットに書く値 c（$00〜$3F）が表す色にする。
+// PPUMASK のグレースケールが 1 なら、色を $30 と AND して灰色か白にする。
 func (p *ppu) setPixel(x, y int, c byte) {
-	rgb := systemColors[c&0x3F]
+	c &= 0x3F
+	if p.mask.grayscale() {
+		c &= grayscaleMask
+	}
+	rgb := systemColors[c]
 	i := p.frame.PixOffset(x, y)
 	p.frame.Pix[i+0] = rgb[0]
 	p.frame.Pix[i+1] = rgb[1]

@@ -17,6 +17,8 @@ type ppuState struct {
 	ReadBuffer        byte                      `json:"read_buffer"`
 	IOLatch           byte                      `json:"io_latch"`
 	Rendered          bool                      `json:"frame_returned"`
+	// IgnoreWrites は電源投入直後で、$2000・$2001・$2005・$2006 への書き込みを無視しているあいだ true（nes-go には無い）。
+	IgnoreWrites bool `json:"ignore_writes,omitempty"`
 }
 
 // ppuRegistersState は $2000〜$2003 のレジスタ。nes-go の oamdma（最後に $4014 へ書いた値）は使わないので持たない。
@@ -89,12 +91,13 @@ func (p *ppu) state() ppuState {
 			OAM:   hexBytes(append([]byte(nil), p.oam[:]...)),
 			Lines: make([]lineSpriteState, 0, p.sprites.count),
 		},
-		Dot:        p.dot,
-		Scanline:   p.scanline,
-		OddFrame:   p.oddFrame,
-		ReadBuffer: p.readBuffer,
-		IOLatch:    p.ioLatch,
-		Rendered:   p.rendered,
+		Dot:          p.dot,
+		Scanline:     p.scanline,
+		OddFrame:     p.oddFrame,
+		ReadBuffer:   p.readBuffer,
+		IOLatch:      p.ioLatch,
+		Rendered:     p.rendered,
+		IgnoreWrites: p.ignoreWrites,
 	}
 	for _, l := range p.sprites.lines[:p.sprites.count] {
 		s.Sprite.Lines = append(s.Sprite.Lines, lineSpriteState{X: l.x, Attribute: l.attribute, PatternL: l.patternL, PatternH: l.patternH, IsZero: l.isZero})
@@ -144,4 +147,5 @@ func (p *ppu) setState(s ppuState) {
 	p.readBuffer = s.ReadBuffer
 	p.ioLatch = s.IOLatch
 	p.rendered = s.Rendered
+	p.ignoreWrites = s.IgnoreWrites
 }

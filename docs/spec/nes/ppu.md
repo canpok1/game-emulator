@@ -40,11 +40,12 @@ NTSC 版の PPU の要約。PPU は CPU とは別のアドレス空間（14 ビ�
 
 ### 読み書きの副作用
 
-- **`$2002` を読むと、VBlank フラグ（bit 7）が下り、w ラッチが 0 に戻る**
+- **`$2002` を読むと、VBlank フラグ（bit 7）が下り、w ラッチが 0 に戻る**。フラグが下りるので、NMI の条件（後述の「VBlank と NMI」）も偽になる
 - PPUCTRL の V を 0 → 1 にしたとき、VBlank フラグが立っていれば **すぐに NMI が出る**
 - 書き込み専用のレジスタを読むと、オープンバス（PPU の I/O ラッチに残っている値）が返る。ラッチは PPU のどのポートへの書き込みでも、読めるポートの読み出しでも更新される
-- 描画中の OAMDATA への書き込みは OAM を変えず、OAMADDR がおかしな増え方をする。OAM は VBlank 中に OAMDMA で書くのがふつう
+- 描画中の OAMDATA への書き込みは OAM を変えず、OAMADDR がおかしな増え方をする（上位 6 ビットだけが増える。つまり +4）。OAM は VBlank 中に OAMDMA で書くのがふつう
 - 描画が有効（PPUMASK の bit 3 か bit 4 が 1）なとき、可視ラインとプリレンダーラインの dot 257〜320 では、OAMADDR が 0 に設定される
+- グレースケール（PPUMASK の G）は、出す色の値を `$30` と AND する。色の強調は、強調しない 2 つの色の成分を暗くする
 
 出典: [PPU registers](https://www.nesdev.org/wiki/PPU_registers)
 
@@ -262,6 +263,7 @@ OAM は 256 バイト（スプライト 64 個 × 4 バイト）。
 - **`$3F10`・`$3F14`・`$3F18`・`$3F1C` は `$3F00`・`$3F04`・`$3F08`・`$3F0C` のミラー。** どちらに書いても同じ値が変わる。`$3F10` に書いた色が背景色になる
 - 値は 6 ビット（64 色）。上位2ビットが明るさ、下位4ビットが色相
 - ドットのパレット番号は 5 ビット：BG / スプライトの選択 1 ビット + パレット 2 ビット + ドットの値 2 ビット
+- 描画が無効（強制ブランク）なあいだは背景色（`$3F00`）を出す。ただし v が `$3F00`〜`$3FFF` を指していれば、そのアドレスの色を出す（背景色の上書き）
 
 出典: [PPU palettes](https://www.nesdev.org/wiki/PPU_palettes)
 
@@ -269,7 +271,7 @@ OAM は 256 バイト（スプライト 64 個 × 4 バイト）。
 
 - PPUCTRL・PPUMASK・PPUSCROLL・PPUADDR・PPUDATA の読み出しバッファ・OAMADDR は 0、w は 0
 - PPUSTATUS の VBlank は不定（たいてい 1）
-- 電源投入から約 29,658 CPU サイクルの間は PPUCTRL・PPUMASK・PPUSCROLL・PPUADDR への書き込みが無視される。市販のゲームは起動時に VBlank を2回待ってから PPU を設定する
+- 電源投入から約 29,658 CPU サイクル（最初のプリレンダーラインが始まるところ）の間は PPUCTRL・PPUMASK・PPUSCROLL・PPUADDR への書き込みが無視される。市販のゲームは起動時に VBlank を2回待ってから PPU を設定する
 - OAM・パレット・ネームテーブルの中身は不定
 
 出典: [PPU power up state](https://www.nesdev.org/wiki/PPU_power_up_state)

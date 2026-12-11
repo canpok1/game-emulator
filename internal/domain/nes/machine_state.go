@@ -84,6 +84,8 @@ func (n *nes) LoadState(data []byte) error {
 	// 電源を入れた直後の値を初期値にする。カートリッジの RAM も電源を入れた直後（0）にする
 	s := newNES(n.bus.cart.powerOnCopy(), 0).state()
 	s.Version = 0
+	// ignore_writes が無い状態（nes-go のファイルなど）は、電源投入直後の期間を過ぎたものとして扱う
+	s.PPU.IgnoreWrites = false
 	if err := json.Unmarshal(data, &s); err != nil {
 		return fmt.Errorf("failed to load NES state: %w: %w", errStateFormat, err)
 	}
