@@ -20,6 +20,14 @@ type busAPU interface {
 	cpuCycles() uint64
 }
 
+// busCPU はバスから見た CPU（割り込みの線）。
+type busCPU interface {
+	// receiveNMI は NMI の線の状態を受け取る。
+	receiveNMI(active bool)
+	// receiveIRQ は IRQ の線の状態を受け取る。
+	receiveIRQ(active bool)
+}
+
 // oamDMABaseCycles は OAMDMA で CPU が止まる基本のサイクル数（止まる 1 + 読み書き 256 回ずつ）。
 const oamDMABaseCycles = 513
 
@@ -32,6 +40,7 @@ type bus struct {
 	nametables [4][0x0400]byte // ネームテーブルと属性テーブル。2面を使うか4面を使うかはカートリッジのミラーリングで決まる
 	palette    [0x20]byte      // $3F00〜$3F1F
 
+	cpu  busCPU
 	ppu  busPPU
 	apu  busAPU
 	pads [2]controller
@@ -40,7 +49,7 @@ type bus struct {
 	stallCycles int  // OAMDMA などで CPU が止まるサイクル数（CPU が takeStallCycles で受け取る）
 }
 
-// newBus は電源を入れた直後のバスを作る。ppu と apu はあとからつなぐ（つなぐ前に読み書きしない）。
+// newBus は電源を入れた直後のバスを作る。cpu・ppu・apu はあとからつなぐ（つなぐ前に読み書きしない）。
 func newBus(cart *cartridge) *bus {
 	b := &bus{cart: cart}
 	// nes-go と同じく、APU のレジスタの最後に書いた値の初期値を $FF にする（nestest.log に合わせたもの）
@@ -187,4 +196,14 @@ func paletteIndex(addr uint16) int {
 		off &= 0x000F
 	}
 	return int(off)
+}
+
+// sendNMI は PPU が出す NMI の線の状態を CPU へ伝える。
+func (b *bus) sendNMI(active bool) {
+	b.cpu.receiveNMI(active)
+}
+
+// sendIRQ は APU が出す IRQ の線の状態を CPU へ伝える。いまは APU だけが IRQ を出す。
+func (b *bus) sendIRQ(active bool) {
+	b.cpu.receiveIRQ(active)
 }
