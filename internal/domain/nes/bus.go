@@ -82,7 +82,7 @@ func (b *bus) read(addr uint16) byte {
 	b.tick()
 	data := b.cpuRead(addr)
 	b.tickEnd()
-	if addr >= 0x2000 && addr <= 0x3FFF && addr%8 == 2 {
+	if isPPUStatus(addr) {
 		// PPUSTATUS のスプライトのフラグは、読み出しの終わり（VBlank フラグより 2 ドットほどあと）の値が返る
 		data = b.ppu.latchSpriteFlags(data)
 		b.openBus = data
@@ -90,6 +90,11 @@ func (b *bus) read(addr uint16) byte {
 	// 続けて読む判定は DMA で止まっているあいだの読み直しだけに使う。ふつうの命令が同じポートを続けて読むことは無い
 	b.lastCycleRead = false
 	return data
+}
+
+// isPPUStatus は addr が PPUSTATUS（$2002 とそのミラー）かを返す。
+func isPPUStatus(addr uint16) bool {
+	return addr >= 0x2000 && addr <= 0x3FFF && addr%8 == 2
 }
 
 // readDMA は時間を進めずに addr を読む。CPU の読み出し（cpuRead）と、DMA の読み出し（serviceDMA。サイクルは serviceDMA が進める）が使う。

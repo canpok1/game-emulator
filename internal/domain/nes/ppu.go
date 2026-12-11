@@ -37,9 +37,9 @@ const (
 	// 描画が有効なとき、可視ラインとプリレンダーラインで OAMADDR を 0 にする範囲
 	ppuDotOAMAddrResetFirst = 257
 	ppuDotOAMAddrResetLast  = 320
-	// スプライトのパターンを取得する範囲（スプライト 1 個 8 ドット）
-	ppuDotSpriteFetchFirst = 257
-	ppuDotSpriteFetchLast  = 320
+	// スプライトのパターンを取得する範囲（スプライト 1 個 8 ドット）。OAMADDR を 0 にする範囲と同じ
+	ppuDotSpriteFetchFirst = ppuDotOAMAddrResetFirst
+	ppuDotSpriteFetchLast  = ppuDotOAMAddrResetLast
 	// 描画が有効なら、セカンダリ OAM のアドレスを戻す準備をするドット
 	ppuDotSecondaryResetBeforeEvaluation = 63
 	ppuDotSecondaryResetBeforeFetch      = 255
@@ -369,7 +369,8 @@ func (p *ppu) stepSprites(renderingEnabled, visibleLine, visibleDot bool) {
 
 	switch {
 	case p.dot >= ppuDotSpriteFetchFirst && p.dot <= ppuDotSpriteFetchLast:
-		// このラインの評価でスプライト0が見つかったかを、次のラインへ渡す（プリレンダーラインでは前の評価のまま）
+		// このラインの評価でスプライト0が見つかったかを、次のラインへ渡す（プリレンダーラインでは前の評価のまま）。
+		// 描画が無効でも渡す（TriCNES の PPU_Render_SpriteEvaluation と同じ）
 		p.sprites.zero = p.eval.zeroFound
 		if renderingEnabled {
 			p.sprites.fetch(&p.eval, p.dot, p.scanline, p.ctrl.spriteHeight(), p.ctrl.spritePatternTable(), p.bus.readPPU)

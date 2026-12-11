@@ -993,11 +993,31 @@ func TestPPULatchSpriteFlags(t *testing.T) {
 func TestPPUSpriteZeroHitDelay(t *testing.T) {
 	t.Parallel()
 
-	// スプライト0ヒットのフラグは、重なったドットの次のドットで立つ
-	p, _ := newTestPPU(t)
-	p.spriteZeroHitPending = true
-	p.scanline, p.dot = 10, 300
-	checkEqual(t, "before", false, p.status.spriteZeroHit)
-	p.run(1)
-	checkEqual(t, "after", true, p.status.spriteZeroHit)
+	// スプライト0ヒットのフラグは、重なったドットではまだ立たず、次のドットで立つ。X = 255 では立たない
+	tests := []struct {
+		name      string
+		dot       uint16
+		wantAfter bool // 重なったドットの次のドットを進めたあと
+	}{
+		{name: "when sprite 0 overlaps BG, set flag on next dot", dot: 50, wantAfter: true},
+		{name: "when sprite 0 overlaps BG at X 255, do not set flag", dot: 256, wantAfter: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p, _ := newTestPPU(t)
+			p.mask = 0x1E
+			p.scanline, p.dot = 10, tt.dot
+			// BG とスプライト0の不透明なドットを重ねる
+			p.bg.patternL, p.bg.patternH = 0xFFFF, 0xFFFF
+			p.sprites.zero = true
+			p.sprites.lines[0] = lineSprite{patternL: 0xFF, patternH: 0xFF}
+			p.run(1)
+			checkEqual(t, "flag on overlapping dot", false, p.status.spriteZeroHit)
+			p.run(1)
+			checkEqual(t, "flag on next dot", tt.wantAfter, p.status.spriteZeroHit)
+		})
+	}
 }

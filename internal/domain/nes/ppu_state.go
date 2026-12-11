@@ -27,6 +27,8 @@ type ppuState struct {
 	SpriteEvaluation *spriteEvaluationState `json:"sprite_evaluation,omitempty"`
 	// SpriteFetch はスプライトのパターンの取得の途中の値（nes-go には無い）。無ければすべて 0 とし、すべて 0 なら書かない
 	SpriteFetch *spriteFetchState `json:"sprite_fetch,omitempty"`
+	// SpriteZeroHitPending は前のドットでスプライト0ヒットが起き、次のドットでフラグが立つところなら true（nes-go には無い）
+	SpriteZeroHitPending bool `json:"sprite_zero_hit_pending,omitempty"`
 }
 
 // spriteEvaluationState はスプライト評価の途中の状態。
@@ -127,6 +129,8 @@ func (p *ppu) state() ppuState {
 		IOLatch:      p.ioLatch,
 		Rendered:     p.rendered,
 		IgnoreWrites: p.ignoreWrites,
+
+		SpriteZeroHitPending: p.spriteZeroHitPending,
 	}
 	if p.ioLatchDecay != fullIOLatchDecay() {
 		for _, d := range p.ioLatchDecay {
@@ -237,6 +241,7 @@ func (p *ppu) setState(s ppuState) {
 	p.ioLatch = s.IOLatch
 	p.rendered = s.Rendered
 	p.ignoreWrites = s.IgnoreWrites
+	p.spriteZeroHitPending = s.SpriteZeroHitPending
 	p.ioLatchDecay = fullIOLatchDecay()
 	for i, d := range s.IOLatchDecay {
 		p.ioLatchDecay[i] = uint8(d)

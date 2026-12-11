@@ -669,18 +669,21 @@ func TestPPUSpriteCountersOnDot339(t *testing.T) {
 	}
 }
 
-func TestPPUSpriteFetchOnPreRenderLine(t *testing.T) {
+func TestPPUSpriteFetchInRange(t *testing.T) {
 	t.Parallel()
 
-	// プリレンダーラインは、スキャンライン 261 の下位 8 ビット（5）で掛かるかを調べる。
-	// セカンダリ OAM には 239 ラインの評価の結果が残っている
+	// 読んだ Y とスキャンラインの下位 8 ビットの差が高さ以上なら、パターンを 0（透明）にする。
+	// プリレンダーラインは、スキャンライン 261 の下位 8 ビット（5）で掛かるかを調べる（セカンダリ OAM には 239 ラインの評価の結果が残っている）
 	tests := []struct {
 		name      string
+		scanline  uint16
 		y         byte
 		wantDrawn bool
 	}{
-		{name: "when Y is in range of line 5, fetch its pattern", y: 0x00, wantDrawn: true},
-		{name: "when Y is out of range of line 5, fetch transparent pattern", y: 0x10, wantDrawn: false},
+		{name: "when Y is in range of visible line, fetch its pattern", scanline: 10, y: 0x08, wantDrawn: true},
+		{name: "when Y is out of range of visible line, fetch transparent pattern", scanline: 10, y: 0x20, wantDrawn: false},
+		{name: "when Y is in range of line 5 on pre-render line, fetch its pattern", scanline: ppuPreRenderLine, y: 0x00, wantDrawn: true},
+		{name: "when Y is out of range of line 5 on pre-render line, fetch transparent pattern", scanline: ppuPreRenderLine, y: 0x10, wantDrawn: false},
 	}
 
 	for _, tt := range tests {
@@ -693,11 +696,50 @@ func TestPPUSpriteFetchOnPreRenderLine(t *testing.T) {
 			}
 			p.mask = 0x18
 			p.eval.secondary = initialSpriteEvaluation().secondary
-			copy(p.eval.secondary[:], []byte{tt.y, 1, 0, 0x20})
-			p.scanline, p.dot = ppuPreRenderLine, ppuDotSpriteFetchFirst
+			copy(p.eval.secondary[:], []byte{tt.y, 1, 0x02, 0x20})
+			p.scanline, p.dot = tt.scanline, ppuDotSpriteFetchFirst
 			p.run(8)
 			checkEqual(t, "drawn", tt.wantDrawn, p.sprites.lines[0].patternL != 0)
+			// 透明でも属性と X は入る
+			checkEqual(t, "attribute", byte(0x02), p.sprites.lines[0].attribute)
 			checkEqual(t, "counter", byte(0x20), p.sprites.lines[0].counter)
+		})
+	}
+}
+
+func TestPPUSecondaryOAMReset(t *testing.T) {
+	t.Parallel()
+
+	// 描画が有効な dot 63・255・339 の 2 ドットあと（次のドットの終わり）に、セカンダリ OAM のアドレスと満杯のしるしを戻す
+	tests := []struct {
+		name      string
+		dot       uint16
+		rendering bool
+		wantReset bool
+	}{
+		{name: "when rendering is enabled on dot 63, reset", dot: ppuDotSecondaryResetBeforeEvaluation, rendering: true, wantReset: true},
+		{name: "when rendering is enabled on dot 255, reset", dot: ppuDotSecondaryResetBeforeFetch, rendering: true, wantReset: true},
+		{name: "when rendering is enabled on dot 339, reset", dot: ppuDotSecondaryResetBeforeClear, rendering: true, wantReset: true},
+		{name: "when rendering is disabled on dot 63, keep", dot: ppuDotSecondaryResetBeforeEvaluation, rendering: false, wantReset: false},
+		{name: "when rendering is disabled on dot 255, keep", dot: ppuDotSecondaryResetBeforeFetch, rendering: false, wantReset: false},
+		{name: "when rendering is disabled on dot 339, keep", dot: ppuDotSecondaryResetBeforeClear, rendering: false, wantReset: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p, _ := newTestPPU(t)
+			if tt.rendering {
+				p.mask = 0x18
+			}
+			p.scanline, p.dot = 10, tt.dot
+			p.eval.addr, p.eval.full = 5, true
+			p.run(1)
+			checkEqual(t, "address after 1 dot", byte(5), p.eval.addr)
+			checkEqual(t, "full after 1 dot", true, p.eval.full)
+			p.run(1)
+			checkEqual(t, "reset after 2 dots", tt.wantReset, p.eval.addr == 0 && !p.eval.full)
 		})
 	}
 }

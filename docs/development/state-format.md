@@ -43,7 +43,7 @@ nes-go の状態のファイル（`format` が `"nes-go-state"`）も読める�
 
 ## NES
 
-`machine` の中身。キーは nes-go の状態のファイル（`format` が `nes-go-state`、`version` 1）の中身と同じにしてあり、それに省略できるキー（`cpu` の `irq_poll_i`・`jammed`・`interrupt_poll`、`bus` の `open_bus`・`oam_dma_pending`・`oam_dma_page`、`ppu` の `ignore_writes`・`io_latch_decay`・`sprite_evaluation`・`sprite_fetch`）を足している。nes-go のファイルの `format` は知らないキーとして無視し、`rom_sha256` はあればカートリッジの PRG-ROM と CHR-ROM の SHA-256 と比べる（違えば断る）。そのため nes-go のファイルもそのまま読める（`test/it/state_test.go` が nes-go で保存したファイルで確かめる）。
+`machine` の中身。キーは nes-go の状態のファイル（`format` が `nes-go-state`、`version` 1）の中身と同じにしてあり、それに省略できるキー（`cpu` の `irq_poll_i`・`jammed`・`interrupt_poll`、`bus` の `open_bus`・`oam_dma_pending`・`oam_dma_page`、`ppu` の `ignore_writes`・`io_latch_decay`・`sprite_evaluation`・`sprite_fetch`・`sprite_zero_hit_pending`）を足している。nes-go のファイルの `format` は知らないキーとして無視し、`rom_sha256` はあればカートリッジの PRG-ROM と CHR-ROM の SHA-256 と比べる（違えば断る）。そのため nes-go のファイルもそのまま読める（`test/it/state_test.go` が nes-go で保存したファイルで確かめる）。
 
 ```json
 {
@@ -103,6 +103,7 @@ nes-go の状態のファイル（`format` が `"nes-go-state"`）も読める�
 | `io_latch_decay` | I/O ラッチの bit 0〜7 が 0 に消えるまでの残りフレーム数（0〜5 の 8 個）。無いときは全ビットを入れ直した直後（すべて 5）とし、そうして決まる値と同じときは書かない |
 | `sprite_evaluation` | スプライト評価の途中の状態。`secondary_oam`（32 バイト）・`buffer`（OAM から読んだ値）・`secondary_oam_address`（0〜31）・`secondary_oam_full`・`step`（いま調べているバイト 0〜3）・`ninth_found`・`oamaddr_wrapped`・`sprite_zero_found`・`reset_delay`（セカンダリ OAM のアドレスを戻すまでの残りドット 0〜2。0 なら書かない）。無いときはセカンダリ OAM が `$FF` で埋まり評価を始める前とし、そうして決まる値と同じときは書かない。そのため、可視ラインの dot 65〜256 で保存した nes-go のファイルを読むと、次のラインのスプライトが欠ける（nes-go のステートはふつうフレームの区切りで保存されるので影響しない） |
 | `sprite_fetch` | スプライトのパターンの取得で読んだ `y`・`tile`・`attribute`。無いときはすべて 0 とし、すべて 0 なら書かない |
+| `sprite_zero_hit_pending` | 前のドットでスプライト0ヒットが起き、次のドットで PPUSTATUS のフラグが立つところなら `true`。無いときは `false` とし、`false` なら書かない |
 
 ### `apu`
 

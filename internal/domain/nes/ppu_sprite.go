@@ -207,7 +207,7 @@ func (e *spriteEvaluation) covers(scanline uint16, height int) bool {
 // fetch は描画中の可視ラインとプリレンダーラインの dot 257〜320 で、1 ドットぶんのパターンの取得をする。
 //
 // スプライト 1 個につき 8 ドット。セカンダリ OAM のアドレスの位置から Y・タイル・属性・X を読み（アドレスは Y・タイル・属性と
-// 8 ドット目で進む）、5 ドット目と 7 ドット目にパターンの下位・上位を読む。次のラインに掛からないスプライト（空きの枠など）の
+// 8 ドット目で進む）、5・7 ドット目にパターンのアドレスを出し、6 ドット目と 8 ドット目に下位・上位を読む。次のラインに掛からないスプライト（空きの枠など）の
 // パターンは 0（透明）にする。プリレンダーラインはスキャンラインの下位 8 ビット（5）で掛かるかを調べる。
 // table は 8×8 のときに使うパターンテーブル（PPUCTRL の S）。
 func (s *ppuSprites) fetch(e *spriteEvaluation, dot, scanline uint16, height int, table byte, readPPU func(uint16) byte) {

@@ -130,6 +130,34 @@ func TestBusRead(t *testing.T) {
 	}
 }
 
+func TestBusReadPPUStatusLatch(t *testing.T) {
+	t.Parallel()
+
+	// スプライトのフラグを読み出しの終わりに取り直すのは PPUSTATUS（$2002 とそのミラー）だけ
+	tests := []struct {
+		name        string
+		addr        uint16
+		wantLatches int
+	}{
+		{name: "when $2002 is read, latch sprite flags", addr: 0x2002, wantLatches: 1},
+		{name: "when $3FFA is read, latch sprite flags as $2002", addr: 0x3FFA, wantLatches: 1},
+		{name: "when $2000 is read, do not latch sprite flags", addr: 0x2000, wantLatches: 0},
+		{name: "when $2001 is read, do not latch sprite flags", addr: 0x2001, wantLatches: 0},
+		{name: "when $2003 is read, do not latch sprite flags", addr: 0x2003, wantLatches: 0},
+		{name: "when $2007 is read, do not latch sprite flags", addr: 0x2007, wantLatches: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b, p, _ := newTestBus(t, 0)
+			b.read(tt.addr)
+			checkEqual(t, "latches", tt.wantLatches, p.latches)
+		})
+	}
+}
+
 func TestBusPeek(t *testing.T) {
 	t.Parallel()
 
