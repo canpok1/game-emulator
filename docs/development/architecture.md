@@ -24,7 +24,7 @@
 | `internal/domain/machine` | ハードに共通の interface（`Machine`・`Factory`）と入出力の型 |
 | `internal/domain/nes` | NES。CPU・PPU・APU・カートリッジはファイルで分ける |
 | `internal/domain/gb` | GB（白黒）。同じくファイルで分ける |
-| `internal/domain/emulator` | エミュレータの機能（実行・メニュー・ROM の一覧・設定・入力スクリプト・外からの操作）。ファイルで分ける |
+| `internal/domain/emulator` | エミュレータの機能（ハードを回すセッション・メニュー・ROM の判定と一覧・設定・入力スクリプト・ステートのファイル・外からの操作）。ファイルで分ける |
 
 - 層の外に、開発用のパッケージが3つある。`tools/ruleguard`（golangci-lint の ruleguard のルール。ruleguard が dsl パッケージを go.mod から探すのでモジュールに含める）、`test/rules`（リポジトリの構成のテスト）、`test/it`（結合テスト。ハードは公開している `Factory` だけを使う）。テストの置き場所は [testing.md](./testing.md)、テスト用 ROM は `test/roms/` に置く
 - パッケージは細かく分けない。`nes`・`gb`・`emulator` はそれぞれ1パッケージで、部品はファイルで分ける。分けるのはインフラ（外部依存ごと）だけ

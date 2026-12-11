@@ -2,6 +2,7 @@ package headless
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"os"
 	"path/filepath"
@@ -29,7 +30,8 @@ func TestRun(t *testing.T) {
 		opts      Options
 		wantLog   string // <dir> は保存先
 		wantFiles []string
-		wantErr   bool
+		outDir    string // 空でなければ一時ディレクトリの下のこの名前（作らない）を PNG の保存先にする
+		wantErr   error
 	}{
 		{
 			name:      "when shot every 2 frames, save PNG at even frames",
@@ -49,8 +51,18 @@ func TestRun(t *testing.T) {
 			wantLog:   "frame 0: state saved: <dir>/s.state\n",
 			wantFiles: []string{"s.state"},
 		},
-		{name: "when frames is 0 without save state path, fail", opts: Options{Frames: 0}, wantErr: true},
-		{name: "when frames is negative, fail", opts: Options{Frames: -1, SaveStatePath: "s.state"}, wantErr: true},
+		{
+			name:    "when frames is 0 and machine cannot read memory, print no watch values",
+			opts:    Options{Frames: 0, SaveStatePath: "s.state", Watch: []uint32{1}},
+			wantLog: "frame 0: state saved: <dir>/s.state\n", wantFiles: []string{"s.state"},
+		},
+		{name: "when frames is 0 without save state path, fail", opts: Options{Frames: 0}, wantErr: errOptions},
+		{name: "when frames is negative, fail", opts: Options{Frames: -1, SaveStatePath: "s.state"}, wantErr: errOptions},
+		{name: "when save frame is after last frame, fail", opts: Options{Frames: 2, SaveStatePath: "s.state", SaveStateFrame: 3}, wantErr: errOptions},
+		{name: "when save frame is given without path, fail", opts: Options{Frames: 2, SaveStateFrame: 1}, wantErr: errOptions},
+		{name: "when shot frame is after last frame, fail", opts: Options{Frames: 2, ShotFrames: map[int]bool{3: true}}, wantErr: errOptions},
+		{name: "when shot every is negative, fail", opts: Options{Frames: 2, ShotEvery: -1}, wantErr: errOptions},
+		{name: "when out dir does not exist, fail", opts: Options{Frames: 2, ShotEvery: 1}, outDir: "missing", wantErr: errOptions},
 	}
 
 	for _, tt := range tests {
@@ -61,12 +73,15 @@ func TestRun(t *testing.T) {
 			var log bytes.Buffer
 			opts := tt.opts
 			opts.OutDir = dir
+			if tt.outDir != "" {
+				opts.OutDir = filepath.Join(dir, tt.outDir)
+			}
 			opts.Log = &log
 			if opts.SaveStatePath != "" {
 				opts.SaveStatePath = filepath.Join(dir, opts.SaveStatePath)
 			}
 			err := Run(emulator.NewSession(fakeMachine{}, []byte("rom")), opts)
-			if (err != nil) != tt.wantErr {
+			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
 			}
 			if want := bytes.ReplaceAll([]byte(tt.wantLog), []byte("<dir>"), []byte(dir)); !bytes.Equal(want, log.Bytes()) {

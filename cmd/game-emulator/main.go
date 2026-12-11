@@ -1,7 +1,7 @@
 // Command game-emulator はゲーム機のエミュレータ。
 //
 //	game-emulator [-version]        ウィンドウを開く
-//	game-emulator headless [フラグ]  画面を出さずに動かす
+//	game-emulator headless [フラグ] <ROM>  画面を出さずに動かす
 //
 // cmd/game-emulator は組み立てだけを受け持つ（docs/development/architecture.md）。
 package main
@@ -18,7 +18,7 @@ import (
 // version はリリースのときに GoReleaser が -ldflags "-X main.version=..." で埋め込む。
 var version = "dev"
 
-// helloMessage は骨組みの段階で、ウィンドウと headless の両方に出す文言。
+// helloMessage は骨組みの段階で、ウィンドウに出す文言。
 const helloMessage = "Hello, World!"
 
 func main() {
@@ -66,6 +66,11 @@ var errParseFlags = errors.New("failed to parse flags")
 func exitCode(logger *slog.Logger, err error) int {
 	if errors.Is(err, errParseFlags) {
 		return parseErrorCode(err)
+	}
+	if errors.Is(err, errHeadlessArgs) {
+		// 引数の誤りは flag パッケージに合わせて 2
+		logger.Error("failed to run", slog.Any("error", err))
+		return 2
 	}
 	logger.Error("failed to run", slog.Any("error", err))
 	return 1

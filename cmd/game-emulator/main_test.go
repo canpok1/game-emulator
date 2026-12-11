@@ -30,13 +30,13 @@ func TestRun(t *testing.T) {
 		{
 			name:       "when headless has no ROM, fail",
 			args:       []string{"headless", "-frames", "3"},
-			wantCode:   1,
+			wantCode:   2,
 			wantStdout: "",
 		},
 		{
 			name:       "when headless has neither frames nor input, fail",
 			args:       []string{"headless", testROM},
-			wantCode:   1,
+			wantCode:   2,
 			wantStdout: "",
 		},
 		{
@@ -52,15 +52,69 @@ func TestRun(t *testing.T) {
 			wantStdout: "",
 		},
 		{
+			name:       "when headless frames is negative, fail with usage error",
+			args:       []string{"headless", "-frames", "-1", testROM},
+			wantCode:   2,
+			wantStdout: "",
+		},
+		{
+			name:       "when headless save frame is after last frame, fail with usage error",
+			args:       []string{"headless", "-frames", "3", "-save-state", "x.state", "-save-frame", "4", testROM},
+			wantCode:   2,
+			wantStdout: "",
+		},
+		{
+			name:       "when headless shot frame is after last frame, fail with usage error",
+			args:       []string{"headless", "-frames", "3", "-shots", "4", testROM},
+			wantCode:   2,
+			wantStdout: "",
+		},
+		{
+			name:       "when headless out dir does not exist, fail with usage error",
+			args:       []string{"headless", "-frames", "3", "-shots", "1", "-out", "missing-dir", testROM},
+			wantCode:   2,
+			wantStdout: "",
+		},
+		{
+			name:       "when headless watch address is over 16 bits, fail with usage error",
+			args:       []string{"headless", "-frames", "1", "-watch", "0x10000", testROM},
+			wantCode:   2,
+			wantStdout: "",
+		},
+		{
+			name:       "when headless input script does not exist, fail",
+			args:       []string{"headless", "-input", "missing.txt", testROM},
+			wantCode:   1,
+			wantStdout: "",
+		},
+		{
+			name:       "when headless input script is broken, fail",
+			args:       []string{"headless", "-input", "main.go", testROM},
+			wantCode:   1,
+			wantStdout: "",
+		},
+		{
+			name:       "when headless state does not exist, fail",
+			args:       []string{"headless", "-load-state", "missing.state", "-frames", "1", testROM},
+			wantCode:   1,
+			wantStdout: "",
+		},
+		{
+			name:       "when headless state is not a state file, fail",
+			args:       []string{"headless", "-load-state", "main.go", "-frames", "1", testROM},
+			wantCode:   1,
+			wantStdout: "",
+		},
+		{
 			name:       "when headless watch address is invalid, fail",
 			args:       []string{"headless", "-frames", "1", "-watch", "xyz", testROM},
-			wantCode:   1,
+			wantCode:   2,
 			wantStdout: "",
 		},
 		{
 			name:       "when headless shot frame is invalid, fail",
 			args:       []string{"headless", "-frames", "1", "-shots", "0", testROM},
-			wantCode:   1,
+			wantCode:   2,
 			wantStdout: "",
 		},
 		{
@@ -102,7 +156,7 @@ func TestRun(t *testing.T) {
 		{
 			name:       "when headless has extra arg, fail",
 			args:       []string{"headless", "-frames", "1", testROM, "extra"},
-			wantCode:   1,
+			wantCode:   2,
 			wantStdout: "",
 		},
 		{
@@ -130,6 +184,7 @@ func TestRun(t *testing.T) {
 }
 
 // TestRunHeadlessFiles は、headless で入力スクリプトを再生して PNG と状態を保存し、その状態から続きを動かせるかを確かめる。
+// 後の手順は前の手順が保存した状態を使う通しのテストなので、テーブルの手順を t.Run に分けずに順に動かす。
 func TestRunHeadlessFiles(t *testing.T) {
 	t.Parallel()
 
@@ -171,7 +226,6 @@ func TestRunHeadlessFiles(t *testing.T) {
 		},
 	}
 
-	// 後のケースは前のケースが作った状態を使うので、順に動かす
 	for _, tt := range tests {
 		var stdout, stderr bytes.Buffer
 		if code := run(tt.args, &stdout, &stderr); code != 0 {

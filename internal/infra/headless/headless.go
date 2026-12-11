@@ -3,6 +3,7 @@
 package headless
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -31,10 +32,38 @@ type Options struct {
 	Log io.Writer // 保存したファイルと Watch の値を 1 行ずつ書く
 }
 
+// errOptions は Options の組み合わせが正しくないときのエラー。
+var errOptions = errors.New("invalid headless options")
+
+// Validate は、指定が動かす前から誤りと分かる（保存されない・PNG が書けないなど）ときにエラーを返す。
+func (o Options) Validate() error {
+	switch {
+	case o.Frames < 0 || (o.Frames == 0 && o.SaveStatePath == ""):
+		return fmt.Errorf("failed to validate options, frames must be 1 or more, or 0 with save state path; frames: %v: %w", o.Frames, errOptions)
+	case o.SaveStateFrame < 0 || o.SaveStateFrame > o.Frames:
+		return fmt.Errorf("failed to validate options, save frame is out of frames; save frame: %v, frames: %v: %w", o.SaveStateFrame, o.Frames, errOptions)
+	case o.SaveStateFrame != 0 && o.SaveStatePath == "":
+		return fmt.Errorf("failed to validate options, save frame needs save state path; save frame: %v: %w", o.SaveStateFrame, errOptions)
+	case o.ShotEvery < 0:
+		return fmt.Errorf("failed to validate options, shot every is negative; shot every: %v: %w", o.ShotEvery, errOptions)
+	}
+	for f := range o.ShotFrames {
+		if f < 1 || f > o.Frames {
+			return fmt.Errorf("failed to validate options, shot frame is out of frames; shot frame: %v, frames: %v: %w", f, o.Frames, errOptions)
+		}
+	}
+	if len(o.ShotFrames) > 0 || o.ShotEvery > 0 {
+		if info, err := os.Stat(o.OutDir); err != nil || !info.IsDir() {
+			return fmt.Errorf("failed to validate options, out dir is not a directory; out dir: %v: %w", o.OutDir, errOptions)
+		}
+	}
+	return nil
+}
+
 // Run は s を opts.Frames 回 Step し、指定のフレームで PNG と状態を保存する。入力は入力スクリプトだけを使う（手の入力は無い）。
 func Run(s *emulator.Session, opts Options) error {
-	if opts.Frames < 0 || (opts.Frames == 0 && opts.SaveStatePath == "") {
-		return fmt.Errorf("failed to run headless, frames must be 1 or more, or 0 with save state path; frames: %v", opts.Frames)
+	if err := opts.Validate(); err != nil {
+		return err
 	}
 	saveFrame := opts.SaveStateFrame
 	if saveFrame == 0 {
@@ -45,7 +74,7 @@ func Run(s *emulator.Session, opts Options) error {
 		if err := saveState(s, opts.SaveStatePath); err != nil {
 			return err
 		}
-		return logf(opts.Log, "frame 0: state saved: %v\n", opts.SaveStatePath)
+		return logf(opts.Log, "frame 0: state saved: %v%v\n", opts.SaveStatePath, watchValues(s, opts.Watch))
 	}
 
 	for range opts.Frames {

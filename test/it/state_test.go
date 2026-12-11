@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
@@ -137,6 +138,22 @@ func TestStateCompatibleWithNESGo(t *testing.T) {
 				t.Helper()
 				for i := range nesGoStateFrames {
 					m.RunFrame(accuracyCoinInput(i))
+				}
+			},
+		},
+		{
+			// 入力スクリプトを電源投入から再生しても nes-go と同じに効く（emulator.Session が 1 Step 遅らせる）
+			name: "when nes-go script is played from power-on by session, save the same state",
+			prepare: func(t *testing.T, m machine.Machine) {
+				t.Helper()
+				script, err := emulator.ParseScript(strings.NewReader("120 -\n5 START\n3875 -\n"))
+				if err != nil {
+					t.Fatalf("failed to parse script: %v", err)
+				}
+				s := emulator.NewSession(m, rom)
+				s.PlayScript(script)
+				for range nesGoStateFrames {
+					s.Step(0)
 				}
 			},
 		},

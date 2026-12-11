@@ -50,6 +50,7 @@ func runHeadless(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("failed to parse headless args, want one ROM; args: %q: %w", fs.Args(), errHeadlessArgs)
 	}
 	romPath := fs.Arg(0)
+	// ファイルの読み込み（ROM・状態・入力スクリプト）は、internal/infra/storage を作るまでここで行う
 
 	opts := headless.Options{ShotEvery: *shotEvery, OutDir: *out, SaveStatePath: *saveState, SaveStateFrame: *saveFrame, Log: stdout}
 	var err error
@@ -91,8 +92,8 @@ func runHeadless(args []string, stdout, stderr io.Writer) error {
 			opts.Frames = script.TotalFrames() + 1
 		}
 	}
-	if opts.Frames < 0 || (opts.Frames == 0 && opts.SaveStatePath == "") {
-		return fmt.Errorf("failed to parse headless args, -frames, -input or -save-state is required; frames: %v: %w", opts.Frames, errHeadlessArgs)
+	if err := opts.Validate(); err != nil {
+		return fmt.Errorf("failed to parse headless args, check -frames, -input, -save-state, -save-frame, -shots and -out: %w: %w", errHeadlessArgs, err)
 	}
 
 	if err := headless.Run(session, opts); err != nil {
@@ -128,10 +129,11 @@ func parseFrameSet(s string) (map[int]bool, error) {
 }
 
 // parseAddrList は「0x0770,075F」をアドレスの並びにする（16 進、0x は付けても付けなくてもよい）。
+// いまのハード（NES・GB）の CPU のアドレスは 16 ビットなので、それを超える値は誤りにする。
 func parseAddrList(s string) ([]uint32, error) {
 	var addrs []uint32
 	for _, f := range splitList(s) {
-		n, err := strconv.ParseUint(strings.TrimPrefix(strings.ToLower(f), "0x"), 16, 32)
+		n, err := strconv.ParseUint(strings.TrimPrefix(strings.ToLower(f), "0x"), 16, 16)
 		if err != nil {
 			return nil, fmt.Errorf("failed to parse watch, address is invalid; value: %q: %w", f, errHeadlessArgs)
 		}
