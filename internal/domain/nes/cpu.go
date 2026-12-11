@@ -40,11 +40,11 @@ type cpuBus interface {
 	dummyWrite(addr uint16, data byte)
 	// peek は addr の値を、状態を変えずに返す（実行ログ用。PPU のレジスタは 0）。
 	peek(addr uint16) byte
-	// takeStallCycles は OAMDMA などで CPU が止まるサイクル数を返し、0 に戻す。
+	// takeStallCycles は前の版の状態のファイルから読んだ、CPU を止めるサイクル数を返し、0 に戻す。
 	takeStallCycles() int
 	// takeDMACycles は、CPU の読み出しの前に DMA で止まっていたサイクル数を返し、0 に戻す（時間はもう進んでいる）。
 	takeDMACycles() int
-	// idle はバスに触らずに 1 サイクル進める（DMA で止まっているサイクル・STP で止まっているサイクル）。
+	// idle はバスに触らずに 1 サイクル進める（STP で止まっているサイクル・前の版の状態のファイルから読んだ止まるサイクル）。
 	idle()
 }
 

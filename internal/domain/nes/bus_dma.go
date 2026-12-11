@@ -72,8 +72,8 @@ func (b *bus) dmcDMAWanted() bool {
 }
 
 // repeatHaltedRead は、DMA で止まっている CPU が読み出しを繰り返すサイクル。読み出しの副作用（$2007 の v、$4015 のフラグ）も起きる。
-func (b *bus) repeatHaltedRead(addr uint16, ok bool) {
-	if !ok {
+func (b *bus) repeatHaltedRead(addr uint16, hasAddr bool) {
+	if !hasAddr {
 		b.lastCycleRead = false
 		return
 	}

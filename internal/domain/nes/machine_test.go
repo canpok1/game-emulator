@@ -471,6 +471,8 @@ func TestNESOAMDMAStall(t *testing.T) {
 			checkEqual(t, "OAMADDR", byte(0x10), n.ppu.oamAddr)
 			// OAM[$1E] は属性のバイトなので bit 2〜4 が落ちる（$0E → $02）
 			checkEqual(t, "OAM[$1E]", byte(0x02), n.ppu.oam[0x1E])
+			// DMA も $2004 に書くので、PPU の I/O ラッチは最後に写した値になる（ラッチは PPU のどのポートへの書き込みでも変わる）
+			checkEqual(t, "I/O latch", byte(0xFF), n.ppu.ioLatch)
 		})
 	}
 }

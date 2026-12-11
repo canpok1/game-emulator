@@ -748,3 +748,38 @@ func TestCPUInterruptPollCycle(t *testing.T) {
 		})
 	}
 }
+
+func TestCPUInterruptHijackIRQ(t *testing.T) {
+	t.Parallel()
+
+	// IRQ を受け付けている途中で NMI が上がったとき。NOP のあと IRQ の 7 サイクルに入り、PC の下位を積むサイクル（4 サイクル目、通しで 6 回目の読み書き）までに
+	// NMI を見つければ NMI のベクタを読む
+	tests := []struct {
+		name    string
+		raiseAt int
+		wantPC  uint16
+	}{
+		{name: "when NMI rises by the cycle pushing PCL, IRQ jumps to NMI vector", raiseAt: 6, wantPC: 0x9100},
+		{name: "when NMI rises in the cycle pushing P, IRQ jumps to IRQ vector", raiseAt: 7, wantPC: 0x9200},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c, b := newTestCPU(t, []byte{0xEA, 0xEA})
+			b.mem[vectorNMI+1] = 0x91
+			b.mem[vectorIRQ+1] = 0x92
+			c.p = flagR
+			c.receiveIRQ(true)
+			b.reads, b.writes = nil, nil
+			b.raiseAt = tt.raiseAt
+			b.raise = func() { c.receiveNMI(true) }
+			c.step()
+			c.step()
+			checkEqual(t, "PC", tt.wantPC, c.pc)
+			// IRQ・NMI で積む P は B が 0
+			checkEqual(t, "pushed P", flagR, b.mem[0x01FB])
+		})
+	}
+}

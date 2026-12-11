@@ -9,9 +9,10 @@ import (
 
 // fakePPU は読み書きされたレジスタを残す PPU。
 type fakePPU struct {
-	readValue byte
-	reads     []uint16
-	writes    map[uint16]byte
+	readValue   byte
+	reads       []uint16
+	writes      map[uint16]byte // アドレスごとの最後に書いた値
+	writeCounts map[uint16]int  // アドレスごとの書いた回数
 }
 
 func (p *fakePPU) readRegister(addr uint16) byte {
@@ -22,8 +23,10 @@ func (p *fakePPU) readRegister(addr uint16) byte {
 func (p *fakePPU) writeRegister(addr uint16, data byte) {
 	if p.writes == nil {
 		p.writes = map[uint16]byte{}
+		p.writeCounts = map[uint16]int{}
 	}
 	p.writes[addr] = data
+	p.writeCounts[addr]++
 }
 
 // fakeAPU は読み書きされたレジスタを残す APU。
@@ -422,6 +425,49 @@ func TestBusOAMDMA(t *testing.T) {
 	}
 }
 
+func TestBusOAMDMAWithDMC(t *testing.T) {
+	t.Parallel()
+
+	// OAMDMA の最中に DMC がサンプルを待ち始めたとき。DMC は止まる・ダミーのサイクルを OAMDMA と重ねて待ち、そのあとの get サイクルを先に使う。
+	// 止まったサイクルは get（1 + 514 サイクル）で、DMA の n サイクル目（止まるサイクルを 1 とする）は n が奇数なら get。
+	// OAM の読み出しは 3, 5, …, 513 サイクル目、書き込みは 4, 6, …, 514 サイクル目
+	tests := []struct {
+		name   string
+		wantAt int // DMC が待ち始めるサイクル（このサイクルの APU を進めたあとに待つ）
+		want   int // 読み出しの 1 サイクルと止まるサイクルの合計
+	}{
+		{name: "when DMC starts waiting in the middle, add 2 cycles", wantAt: 100, want: 1 + 514 + 2},
+		{name: "when DMC starts waiting on the second-to-last put, add 1 cycle", wantAt: 512, want: 1 + 514 + 1},
+		{name: "when DMC starts waiting on the last put, add 3 cycles", wantAt: 514, want: 1 + 514 + 3},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b, p, a, ticks := newDMATestBus(t, 100)
+			for i := range 256 {
+				b.ram[0x0200+i] = byte(i)
+			}
+			b.ram[0x0123] = 0x5A
+			a.dmcAddr = 0x0123
+			b.clock = func() {
+				*ticks++
+				a.cycles++
+				if *ticks == tt.wantAt {
+					a.dmcWanted = true
+				}
+			}
+			b.writeNoTick(0x4014, 0x02)
+			b.read(0x0000)
+			checkEqual(t, "cycles", tt.want, *ticks)
+			checkEqual(t, "DMC samples", 1, len(a.dmcFilled))
+			checkEqual(t, "last $2004 write", byte(0xFF), p.writes[0x2004])
+			checkEqual(t, "$2004 writes", 256, p.writeCounts[0x2004])
+		})
+	}
+}
+
 func TestBusDMCDMA(t *testing.T) {
 	t.Parallel()
 
@@ -449,8 +495,9 @@ func TestBusDMCDMA(t *testing.T) {
 			a.dmcWanted, a.dmcAddr = true, 0x0123
 			b.read(tt.addr)
 			checkEqual(t, "cycles", tt.want, *ticks)
-			if !reflect.DeepEqual(a.dmcFilled, []byte{0x5A}) {
-				t.Errorf("DMC sample = %v, want [0x5A]", a.dmcFilled)
+			checkEqual(t, "DMC samples", 1, len(a.dmcFilled))
+			if len(a.dmcFilled) == 1 {
+				checkEqual(t, "DMC sample", byte(0x5A), a.dmcFilled[0])
 			}
 			checkEqual(t, "$4015 reads", tt.wantStatus, a.statusReads)
 			checkEqual(t, "pad reads", tt.wantPad, b.pads[0].readCount)

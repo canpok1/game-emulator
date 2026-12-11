@@ -230,12 +230,13 @@ func TestNESLoadStatePartial(t *testing.T) {
 		{
 			// nes-go の状態のファイルには無い、省略できるキー
 			name: "when optional keys are given, load them",
-			data: `{"version":1,"cpu":{"interrupt_poll":{"nmi":true,"irq":true},"jammed":true},"bus":{"open_bus":64},"ppu":{"ignore_writes":true}}`,
+			data: `{"version":1,"cpu":{"interrupt_poll":{"nmi":true,"irq":true},"jammed":true},"bus":{"open_bus":64,"oam_dma_pending":true,"oam_dma_page":2},"ppu":{"ignore_writes":true}}`,
 			want: func(n *nes) {
 				n.ppu.ignoreWrites = true
 				n.cpu.pending = interruptPoll{nmi: true, irq: true}
 				n.cpu.jammed = true
 				n.bus.openBus = 0x40
+				n.bus.oamDMAPending, n.bus.oamDMAPage = true, 0x02
 			},
 		},
 		{
@@ -307,7 +308,7 @@ func TestNESSaveStateOptionalKeys(t *testing.T) {
 		{
 			name:     "when optional values are zero, omit their keys",
 			setup:    func(n *nes) { n.ppu.ignoreWrites = false },
-			wantKeys: map[string]bool{"cpu.irq_poll_i": false, "cpu.interrupt_poll": false, "cpu.jammed": false, "bus.open_bus": false, "ppu.ignore_writes": false},
+			wantKeys: map[string]bool{"cpu.irq_poll_i": false, "cpu.interrupt_poll": false, "cpu.jammed": false, "bus.open_bus": false, "bus.oam_dma_pending": false, "bus.oam_dma_page": false, "ppu.ignore_writes": false},
 		},
 		{
 			name: "when optional values are set, save their keys",
@@ -316,9 +317,10 @@ func TestNESSaveStateOptionalKeys(t *testing.T) {
 				n.cpu.p, n.cpu.irqLine = flagR, true
 				n.cpu.jammed = true
 				n.bus.openBus = 0x40
+				n.bus.oamDMAPending, n.bus.oamDMAPage = true, 0x02
 			},
 			// 電源投入直後なので ignore_writes も入る
-			wantKeys: map[string]bool{"cpu.irq_poll_i": false, "cpu.interrupt_poll": true, "cpu.jammed": true, "bus.open_bus": true, "ppu.ignore_writes": true},
+			wantKeys: map[string]bool{"cpu.irq_poll_i": false, "cpu.interrupt_poll": true, "cpu.jammed": true, "bus.open_bus": true, "bus.oam_dma_pending": true, "bus.oam_dma_page": true, "ppu.ignore_writes": true},
 		},
 	}
 

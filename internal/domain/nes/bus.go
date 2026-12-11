@@ -80,7 +80,7 @@ func (b *bus) read(addr uint16) byte {
 	return data
 }
 
-// readDMA は時間を進めずに addr を読む（read の中身）。DMA のサイクルは CPU を止めるサイクルとして別に数えるので、DMC の読み出しはこれを使う。
+// readDMA は時間を進めずに addr を読む。CPU の読み出し（cpuRead）と、DMA の読み出し（serviceDMA。サイクルは serviceDMA が進める）が使う。
 func (b *bus) readDMA(addr uint16) byte {
 	var data byte
 	switch {
@@ -211,7 +211,7 @@ func (b *bus) takeDMACycles() int {
 	return c
 }
 
-// takeStallCycles は OAMDMA などで CPU が止まるサイクル数を返し、0 に戻す。
+// takeStallCycles は前の版の状態のファイルから読んだ、CPU を止めるサイクル数を返し、0 に戻す（いまの DMA では常に 0）。
 func (b *bus) takeStallCycles() int {
 	c := b.stallCycles
 	b.stallCycles = 0
