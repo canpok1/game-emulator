@@ -31,14 +31,14 @@ func runWindow(st emulator.Storage, romPath string, wo windowOptions, logger *sl
 		mo.SampleRate = 0
 	}
 	// ROM を開けないときは、ウィンドウを開く前に失敗する
-	session, err := openSession(st, romPath, mo)
-	if err != nil {
-		return err
+	app := emulator.NewApp(newCatalog(), st, mo)
+	if err := app.Open(romPath); err != nil {
+		return fmt.Errorf("failed to open ROM; path: %v: %w", romPath, err)
 	}
 	rememberROM(st, romPath, logger)
 
 	opts := desktop.Options{Title: "game-emulator - " + filepath.Base(romPath), Scale: windowScale, DisableSound: wo.disableSound}
-	if err := desktop.Run(session, opts); err != nil {
+	if err := desktop.Run(app, opts); err != nil {
 		return fmt.Errorf("failed to run window; rom: %v: %w", romPath, err)
 	}
 	return nil

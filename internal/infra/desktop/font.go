@@ -1,0 +1,63 @@
+package desktop
+
+import (
+	"bytes"
+	_ "embed"
+	"fmt"
+	"strings"
+	"unicode"
+
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
+)
+
+// menuFontTTF はメニューの文字に使う日本語のフォント（M PLUS 1p Regular、SIL Open Font License 1.1）。
+// 入手元とライセンスは fonts/mplus1p/README.md と fonts/mplus1p/OFL.txt。
+//
+//go:embed fonts/mplus1p/MPLUS1p-Regular.ttf
+var menuFontTTF []byte
+
+// newMenuFace はメニューの文字を描くフォントを読み込む。大きさは描くときにウィンドウの大きさに合わせて決める。
+func newMenuFace() (*text.GoTextFace, error) {
+	src, err := text.NewGoTextFaceSource(bytes.NewReader(menuFontTTF))
+	if err != nil {
+		return nil, fmt.Errorf("failed to load menu font: %w", err)
+	}
+	return &text.GoTextFace{Source: src}, nil
+}
+
+// printable は制御文字（タブ・改行など）と、行や段落を区切る文字（U+2028・U+2029）を「?」にする。
+// text.Draw はこれらで行を変えるので、そのまま描くと次の行に重なるため（ファイル名には入りうる）。
+func printable(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Zl, unicode.Zp) {
+			b.WriteByte('?')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// ellipsis は長すぎて切った文字列の末尾に付ける印。
+const ellipsis = "…"
+
+// truncateRight は、face で描いた幅が width を超えたら、末尾を「…」にして収める。
+func truncateRight(s string, width float64, face text.Face) string {
+	if textWidth(s, face) <= width {
+		return s
+	}
+	rs := []rune(s)
+	for n := len(rs) - 1; n > 0; n-- {
+		if t := string(rs[:n]) + ellipsis; textWidth(t, face) <= width {
+			return t
+		}
+	}
+	return ellipsis
+}
+
+// textWidth は s を face で 1 行に描いたときの幅を返す。
+func textWidth(s string, face text.Face) float64 {
+	w, _ := text.Measure(s, face, 0)
+	return w
+}

@@ -3,18 +3,20 @@
 package desktop
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/audio"
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
 
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
-// 最初のフレームを描くまでの論理画面の大きさ（NES の画面）。最初のフレームからはハードの画面の大きさに合わせる。
+// 最初のフレームを描くまでのハードの画面の大きさ（NES の画面）。最初のフレームからはハードの画面の大きさに合わせる。
 const (
 	defaultScreenWidth  = 256
 	defaultScreenHeight = 240
@@ -31,22 +33,32 @@ type Options struct {
 	DisableSound bool
 }
 
-// Run はウィンドウを開いて s を回し、ウィンドウが閉じられるまで戻らない。音を鳴らすなら、s のハードは SampleRate で音を作るように作っておく。
-// ebiten の Update（1 秒に 60 回）ごとに、emulator.Pacer が決めた回数（0〜2 回）だけ s.Step を呼び、キーボードとゲームパッドの入力を 1P に入れる。
-func Run(s *emulator.Session, opts Options) error {
+// Run はウィンドウを開いて app を回し、ウィンドウが閉じられるか、メニューで「終了する」を選ぶまで戻らない。
+// app は ROM を開いておく。音を鳴らすなら、app のハードは SampleRate で音を作るように作っておく。
+//
+// ebiten の Update（1 秒に 60 回）ごとに、メニューを閉じていれば emulator.Pacer が決めた回数（0〜2 回）だけ Session.Step を呼び、
+// キーボードとゲームパッドの入力を 1P に入れる。メニューを開いているあいだは、入力をメニューの操作に使い、ゲームは止める。
+func Run(app *emulator.App, opts Options) error {
 	if opts.Scale < 1 {
 		opts.Scale = 1
 	}
+	face, err := newMenuFace()
+	if err != nil {
+		return err
+	}
 	ebiten.SetWindowTitle(opts.Title)
 	ebiten.SetWindowSize(defaultScreenWidth*opts.Scale, defaultScreenHeight*opts.Scale)
+	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 	g := &game{
-		session: s,
-		scale:   opts.Scale,
-		width:   defaultScreenWidth,
-		height:  defaultScreenHeight,
+		app:    app,
+		scale:  opts.Scale,
+		width:  defaultScreenWidth,
+		height: defaultScreenHeight,
+		face:   face,
 	}
+	fps := app.Session().Machine().Info().FPS
 	if opts.DisableSound {
-		g.pacer = emulator.NewPacer(s.Machine().Info().FPS, SampleRate, nil, systemClock{})
+		g.pacer = emulator.NewPacer(fps, SampleRate, nil, systemClock{})
 	} else {
 		g.audio = newAudioQueue(audioQueueCapacity)
 		player, err := startAudio(g.audio)
@@ -54,9 +66,9 @@ func Run(s *emulator.Session, opts Options) error {
 			return err
 		}
 		g.player = player
-		g.pacer = emulator.NewPacer(s.Machine().Info().FPS, SampleRate, g.audio, systemClock{})
+		g.pacer = emulator.NewPacer(fps, SampleRate, g.audio, systemClock{})
 	}
-	if err := ebiten.RunGame(g); err != nil {
+	if err := ebiten.RunGame(g); err != nil && !errors.Is(err, ebiten.Termination) {
 		return fmt.Errorf("failed to run game: %w", err)
 	}
 	return nil
@@ -64,23 +76,51 @@ func Run(s *emulator.Session, opts Options) error {
 
 // game は ebiten.Game の実装。Update・Draw・Layout は ebiten が同じ goroutine から順に呼ぶ。
 type game struct {
-	session  *emulator.Session
+	app      *emulator.App
 	audio    *audioQueue   // nil なら音を鳴らさない。音は pacer が渡す
 	player   *audio.Player // 鳴らしている Player。参照を持ち続けて止まらないようにする
 	pacer    *emulator.Pacer
 	gamepads gamepads
 	scale    int
+	face     *text.GoTextFace
 
 	frame  *image.RGBA   // 最後に Step で受け取った画面。次の Step で中身が変わる
 	screen *ebiten.Image // frame を写す画像。大きさが変わったら作り直す
-	width  int           // 論理画面の大きさ（ハードの画面の大きさ）
+	width  int           // ハードの画面の大きさ
 	height int
+
+	screenW, screenH float64 // 描く画面の大きさ（LayoutF が決めた実際の画素数）
+
+	menuInput menuInput // メニューを動かす入力
+	// holdUntilRelease はメニューを閉じたあと、ボタンをすべて離すまでゲームに入力を渡さないか。
+	// メニューで「ゲームに戻る」を選んだ A ボタンが、そのままゲームに入らないようにする
+	holdUntilRelease bool
 }
 
 func (g *game) Update() error {
-	// キーボードとゲームパッドのどちらで押しても 1P のボタンになる
 	hand := withoutOpposites(pressedButtons(defaultKeyBindings, ebiten.IsKeyPressed) | g.gamepads.pressedButtons())
-	if frame := g.pacer.Tick(func() machine.Output { return g.session.Step(hand) }); frame != nil {
+
+	wasMenu := g.app.MenuVisible()
+	g.menuInput.update(g.app, &g.gamepads, g.menuLayout())
+	if g.app.QuitRequested() {
+		return ebiten.Termination
+	}
+	if g.app.MenuVisible() {
+		return nil
+	}
+	if wasMenu {
+		g.holdUntilRelease = true
+	}
+	if g.holdUntilRelease {
+		if hand != 0 {
+			hand = 0
+		} else {
+			g.holdUntilRelease = false
+		}
+	}
+
+	session := g.app.Session()
+	if frame := g.pacer.Tick(func() machine.Output { return session.Step(hand) }); frame != nil {
 		// 画面が来なかったときは前の画面を出し続ける
 		g.frame = frame
 	}
@@ -96,9 +136,20 @@ func (g *game) Update() error {
 }
 
 func (g *game) Draw(screen *ebiten.Image) {
-	if g.frame == nil {
+	if g.frame != nil {
+		g.drawFrame(screen)
+	}
+	if g.app.MenuVisible() {
+		g.drawMenu(screen)
 		return
 	}
+	if s := g.app.Session(); s != nil && s.Frames() < hintFrames {
+		g.drawHint(screen)
+	}
+}
+
+// drawFrame はハードの画面を、縦横の比を保ったままウィンドウいっぱいに拡大して真ん中に描く。
+func (g *game) drawFrame(screen *ebiten.Image) {
 	if g.screen == nil || g.screen.Bounds().Dx() != g.width || g.screen.Bounds().Dy() != g.height {
 		if g.screen != nil {
 			g.screen.Deallocate()
@@ -106,12 +157,40 @@ func (g *game) Draw(screen *ebiten.Image) {
 		g.screen = ebiten.NewImage(g.width, g.height)
 	}
 	g.screen.WritePixels(packedPixels(g.frame))
-	screen.DrawImage(g.screen, nil)
+	sw, sh := screen.Bounds().Dx(), screen.Bounds().Dy()
+	scale, x, y := fitRect(g.width, g.height, sw, sh)
+	op := &ebiten.DrawImageOptions{}
+	op.GeoM.Scale(scale, scale)
+	op.GeoM.Translate(x, y)
+	screen.DrawImage(g.screen, op)
 }
 
-func (g *game) Layout(_, _ int) (int, int) {
-	return g.width, g.height
+// fitRect は w×h を、縦横の比を保って W×H に収まる最大の大きさにしたときの倍率と、真ん中に置くときの左上の位置を返す。
+func fitRect(w, h, outW, outH int) (scale, x, y float64) {
+	scale = min(float64(outW)/float64(w), float64(outH)/float64(h))
+	x = (float64(outW) - float64(w)*scale) / 2
+	y = (float64(outH) - float64(h)*scale) / 2
+	return scale, x, y
 }
+
+// Layout は ebiten.Game の実装。ebiten は LayoutF があればそちらを使うので、ここは同じ大きさを返すだけ。
+func (g *game) Layout(outsideWidth, outsideHeight int) (int, int) {
+	w, h := g.LayoutF(float64(outsideWidth), float64(outsideHeight))
+	return int(w), int(h)
+}
+
+// LayoutF は画面を、ウィンドウの大きさに画面の拡大率（高解像度ディスプレイ）を掛けた実際の画素数で描く
+// （メニューの文字をなめらかに描くため）。ハードの画面は drawFrame で拡大する。
+func (g *game) LayoutF(outsideWidth, outsideHeight float64) (float64, float64) {
+	s := ebiten.Monitor().DeviceScaleFactor()
+	g.screenW, g.screenH = outsideWidth*s, outsideHeight*s
+	return g.screenW, g.screenH
+}
+
+// systemClock は OS の時計（emulator.Clock の実装）。
+type systemClock struct{}
+
+func (systemClock) Now() time.Time { return time.Now() }
 
 // packedPixels は、img の画素を行の間に隙間なく並べたバイト列を返す（WritePixels が求める形）。
 // NewRGBA で作った (0,0) から始まる画像なら Pix をそのまま返し、SubImage などで行の間に隙間があれば詰め直す。
@@ -127,8 +206,3 @@ func packedPixels(img *image.RGBA) []byte {
 	}
 	return out
 }
-
-// systemClock は OS の時計（emulator.Clock の実装）。
-type systemClock struct{}
-
-func (systemClock) Now() time.Time { return time.Now() }
