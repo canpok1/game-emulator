@@ -19,6 +19,9 @@ type ppuState struct {
 	Rendered          bool                      `json:"frame_returned"`
 	// IgnoreWrites は電源投入直後で、$2000・$2001・$2005・$2006 への書き込みを無視しているあいだ true（nes-go には無い）。
 	IgnoreWrites bool `json:"ignore_writes,omitempty"`
+	// IOLatchDecay は I/O ラッチの bit 0〜7 が 0 に消えるまでの残りフレーム数（nes-go には無い）。
+	// 無ければ全ビットを入れ直した直後とする。そうして決まる値と同じなら書かない
+	IOLatchDecay []int `json:"io_latch_decay,omitempty"`
 }
 
 // ppuRegistersState は $2000〜$2003 のレジスタ。nes-go の oamdma（最後に $4014 へ書いた値）は使わないので持たない。
@@ -99,6 +102,11 @@ func (p *ppu) state() ppuState {
 		Rendered:     p.rendered,
 		IgnoreWrites: p.ignoreWrites,
 	}
+	if p.ioLatchDecay != fullIOLatchDecay() {
+		for _, d := range p.ioLatchDecay {
+			s.IOLatchDecay = append(s.IOLatchDecay, int(d))
+		}
+	}
 	for _, l := range p.sprites.lines[:p.sprites.count] {
 		s.Sprite.Lines = append(s.Sprite.Lines, lineSpriteState{X: l.x, Attribute: l.attribute, PatternL: l.patternL, PatternH: l.patternH, IsZero: l.isZero})
 	}
@@ -116,6 +124,15 @@ func (s *ppuState) validate() error {
 		checkStateRange("ppu.internal_registers.w", int(r.W), 1),
 		checkStateRange("ppu.background.next_attribute", int(s.Background.NextAttribute), 3),
 		checkStateSize("ppu.sprite.oam", s.Sprite.OAM, oamSprites*4),
+	}
+	if len(s.IOLatchDecay) != 0 {
+		if len(s.IOLatchDecay) != len(ppu{}.ioLatchDecay) {
+			errs = append(errs, fmt.Errorf("failed to validate NES state, io latch decay count mismatch; key: ppu.io_latch_decay, want: %v, got: %v", len(ppu{}.ioLatchDecay), len(s.IOLatchDecay)))
+		} else {
+			for i, d := range s.IOLatchDecay {
+				errs = append(errs, checkStateRange(fmt.Sprintf("ppu.io_latch_decay[%v]", i), d, ioLatchDecayFrames))
+			}
+		}
 	}
 	if len(s.Sprite.Lines) > maxLineSprites {
 		errs = append(errs, fmt.Errorf("failed to validate NES state, too many line sprites; key: ppu.sprite.line_sprites, max: %v, got: %v", maxLineSprites, len(s.Sprite.Lines)))
@@ -148,4 +165,17 @@ func (p *ppu) setState(s ppuState) {
 	p.ioLatch = s.IOLatch
 	p.rendered = s.Rendered
 	p.ignoreWrites = s.IgnoreWrites
+	p.ioLatchDecay = fullIOLatchDecay()
+	for i, d := range s.IOLatchDecay {
+		p.ioLatchDecay[i] = uint8(d)
+	}
+}
+
+// fullIOLatchDecay は I/O ラッチの全ビットを入れ直した直後の、消えるまでのフレーム数。
+func fullIOLatchDecay() [8]uint8 {
+	var d [8]uint8
+	for i := range d {
+		d[i] = ioLatchDecayFrames
+	}
+	return d
 }

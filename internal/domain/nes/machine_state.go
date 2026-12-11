@@ -88,6 +88,8 @@ func (n *nes) LoadState(data []byte) error {
 	s.PPU.IgnoreWrites = false
 	// interrupt_poll が無い状態（nes-go と前の版のファイル）は、読み込んだ時点の線と I から決める（cpu.setState）
 	s.CPU.InterruptPoll = nil
+	// io_latch_decay が無い状態は、I/O ラッチの全ビットを入れ直した直後として扱う（ppu.setState）
+	s.PPU.IOLatchDecay = nil
 	if err := json.Unmarshal(data, &s); err != nil {
 		return fmt.Errorf("failed to load NES state: %w: %w", errStateFormat, err)
 	}
