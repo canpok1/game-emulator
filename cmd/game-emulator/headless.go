@@ -41,6 +41,8 @@ func runHeadless(st emulator.Storage, args []string, stdout, stderr io.Writer) e
 	traceAccess := fs.String("trace-memory-access", "", "-trace-file に、CPU がこの範囲のアドレスを読み書きしたら 1 回 1 行を、そのときの時刻の位置（NES は PPU のドットとライン）つきで書く（16進、範囲は「-」、カンマ区切り。例: 0x2000-0x401F,0x0770）")
 	traceStart := fs.Int("trace-start-frame", 0, "-trace-file に書き始めるフレーム番号（0 なら最初のフレームから）")
 	traceStop := fs.Int("trace-stop-frame", 0, "-trace-file に書くのをこのフレームで終える（0 なら最後のフレームまで）")
+	videoFile := fs.String("video-file", "", "動かしたフレームすべての画面と音を MP4（H.264・AAC）で保存するパス（動かすフレームが要る）。ffmpeg が要る")
+	videoScale := fs.Int("video-scale", 3, "-video-file の画面を何倍に拡大するか（1 以上）")
 	watch := fs.String("print-memory", "", "PNG を保存するときと最後に値を表示する CPU のアドレス（16進、カンマ区切り。例: 0x0770,0x075F）")
 	if err := fs.Parse(args); err != nil {
 		return fmt.Errorf("%w: %w", errParseFlags, err)
@@ -59,6 +61,8 @@ func runHeadless(st emulator.Storage, args []string, stdout, stderr io.Writer) e
 		TracePath:       *traceFile,
 		TraceStartFrame: *traceStart,
 		TraceStopFrame:  *traceStop,
+		VideoPath:       *videoFile,
+		VideoScale:      *videoScale,
 	}
 	opts.Trace.Instructions = *traceInstructions
 	var err error
@@ -72,7 +76,12 @@ func runHeadless(st emulator.Storage, args []string, stdout, stderr io.Writer) e
 		return err
 	}
 
-	session, err := openSession(st, romPath, machine.Options{})
+	// 音のサンプルは動画に入れるときだけ作る
+	mo := machine.Options{}
+	if opts.VideoPath != "" {
+		mo.SampleRate = headless.VideoSampleRate
+	}
+	session, err := openSession(st, romPath, mo)
 	if err != nil {
 		return err
 	}
@@ -105,7 +114,7 @@ func runHeadless(st emulator.Storage, args []string, stdout, stderr io.Writer) e
 		}
 	}
 	if err := opts.Validate(); err != nil {
-		return fmt.Errorf("failed to parse headless args, check -stop-frame, -autoplay, -save-state, -save-state-frame, -screenshot-frames, -screenshot-dir, -trace-file, -trace-instructions, -trace-memory-access, -trace-start-frame and -trace-stop-frame: %w: %w", errHeadlessArgs, err)
+		return fmt.Errorf("failed to parse headless args, check -stop-frame, -autoplay, -save-state, -save-state-frame, -screenshot-frames, -screenshot-dir, -trace-file, -trace-instructions, -trace-memory-access, -trace-start-frame, -trace-stop-frame, -video-file and -video-scale: %w: %w", errHeadlessArgs, err)
 	}
 
 	if err := headless.Run(session, opts); err != nil {

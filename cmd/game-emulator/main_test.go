@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -89,6 +90,12 @@ func TestRun(t *testing.T) {
 		{
 			name:       "when headless out dir does not exist, fail with usage error",
 			args:       []string{"headless", "-stop-frame", "3", "-screenshot-frames", "1", "-screenshot-dir", "missing-dir", testROM},
+			wantCode:   2,
+			wantStdout: "",
+		},
+		{
+			name:       "when headless video scale is 0, fail with usage error",
+			args:       []string{"headless", "-stop-frame", "3", "-video-file", "out.mp4", "-video-scale", "0", testROM},
 			wantCode:   2,
 			wantStdout: "",
 		},
@@ -326,5 +333,28 @@ func TestParseAddrRanges(t *testing.T) {
 				t.Errorf("wrong ranges\nwant:%v\ngot :%v", tt.want, got)
 			}
 		})
+	}
+}
+
+// TestRunHeadlessVideo は、-video-file でハードに音を作らせ、画面と音の入った動画ができることを確かめる。ffmpeg・ffprobe が無ければ飛ばす。
+func TestRunHeadlessVideo(t *testing.T) {
+	t.Parallel()
+
+	ffprobe, err := exec.LookPath("ffprobe")
+	if _, ferr := exec.LookPath("ffmpeg"); ferr != nil || err != nil {
+		t.Skip("ffmpeg or ffprobe is not in PATH")
+	}
+
+	path := filepath.Join(t.TempDir(), "out.mp4")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"headless", "-stop-frame", "10", "-video-file", path, "-video-scale", "1", testROM}, &stdout, &stderr); code != 0 {
+		t.Fatalf("wrong exit code\nwant:0\ngot :%d\nstderr:%s", code, stderr.String())
+	}
+	out, err := exec.Command(ffprobe, "-v", "error", "-show_entries", "stream=codec_type,width,height", "-of", "csv=p=0", path).Output()
+	if err != nil {
+		t.Fatalf("failed to probe video: %v", err)
+	}
+	if want := "video,256,240\naudio\n"; string(out) != want {
+		t.Errorf("wrong streams\nwant:%q\ngot :%q", want, out)
 	}
 }
