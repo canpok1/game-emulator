@@ -22,7 +22,7 @@ type fakeAPUBus struct {
 	calls  []string
 }
 
-func (b *fakeAPUBus) read(addr uint16) byte {
+func (b *fakeAPUBus) readDMA(addr uint16) byte {
 	b.calls = append(b.calls, fmt.Sprintf("read $%04X", addr))
 	return b.sample
 }

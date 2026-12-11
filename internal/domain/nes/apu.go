@@ -24,8 +24,8 @@ const (
 
 // apuBus は APU から見たバス。
 type apuBus interface {
-	// read は CPU のアドレス空間を読む（DMC のサンプル）。
-	read(addr uint16) byte
+	// readDMA は CPU のアドレス空間を、時間を進めずに読む（DMC のサンプル）。
+	readDMA(addr uint16) byte
 	// addStallCycles は CPU を止めるサイクル数を足す（DMC の DMA）。
 	addStallCycles(cycles int)
 	// sendIRQ は IRQ の線の状態を CPU へ伝える。
@@ -206,7 +206,7 @@ func (a *apu) fetchDMCSample() {
 	if !ok {
 		return
 	}
-	a.dmc.fill(a.bus.read(addr))
+	a.dmc.fill(a.bus.readDMA(addr))
 
 	cycles := dmcReloadDMACycles
 	if a.dmcLoadPending {

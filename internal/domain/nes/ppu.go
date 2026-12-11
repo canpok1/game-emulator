@@ -47,8 +47,8 @@ type ppuBus interface {
 	// readPPU・writePPU は PPU のアドレス空間（14 ビット）を読み書きする。
 	readPPU(addr uint16) byte
 	writePPU(addr uint16, data byte)
-	// read は CPU のアドレス空間を読む（OAMDMA の転送元）。
-	read(addr uint16) byte
+	// readDMA は CPU のアドレス空間を、時間を進めずに読む（OAMDMA の転送元。転送のサイクルは CPU を止めるサイクルとしてバスが数える）。
+	readDMA(addr uint16) byte
 	// sendNMI は NMI の線の状態（VBlank かつ NMI 有効）を CPU へ伝える。
 	sendNMI(active bool)
 }
@@ -189,7 +189,7 @@ func (p *ppu) writeOAM(addr, data byte) {
 func (p *ppu) execOAMDMA(page byte) {
 	base := uint16(page) << 8
 	for low := uint16(0); low <= 0xFF; low++ {
-		p.writeOAM(p.oamAddr, p.bus.read(base|low))
+		p.writeOAM(p.oamAddr, p.bus.readDMA(base|low))
 		p.oamAddr++
 	}
 }

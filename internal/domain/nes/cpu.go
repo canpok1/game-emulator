@@ -24,11 +24,8 @@ const (
 // opcodeJSR は JSR のオペコード。オペランドの上位バイトを読むのが戻り先を積んだあとなので、step が特別に扱う。
 const opcodeJSR = 0x20
 
-// jammedCycles は STP で止まっているあいだ、step 1回で進めるサイクル数。
-const jammedCycles = 1
-
-// interruptCycles は割り込み（RESET・NMI・IRQ）の受け付けにかかるサイクル数。
-const interruptCycles = 7
+// resetStackReads は RESET で、積まずにスタックを読むサイクル数（書き込みの代わりに読み出しになる）。
+const resetStackReads = 3
 
 // cpuBus は CPU から見たバス。
 type cpuBus interface {
@@ -42,9 +39,13 @@ type cpuBus interface {
 	peek(addr uint16) byte
 	// takeStallCycles は OAMDMA などで CPU が止まるサイクル数を返し、0 に戻す。
 	takeStallCycles() int
+	// idle はバスに触らずに 1 サイクル進める（DMA で止まっているサイクル・STP で止まっているサイクル）。
+	idle()
 }
 
 // cpu は 2A03 の 6502 部分。1命令ずつ進める。
+// バスの読み書き1回が1サイクルで、命令の中の何もしないサイクルも実機と同じダミーの読み出しにする。
+// 実際のバスは読み書きのたびに PPU・APU を1サイクルぶん進めるので、命令の途中のサイクルの位置が実機と合う。
 type cpu struct {
 	a, x, y byte
 	s       byte // スタックポインタ
@@ -65,6 +66,8 @@ type cpu struct {
 
 	jammed bool // STP で止まっている。RESET まで何も受け付けない
 
+	cycles int // いま実行している命令（または割り込みの受け付け）で、ここまでに進めたサイクル数
+
 	// resetPC があれば、RESET でベクタを読まずにここから始める（nestest の自動実行用）。
 	resetPC    uint16
 	hasResetPC bool
@@ -83,20 +86,27 @@ func newCPU(bus cpuBus) *cpu {
 }
 
 // step は1命令（または割り込みの受け付け）を実行し、かかったサイクル数を返す。
+// DMA で CPU が止まったサイクルも含む。
 func (c *cpu) step() int {
 	if c.trace != nil {
 		c.trace.begin(c)
 	}
+	c.cycles = 0
 
-	if c.shouldReset {
+	switch {
+	case c.shouldReset:
 		c.reset()
-		return interruptCycles
+	case c.jammed:
+		c.idle()
+	default:
+		c.execute()
 	}
-	if c.jammed {
-		// DMA で止まるサイクルは、止まっているあいだも取り出して時間を進める
-		return jammedCycles + c.bus.takeStallCycles()
-	}
+	c.stall()
+	return c.cycles
+}
 
+// execute は割り込みを受け付けるか、次の命令を1つ実行する。
+func (c *cpu) execute() {
 	irqMasked := c.p & flagI
 	if c.hasIRQPollI {
 		irqMasked = c.irqPollI
@@ -105,12 +115,12 @@ func (c *cpu) step() int {
 	if c.shouldNMI {
 		c.interrupt(vectorNMI)
 		c.shouldNMI = false
-		return interruptCycles
+		return
 	}
 	if c.irqLine && irqMasked == 0 {
 		// IRQ 線は割り込みの原因が下ろすまで立ったままなので、ここでは下ろさない
 		c.interrupt(vectorIRQ)
-		return interruptCycles
+		return
 	}
 
 	code := c.fetch()
@@ -126,6 +136,10 @@ func (c *cpu) step() int {
 	for i := range operand {
 		operand[i] = c.fetch()
 	}
+	if o.mode == modeImplied || o.mode == modeAccumulator {
+		// オペランドの無い命令も、2 サイクル目に次のバイトを読んで捨てる（PC は進めない。BRK は opBRK が進める）
+		c.read(c.pc)
+	}
 	if c.trace != nil {
 		c.trace.mnemonic = o.mnemonic
 		c.trace.documented = o.documented
@@ -133,12 +147,48 @@ func (c *cpu) step() int {
 	}
 
 	cycles := o.exec(c, o, operand)
-	return cycles + c.bus.takeStallCycles()
+	// 表のサイクル数よりバスに触った回数が少なければ、足りないぶんを進める（命令ごとのテストで 0 になることを確かめている）
+	for c.cycles < cycles {
+		c.idle()
+	}
+}
+
+// stall は DMA で CPU が止まるサイクルだけ時間を進める。止まっているあいだに DMC が次の DMA を始めることもあるので、無くなるまで繰り返す。
+func (c *cpu) stall() {
+	for n := c.bus.takeStallCycles(); n > 0; n = c.bus.takeStallCycles() {
+		for range n {
+			c.idle()
+		}
+	}
+}
+
+// read はバスを読む（1 サイクル）。
+func (c *cpu) read(addr uint16) byte {
+	c.cycles++
+	return c.bus.read(addr)
+}
+
+// write はバスに書く（1 サイクル）。
+func (c *cpu) write(addr uint16, data byte) {
+	c.cycles++
+	c.bus.write(addr, data)
+}
+
+// dummyWrite は読み書きする命令のダミーの書き込み（1 サイクル）。
+func (c *cpu) dummyWrite(addr uint16, data byte) {
+	c.cycles++
+	c.bus.dummyWrite(addr, data)
+}
+
+// idle はバスに触らずに 1 サイクル進める。
+func (c *cpu) idle() {
+	c.cycles++
+	c.bus.idle()
 }
 
 // fetch は PC の1バイトを読み、PC を進める。
 func (c *cpu) fetch() byte {
-	b := c.bus.read(c.pc)
+	b := c.read(c.pc)
 	c.pc++
 	if c.trace != nil {
 		c.trace.fetched = append(c.trace.fetched, b)
@@ -146,16 +196,22 @@ func (c *cpu) fetch() byte {
 	return b
 }
 
-// reset は RESET を受け付ける。I を 1 にして、ベクタ（または resetPC）から始める。
+// reset は RESET を受け付ける（7 サイクル）。I を 1 にして、ベクタ（または resetPC）から始める。
 // RESET は電源投入時だけ（リセットボタンは無い）なので、S は電源投入時の $FD のまま減らさない。
 func (c *cpu) reset() {
+	// 割り込みと同じ手順で、PC を2回読み、スタックを3回読む（RESET では書かない）。
+	// 電源投入時の S は 0 で、3 回減って $FD になる。S は最初から $FD にしてあるので、読むアドレスだけ合わせる
+	c.read(c.pc)
+	c.read(c.pc)
+	for i := range resetStackReads {
+		c.read(0x0100 | uint16(c.s+byte(resetStackReads-i)))
+	}
 	c.p |= flagI
 	c.jammed = false
 	c.hasIRQPollI = false
+	c.pc = c.readWord(vectorReset)
 	if c.hasResetPC {
 		c.pc = c.resetPC
-	} else {
-		c.pc = c.readWord(vectorReset)
 	}
 	c.shouldReset = false
 }
@@ -163,6 +219,9 @@ func (c *cpu) reset() {
 // interrupt は NMI・IRQ の共通の手順。PC と P（B = 0、bit 5 = 1）を積み、I を 1 にして、ベクタから PC を読む。
 func (c *cpu) interrupt(vector uint16) {
 	c.p &^= flagB
+	// 命令を読む代わりに PC を2回読む（PC は進めない）
+	c.read(c.pc)
+	c.read(c.pc)
 	c.push(byte(c.pc >> 8))
 	c.push(byte(c.pc))
 	c.push(c.p&^flagB | flagR)
@@ -172,8 +231,8 @@ func (c *cpu) interrupt(vector uint16) {
 
 // readWord は addr から下位、addr+1 から上位の順に読む。
 func (c *cpu) readWord(addr uint16) uint16 {
-	l := c.bus.read(addr)
-	h := c.bus.read(addr + 1)
+	l := c.read(addr)
+	h := c.read(addr + 1)
 	return uint16(h)<<8 | uint16(l)
 }
 
@@ -190,16 +249,21 @@ func (c *cpu) receiveIRQ(active bool) {
 	c.irqLine = active
 }
 
+// readStack は S が指すスタックのアドレスを読んで捨てる（下ろす前の S を増やすサイクル、JSR の中のサイクル）。
+func (c *cpu) readStack() {
+	c.read(0x0100 | uint16(c.s))
+}
+
 // push はスタックに積む。
 func (c *cpu) push(b byte) {
-	c.bus.write(0x0100|uint16(c.s), b)
+	c.write(0x0100|uint16(c.s), b)
 	c.s--
 }
 
 // pop はスタックから下ろす。
 func (c *cpu) pop() byte {
 	c.s++
-	return c.bus.read(0x0100 | uint16(c.s))
+	return c.read(0x0100 | uint16(c.s))
 }
 
 // setFlag は P のビット f を v にする。

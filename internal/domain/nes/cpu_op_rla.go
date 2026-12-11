@@ -6,7 +6,7 @@ func opRLA(c *cpu, o *opcode, operand []byte) int {
 	b := c.readForModify(addr)
 	c.traceData(b)
 	ans := b<<1 | c.p&flagC
-	c.bus.write(addr, ans)
+	c.write(addr, ans)
 	c.a &= ans
 	c.setNZ(c.a)
 	c.setFlag(flagC, b&0x80 != 0)

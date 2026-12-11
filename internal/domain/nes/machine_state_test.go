@@ -21,6 +21,8 @@ const testProgramROMHash = "91d1dfa47dc13b0b1de95d872fdbe872521048b5d2ebea82f5e7
 var stateSkipFields = map[string]string{
 	"nes.audio":                     "RunFrame が返す音の置き場所",
 	"nes.cpu.trace":                 "実行ログ",
+	"nes.cpu.cycles":                "命令の中で数えるサイクル数。状態は命令の切れ目で保存する",
+	"nes.frameReady":                "命令の中だけ立つ。step から戻るときは frameEnded に移している",
 	"nes.cpu.resetPC":               "nestest の自動実行用",
 	"nes.cpu.hasResetPC":            "nestest の自動実行用",
 	"nes.ppu.frame":                 "描いている画面。読み込んだ次のフレームで描き直される",
