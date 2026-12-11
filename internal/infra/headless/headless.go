@@ -18,7 +18,7 @@ import (
 
 // Options は Run の動かし方。
 type Options struct {
-	Frames int // Step を呼ぶ回数。0 なら動かさずに状態だけを保存する（nes-go の状態のファイルを新しい形式に移すときなど）
+	Frames int // Step を呼ぶ回数。0 なら動かさずに状態だけを保存する
 
 	ShotFrames map[int]bool // PNG を保存するフレーム番号（Step を呼んだ回数。1 から数える）
 	ShotEvery  int          // このフレーム数ごとに PNG を保存する（0 なら保存しない）

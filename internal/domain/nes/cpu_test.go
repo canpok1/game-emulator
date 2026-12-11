@@ -8,7 +8,6 @@ import (
 // fakeCPUBus は 64KB の RAM だけのバス。
 type fakeCPUBus struct {
 	mem    [0x10000]byte
-	stall  int
 	reads  []uint16    // read で読んだアドレス（peek は含めない）
 	writes []busAccess // write で書いたアドレスと値
 	idles  int         // idle で進めたサイクル数
@@ -43,7 +42,6 @@ func (b *fakeCPUBus) write(addr uint16, data byte) {
 }
 func (b *fakeCPUBus) dummyWrite(addr uint16, data byte) { b.write(addr, data) }
 func (b *fakeCPUBus) peek(addr uint16) byte             { return b.mem[addr] }
-func (b *fakeCPUBus) takeStallCycles() (cycles int)     { cycles, b.stall = b.stall, 0; return cycles }
 func (b *fakeCPUBus) takeDMACycles() int                { return 0 }
 func (b *fakeCPUBus) idle()                             { b.idles++ }
 
@@ -198,8 +196,6 @@ func TestCPUStep(t *testing.T) {
 		}, want: cpuRegs{p: 0xE3, pc: 0x1234}, wantCycles: 6},
 		{name: "when PHP, push P with B and bit 5 set even if bit 5 of P is clear", prog: []byte{0x08}, setup: func(c *cpu, _ *fakeCPUBus) { c.p = flagC }, wantS: true, want: cpuRegs{s: 0xFC, p: flagC, pc: pc(1)}, wantMem: map[uint16]byte{0x01FD: flagC | flagB | flagR}, wantCycles: 3},
 		{name: "when NOP, only advance PC", prog: []byte{0xEA}, want: cpuRegs{p: p0, pc: pc(1)}, wantCycles: 2},
-		// DMA などで止まったサイクル
-		{name: "when bus stalls, add stall cycles", prog: []byte{0xEA}, setup: func(_ *cpu, b *fakeCPUBus) { b.stall = 513 }, want: cpuRegs{p: p0, pc: pc(1)}, wantCycles: 515},
 	}
 
 	for _, tt := range tests {
@@ -673,7 +669,6 @@ func TestCPUCycleAccesses(t *testing.T) {
 			want:      interruptCycles,
 		},
 		{name: "when jammed, take one idle cycle", prog: []byte{0x02}, setup: func(c *cpu, _ *fakeCPUBus) { c.jammed = true }, wantIdles: 1, want: 1},
-		{name: "when DMA stalls the CPU, take the stall as idle cycles after the instruction", prog: []byte{0xEA}, setup: func(_ *cpu, b *fakeCPUBus) { b.stall = 3 }, wantReads: []uint16{0x8000, 0x8001}, wantIdles: 3, want: 2 + 3},
 	}
 
 	for _, tt := range tests {

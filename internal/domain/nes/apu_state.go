@@ -14,10 +14,8 @@ type apuState struct {
 	Triangle       apuTriangleState        `json:"triangle"`
 	Noise          apuNoiseState           `json:"noise"`
 	DMC            apuDMCState             `json:"dmc"`
-	// DMCLoadPending は前の版が使っていた、ロード DMA を待っているか。いまは DMA の待ちを DMC のバッファで決めるので、読まずに常に false を書く
-	DMCLoadPending bool   `json:"dmc_load_pending"`
-	Cycles         uint64 `json:"cpu_cycles"`
-	IRQActive      bool   `json:"irq_line"`
+	Cycles         uint64                  `json:"cpu_cycles"`
+	IRQActive      bool                    `json:"irq_line"`
 }
 
 type apuFrameCounterState struct {
@@ -144,7 +142,7 @@ func (e *apuEnvelope) state() apuEnvelopeState {
 	return apuEnvelopeState{Start: e.start, Loop: e.loop, Constant: e.constant, Volume: e.volume, Divider: e.divider, Decay: e.decay}
 }
 
-// validate は値が範囲に入っているかを確かめる。範囲は nes-go と同じ（表を引くところで範囲外にならない値）。
+// validate は値が範囲に入っているかを確かめる（表を引くところで範囲外にならない値）。
 func (s *apuState) validate() error {
 	errs := []error{
 		checkStateRange("apu.frame_counter.cycle", s.FrameCounter.Cycle, frameFiveStepEndCycle),

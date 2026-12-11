@@ -38,7 +38,7 @@ ROM を全速で動かし、指定のフレームの画面を PNG に、状態�
 | `-stop-frame N` | N フレーム目まで動かして止める。省略すると自動操作スクリプトの長さ + 1。自動操作スクリプトが無く `-save-state` があれば、動かさずに保存する |
 | `-autoplay FILE` | 自動操作スクリプト（下記）でボタンを自動で押す |
 | `-load-battery-sav FILE` | 電池付き RAM を `.sav` から読む（読むだけで書かない）。省略すると `.sav` を読まない。電池付き RAM の無い ROM ではエラー。`-load-state` もあると、電池付き RAM はステートの中身になる |
-| `-load-state FILE` | 電源を入れる代わりに、状態のファイル（`.state`、または nes-go の `.json`）から始める |
+| `-load-state FILE` | 電源を入れる代わりに、状態のファイル（`.state`）から始める |
 | `-save-state FILE`・`-save-state-frame N` | N フレーム目（省略すると最後）のあとに状態を保存する |
 | `-screenshot-frames N,N,...`・`-screenshot-every N`・`-screenshot-dir DIR` | 指定のフレームの画面を `DIR/frame000123.png` に保存する（`DIR` は既にあるもの） |
 | `-print-memory ADDR,...` | PNG を保存するときと最後に、CPU のメモリの値を表示する（16 進） |
@@ -58,9 +58,6 @@ ROM を全速で動かし、指定のフレームの画面を PNG に、状態�
 
 # RAM の $0770 がいつ読み書きされたかだけを trace.log に書く
 ./game-emulator headless -load-state start.state -stop-frame 600 -trace-file trace.log -trace-memory-access 0x0770 game.nes
-
-# nes-go の状態のファイル（.json）を、この形式（.state）に移す
-./game-emulator headless -load-state old.json -save-state new.state game.nes
 ```
 
 自動操作スクリプトは 1 行に「フレーム数 ボタン...」を書く。ボタンは `A` `B` `X` `Y` `L` `R` `SELECT` `START` `UP` `DOWN` `LEFT` `RIGHT`（大文字小文字は問わない。ハードに無いボタンは無視される）。何も押さないときはボタンの代わりに `-` だけを書く。`#` 以降はコメント。nes-go の入力スクリプト（`-input`）もそのまま読める。ただし実機に合わせて CPU のサイクル数などを直したので、処理落ちの出かたが変わり、同じ結果にならないことがある（[既知の課題](docs/development/roadmap.md#既知の課題)）。

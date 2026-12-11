@@ -193,71 +193,6 @@ func TestPPUBackgroundShiftSerialIn(t *testing.T) {
 	}
 }
 
-func TestPPUBackgroundAttributeState(t *testing.T) {
-	t.Parallel()
-
-	// 状態のファイルの属性は 16 ビット。上位 8 ビットがシフトレジスタ、下位 8 ビットの bit 7 がラッチ
-	tests := []struct {
-		name      string
-		low, high uint16
-		want      ppuBackground
-	}{
-		{name: "when saved by this emulator, restore shift registers and latch", low: 0xA5FF, high: 0x3C00, want: ppuBackground{attributeL: 0xA5, attributeH: 0x3C, attributeLatch: 0x01}},
-		// nes-go は下位 8 ビットに 0 を入れながらシフトするが、bit 7 は次のタイルの属性のまま
-		{name: "when saved by nes-go after 3 shifts, take latch from bit 7", low: 0xFFF8, high: 0x00F8, want: ppuBackground{attributeL: 0xFF, attributeH: 0x00, attributeLatch: 0x03}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			var b ppuBackground
-			b.setAttributeState(tt.low, tt.high)
-			checkEqual(t, "background", tt.want, b)
-		})
-	}
-}
-
-func TestPPUAttributeStateShifts(t *testing.T) {
-	t.Parallel()
-
-	// 状態のファイルの属性の下位 8 ビットは、ラッチを最後に入れてからシフトした回数だけ 0 を入れながらずらす（nes-go と同じ値）。
-	// ラッチは 8 ドットごと（dot 8, 16, …, 256, 328, 336）に入れ直す。dot 257 のシフトは数えない
-	tests := []struct {
-		name      string
-		mask      ppuMask
-		stopAtDot uint16 // dot 0 から進め、p.dot がこの値になったところで保存する
-		want      uint16 // attribute_shift_low の下位 8 ビット
-	}{
-		{name: "when line starts, no shift", mask: 0x08, stopAtDot: 1, want: 0xFF},
-		{name: "when 3 dots are drawn, shift 3 times", mask: 0x08, stopAtDot: 4, want: 0xF8},
-		{name: "when latch is loaded at dot 8, no shift", mask: 0x08, stopAtDot: 9, want: 0xFF},
-		{name: "when dot 257 is done, do not count its shift", mask: 0x08, stopAtDot: 300, want: 0xFF},
-		{name: "when 3 prefetch dots are done, shift 3 times", mask: 0x08, stopAtDot: 324, want: 0xF8},
-		{name: "when prefetch is done, no shift", mask: 0x08, stopAtDot: 338, want: 0xFF},
-		{name: "when rendering is disabled, no shift", mask: 0x00, stopAtDot: 4, want: 0xFF},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			p, b := newTestPPU(t)
-			for i := 0x23C0; i < 0x2400; i++ {
-				b.vram[i] = 0xFF // 属性はどこも 3
-			}
-			p.mask = tt.mask
-			p.scanline, p.dot = 10, 0
-			p.scroll.v, p.scroll.t = 0x2000, 0x2000
-			p.bg.attributeLatch = 0x03
-			p.run(int(tt.stopAtDot))
-			s := p.state()
-			checkEqual(t, "attribute low", tt.want, s.Background.AttributeL&0x00FF)
-			checkEqual(t, "attribute high", tt.want, s.Background.AttributeH&0x00FF)
-		})
-	}
-}
-
 func TestPPUFetchOutsideVisibleDots(t *testing.T) {
 	t.Parallel()
 
@@ -294,34 +229,4 @@ func TestPPUSpriteFetchReadsAddressBus(t *testing.T) {
 		checkEqual(t, fmt.Sprintf("address bus at step %v", i), want, p.addressBus)
 	}
 	checkEqual(t, "pattern low", byte(0x81), p.sprites.lines[0].patternL)
-}
-
-func TestPPURestoreAddressBus(t *testing.T) {
-	t.Parallel()
-
-	// アドレスバスを持たない状態のファイルを読んだとき、取得が前のドットで出したアドレスを入れる。
-	// 描画中のラインを 1 ドットずつ進め、読むドットの前で求め直した値が実際の値と同じかを確かめる
-	p, b := newTestPPU(t)
-	for i := range b.vram {
-		b.vram[i] = byte(i*7 + i>>8)
-	}
-	p.mask = 0x18
-	p.scanline, p.dot = 9, 0
-	p.scroll.v, p.scroll.t = 0x2C00, 0x2C00
-	p.eval.secondary = initialSpriteEvaluation().secondary
-	copy(p.eval.secondary[:], []byte{10, 0x12, 0x80, 0, 9, 0x34, 0x40, 8})
-	for range ppuDotsPerLine {
-		p.run(1)
-		if p.dot%2 != 0 || p.dot == 0 {
-			// dot 0 の前の dot 340 は読むドットなので求め直さない
-			continue
-		}
-		want := p.addressBus<<8 | uint16(p.octalLatch)
-		q := *p
-		q.restoreAddressBus()
-		got := q.addressBus<<8 | uint16(q.octalLatch)
-		if got != want {
-			t.Errorf("wrong address bus at dot %v\nwant:%#06x\ngot :%#06x", p.dot, want, got)
-		}
-	}
 }

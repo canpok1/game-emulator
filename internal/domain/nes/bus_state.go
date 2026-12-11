@@ -5,34 +5,32 @@ import (
 	"fmt"
 )
 
-// busState はバスの状態（CPU の RAM・I/O・カートリッジの RAM・CHR-RAM・ネームテーブル・パレット・コントローラの読み出し位置）。
+// busState はバスの状態（CPU の RAM・カートリッジの RAM・CHR-RAM・ネームテーブル・パレット・コントローラの読み出し位置）。
 // コントローラのボタンの状態は含めない（フレームの区切りで保存すると、読み込んだ次の RunFrame で入れ直すため）。
 type busState struct {
-	RAM         hexBytes   `json:"wram"`
-	IO          hexBytes   `json:"io"`
-	PRGRAM      hexBytes   `json:"exram"`
-	CHRRAM      hexBytes   `json:"chr_ram,omitempty"` // CHR-RAM のカートリッジのときだけ
-	Nametables  []hexBytes `json:"name_tables"`       // $2000・$2400・$2800・$2C00 の 4 面（属性テーブルを含む 1KB ずつ）
-	Palette     hexBytes   `json:"palettes"`          // $3F00〜$3F1F
-	StallCycles int        `json:"stall_cycles"`
-	PadStrobe   bool       `json:"pad_strobe"`
-	PadReads    []int      `json:"pad_read_counts"`    // 1P・2P
-	OpenBus     byte       `json:"open_bus,omitempty"` // CPU のデータバスに最後に載った値（nes-go には無い）
-	// OAMDMAPending・OAMDMAPage は $4014 に書かれ、次の CPU の読み出しで始まる OAMDMA（nes-go には無い）
-	OAMDMAPending bool `json:"oam_dma_pending,omitempty"`
-	OAMDMAPage    byte `json:"oam_dma_page,omitempty"`
+	RAM        hexBytes   `json:"wram"`
+	PRGRAM     hexBytes   `json:"exram"`
+	CHRRAM     hexBytes   `json:"chr_ram,omitempty"` // CHR-RAM のカートリッジのときだけ
+	Nametables []hexBytes `json:"name_tables"`       // $2000・$2400・$2800・$2C00 の 4 面（属性テーブルを含む 1KB ずつ）
+	Palette    hexBytes   `json:"palettes"`          // $3F00〜$3F1F
+	PadOutput  byte       `json:"pad_output"`        // $4016 に最後に書いた値
+	PadStrobe  bool       `json:"pad_strobe"`
+	PadReads   []int      `json:"pad_read_counts"` // 1P・2P
+	OpenBus    byte       `json:"open_bus"`        // CPU のデータバスに最後に載った値
+	// OAMDMAPending・OAMDMAPage は $4014 に書かれ、次の CPU の読み出しで始まる OAMDMA
+	OAMDMAPending bool `json:"oam_dma_pending"`
+	OAMDMAPage    byte `json:"oam_dma_page"`
 }
 
 func (b *bus) state() busState {
 	s := busState{
-		RAM:         hexBytes(append([]byte(nil), b.ram[:]...)),
-		IO:          hexBytes(append([]byte(nil), b.io[:]...)),
-		PRGRAM:      hexBytes(append([]byte(nil), b.cart.prgRAM[:]...)),
-		Palette:     hexBytes(append([]byte(nil), b.palette[:]...)),
-		StallCycles: b.stallCycles,
-		PadStrobe:   b.padStrobe,
-		PadReads:    []int{b.pads[0].readCount, b.pads[1].readCount},
-		OpenBus:     b.openBus,
+		RAM:       hexBytes(append([]byte(nil), b.ram[:]...)),
+		PRGRAM:    hexBytes(append([]byte(nil), b.cart.prgRAM[:]...)),
+		Palette:   hexBytes(append([]byte(nil), b.palette[:]...)),
+		PadOutput: b.padOutput,
+		PadStrobe: b.padStrobe,
+		PadReads:  []int{b.pads[0].readCount, b.pads[1].readCount},
+		OpenBus:   b.openBus,
 
 		OAMDMAPending: b.oamDMAPending,
 		OAMDMAPage:    b.oamDMAPage,
@@ -50,10 +48,8 @@ func (b *bus) state() busState {
 func (s *busState) validate(chrWritable bool) error {
 	errs := []error{
 		checkStateSize("bus.wram", s.RAM, len(bus{}.ram)),
-		checkStateSize("bus.io", s.IO, len(bus{}.io)),
 		checkStateSize("bus.exram", s.PRGRAM, prgRAMSize),
 		checkStateSize("bus.palettes", s.Palette, len(bus{}.palette)),
-		checkStateRange("bus.stall_cycles", s.StallCycles, maxStateCycles),
 	}
 	switch {
 	case chrWritable:
@@ -81,7 +77,6 @@ func (s *busState) validate(chrWritable bool) error {
 // setState は validate を通った状態を戻す。
 func (b *bus) setState(s busState) {
 	copy(b.ram[:], s.RAM)
-	copy(b.io[:], s.IO)
 	copy(b.cart.prgRAM[:], s.PRGRAM)
 	// 電池付き RAM が読み込んだ中身に変わったので、.sav に書き戻すように印を付ける
 	b.cart.prgRAMDirty = true
@@ -92,7 +87,7 @@ func (b *bus) setState(s busState) {
 		copy(b.nametables[i][:], nt)
 	}
 	copy(b.palette[:], s.Palette)
-	b.stallCycles = s.StallCycles
+	b.padOutput = s.PadOutput
 	b.padStrobe = s.PadStrobe
 	b.openBus = s.OpenBus
 	b.oamDMAPending = s.OAMDMAPending

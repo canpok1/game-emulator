@@ -44,27 +44,3 @@ func (b *ppuBackground) pixel(fineX byte) (palette, value byte) {
 	palette = (b.attributeH>>(7-x))&0x01<<1 | (b.attributeL>>(7-x))&0x01
 	return palette, value
 }
-
-// attributeState は属性のシフトレジスタとラッチを、状態のファイルの 16 ビットの形にする。
-// 上位 8 ビットがシフトレジスタ、下位 8 ビットはラッチのビットを 8 個並べたもの（次のタイルの属性）を、
-// 最後に入れてからシフトした回数 shifts だけ 0 を入れながら左へずらしたもの（nes-go の 16 ビットのシフトレジスタと同じ値）。
-func (b *ppuBackground) attributeState(shifts uint16) (low, high uint16) {
-	low = uint16(b.attributeL)<<8 | latchByte(b.attributeLatch&0x01)<<shifts&0x00FF
-	high = uint16(b.attributeH)<<8 | latchByte(b.attributeLatch>>1&0x01)<<shifts&0x00FF
-	return low, high
-}
-
-// setAttributeState は attributeState の形の値を戻す。ラッチは下位 8 ビットの bit 7 から取る
-// （nes-go の形は下位 8 ビットを 0 を入れながらシフトするので、bit 7 が次のタイルの属性のまま残る）。
-func (b *ppuBackground) setAttributeState(low, high uint16) {
-	b.attributeL, b.attributeH = byte(low>>8), byte(high>>8)
-	b.attributeLatch = byte(low>>7&0x01) | byte(high>>7&0x01)<<1
-}
-
-// latchByte はビット bit（0 か 1）を 8 個並べたバイト。
-func latchByte(bit byte) uint16 {
-	if bit != 0 {
-		return 0x00FF
-	}
-	return 0
-}

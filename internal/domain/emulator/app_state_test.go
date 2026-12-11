@@ -280,6 +280,7 @@ func TestStateErrorReason(t *testing.T) {
 		{name: "when state is for another ROM, say so", err: machine.ErrStateForAnotherROM, want: "別の ROM のステートです"},
 		{name: "when state is for another system, say another ROM", err: errStateForAnotherSystem, want: "別の ROM のステートです"},
 		{name: "when version is newer, say so", err: errStateVersion, want: "新しい版のプログラムで保存したステートです"},
+		{name: "when version is too old, say so", err: machine.ErrStateTooOld, want: "古い版のプログラムで保存したステートで、もう読めません"},
 		{name: "when file does not exist, say so", err: fs.ErrNotExist, want: "ファイルがありません"},
 		{name: "when permission is denied, say so", err: fs.ErrPermission, want: "権限がありません"},
 		{name: "when broken, say so", err: errStateFormat, want: "ステートのファイルではないか、壊れています"},

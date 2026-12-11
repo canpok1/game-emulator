@@ -229,6 +229,8 @@ func stateErrorReason(err error) string {
 		return "別の ROM のステートです"
 	case errors.Is(err, errStateVersion):
 		return "新しい版のプログラムで保存したステートです"
+	case errors.Is(err, machine.ErrStateTooOld):
+		return "古い版のプログラムで保存したステートで、もう読めません"
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, fs.ErrPermission):
 		return fileErrorReason(err)
 	default:
