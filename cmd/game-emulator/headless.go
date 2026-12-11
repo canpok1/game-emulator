@@ -37,12 +37,12 @@ func runHeadless(args []string, stdout, stderr io.Writer) error {
 	stopFrame := fs.Int("stop-frame", 0, "このフレームまで動かして止める（0 なら自動操作スクリプトの長さ + 1。-autoplay が無く -save-state があれば、動かさずに保存する）")
 	autoplay := fs.String("autoplay", "", "自動操作スクリプトのパス（書式は README）。-load-state があれば読み込んだ直後のフレームから効く")
 	loadState := fs.String("load-state", "", "電源を入れる代わりに、この状態のファイル（.state、または nes-go の状態のファイル）から始める")
-	saveState := fs.String("save-state", "", "状態のファイルの保存先。-save-frame のフレームのあとに保存する")
-	saveFrame := fs.Int("save-frame", 0, "-save-state で保存するフレーム番号（0 なら最後のフレーム）")
-	shots := fs.String("shots", "", "PNG を保存するフレーム番号（カンマ区切り）")
-	shotEvery := fs.Int("shot-every", 0, "このフレーム数ごとに PNG を保存する（0 なら保存しない）")
-	out := fs.String("out", ".", "PNG の保存先ディレクトリ")
-	watch := fs.String("watch", "", "PNG を保存するときと最後に値を表示する CPU のアドレス（16進、カンマ区切り。例: 0x0770,0x075F）")
+	saveState := fs.String("save-state", "", "状態のファイルの保存先。-save-state-frame のフレームのあとに保存する")
+	saveFrame := fs.Int("save-state-frame", 0, "-save-state で保存するフレーム番号（0 なら最後のフレーム）")
+	shots := fs.String("screenshot-frames", "", "PNG を保存するフレーム番号（カンマ区切り）")
+	shotEvery := fs.Int("screenshot-every", 0, "このフレーム数ごとに PNG を保存する（0 なら保存しない）")
+	out := fs.String("screenshot-dir", ".", "PNG の保存先ディレクトリ")
+	watch := fs.String("print-memory", "", "PNG を保存するときと最後に値を表示する CPU のアドレス（16進、カンマ区切り。例: 0x0770,0x075F）")
 	if err := fs.Parse(args); err != nil {
 		return fmt.Errorf("%w: %w", errParseFlags, err)
 	}
@@ -93,7 +93,7 @@ func runHeadless(args []string, stdout, stderr io.Writer) error {
 		}
 	}
 	if err := opts.Validate(); err != nil {
-		return fmt.Errorf("failed to parse headless args, check -stop-frame, -autoplay, -save-state, -save-frame, -shots and -out: %w: %w", errHeadlessArgs, err)
+		return fmt.Errorf("failed to parse headless args, check -stop-frame, -autoplay, -save-state, -save-state-frame, -screenshot-frames and -screenshot-dir: %w: %w", errHeadlessArgs, err)
 	}
 
 	if err := headless.Run(session, opts); err != nil {

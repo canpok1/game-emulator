@@ -23,7 +23,7 @@ func TestRun(t *testing.T) {
 	}{
 		{
 			name:       "when headless runs frames, print last frame and watch values",
-			args:       []string{"headless", "-stop-frame", "3", "-watch", "0x0000,37", testROM},
+			args:       []string{"headless", "-stop-frame", "3", "-print-memory", "0x0000,37", testROM},
 			wantCode:   0,
 			wantStdout: "frame 3: done 0000=3D 0037=00\n",
 		},
@@ -59,25 +59,25 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name:       "when headless save frame is after last frame, fail with usage error",
-			args:       []string{"headless", "-stop-frame", "3", "-save-state", "x.state", "-save-frame", "4", testROM},
+			args:       []string{"headless", "-stop-frame", "3", "-save-state", "x.state", "-save-state-frame", "4", testROM},
 			wantCode:   2,
 			wantStdout: "",
 		},
 		{
 			name:       "when headless shot frame is after last frame, fail with usage error",
-			args:       []string{"headless", "-stop-frame", "3", "-shots", "4", testROM},
+			args:       []string{"headless", "-stop-frame", "3", "-screenshot-frames", "4", testROM},
 			wantCode:   2,
 			wantStdout: "",
 		},
 		{
 			name:       "when headless out dir does not exist, fail with usage error",
-			args:       []string{"headless", "-stop-frame", "3", "-shots", "1", "-out", "missing-dir", testROM},
+			args:       []string{"headless", "-stop-frame", "3", "-screenshot-frames", "1", "-screenshot-dir", "missing-dir", testROM},
 			wantCode:   2,
 			wantStdout: "",
 		},
 		{
 			name:       "when headless watch address is over 16 bits, fail with usage error",
-			args:       []string{"headless", "-stop-frame", "1", "-watch", "0x10000", testROM},
+			args:       []string{"headless", "-stop-frame", "1", "-print-memory", "0x10000", testROM},
 			wantCode:   2,
 			wantStdout: "",
 		},
@@ -107,13 +107,13 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name:       "when headless watch address is invalid, fail",
-			args:       []string{"headless", "-stop-frame", "1", "-watch", "xyz", testROM},
+			args:       []string{"headless", "-stop-frame", "1", "-print-memory", "xyz", testROM},
 			wantCode:   2,
 			wantStdout: "",
 		},
 		{
 			name:       "when headless shot frame is invalid, fail",
-			args:       []string{"headless", "-stop-frame", "1", "-shots", "0", testROM},
+			args:       []string{"headless", "-stop-frame", "1", "-screenshot-frames", "0", testROM},
 			wantCode:   2,
 			wantStdout: "",
 		},
@@ -204,7 +204,7 @@ func TestRunHeadlessFiles(t *testing.T) {
 	}{
 		{
 			name: "when script is played, save PNG and state at given frames",
-			args: []string{"headless", "-autoplay", script, "-shots", "1,200", "-out", dir, "-save-state", state, "-save-frame", "150", testROM},
+			args: []string{"headless", "-autoplay", script, "-screenshot-frames", "1,200", "-screenshot-dir", dir, "-save-state", state, "-save-state-frame", "150", testROM},
 			wantStdout: []string{
 				"frame 1: <dir>/frame000001.png",
 				"frame 150: state saved: " + state,
