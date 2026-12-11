@@ -40,7 +40,7 @@ game-emulator は Go で書く、複数のゲーム機に対応したエミュ�
 ## レビュー
 
 - 変更をレビューするとき（`/code-review` を含む）は、[REVIEW.md](../REVIEW.md) の観点・重要度・報告しないものに従う
-- 「自己レビューして」と頼まれたら、`make check`・`make test` を実行したうえで、`/code-review` と `spec-reviewer`・`coding-rule-reviewer`・`test-reviewer`・`doc-sync-reviewer` の4つのエージェントを同時に動かし、指摘をまとめて報告する（[review.md](../docs/development/review.md#自己レビューの手順)）
+- 「自己レビューして」と頼まれたら、`make check`・`make test` を実行したうえで、`/code-review` と `spec-reviewer`・`coding-rule-reviewer`・`test-reviewer`・`readability-reviewer`・`doc-sync-reviewer` の5つのエージェントを同時に動かし、指摘をまとめて報告する（[review.md](../docs/development/review.md#自己レビューの手順)）
 
 ## GitHub の Issue と PR
 
