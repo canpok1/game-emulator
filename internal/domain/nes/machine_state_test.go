@@ -14,6 +14,9 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
+// testProgramROMHash は buildProgramROM の PRG-ROM と CHR-ROM をつなげたものの SHA-256（nes-go の rom_sha256 の決め方）。
+const testProgramROMHash = "85c69e4e53082cec1d316fb8dc79d1dc31bee16b36eac8c2dbfa38db18eed28e"
+
 // stateSkipFields は状態に入れないフィールド（nes からのパス）と、その理由。
 var stateSkipFields = map[string]string{
 	"nes.audio":                     "RunFrame が返す音の置き場所",
@@ -215,6 +218,12 @@ func TestNESLoadStatePartial(t *testing.T) {
 			},
 		},
 		{
+			// nes-go の状態のファイルの rom_sha256 が buildProgramROM の PRG-ROM と CHR-ROM の SHA-256 と同じなら読める
+			name: "when nes-go rom_sha256 matches cartridge, load it",
+			data: `{"version":1,"rom_sha256":"` + testProgramROMHash + `"}`,
+			want: func(*nes) {},
+		},
+		{
 			// カートリッジの RAM も電源を入れた直後（0）に戻る
 			name:   "when CHR-RAM and PRG-RAM are not given, they become zero",
 			data:   `{"version":1}`,
@@ -278,7 +287,7 @@ func TestNESLoadStateError(t *testing.T) {
 		{name: "when PPU delay is out of range, fail", data: `{"version":1,"nes":{"ppu_delay_cycle":8}}`, wantErr: errStateFormat, wantMsg: "ppu_delay_cycle"},
 		{name: "when CPU cycles before is negative, fail", data: `{"version":1,"nes":{"cpu_before_cycle":-1}}`, wantErr: errStateFormat, wantMsg: "cpu_before_cycle"},
 		{name: "when CHR-ROM cartridge gets CHR-RAM, fail", data: `{"version":1,"bus":{"chr_ram":"00"}}`, wantErr: errStateFormat, wantMsg: "bus.chr_ram"},
-		{name: "when nes-go rom_sha256 is for another ROM, fail", data: `{"version":1,"rom_sha256":"00"}`, wantErr: errStateROMMismatch, wantMsg: "rom_sha256"},
+		{name: "when nes-go rom_sha256 is for another ROM, fail", data: `{"version":1,"rom_sha256":"00"}`, wantErr: machine.ErrStateForAnotherROM, wantMsg: "rom_sha256"},
 		{name: "when bytes have odd length, fail", data: `{"version":1,"bus":{"wram":"0"}}`, wantErr: errStateFormat},
 		{name: "when CPU cycles are negative, fail", data: `{"version":1,"nes":{"cpu_cycle":-1}}`, wantErr: errStateFormat, wantMsg: "nes.cpu_cycle"},
 		{name: "when VRAM address is over 15 bits, fail", data: `{"version":1,"ppu":{"internal_registers":{"v":32768}}}`, wantErr: errStateFormat, wantMsg: "internal_registers.v"},

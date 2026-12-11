@@ -41,6 +41,10 @@ func TestParseScript(t *testing.T) {
 		{name: "when frames is not a number, fail", script: "x A\n", wantErr: errScriptFormat},
 		{name: "when frames is negative, fail", script: "-1 A\n", wantErr: errScriptFormat},
 		{name: "when button is unknown, fail", script: "1 TURBO\n", wantErr: errScriptFormat},
+		{name: "when - is mixed with buttons, fail", script: "1 - A\n", wantErr: errScriptFormat},
+		{name: "when buttons are missing, fail", script: "120\n", wantErr: errScriptFormat},
+		{name: "when frames is too large, fail", script: "2147483649 A\n", wantErr: errScriptFormat},
+		{name: "when frames is at the limit, read it", script: "2147483648 A\n", wantSteps: []scriptStep{{frames: 1 << 31, buttons: buttons(machine.ButtonA)}}},
 	}
 
 	for _, tt := range tests {

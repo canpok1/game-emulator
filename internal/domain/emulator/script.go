@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -30,9 +31,14 @@ var scriptButtons = map[string]machine.Button{
 	"RIGHT":  machine.ButtonRight,
 }
 
+// maxScriptStepFrames は入力スクリプトの 1 行に書けるフレーム数の上限（60 fps で 1 年より長い）。
+// 合計が int からあふれないようにする。
+const maxScriptStepFrames = 1 << 31
+
 // Script は入力スクリプト。フレームごとに 1P のボタンを決める。
 type Script struct {
 	steps []scriptStep
+	ends  []int // steps[i] の最後のフレームの次（電源投入や読み込みから数えたフレーム番号）
 }
 
 // scriptStep は入力スクリプトの 1 行。frames フレームのあいだ buttons を押す。
@@ -45,7 +51,7 @@ type scriptStep struct {
 // nes-go のスクリプトはそのまま読める。
 //
 // 1 行に「フレーム数 ボタン...」を書く。ボタンは A B X Y L R SELECT START UP DOWN LEFT RIGHT（大文字小文字は問わない）。
-// 何も押さないときはボタンの代わりに「-」を書く。「#」以降はコメント。
+// 何も押さないときはボタンの代わりに「-」だけを書く（ほかのボタンと並べると誤り）。「#」以降はコメント。
 //
 //	120 -          # 120 フレーム何もしない
 //	2   START      # 2 フレーム START を押す
@@ -63,20 +69,25 @@ func ParseScript(r io.Reader) (*Script, error) {
 		}
 
 		frames, err := strconv.Atoi(fields[0])
-		if err != nil || frames < 0 {
+		if err != nil || frames < 0 || frames > maxScriptStepFrames {
 			return nil, fmt.Errorf("failed to parse script, frames is invalid; line: %v, value: %q: %w", lineNo, fields[0], errScriptFormat)
 		}
 		step := scriptStep{frames: frames}
-		for _, f := range fields[1:] {
-			if f == "-" {
-				continue
-			}
+		if len(fields) == 1 {
+			return nil, fmt.Errorf("failed to parse script, buttons are missing, write - to press nothing; line: %v: %w", lineNo, errScriptFormat)
+		}
+		names := fields[1:]
+		if len(names) == 1 && names[0] == "-" {
+			names = nil
+		}
+		for _, f := range names {
 			b, ok := scriptButtons[strings.ToUpper(f)]
 			if !ok {
 				return nil, fmt.Errorf("failed to parse script, button is unknown; line: %v, value: %q: %w", lineNo, f, errScriptFormat)
 			}
 			step.buttons = step.buttons.With(b)
 		}
+		s.ends = append(s.ends, s.TotalFrames()+frames)
 		s.steps = append(s.steps, step)
 	}
 	if err := sc.Err(); err != nil {
@@ -87,11 +98,10 @@ func ParseScript(r io.Reader) (*Script, error) {
 
 // TotalFrames はスクリプト全体のフレーム数を返す。
 func (s *Script) TotalFrames() int {
-	total := 0
-	for _, step := range s.steps {
-		total += step.frames
+	if len(s.ends) == 0 {
+		return 0
 	}
-	return total
+	return s.ends[len(s.ends)-1]
 }
 
 // ButtonsAt は frame フレーム目（0 から数える）に押すボタンを返す。スクリプトの外なら ok が false。
@@ -99,11 +109,10 @@ func (s *Script) ButtonsAt(frame int) (machine.Buttons, bool) {
 	if frame < 0 {
 		return 0, false
 	}
-	for _, step := range s.steps {
-		if frame < step.frames {
-			return step.buttons, true
-		}
-		frame -= step.frames
+	// frame より後ろで終わる最初の行（0 フレームの行は飛ばされる）
+	i := sort.SearchInts(s.ends, frame+1)
+	if i == len(s.ends) {
+		return 0, false
 	}
-	return 0, false
+	return s.steps[i].buttons, true
 }

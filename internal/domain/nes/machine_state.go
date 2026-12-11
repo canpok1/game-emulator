@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+
+	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
 // ステート（状態の保存と読み込み）。形式は docs/development/state-format.md に書く。
@@ -28,8 +30,6 @@ var (
 	errStateFormat = errors.New("broken NES state")
 	// errStateVersion は状態の形式の版が、このプログラムの知らない版のときのエラー。
 	errStateVersion = errors.New("unsupported NES state version")
-	// errStateROMMismatch は nes-go の状態のファイルが、別の ROM のものだったときのエラー。
-	errStateROMMismatch = errors.New("NES state is for another ROM")
 )
 
 // nesState は NES 全体の状態。
@@ -94,7 +94,7 @@ func (n *nes) LoadState(data []byte) error {
 		return fmt.Errorf("failed to load NES state, version is newer; version: %v, supported: 1-%v: %w", s.Version, stateVersion, errStateVersion)
 	}
 	if s.ROMSHA256 != "" && s.ROMSHA256 != hexenc.EncodeToString(n.bus.cart.hash[:]) {
-		return fmt.Errorf("failed to load NES state, rom_sha256 mismatch: %w", errStateROMMismatch)
+		return fmt.Errorf("failed to load NES state, rom_sha256 mismatch: %w", machine.ErrStateForAnotherROM)
 	}
 	if err := s.validate(n.bus.cart.chrWritable); err != nil {
 		return fmt.Errorf("failed to load NES state: %w: %w", errStateFormat, err)

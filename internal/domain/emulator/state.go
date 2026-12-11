@@ -27,8 +27,9 @@ var (
 	errStateFormat = errors.New("not a state file or broken")
 	// errStateVersion はステートのファイルの形式の版が、このプログラムの知らない版のときのエラー。
 	errStateVersion = errors.New("unsupported state file version")
-	// errStateMismatch はステートのファイルが、いま動かしているハードや ROM のものではないときのエラー。
-	errStateMismatch = errors.New("state file is for another system or ROM")
+	// errStateForAnotherSystem はステートのファイルが、いま動かしているハードのものではないときのエラー。
+	// 別の ROM のものだったときは machine.ErrStateForAnotherROM。
+	errStateForAnotherSystem = errors.New("state file is for another system")
 )
 
 // stateFile はステートのファイル全体。
@@ -46,8 +47,9 @@ func romSHA256(rom []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// SaveState は m の状態を、system と ROM（ファイルの中身全体）の印を付けたステートのファイルの中身にする。
-func SaveState(m machine.Machine, system machine.System, rom []byte) ([]byte, error) {
+// SaveState は m の状態を、ハード（m.Info().System）と ROM（ファイルの中身全体）の印を付けたステートのファイルの中身にする。
+func SaveState(m machine.Machine, rom []byte) ([]byte, error) {
+	system := m.Info().System
 	inner, err := m.SaveState()
 	if err != nil {
 		return nil, fmt.Errorf("failed to save state; system: %v: %w", system, err)
@@ -64,8 +66,10 @@ func SaveState(m machine.Machine, system machine.System, rom []byte) ([]byte, er
 // 失敗したときは状態を変えない。
 //
 // nes-go の状態のファイル（format が nes-go-state）も読める。中身は NES の JSON と同じキーなので NES にそのまま渡し、
-// ROM が同じかは NES が中の rom_sha256（nes-go の決め方）で確かめる。
-func LoadState(m machine.Machine, system machine.System, rom []byte, data []byte) error {
+// ROM が同じかは NES が中の rom_sha256（nes-go の決め方）で確かめるので、rom_sha256 の無いファイルは断る。
+// nes-go の形式を知っているのはここだけにする（ハードの中身は NES が読む）。
+func LoadState(m machine.Machine, rom []byte, data []byte) error {
+	system := m.Info().System
 	var f stateFile
 	if err := json.Unmarshal(data, &f); err != nil {
 		return fmt.Errorf("failed to load state: %w: %w", errStateFormat, err)
@@ -73,7 +77,10 @@ func LoadState(m machine.Machine, system machine.System, rom []byte, data []byte
 
 	if f.Format == nesGoStateFormat {
 		if system != machine.SystemNES {
-			return fmt.Errorf("failed to load state, nes-go state is only for NES; system: %v: %w", system, errStateMismatch)
+			return fmt.Errorf("failed to load state, nes-go state is only for NES; system: %v: %w", system, errStateForAnotherSystem)
+		}
+		if f.ROMSHA256 == "" {
+			return fmt.Errorf("failed to load nes-go state, rom_sha256 is missing: %w", errStateFormat)
 		}
 		if err := m.LoadState(data); err != nil {
 			return fmt.Errorf("failed to load nes-go state: %w", err)
@@ -89,9 +96,9 @@ func LoadState(m machine.Machine, system machine.System, rom []byte, data []byte
 	case f.Version > stateVersion:
 		return fmt.Errorf("failed to load state, version is newer; version: %v, supported: 1-%v: %w", f.Version, stateVersion, errStateVersion)
 	case f.System != system:
-		return fmt.Errorf("failed to load state, system mismatch; want: %v, got: %v: %w", system, f.System, errStateMismatch)
+		return fmt.Errorf("failed to load state, system mismatch; want: %v, got: %v: %w", system, f.System, errStateForAnotherSystem)
 	case f.ROMSHA256 != romSHA256(rom):
-		return fmt.Errorf("failed to load state, rom mismatch; system: %v: %w", system, errStateMismatch)
+		return fmt.Errorf("failed to load state, rom mismatch; system: %v: %w", system, machine.ErrStateForAnotherROM)
 	case len(f.Machine) == 0:
 		return fmt.Errorf("failed to load state, machine is missing: %w", errStateFormat)
 	}

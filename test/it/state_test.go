@@ -186,23 +186,23 @@ func TestStateFileFromNESGo(t *testing.T) {
 	}
 	catalog := emulator.NewCatalog(nes.Factory{})
 
-	src, system, err := catalog.Open("AccuracyCoin.nes", rom, machine.Options{})
+	src, _, err := catalog.Open("AccuracyCoin.nes", rom, machine.Options{})
 	if err != nil {
 		t.Fatalf("failed to open ROM: %v", err)
 	}
-	if err := emulator.LoadState(src, system, rom, nesGoState); err != nil {
+	if err := emulator.LoadState(src, rom, nesGoState); err != nil {
 		t.Fatalf("failed to load nes-go state: %v", err)
 	}
-	converted, err := emulator.SaveState(src, system, rom)
+	converted, err := emulator.SaveState(src, rom)
 	if err != nil {
 		t.Fatalf("failed to save state: %v", err)
 	}
 
-	dst, system, err := catalog.Open("AccuracyCoin.nes", rom, machine.Options{})
+	dst, _, err := catalog.Open("AccuracyCoin.nes", rom, machine.Options{})
 	if err != nil {
 		t.Fatalf("failed to open ROM: %v", err)
 	}
-	if err := emulator.LoadState(dst, system, rom, converted); err != nil {
+	if err := emulator.LoadState(dst, rom, converted); err != nil {
 		t.Fatalf("failed to load converted state: %v", err)
 	}
 	got, err := dst.SaveState()
