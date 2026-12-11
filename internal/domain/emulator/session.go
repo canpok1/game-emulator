@@ -6,7 +6,7 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
-// Session は 1 台のハードを回す。headless は全速で Step を呼び、ウィンドウ版は ebiten の Update ごとに 1 回呼ぶ。
+// Session は 1 台のハードを回す。headless は全速で Step を呼び、ウィンドウ版は ebiten の Update ごとに、Pacer が決めた回数（0〜2 回）呼ぶ。
 // ステートの保存・読み込みや自動操作スクリプトの再生は、Step の合間に呼ぶ（同じ goroutine で順に起きる）。
 type Session struct {
 	m   machine.Machine

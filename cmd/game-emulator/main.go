@@ -47,6 +47,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fs.PrintDefaults()
 	}
 	showVersion := fs.Bool("version", false, "版を表示して終わる")
+	var wo windowOptions
+	fs.BoolVar(&wo.disableSound, "disable-sound", false, "音を鳴らさない（オーディオデバイスを開かない。オーディオデバイスが無くて起動できないときに使う）")
 	if err := fs.Parse(args); err != nil {
 		return parseErrorCode(err)
 	}
@@ -64,7 +66,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return exitCode(logger, fmt.Errorf("failed to parse args, want one ROM; args: %q: %w", fs.Args(), errWindowArgs))
 	}
 
-	if err := runWindow(fs.Arg(0)); err != nil {
+	if err := runWindow(fs.Arg(0), wo); err != nil {
 		return exitCode(logger, err)
 	}
 	return 0

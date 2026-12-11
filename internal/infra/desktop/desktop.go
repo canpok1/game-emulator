@@ -5,10 +5,13 @@ package desktop
 import (
 	"fmt"
 	"image"
+	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/audio"
 
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
+	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
 // 最初のフレームを描くまでの論理画面の大きさ（NES の画面）。最初のフレームからはハードの画面の大きさに合わせる。
@@ -23,10 +26,13 @@ type Options struct {
 	Title string
 	// Scale はウィンドウの大きさを、ハードの画面の何倍にするか。
 	Scale int
+	// DisableSound が true なら音を鳴らさず、オーディオデバイスも開かない。速さは経過時間で合わせる。
+	// オーディオデバイスが無い環境では、ebiten がゲームループをエラーで止めるので、これで避ける。
+	DisableSound bool
 }
 
-// Run はウィンドウを開いて s を回し、ウィンドウが閉じられるまで戻らない。
-// ebiten の Update（1 秒に 60 回）ごとに s.Step を 1 回呼び、キーボードの入力を 1P に入れる。
+// Run はウィンドウを開いて s を回し、ウィンドウが閉じられるまで戻らない。音を鳴らすなら、s のハードは SampleRate で音を作るように作っておく。
+// ebiten の Update（1 秒に 60 回）ごとに、emulator.Pacer が決めた回数（0〜2 回）だけ s.Step を呼び、キーボードの入力を 1P に入れる。
 func Run(s *emulator.Session, opts Options) error {
 	if opts.Scale < 1 {
 		opts.Scale = 1
@@ -39,6 +45,17 @@ func Run(s *emulator.Session, opts Options) error {
 		width:   defaultScreenWidth,
 		height:  defaultScreenHeight,
 	}
+	if opts.DisableSound {
+		g.pacer = emulator.NewPacer(s.Machine().Info().FPS, SampleRate, nil, systemClock{})
+	} else {
+		g.audio = newAudioQueue(audioQueueCapacity)
+		player, err := startAudio(g.audio)
+		if err != nil {
+			return err
+		}
+		g.player = player
+		g.pacer = emulator.NewPacer(s.Machine().Info().FPS, SampleRate, g.audio, systemClock{})
+	}
 	if err := ebiten.RunGame(g); err != nil {
 		return fmt.Errorf("failed to run game: %w", err)
 	}
@@ -48,6 +65,9 @@ func Run(s *emulator.Session, opts Options) error {
 // game は ebiten.Game の実装。Update・Draw・Layout は ebiten が同じ goroutine から順に呼ぶ。
 type game struct {
 	session *emulator.Session
+	audio   *audioQueue   // nil なら音を鳴らさない。音は pacer が渡す
+	player  *audio.Player // 鳴らしている Player。参照を持ち続けて止まらないようにする
+	pacer   *emulator.Pacer
 	scale   int
 
 	frame  *image.RGBA   // 最後に Step で受け取った画面。次の Step で中身が変わる
@@ -57,12 +77,14 @@ type game struct {
 }
 
 func (g *game) Update() error {
-	out := g.session.Step(pressedButtons(defaultKeyBindings, ebiten.IsKeyPressed))
-	if out.Frame == nil {
+	hand := pressedButtons(defaultKeyBindings, ebiten.IsKeyPressed)
+	if frame := g.pacer.Tick(func() machine.Output { return g.session.Step(hand) }); frame != nil {
 		// 画面が来なかったときは前の画面を出し続ける
+		g.frame = frame
+	}
+	if g.frame == nil {
 		return nil
 	}
-	g.frame = out.Frame
 	if w, h := g.frame.Rect.Dx(), g.frame.Rect.Dy(); w != g.width || h != g.height {
 		// ハードの画面の大きさが変わったら（ROM を開き直したときなど）、ウィンドウの大きさも合わせ直す
 		g.width, g.height = w, h
@@ -103,3 +125,8 @@ func packedPixels(img *image.RGBA) []byte {
 	}
 	return out
 }
+
+// systemClock は OS の時計（emulator.Clock の実装）。
+type systemClock struct{}
+
+func (systemClock) Now() time.Time { return time.Now() }
