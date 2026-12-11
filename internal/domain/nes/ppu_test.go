@@ -191,6 +191,8 @@ func TestPPUReadRegister(t *testing.T) {
 			var got byte
 			for range tt.reads {
 				got = p.readRegister(tt.addr)
+				// PPUDATA は数ドットあとにバッファへ読み、v を進める
+				p.run(ppuDataAccessDots)
 			}
 			checkEqual(t, "value", tt.want, got)
 			if tt.check != nil {
@@ -291,6 +293,8 @@ func TestPPUWriteRegister(t *testing.T) {
 			tt.setup(p, b)
 			for _, w := range tt.writes {
 				p.writeRegister(w[0], byte(w[1]))
+				// PPUDATA と $2006 の 2 回目は数ドットあとに効く
+				p.run(ppuDataAccessDots)
 			}
 			tt.check(t, p, b)
 		})
@@ -780,6 +784,8 @@ func TestPPUPowerOnWrites(t *testing.T) {
 				tt.setup(p)
 			}
 			p.writeRegister(tt.addr, 0x81)
+			// PPUDATA は数ドットあとに書く
+			p.run(ppuDataAccessDots)
 			tt.check(t, p, b)
 		})
 	}
@@ -981,13 +987,38 @@ func TestPPUIOLatchDecay(t *testing.T) {
 func TestPPULatchSpriteFlags(t *testing.T) {
 	t.Parallel()
 
-	// 読み出しの始めの値（VBlank とスプライト0ヒット）を、終わりの値（スプライトオーバーフローだけ）で置き換える
-	p, _ := newTestPPU(t)
-	p.ioLatch = 0x4F
-	p.status = ppuStatus{spriteOverflow: true}
-	got := p.latchSpriteFlags(0xCF)
-	checkEqual(t, "value", byte(0xAF), got)
-	checkEqual(t, "I/O latch", byte(0x2F), p.ioLatch)
+	// 読み出しの始めの値（data）のスプライトのフラグを、読み出しの終わりの値で置き換える。
+	// 終わりは実機では約 1.9 ドットあとなので、次のドットで変わるフラグ（スプライト0ヒットが立つ、プリレンダーラインの dot 1 で下りる）も含める
+	tests := []struct {
+		name      string
+		setup     func(p *ppu)
+		want      byte
+		wantLatch byte
+	}{
+		{name: "when sprite overflow is set, replace sprite flags with it", setup: func(p *ppu) { p.status = ppuStatus{spriteOverflow: true} }, want: 0xAF, wantLatch: 0x2F},
+		{name: "when sprite zero hit is pending, include it", setup: func(p *ppu) { p.spriteZeroHitPending = true }, want: 0xCF, wantLatch: 0x4F},
+		{
+			name: "when flags are cleared on next dot, return them cleared",
+			setup: func(p *ppu) {
+				p.status = ppuStatus{spriteZeroHit: true, spriteOverflow: true}
+				p.scanline, p.dot = ppuPreRenderLine, 1
+			},
+			want: 0x8F, wantLatch: 0x0F,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p, _ := newTestPPU(t)
+			p.ioLatch = 0x4F
+			tt.setup(p)
+			got := p.latchSpriteFlags(0xCF)
+			checkEqual(t, "value", tt.want, got)
+			checkEqual(t, "I/O latch", tt.wantLatch, p.ioLatch)
+		})
+	}
 }
 
 func TestPPUSpriteZeroHitDelay(t *testing.T) {

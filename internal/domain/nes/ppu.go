@@ -27,6 +27,8 @@ const (
 	ppuDotPrefetchLast      = 336
 	ppuDotCopyVerticalFirst = 280 // プリレンダーラインの垂直コピーの範囲
 	ppuDotCopyVerticalLast  = 304
+	// ppuDotDummyNametableFirst は、ラインの終わりにネームテーブルを 2 回読む範囲（dot 337〜340）の最初
+	ppuDotDummyNametableFirst = 337
 	// ppuDotOddFrameSkip は、描画が有効な奇数フレームでプリレンダーラインを打ち切るドット。この次が (0, 0) になる
 	ppuDotOddFrameSkip = 339
 	// ppuDotSecondaryOAMClearLast はセカンダリ OAM を $FF で埋める範囲（dot 1〜）の最後
@@ -95,6 +97,17 @@ type ppu struct {
 
 	readBuffer byte // PPUDATA の読み出しバッファ
 	ioLatch    byte // I/O ラッチ（書き込み専用のレジスタを読んだときに返る値）
+	// data は PPUDATA の読み書きの途中の状態
+	data ppuDataAccess
+	// vUpdateDelay は $2006 の 2 回目の書き込みから、t を v へ写すまでの残りドット数（0 なら写し終えた）
+	vUpdateDelay byte
+	// addressBus は PPU のアドレスバス（14 ビット）。下位 8 ビットのピンはデータと共用で、読んだ値が残る
+	addressBus uint16
+	// octalLatch はアドレスの下位 8 ビットを持つラッチ。読み書きはこの値を下位 8 ビットのアドレスとして使う
+	octalLatch byte
+	// busALE・busRead は、今のドットでアドレスをオクタルラッチに取るか・読むか（step の初めに決める）
+	busALE  bool
+	busRead bool
 	// ioLatchDecay は I/O ラッチのビットごとの、0 に消えるまでの残りフレーム数。ビットを入れ直すと ioLatchDecayFrames に戻る
 	ioLatchDecay [8]uint8
 
@@ -141,23 +154,19 @@ func (p *ppu) readRegister(addr uint16) byte {
 			data = p.oam[p.oamAddr]
 		}
 	case 7:
-		// PPUDATA: パレット以外は1回遅れて読める
-		vramAddr := p.scroll.vramAddress()
-		v := p.bus.readPPU(vramAddr)
-		if vramAddr >= paletteBase {
-			// パレットはすぐに返す（上位2ビットはオープンバス）。バッファにはパレットの「下」のネームテーブルの値が入る
+		// PPUDATA: 読み出しバッファの値を返し、数ドットあとに v の位置を読んでバッファに入れる（dataAccess）。
+		// パレットはすぐに返す（上位2ビットはオープンバス）。バッファにはパレットの「下」のネームテーブルの値が入る
+		data = p.readBuffer
+		if vramAddr := p.scroll.vramAddress(); vramAddr >= paletteBase {
+			v := p.bus.readPPU(vramAddr)
 			if p.mask.grayscale() {
 				// グレースケールのときは、色と同じく下位 4 ビットを 0 にして返す
 				v &= grayscaleMask
 			}
 			data = (v & 0x3F) | (p.ioLatch & 0xC0)
 			latchMask = 0x3F
-			p.readBuffer = p.bus.readPPU(vramAddr - 0x1000)
-		} else {
-			data = p.readBuffer
-			p.readBuffer = v
 		}
-		p.scroll.incrementV(p.ctrl)
+		startDataAccess(&p.data.read)
 	default:
 		// 書き込み専用のレジスタはオープンバス
 		return p.ioLatch
@@ -194,9 +203,19 @@ func (p *ppu) decayIOLatch() {
 // いまの値に置き換え、I/O ラッチにも入れ直す。
 //
 // 実機は VBlank フラグを読み出しの始め（M2 が上がったとき）に取り、スプライトのフラグは終わり（M2 が下がったとき）の値が返る。
+// 終わりは始めの約 1.9 ドットあとで、呼ぶ時点（CPU のサイクルの終わり）の 1 ドット先なので、次のドットの初めに
+// 変わるフラグ（スプライト0ヒットが立つ、プリレンダーラインの dot 1 で下りる）はその値にする。
+// スプライトオーバーフローが次のドットで立つことは見ていない。
 func (p *ppu) latchSpriteFlags(data byte) byte {
 	const spriteFlags = 0x60
-	data = data&^spriteFlags | p.status.toByte()&spriteFlags
+	st := p.status
+	if p.spriteZeroHitPending {
+		st.spriteZeroHit = true
+	}
+	if p.scanline == ppuPreRenderLine && p.dot == 1 {
+		st.spriteZeroHit, st.spriteOverflow = false, false
+	}
+	data = data&^spriteFlags | st.toByte()&spriteFlags
 	p.ioLatch = p.ioLatch&^spriteFlags | data&spriteFlags
 	return data
 }
@@ -233,10 +252,18 @@ func (p *ppu) writeRegister(addr uint16, data byte) {
 	case 5:
 		p.scroll.writeScroll(data)
 	case 6:
+		second := p.scroll.w == 1
+		v := p.scroll.v
 		p.scroll.writeAddr(data)
+		if second {
+			// t を v へ写すのは数ドットあと
+			p.scroll.v = v
+			p.vUpdateDelay = ppuVUpdateDots
+		}
 	case 7:
-		p.bus.writePPU(p.scroll.vramAddress(), data)
-		p.scroll.incrementV(p.ctrl)
+		// 数ドットあとに書く（dataAccess）
+		startDataAccess(&p.data.write)
+		p.data.value = data
 	}
 }
 
@@ -314,18 +341,55 @@ func (p *ppu) step() {
 		}
 	}
 
+	blank := !renderingEnabled || !renderLine
+	if p.vUpdateDelay > 0 {
+		p.vUpdateDelay--
+		if p.vUpdateDelay == 0 {
+			p.scroll.v = p.scroll.t
+			p.addressBus = p.scroll.v & 0x3FFF
+		}
+	}
+	access := p.data.next()
+	// 描画中は、奇数ドットでアドレスを出し（ALE）、偶数ドットで読む
+	p.busALE = access.ale || (!blank && p.dot%2 == 1)
+	p.busRead = access.read || (!blank && p.dot%2 == 0)
+	if access.ale && !p.busRead {
+		p.setAddressBus(p.scroll.v)
+	}
+	if p.busALE && p.busRead {
+		// アドレスを取りながら読む（PPUDATA の読み書きと描画中の読み書きが重なった）と、バスに残った値をオクタルラッチに取る。
+		// 同じドットで出すアドレスは、オクタルラッチに入らない（setAddressBus）
+		p.octalLatch = byte(p.addressBus)
+	}
+
 	if renderLine {
 		p.stepSprites(renderingEnabled, visibleLine, visibleDot)
 	}
 
+	// このドットで coarse X と Y を進めたか（PPUDATA の読み書きで二重に進めない）
+	var incrementedX, incrementedY bool
+
 	if renderingEnabled && renderLine {
-		if visibleDot || prefetchDot {
+		if visibleDot || p.dot == ppuDotSpriteFetchFirst || prefetchDot {
+			// 描いたドットのぶんシフトする（dot 257 も 1 回シフトするが、次のラインまでに押し出される）
 			p.bg.shift()
+		}
+		if visibleDot || p.dot >= ppuDotPrefetchFirst {
 			p.fetchBackground()
 		}
+		if p.dot == 0 {
+			// 読むドットなので、前のドットで読んだ値をオクタルラッチに取る（TriCNES の PPU_Render_ShiftRegistersAndBitPlanes_DummyNT）
+			p.octalLatch = byte(p.addressBus)
+			if !preRenderLine {
+				// 最後に読んだタイル番号のパターンのアドレスを出す（使わない）
+				p.setAddressBus(p.scroll.patternAddress(p.ctrl.bgPatternTable(), p.bg.nextTile))
+			}
+		}
 
+		incrementedX = p.dot%8 == 0 && (visibleDot || p.dot >= ppuDotPrefetchFirst) && p.dot <= ppuDotPrefetchLast
 		if p.dot == ppuDotIncrementVertical {
 			p.scroll.incrementVertical()
+			incrementedY = true
 		}
 		if p.dot == ppuDotCopyHorizontal {
 			p.scroll.copyHorizontal()
@@ -337,6 +401,8 @@ func (p *ppu) step() {
 			p.oamAddr = 0
 		}
 	}
+
+	p.stepDataAccess(access, blank, incrementedX, incrementedY)
 
 	p.eval.tick()
 
@@ -373,7 +439,7 @@ func (p *ppu) stepSprites(renderingEnabled, visibleLine, visibleDot bool) {
 		// 描画が無効でも渡す（TriCNES の PPU_Render_SpriteEvaluation と同じ）
 		p.sprites.zero = p.eval.zeroFound
 		if renderingEnabled {
-			p.sprites.fetch(&p.eval, p.dot, p.scanline, p.ctrl.spriteHeight(), p.ctrl.spritePatternTable(), p.bus.readPPU)
+			p.fetchSprite()
 		}
 	case visibleDot:
 		// プリレンダーラインではスプライト評価をしない
@@ -396,6 +462,33 @@ func (p *ppu) stepSprites(renderingEnabled, visibleLine, visibleDot bool) {
 	}
 }
 
+// fetchSprite は dot 257〜320 で、スプライトの取得を 1 ドットぶん進める。
+//
+// PPU のアドレスバスは 8 ドットで、ネームテーブル・ネームテーブル・パターンの下位・上位の順にアドレスを出して読む
+// （ネームテーブルは使わない。AccuracyCoin の $2007 Stress Test のコメント）。
+func (p *ppu) fetchSprite() {
+	height := p.ctrl.spriteHeight()
+	step := (p.dot - ppuDotSpriteFetchFirst) % 8
+	var addr uint16
+	if step < 4 {
+		addr = p.scroll.tileAddress()
+	} else {
+		plane := uint16(0)
+		if step >= 6 {
+			plane = 0x08
+		}
+		// 読むドットで求め直す（Y・タイル・属性はこの前のドットで読み終えている）
+		addr = p.sprites.patternAddress(p.scanline, height, p.ctrl.spritePatternTable(), plane)
+	}
+	var data byte
+	if step%2 == 0 {
+		p.setAddressBus(addr)
+	} else {
+		data = p.readAddressBus(addr)
+	}
+	p.sprites.fetch(&p.eval, p.dot, p.scanline, height, data)
+}
+
 // evaluateSprites は描画中の可視ラインの dot 1〜256 で、スプライト評価を 1 ドットぶん進める。
 func (p *ppu) evaluateSprites() {
 	switch {
@@ -415,22 +508,140 @@ func (p *ppu) evaluateSprites() {
 	}
 }
 
-// fetchBackground は 8 ドット周期の BG のタイル取得をする。
+// fetchBackground は BG のタイルの取得を 1 ドットぶん進める（dot 1〜256 と 321〜340）。
+//
+// 読み出しは 2 ドットで 1 回。1 ドット目に PPU のアドレスバスにアドレスを出し、下位 8 ビットをオクタルラッチに取る。
+// 2 ドット目に読む。読むアドレスは、上位 6 ビットがそのドットで求め直したアドレス、下位 8 ビットがオクタルラッチ
+// （v がそのあいだに変わると、2 つが混ざったアドレスを読む）。8 ドットでネームテーブル・属性・パターンの下位・上位を読み、
+// 最後に次のタイルとしてシフトレジスタに入れて coarse X を進める。dot 337〜340 はネームテーブルを 2 回読む（使わない）。
 func (p *ppu) fetchBackground() {
-	switch p.dot % 8 {
+	step := (p.dot - 1) % 8
+	if p.dot >= ppuDotDummyNametableFirst {
+		// ネームテーブル、ネームテーブルの順
+		step = (p.dot - ppuDotDummyNametableFirst) % 2
+	}
+	addr := p.backgroundAddress(step)
+	if step%2 == 0 {
+		p.setAddressBus(addr)
+		return
+	}
+	data := p.readAddressBus(addr)
+	if p.dot >= ppuDotDummyNametableFirst {
+		if step == 1 && p.dot < ppuDotDummyNametableFirst+2 {
+			// 1 回目に読んだタイル番号は、dot 0 に出すパターンのアドレスに使う（2 回目は使わない）
+			p.bg.nextTile = data
+		}
+		return
+	}
+	switch step {
 	case 1:
-		p.bg.nextTile = p.bus.readPPU(p.scroll.tileAddress())
+		p.bg.nextTile = data
 	case 3:
-		attr := p.bus.readPPU(p.scroll.attributeAddress())
-		p.bg.nextAttribute = (attr >> p.scroll.attributeShift()) & 0x03
+		p.bg.nextAttribute = (data >> p.scroll.attributeShift()) & 0x03
 	case 5:
-		p.bg.nextPatternL = p.bus.readPPU(p.scroll.patternAddress(p.ctrl.bgPatternTable(), p.bg.nextTile))
+		p.bg.nextPatternL = data
 	case 7:
-		p.bg.nextPatternH = p.bus.readPPU(p.scroll.patternAddress(p.ctrl.bgPatternTable(), p.bg.nextTile) | 0x0008)
-	case 0:
+		p.bg.nextPatternH = data
 		p.bg.load()
 		p.scroll.incrementHorizontal()
 	}
+}
+
+// backgroundAddress は BG のタイルの取得の step（0〜7）で読むアドレス。
+func (p *ppu) backgroundAddress(step uint16) uint16 {
+	switch step / 2 {
+	case 0:
+		return p.scroll.tileAddress()
+	case 1:
+		return p.scroll.attributeAddress()
+	case 2:
+		return p.scroll.patternAddress(p.ctrl.bgPatternTable(), p.bg.nextTile)
+	default:
+		return p.scroll.patternAddress(p.ctrl.bgPatternTable(), p.bg.nextTile) | 0x0008
+	}
+}
+
+// setAddressBus は PPU のアドレスバスに addr を出す。同じドットで読んでいなければ、下位 8 ビットをオクタルラッチに取る（ALE）。
+func (p *ppu) setAddressBus(addr uint16) {
+	p.addressBus = addr & 0x3FFF
+	if !p.busRead {
+		p.octalLatch = byte(addr)
+	}
+}
+
+// restoreAddressBus は、アドレスバスを持たない状態のファイルを読んだときに、BG とスプライトの取得が前のドットで出したはずの
+// アドレスをアドレスバスとオクタルラッチに入れる（次のドットで読む値を、アドレスバスを持たない作りと同じにする）。
+func (p *ppu) restoreAddressBus() {
+	p.addressBus, p.octalLatch = p.restoredAddressBus()
+}
+
+// restoredAddressBus は restoreAddressBus で戻すアドレスバスとオクタルラッチの値。
+func (p *ppu) restoredAddressBus() (address uint16, octal byte) {
+	if !p.renderingLine() || p.dot%2 != 0 || p.dot == 0 {
+		// 前のドットでアドレスを出していない（dot 0 の前の dot 340 は読むドットで、読んだ値は求め直せない）
+		return 0, 0
+	}
+	prev := p.dot - 1
+	var addr uint16
+	switch {
+	case prev <= screenWidth || (prev >= ppuDotPrefetchFirst && prev < ppuDotDummyNametableFirst):
+		addr = p.backgroundAddress((prev - 1) % 8)
+	case prev >= ppuDotDummyNametableFirst:
+		addr = p.scroll.tileAddress()
+	default:
+		// スプライトの取得（dot 257〜320）
+		if step := (prev - ppuDotSpriteFetchFirst) % 8; step < 4 {
+			addr = p.scroll.tileAddress()
+		} else {
+			addr = p.sprites.patternAddress(p.scanline, p.ctrl.spriteHeight(), p.ctrl.spritePatternTable(), uint16(step/6)*0x08)
+		}
+	}
+	return addr & 0x3FFF, byte(addr)
+}
+
+// stepDataAccess は PPUDATA の読み書きを 1 ドットぶん進める（アドレスを出すのは step の初め）。
+//
+// 読み書きするアドレスは、上位 6 ビットがアドレスバス、下位 8 ビットがオクタルラッチ。描画中に BG の取得と重なると、
+// 取得のアドレスと混ざったアドレスを読み書きする（AccuracyCoin の ALE + Read のコメント、TriCNES の PPU_DATA_StateMachine）。
+// 描画中は、読み書きのあとに v の coarse X と Y を同時に進める（そのドットで BG の取得が進めた分は二重に進めない）。
+func (p *ppu) stepDataAccess(access ppuDataStep, blank, incrementedX, incrementedY bool) {
+	addr := p.addressBus&0x3F00 | uint16(p.octalLatch)
+	if access.write {
+		p.bus.writePPU(addr, p.data.value)
+	}
+	if access.read {
+		if blank && addr >= paletteBase {
+			// パレットの「下」のネームテーブルを読む
+			addr -= 0x1000
+		}
+		data := p.bus.readPPU(addr)
+		p.readBuffer = data
+		p.addressBus = p.addressBus&0x3F00 | uint16(data)
+		if p.busALE {
+			p.octalLatch = data
+		}
+	}
+	if !access.increment {
+		return
+	}
+	if blank {
+		p.scroll.incrementV(p.ctrl)
+		return
+	}
+	if !incrementedX {
+		p.scroll.incrementHorizontal()
+	}
+	if !incrementedY {
+		p.scroll.incrementVertical()
+	}
+}
+
+// readAddressBus は、上位 6 ビットが addr、下位 8 ビットがオクタルラッチのアドレスを読む。
+// 読んだ値はアドレスバスの下位 8 ビットに残る（アドレスとデータで同じピンを使う）。
+func (p *ppu) readAddressBus(addr uint16) byte {
+	data := p.bus.readPPU(addr&0x3F00 | uint16(p.octalLatch))
+	p.addressBus = addr&0x3F00 | uint16(data)
+	return data
 }
 
 // renderPixel は今のドット（x = dot - 1）の色を決める。

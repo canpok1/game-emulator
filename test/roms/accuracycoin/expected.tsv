@@ -136,15 +136,15 @@ $0482	PPUMisc	t Register Quirks	PASS
 $045B	PPUMisc	Address $2004 behavior	PASS
 $0480	PPUMisc	INC $4014	PASS
 $0486	PPUMisc	Rendering Flag Behavior	PASS
-$048A	PPUMisc	$2007 read w/ rendering	FAIL(2)
-$048C	PPUMisc	$2004 Stress Test	PASS
+$048A	PPUMisc	$2007 read w/ rendering	PASS
+$048C	PPUMisc	$2004 Stress Test	FAIL(2)
 $048E	PPUMisc	$2007 Stress Test	FAIL(2)
 $0481	AdvancedBGEval	Attributes As Tiles	PASS
 $0483	AdvancedBGEval	Stale BG Shift Registers	PASS
 $0487	AdvancedBGEval	BG Serial In	FAIL(2)
-$0491	AdvancedBGEval	ALE + Read	FAIL(2)
-$0492	AdvancedBGEval	Hybrid Addresses	FAIL(2)
+$0491	AdvancedBGEval	ALE + Read	PASS
+$0492	AdvancedBGEval	Hybrid Addresses	PASS
 $0484	AdvancedSpriteEval	Sprites On Scanline 0	PASS
 $048F	AdvancedSpriteEval	Stale Sprite Shift Regs	PASS
 $0493	AdvancedSpriteEval	Frozen OAM2 Increment	FAIL(2)
-$0495	AdvancedSpriteEval	Misaligned OAM2 Address	FAIL(4)
+$0495	AdvancedSpriteEval	Misaligned OAM2 Address	FAIL(3)
