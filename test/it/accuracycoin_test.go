@@ -21,8 +21,8 @@ const (
 	// 「120 -」「5 START」と同じ。nes-go はスクリプトの k フレーム目を k+1 回目の描画のあとに読むので、ここでは 1 つずれる
 	accuracyCoinStartFrom = 121
 	accuracyCoinStartTo   = 126 // この番号の RunFrame からは離す
-	// START を押すと全項目を順に実行し、約 3,600 フレームで結果の表が出る。余裕を見て nes-go と同じ 4,001 回 RunFrame する
-	accuracyCoinFrames = 4001
+	// START を押すと全項目を順に実行し、約 4,100 フレームで結果の表が出る（合格する項目が増えると、その項目の続きのテストを走らせるぶん延びる）。余裕を見て 5,001 回 RunFrame する
+	accuracyCoinFrames = 5001
 
 	// 結果の表を出すときに、AccuracyCoin が実行した項目の数を数える RAM（PostAllTestTally）
 	accuracyCoinTallyAddr = 0x0037

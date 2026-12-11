@@ -11,24 +11,24 @@ const (
 	oamSprites = 64
 )
 
-// lineSprite は次のラインに描くスプライト 1 個ぶんの取得結果。
+// lineSprite はラインに描くスプライト 1 個ぶんの、描画の回路の状態。
 type lineSprite struct {
-	x         byte
+	// counter は X のカウンタ。ドットごとに 1 減り、0 になるとパターンのシフトレジスタを出し始める
+	counter   byte
 	attribute byte
-	patternL  byte // 左端のドットが bit 7（左右反転は取得したときに済ませる）
+	patternL  byte // シフトレジスタ。bit 7 がいまのドット（左右反転は取得したときに済ませる）
 	patternH  byte
-	isZero    bool // スプライト0か（dot 66 で調べたスプライトが掛かったときの、セカンダリ OAM の先頭。OAM の 0 番とは限らない）
 }
 
-// ppuSprites は次のラインに描くスプライト（OAM の番号の小さい順、最大 8 個）。
+// ppuSprites はラインに描くスプライト 8 個ぶん（セカンダリ OAM の順）と、パターンの取得の途中の値。
 type ppuSprites struct {
 	lines [maxLineSprites]lineSprite
-	count int
-}
-
-// clear は次のラインに描くスプライトを無くす（プリレンダーラインではスプライト評価をしないため）。
-func (s *ppuSprites) clear() {
-	s.count = 0
+	// zero は lines[0] がスプライト0か（dot 66 で調べたスプライトが掛かったときの、セカンダリ OAM の先頭。OAM の 0 番とは限らない）
+	zero bool
+	// fetchY・fetchTile・fetchAttribute は、パターンの取得で読んだ Y・タイル・属性
+	fetchY         byte
+	fetchTile      byte
+	fetchAttribute byte
 }
 
 // spriteEvaluation は可視ラインの dot 1〜256 で次のラインのスプライトを選ぶ回路の状態。
@@ -49,6 +49,9 @@ type spriteEvaluation struct {
 	wrapped bool
 	// zeroFound は dot 66 で調べたスプライトが次のラインに掛かったか（セカンダリ OAM の先頭が「スプライト0」になる）
 	zeroFound bool
+	// resetDelay は、セカンダリ OAM のアドレスと満杯のしるしを戻すまでの残りドット数（0 なら戻さない）。
+	// 描画が有効な dot 63・255・339 で 2 にし、2 ドットの終わりで戻す
+	resetDelay byte
 }
 
 const (
@@ -61,9 +64,9 @@ const (
 // clearSecondary は dot 1〜64 の 1 ドットぶんの処理で、セカンダリ OAM を $FF で埋める。
 func (e *spriteEvaluation) clearSecondary(dot uint16) {
 	if dot == 1 {
-		// 前のラインで満杯になっていても、先頭から 32 バイトすべてを埋め直す
+		// 満杯のしるしは戻さない（dot 339 の描画が有効なら、そのあと戻っている）
 		e.addr = 0
-		e.full = false
+		e.step = 0
 	}
 	if dot%2 == 1 {
 		e.buffer = 0xFF
@@ -71,6 +74,28 @@ func (e *spriteEvaluation) clearSecondary(dot uint16) {
 	}
 	e.secondary[e.addr] = e.buffer
 	e.nextSecondary()
+}
+
+// scheduleReset は描画が有効な dot 63・255・339 で、セカンダリ OAM のアドレスを戻す準備をする。
+func (e *spriteEvaluation) scheduleReset() {
+	e.resetDelay = 2
+}
+
+// tick はドットの終わりに、戻す準備をしたセカンダリ OAM のアドレスと満杯のしるしを戻す。
+func (e *spriteEvaluation) tick() {
+	if e.resetDelay == 0 {
+		return
+	}
+	e.resetDelay--
+	if e.resetDelay == 0 {
+		e.addr = 0
+		e.full = false
+	}
+}
+
+// idle は描画中の dot 321〜340 と 0 で、セカンダリ OAM のアドレスの位置を読む（$2004 で見える）。
+func (e *spriteEvaluation) idle() {
+	e.buffer = e.secondary[e.addr]
 }
 
 // nextSecondary はセカンダリ OAM のアドレスを 1 進める。端まで来たら満杯にして先頭へ戻す。
@@ -85,11 +110,8 @@ func (e *spriteEvaluation) nextSecondary() {
 	}
 }
 
-// start は dot 65 でスプライト評価を始める。埋め終えたセカンダリ OAM のアドレスを先頭へ戻す。
+// start は dot 65 でスプライト評価を始める。
 func (e *spriteEvaluation) start() {
-	e.addr = 0
-	e.full = false
-	e.step = 0
 	e.ninthFound = false
 	e.wrapped = false
 }
@@ -182,86 +204,106 @@ func (e *spriteEvaluation) covers(scanline uint16, height int) bool {
 	return row >= 0 && row < height
 }
 
-// oamDataWhileRendering は、描画中の可視ラインで $2004 を読んだときに返る、そのドットでスプライトの回路が使っている値。
-func (e *spriteEvaluation) oamDataWhileRendering(dot uint16) byte {
-	switch {
-	case dot >= 1 && dot <= ppuDotSecondaryOAMClearLast:
-		return 0xFF
-	case dot >= ppuDotSpriteEvaluationFirst && dot <= ppuDotSpriteEvaluationLast:
-		return e.buffer
-	case dot >= ppuDotOAMAddrResetFirst && dot <= ppuDotOAMAddrResetLast:
-		// スプライト 1 個につき 8 ドット。Y・タイル・属性・X を読み、残りの 4 ドットは X を読む
-		i := (dot - ppuDotOAMAddrResetFirst) / 8
-		m := min((dot-ppuDotOAMAddrResetFirst)%8, 3)
-		return e.secondary[i*4+m]
-	default:
-		// dot 0 と 321〜340 はセカンダリ OAM の先頭を読む
-		return e.secondary[0]
-	}
-}
-
-// fetch は dot 257 で、セカンダリ OAM に選んだスプライトのパターンを readPPU で読む。
-// table は 8×8 のときに使うパターンテーブル（PPUCTRL の S）。
-func (s *ppuSprites) fetch(e *spriteEvaluation, scanline uint16, height int, table byte, readPPU func(uint16) byte) {
-	s.count = int(e.addr >> 2)
-	if e.full {
-		s.count = maxLineSprites
-	}
-	for i := range s.count {
-		y := e.secondary[i*4]
-		tile := uint16(e.secondary[i*4+1])
-		attribute := e.secondary[i*4+2]
-		// OAMADDR がずれていると、Y が掛からない値のまま写っていることがある。行は下位ビットだけを使う
-		row := uint16(byte(scanline) - y)
-		if attribute&0x80 != 0 {
-			// 上下反転
-			row = ^row
-		}
-
-		var addr uint16
-		if height == 16 {
-			// 8×16: タイル番号の bit 0 がパターンテーブル、bit 1〜7 が上半分のタイル（下半分は次のタイル）
-			addr = (tile&0x01)<<12 | (tile&0xFE|row>>3&0x01)<<4 | row&0x07
-		} else {
-			addr = uint16(table)<<12 | tile<<4 | row&0x07
-		}
-
-		patternL := readPPU(addr)
-		patternH := readPPU(addr | 0x0008)
-		if attribute&0x40 != 0 {
-			// 左右反転
-			patternL = bits.Reverse8(patternL)
-			patternH = bits.Reverse8(patternH)
-		}
-
-		s.lines[i] = lineSprite{
-			x:         e.secondary[i*4+3],
-			attribute: attribute,
-			patternL:  patternL,
-			patternH:  patternH,
-			isZero:    i == 0 && e.zeroFound,
-		}
-	}
-}
-
-// pixel は x のドットのスプライトのドットを返す。
+// fetch は描画中の可視ラインとプリレンダーラインの dot 257〜320 で、1 ドットぶんのパターンの取得をする。
 //
-// 不透明なドットを持つスプライトのうち、セカンダリ OAM で前にあるもの（ふつうは OAM の番号が小さいもの）を返す。
+// スプライト 1 個につき 8 ドット。セカンダリ OAM のアドレスの位置から Y・タイル・属性・X を読み（アドレスは Y・タイル・属性と
+// 8 ドット目で進む）、5・7 ドット目にパターンのアドレスを出し、6 ドット目と 8 ドット目に下位・上位を読む。次のラインに掛からないスプライト（空きの枠など）の
+// パターンは 0（透明）にする。プリレンダーラインはスキャンラインの下位 8 ビット（5）で掛かるかを調べる。
+// table は 8×8 のときに使うパターンテーブル（PPUCTRL の S）。
+func (s *ppuSprites) fetch(e *spriteEvaluation, dot, scanline uint16, height int, table byte, readPPU func(uint16) byte) {
+	sp := &s.lines[(dot-ppuDotSpriteFetchFirst)/8]
+	v := e.secondary[e.addr]
+	e.buffer = v
+
+	switch (dot - ppuDotSpriteFetchFirst) % 8 {
+	case 0:
+		s.fetchY = v
+		e.nextSecondary()
+	case 1:
+		s.fetchTile = v
+		e.nextSecondary()
+	case 2:
+		s.fetchAttribute = v
+		e.nextSecondary()
+	case 3:
+		sp.attribute = s.fetchAttribute
+	case 4:
+		sp.counter = v
+	case 5:
+		sp.patternL = s.fetchPattern(scanline, height, table, 0, readPPU)
+	case 7:
+		sp.patternH = s.fetchPattern(scanline, height, table, 0x08, readPPU)
+		e.nextSecondary()
+	}
+}
+
+// fetchPattern はパターンの下位（plane が 0）か上位（$08）を読む。次のラインに掛からなければ 0 を返す。
+func (s *ppuSprites) fetchPattern(scanline uint16, height int, table byte, plane uint16, readPPU func(uint16) byte) byte {
+	// 行は下位ビットだけを使う（OAMADDR がずれて、Y が掛からない値のまま写っていることもある）
+	row := uint16(byte(scanline)) - uint16(s.fetchY)
+	inRange := row < uint16(height)
+	if s.fetchAttribute&0x80 != 0 {
+		// 上下反転
+		row = ^row
+	}
+
+	tile := uint16(s.fetchTile)
+	var addr uint16
+	if height == 16 {
+		// 8×16: タイル番号の bit 0 がパターンテーブル、bit 1〜7 が上半分のタイル（下半分は次のタイル）
+		addr = (tile&0x01)<<12 | (tile&0xFE|row>>3&0x01)<<4 | row&0x07
+	} else {
+		addr = uint16(table)<<12 | tile<<4 | row&0x07
+	}
+
+	pattern := readPPU(addr | plane)
+	if !inRange {
+		return 0
+	}
+	if s.fetchAttribute&0x40 != 0 {
+		// 左右反転
+		pattern = bits.Reverse8(pattern)
+	}
+	return pattern
+}
+
+// pixel はいまのドットのスプライトのドットを返す。
+//
+// カウンタが 0 のスプライトのうち、不透明なドットを持つ、セカンダリ OAM で前にあるものを返す。
 // value はドットの値（0〜3、0 は透明）、palette はスプライトパレットの番号（0〜3）、
 // behind は優先度（OAM 属性の bit 5、BG の後ろ）、isZero はスプライト0か。
-func (s *ppuSprites) pixel(x int) (palette, value byte, behind, isZero bool) {
-	for _, sp := range s.lines[:s.count] {
-		offset := x - int(sp.x)
-		if offset < 0 || offset > 7 {
+func (s *ppuSprites) pixel() (palette, value byte, behind, isZero bool) {
+	for i, sp := range s.lines {
+		if sp.counter != 0 {
 			continue
 		}
-
-		shift := 7 - uint(offset)
-		value = ((sp.patternH>>shift)&0x01)<<1 | (sp.patternL>>shift)&0x01
+		value = (sp.patternH>>7)<<1 | sp.patternL>>7
 		if value == 0 {
 			continue
 		}
-		return sp.attribute & 0x03, value, sp.attribute&0x20 != 0, sp.isZero
+		return sp.attribute & 0x03, value, sp.attribute&0x20 != 0, i == 0 && s.zero
 	}
 	return 0, 0, false, false
+}
+
+// shift は可視ラインとプリレンダーラインの dot 1〜256 の終わりに、X のカウンタを 1 減らすか、
+// 0 になっていればパターンのシフトレジスタを 1 ビット進める（描画が無効なあいだシフトレジスタは止まる）。
+func (s *ppuSprites) shift(renderingEnabled bool) {
+	for i := range s.lines {
+		sp := &s.lines[i]
+		switch {
+		case sp.counter > 0:
+			sp.counter--
+		case renderingEnabled:
+			sp.patternL <<= 1
+			sp.patternH <<= 1
+		}
+	}
+}
+
+// haltCounters は dot 339 で描画が無効なときに、X のカウンタを 0 にする（描画を有効にするとすぐにパターンを出す）。
+func (s *ppuSprites) haltCounters() {
+	for i := range s.lines {
+		s.lines[i].counter = 0
+	}
 }

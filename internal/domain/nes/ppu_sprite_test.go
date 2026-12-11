@@ -21,8 +21,8 @@ func newOAM(sprites ...spriteOAM) *[256]byte {
 	return &oam
 }
 
-// evaluateLine は描画を有効にした PPU で、可視ライン scanline の dot 1〜257 を進める（dot 65 の OAMADDR は oamAddr）。
-// dot 1〜256 でスプライト評価をし、dot 257 で次のラインのスプライトのパターンを読む。
+// evaluateLine は描画を有効にした PPU で、可視ライン scanline の dot 1〜320 を進める（dot 65 の OAMADDR は oamAddr）。
+// dot 1〜256 でスプライト評価をし、dot 257〜320 で次のラインのスプライトのパターンを読む。
 // PPU のアドレス空間の $0000〜$1FFF は、アドレスの下位バイトを値に持つ（パターンのアドレスを値で確かめられる）。
 func evaluateLine(t *testing.T, oam *[256]byte, oamAddr byte, scanline uint16, height int, table byte) *ppu {
 	t.Helper()
@@ -40,8 +40,26 @@ func evaluateLine(t *testing.T, oam *[256]byte, oamAddr byte, scanline uint16, h
 	p.scanline, p.dot = scanline, 1
 	p.run(ppuDotSpriteEvaluationFirst - 1)
 	p.oamAddr = oamAddr
-	p.run(ppuDotSpriteEvaluationLast - ppuDotSpriteEvaluationFirst + 2)
+	p.run(ppuDotSpriteFetchLast - ppuDotSpriteEvaluationFirst + 1)
 	return p
+}
+
+// fetchedSprite は取得したスプライト 1 個（X のカウンタは X のまま）。
+type fetchedSprite struct {
+	x, attribute, patternL, patternH byte
+	isZero                           bool
+}
+
+// fetchedSprites は取得した 8 個の枠のうち、パターンが透明でないものを先頭から返す（空きの枠はパターンが 0）。
+func fetchedSprites(p *ppu) []fetchedSprite {
+	got := []fetchedSprite{}
+	for i, l := range p.sprites.lines {
+		if l.patternL == 0 && l.patternH == 0 {
+			continue
+		}
+		got = append(got, fetchedSprite{x: l.counter, attribute: l.attribute, patternL: l.patternL, patternH: l.patternH, isZero: i == 0 && p.sprites.zero})
+	}
+	return got
 }
 
 func TestPPUSpritesEvaluate(t *testing.T) {
@@ -53,7 +71,7 @@ func TestPPUSpritesEvaluate(t *testing.T) {
 		scanline     uint16
 		height       int
 		table        byte
-		want         []lineSprite
+		want         []fetchedSprite
 		wantOverflow bool
 	}{
 		{
@@ -61,88 +79,88 @@ func TestPPUSpritesEvaluate(t *testing.T) {
 			oam:      newOAM(spriteOAM{10, 0x12, 0x03, 40}),
 			scanline: 13, height: 8, table: 1,
 			// 行 3: 下位 $1123・上位 $112B
-			want: []lineSprite{{x: 40, attribute: 0x03, patternL: 0x23, patternH: 0x2B, isZero: true}},
+			want: []fetchedSprite{{x: 40, attribute: 0x03, patternL: 0x23, patternH: 0x2B, isZero: true}},
 		},
 		{
 			name:     "when next line is above sprite, skip it",
 			oam:      newOAM(spriteOAM{10, 0x12, 0, 40}),
 			scanline: 9, height: 8,
-			want: []lineSprite{},
+			want: []fetchedSprite{},
 		},
 		{
 			name:     "when next line is below 8x8 sprite, skip it",
 			oam:      newOAM(spriteOAM{10, 0x12, 0, 40}),
 			scanline: 18, height: 8,
-			want: []lineSprite{},
+			want: []fetchedSprite{},
 		},
 		{
 			name:     "when sprite is flipped vertically, fetch row from bottom",
 			oam:      newOAM(spriteOAM{10, 0x12, 0x80, 40}),
 			scanline: 11, height: 8,
 			// 行 1 → 6
-			want: []lineSprite{{x: 40, attribute: 0x80, patternL: 0x26, patternH: 0x2E, isZero: true}},
+			want: []fetchedSprite{{x: 40, attribute: 0x80, patternL: 0x26, patternH: 0x2E, isZero: true}},
 		},
 		{
 			name:     "when sprite is flipped horizontally, reverse pattern bits",
 			oam:      newOAM(spriteOAM{10, 0x12, 0x40, 40}),
 			scanline: 10, height: 8,
 			// $20 → $04、$28 → $14
-			want: []lineSprite{{x: 40, attribute: 0x40, patternL: 0x04, patternH: 0x14, isZero: true}},
+			want: []fetchedSprite{{x: 40, attribute: 0x40, patternL: 0x04, patternH: 0x14, isZero: true}},
 		},
 		{
 			name:     "when 8x16 sprite covers next line with upper half, use bit 0 of tile as pattern table",
 			oam:      newOAM(spriteOAM{10, 0x13, 0, 40}),
 			scanline: 15, height: 16, table: 0,
 			// テーブル 1・タイル $12・行 5: $1125
-			want: []lineSprite{{x: 40, patternL: 0x25, patternH: 0x2D, isZero: true}},
+			want: []fetchedSprite{{x: 40, patternL: 0x25, patternH: 0x2D, isZero: true}},
 		},
 		{
 			name:     "when 8x16 sprite covers next line with lower half, use next tile",
 			oam:      newOAM(spriteOAM{10, 0x12, 0, 40}),
 			scanline: 22, height: 16, table: 1,
 			// テーブル 0・タイル $13・行 4: $0134
-			want: []lineSprite{{x: 40, patternL: 0x34, patternH: 0x3C, isZero: true}},
+			want: []fetchedSprite{{x: 40, patternL: 0x34, patternH: 0x3C, isZero: true}},
 		},
 		{
 			name:     "when 8x16 sprite is flipped vertically, swap halves",
 			oam:      newOAM(spriteOAM{10, 0x12, 0x80, 40}),
 			scanline: 10, height: 16,
 			// 行 0 → 15: タイル $13・行 7
-			want: []lineSprite{{x: 40, attribute: 0x80, patternL: 0x37, patternH: 0x3F, isZero: true}},
+			want: []fetchedSprite{{x: 40, attribute: 0x80, patternL: 0x37, patternH: 0x3F, isZero: true}},
 		},
 		{
 			name:     "when next line is last row of 8x16 sprite, fetch it",
 			oam:      newOAM(spriteOAM{10, 0x12, 0, 40}),
 			scanline: 25, height: 16,
 			// テーブル 0・タイル $13・行 7
-			want: []lineSprite{{x: 40, patternL: 0x37, patternH: 0x3F, isZero: true}},
+			want: []fetchedSprite{{x: 40, patternL: 0x37, patternH: 0x3F, isZero: true}},
 		},
 		{
 			name:     "when next line is below 8x16 sprite, skip it",
 			oam:      newOAM(spriteOAM{10, 0x12, 0, 40}),
 			scanline: 26, height: 16,
-			want: []lineSprite{},
+			want: []fetchedSprite{},
 		},
 		{
 			name:     "when 8x16 sprite has even tile, ignore pattern table S",
 			oam:      newOAM(spriteOAM{10, 0x12, 0, 40}),
 			scanline: 10, height: 16, table: 1,
 			// テーブル 0・タイル $12・行 0
-			want: []lineSprite{{x: 40, patternL: 0x20, patternH: 0x28, isZero: true}},
+			want: []fetchedSprite{{x: 40, patternL: 0x20, patternH: 0x28, isZero: true}},
 		},
 		{
 			name:     "when sprite is flipped both ways, fetch row from bottom and reverse bits",
 			oam:      newOAM(spriteOAM{10, 0x12, 0xC0, 40}),
 			scanline: 10, height: 8,
 			// 行 0 → 7: $27 → $E4、$2F → $F4
-			want: []lineSprite{{x: 40, attribute: 0xC0, patternL: 0xE4, patternH: 0xF4, isZero: true}},
+			want: []fetchedSprite{{x: 40, attribute: 0xC0, patternL: 0xE4, patternH: 0xF4, isZero: true}},
 		},
 		{
 			name:     "when 8x16 sprite is flipped horizontally, reverse bits",
 			oam:      newOAM(spriteOAM{10, 0x13, 0x40, 40}),
 			scanline: 18, height: 16,
 			// テーブル 1・タイル $13・行 0: $1130 → $0C、$1138 → $1C
-			want: []lineSprite{{x: 40, attribute: 0x40, patternL: 0x0C, patternH: 0x1C, isZero: true}},
+			want: []fetchedSprite{{x: 40, attribute: 0x40, patternL: 0x0C, patternH: 0x1C, isZero: true}},
 		},
 		{
 			name: "when exactly 8 sprites cover next line, do not set overflow",
@@ -151,7 +169,7 @@ func TestPPUSpritesEvaluate(t *testing.T) {
 				spriteOAM{5, 1, 0, 5}, spriteOAM{5, 1, 0, 6}, spriteOAM{5, 1, 0, 7}, spriteOAM{5, 1, 0, 8},
 			),
 			scanline: 5, height: 8,
-			want: []lineSprite{
+			want: []fetchedSprite{
 				{x: 1, patternL: 0x10, patternH: 0x18, isZero: true}, {x: 2, patternL: 0x10, patternH: 0x18},
 				{x: 3, patternL: 0x10, patternH: 0x18}, {x: 4, patternL: 0x10, patternH: 0x18},
 				{x: 5, patternL: 0x10, patternH: 0x18}, {x: 6, patternL: 0x10, patternH: 0x18},
@@ -167,7 +185,7 @@ func TestPPUSpritesEvaluate(t *testing.T) {
 				spriteOAM{5, 1, 0, 9},
 			),
 			scanline: 5, height: 8,
-			want: []lineSprite{
+			want: []fetchedSprite{
 				{x: 1, patternL: 0x10, patternH: 0x18}, {x: 2, patternL: 0x10, patternH: 0x18},
 				{x: 3, patternL: 0x10, patternH: 0x18}, {x: 4, patternL: 0x10, patternH: 0x18},
 				{x: 5, patternL: 0x10, patternH: 0x18}, {x: 6, patternL: 0x10, patternH: 0x18},
@@ -183,7 +201,7 @@ func TestPPUSpritesEvaluate(t *testing.T) {
 
 			p := evaluateLine(t, tt.oam, 0, tt.scanline, tt.height, tt.table)
 			checkEqual(t, "overflow", tt.wantOverflow, p.status.spriteOverflow)
-			if got := p.sprites.lines[:p.sprites.count]; !reflect.DeepEqual(tt.want, got) {
+			if got := fetchedSprites(p); !reflect.DeepEqual(tt.want, got) {
 				t.Errorf("wrong sprites\nwant:%#v\ngot :%#v", tt.want, got)
 			}
 		})
@@ -198,10 +216,10 @@ func TestPPUSpritesPixel(t *testing.T) {
 		behind, isZero bool
 	}
 
-	// 0 番: X 10、左 4 ドットが値 1、パレット 1。1 番: X 12、全ドットが値 2、パレット 2、BG の後ろ
-	sprites := ppuSprites{count: 2}
-	sprites.lines[0] = lineSprite{x: 10, attribute: 0x01, patternL: 0xF0, isZero: true}
-	sprites.lines[1] = lineSprite{x: 12, attribute: 0x22, patternH: 0xFF}
+	// 0 番（スプライト0）: X 10、左 4 ドットが値 1、パレット 1。1 番: X 12、全ドットが値 2、パレット 2、BG の後ろ
+	sprites := ppuSprites{zero: true}
+	sprites.lines[0] = lineSprite{counter: 10, attribute: 0x01, patternL: 0xF0}
+	sprites.lines[1] = lineSprite{counter: 12, attribute: 0x22, patternH: 0xFF}
 
 	tests := []struct {
 		name string
@@ -220,8 +238,13 @@ func TestPPUSpritesPixel(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			// ドット 0 から x の手前まで、描いたぶん X のカウンタとシフトレジスタを進める
+			s := sprites
+			for range tt.x {
+				s.shift(true)
+			}
 			var got spritePixel
-			got.palette, got.value, got.behind, got.isZero = sprites.pixel(tt.x)
+			got.palette, got.value, got.behind, got.isZero = s.pixel()
 			checkEqual(t, "pixel", tt.want, got)
 		})
 	}
@@ -406,8 +429,7 @@ func TestPPUSpritesOnPreRenderLine(t *testing.T) {
 			p.oam = *newOAM(spriteOAM{tt.y, 2, 0x00, 30})
 			p.mask = 0x1E
 			// 前のフレームのライン 239 で評価したスプライトが残っていても、プリレンダーラインで消える
-			p.sprites.count = 1
-			p.sprites.lines[0] = lineSprite{x: 30, patternL: 0xFF, patternH: 0xFF}
+			p.sprites.lines[0] = lineSprite{counter: 30, patternL: 0xFF, patternH: 0xFF}
 			p.scanline = ppuPreRenderLine
 			runUntil(t, p, 2, 0)
 
@@ -470,11 +492,12 @@ func TestSpriteEvaluationOAMAddr(t *testing.T) {
 			wantX:   []byte{0x80, 0x40}, wantTile: 0xE3, wantZero: true,
 		},
 		{
-			// OAMADDR が $FD から始まると、Y・タイル・属性を写して $00 に進んだところで一周し、X を写さずに止まる（描かれない）
-			name:    "when OAMADDR wraps around in the middle of a sprite, stop copying and drop it",
+			// OAMADDR が $FD から始まると、Y・タイル・属性を写して $00 に進んだところで一周し、X を写さずに止まる。
+			// X は埋めたときの $FF のまま取得される
+			name:    "when OAMADDR wraps around in the middle of a sprite, stop copying and keep X as FF",
 			oam:     oamBytes(0xFD, 5, 3, 0),
 			oamAddr: 0xFD,
-			wantX:   []byte{}, wantTile: 3,
+			wantX:   []byte{0xFF}, wantTile: 3, wantZero: true,
 		},
 		{
 			// 8 個のあと Y（$FF）が掛からないとき、下位 2 ビットが 3 なら +1 だけ進む。
@@ -521,17 +544,17 @@ func TestSpriteEvaluationOAMAddr(t *testing.T) {
 
 			p := evaluateLine(t, tt.oam, tt.oamAddr, 5, 8, 0)
 			checkEqual(t, "overflow", tt.wantOverflow, p.status.spriteOverflow)
-			s := p.sprites
-			got := make([]byte, 0, s.count)
-			for _, l := range s.lines[:s.count] {
+			sprites := fetchedSprites(p)
+			got := make([]byte, 0, len(sprites))
+			for _, l := range sprites {
 				got = append(got, l.x)
 			}
 			if !reflect.DeepEqual(tt.wantX, got) {
 				t.Fatalf("wrong sprites X\nwant:%v\ngot :%v", tt.wantX, got)
 			}
 			checkEqual(t, "tile", tt.wantTile, p.eval.secondary[1])
-			if s.count > 0 {
-				checkEqual(t, "sprite zero", tt.wantZero, s.lines[0].isZero)
+			if len(sprites) > 0 {
+				checkEqual(t, "sprite zero", tt.wantZero, sprites[0].isZero)
 			}
 
 		})
@@ -554,16 +577,169 @@ func repeatBytes(n int, data ...byte) []byte {
 	return out
 }
 
-func TestSpriteEvaluationClearAfterFullLine(t *testing.T) {
+func TestSpriteEvaluationClearSecondary(t *testing.T) {
 	t.Parallel()
 
-	// 前のラインで 8 個見つかって満杯のままでも、dot 1〜64 で 32 バイトすべてを $FF に埋め直す
-	e := spriteEvaluation{full: true}
-	for i := range e.secondary {
-		e.secondary[i] = 0x12
+	tests := []struct {
+		name  string
+		reset bool // dot 339 で描画が有効だったか（セカンダリ OAM のアドレスと満杯のしるしを戻したか）
+		want  byte // セカンダリ OAM の 2 バイト目以降
+	}{
+		{name: "when secondary OAM was reset after full line, fill all 32 bytes with FF", reset: true, want: 0xFF},
+		// 満杯のしるしが残ったままだとアドレスが進まず、先頭だけを埋め直す
+		{name: "when full flag remains, fill only first byte", reset: false, want: 0x12},
 	}
-	for dot := uint16(1); dot <= ppuDotSecondaryOAMClearLast; dot++ {
-		e.clearSecondary(dot)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			e := spriteEvaluation{full: true}
+			for i := range e.secondary {
+				e.secondary[i] = 0x12
+			}
+			if tt.reset {
+				e.scheduleReset()
+				e.tick()
+				e.tick()
+			}
+			for dot := uint16(1); dot <= ppuDotSecondaryOAMClearLast; dot++ {
+				e.clearSecondary(dot)
+			}
+			checkEqual(t, "secondary OAM[0]", byte(0xFF), e.secondary[0])
+			for i := 1; i < secondaryOAMSize; i++ {
+				checkEqual(t, fmt.Sprintf("secondary OAM[%v]", i), tt.want, e.secondary[i])
+			}
+		})
 	}
-	checkEqual(t, "secondary OAM", initialSpriteEvaluation().secondary, e.secondary)
+}
+
+func TestPPUSpritesShift(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		rendering bool
+		start     lineSprite
+		want      lineSprite
+	}{
+		{name: "when counter is not 0, decrement it", rendering: true, start: lineSprite{counter: 3, patternL: 0x81}, want: lineSprite{counter: 2, patternL: 0x81}},
+		{name: "when counter is 0, shift pattern", rendering: true, start: lineSprite{patternL: 0x81, patternH: 0xC0}, want: lineSprite{patternL: 0x02, patternH: 0x80}},
+		// 描画が無効でも X のカウンタは減るが、シフトレジスタは止まる
+		{name: "when rendering is disabled, decrement counter", rendering: false, start: lineSprite{counter: 3, patternL: 0x81}, want: lineSprite{counter: 2, patternL: 0x81}},
+		{name: "when rendering is disabled and counter is 0, keep pattern", rendering: false, start: lineSprite{patternL: 0x81}, want: lineSprite{patternL: 0x81}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var s ppuSprites
+			s.lines[0] = tt.start
+			s.shift(tt.rendering)
+			checkEqual(t, "sprite", tt.want, s.lines[0])
+		})
+	}
+}
+
+func TestPPUSpriteCountersOnDot339(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		mask        byte
+		wantCounter byte
+	}{
+		{name: "when rendering is enabled on dot 339, keep counters", mask: 0x18, wantCounter: 0x40},
+		// 描画を有効にするとすぐにパターンを出す
+		{name: "when rendering is disabled on dot 339, halt counters at 0", mask: 0x00, wantCounter: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p, _ := newTestPPU(t)
+			p.mask = ppuMask(tt.mask)
+			p.scanline, p.dot = 10, ppuDotSpriteCounterHalt
+			p.sprites.lines[3].counter = 0x40
+			p.run(1)
+			checkEqual(t, "counter", tt.wantCounter, p.sprites.lines[3].counter)
+		})
+	}
+}
+
+func TestPPUSpriteFetchInRange(t *testing.T) {
+	t.Parallel()
+
+	// 読んだ Y とスキャンラインの下位 8 ビットの差が高さ以上なら、パターンを 0（透明）にする。
+	// プリレンダーラインは、スキャンライン 261 の下位 8 ビット（5）で掛かるかを調べる（セカンダリ OAM には 239 ラインの評価の結果が残っている）
+	tests := []struct {
+		name      string
+		scanline  uint16
+		y         byte
+		wantDrawn bool
+	}{
+		{name: "when Y is in range of visible line, fetch its pattern", scanline: 10, y: 0x08, wantDrawn: true},
+		{name: "when Y is out of range of visible line, fetch transparent pattern", scanline: 10, y: 0x20, wantDrawn: false},
+		{name: "when Y is in range of line 5 on pre-render line, fetch its pattern", scanline: ppuPreRenderLine, y: 0x00, wantDrawn: true},
+		{name: "when Y is out of range of line 5 on pre-render line, fetch transparent pattern", scanline: ppuPreRenderLine, y: 0x10, wantDrawn: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p, b := newTestPPU(t)
+			for addr := range 0x2000 {
+				b.vram[addr] = 0xFF
+			}
+			p.mask = 0x18
+			p.eval.secondary = initialSpriteEvaluation().secondary
+			copy(p.eval.secondary[:], []byte{tt.y, 1, 0x02, 0x20})
+			p.scanline, p.dot = tt.scanline, ppuDotSpriteFetchFirst
+			p.run(8)
+			checkEqual(t, "drawn", tt.wantDrawn, p.sprites.lines[0].patternL != 0)
+			// 透明でも属性と X は入る
+			checkEqual(t, "attribute", byte(0x02), p.sprites.lines[0].attribute)
+			checkEqual(t, "counter", byte(0x20), p.sprites.lines[0].counter)
+		})
+	}
+}
+
+func TestPPUSecondaryOAMReset(t *testing.T) {
+	t.Parallel()
+
+	// 描画が有効な dot 63・255・339 の 2 ドットあと（次のドットの終わり）に、セカンダリ OAM のアドレスと満杯のしるしを戻す
+	tests := []struct {
+		name      string
+		dot       uint16
+		rendering bool
+		wantReset bool
+	}{
+		{name: "when rendering is enabled on dot 63, reset", dot: ppuDotSecondaryResetBeforeEvaluation, rendering: true, wantReset: true},
+		{name: "when rendering is enabled on dot 255, reset", dot: ppuDotSecondaryResetBeforeFetch, rendering: true, wantReset: true},
+		{name: "when rendering is enabled on dot 339, reset", dot: ppuDotSecondaryResetBeforeClear, rendering: true, wantReset: true},
+		{name: "when rendering is disabled on dot 63, keep", dot: ppuDotSecondaryResetBeforeEvaluation, rendering: false, wantReset: false},
+		{name: "when rendering is disabled on dot 255, keep", dot: ppuDotSecondaryResetBeforeFetch, rendering: false, wantReset: false},
+		{name: "when rendering is disabled on dot 339, keep", dot: ppuDotSecondaryResetBeforeClear, rendering: false, wantReset: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p, _ := newTestPPU(t)
+			if tt.rendering {
+				p.mask = 0x18
+			}
+			p.scanline, p.dot = 10, tt.dot
+			p.eval.addr, p.eval.full = 5, true
+			p.run(1)
+			checkEqual(t, "address after 1 dot", byte(5), p.eval.addr)
+			checkEqual(t, "full after 1 dot", true, p.eval.full)
+			p.run(1)
+			checkEqual(t, "reset after 2 dots", tt.wantReset, p.eval.addr == 0 && !p.eval.full)
+		})
+	}
 }
