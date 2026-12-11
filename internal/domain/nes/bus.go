@@ -40,7 +40,7 @@ type bus struct {
 	stallCycles int  // OAMDMA などで CPU が止まるサイクル数（CPU が takeStallCycles で受け取る）
 }
 
-// newBus は電源を入れた直後のバスを作る。ppu と apu はあとからつなぐ。
+// newBus は電源を入れた直後のバスを作る。ppu と apu はあとからつなぐ（つなぐ前に読み書きしない）。
 func newBus(cart *cartridge) *bus {
 	b := &bus{cart: cart}
 	// nes-go と同じく、APU のレジスタの最後に書いた値の初期値を $FF にする（nestest.log に合わせたもの）

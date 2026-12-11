@@ -1,6 +1,7 @@
 package nes
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/canpok1/game-emulator/internal/domain/machine"
@@ -102,15 +103,14 @@ func TestBusPeek(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name            string
-		addr            uint16
-		want            byte
-		wantPPUReads    int
-		wantStatusReads int
+		name string
+		addr uint16
+		want []byte // 3回 peek した値
 	}{
-		{name: "when ppu register is peeked, return 0 without reading ppu", addr: 0x2002, want: 0x00},
-		{name: "when $4015 is peeked, return the last written value without reading apu", addr: 0x4015, want: 0xFF},
-		{name: "when $4016 is peeked, return the next bit", addr: 0x4016, want: 0x01},
+		{name: "when ppu register is peeked, return 0 without reading ppu", addr: 0x2002, want: []byte{0, 0, 0}},
+		{name: "when $4015 is peeked, return the last written value without reading apu", addr: 0x4015, want: []byte{0xFF, 0xFF, 0xFF}},
+		{name: "when $4016 is peeked, keep returning the next bit", addr: 0x4016, want: []byte{1, 1, 1}},
+		{name: "when $4017 is peeked, keep returning the next bit", addr: 0x4017, want: []byte{0, 0, 0}},
 	}
 
 	for _, tt := range tests {
@@ -119,11 +119,13 @@ func TestBusPeek(t *testing.T) {
 
 			b, p, a := newTestBus(t, 0)
 			b.pads[0].load(machine.Buttons(machine.ButtonA))
-			if got := b.peek(tt.addr); got != tt.want {
-				t.Errorf("wrong value\nwant:%#02x\ngot :%#02x", tt.want, got)
+			b.pads[1].load(machine.Buttons(machine.ButtonB))
+			got := []byte{b.peek(tt.addr), b.peek(tt.addr), b.peek(tt.addr)}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("wrong values\nwant:%#v\ngot :%#v", tt.want, got)
 			}
-			if len(p.reads) != tt.wantPPUReads || a.statusReads != tt.wantStatusReads || b.pads[0].readCount != 0 {
-				t.Errorf("wrong side effects\nwant:ppu=%d apu=%d pad=0\ngot :ppu=%d apu=%d pad=%d", tt.wantPPUReads, tt.wantStatusReads, len(p.reads), a.statusReads, b.pads[0].readCount)
+			if len(p.reads) != 0 || a.statusReads != 0 || b.pads[0].readCount != 0 || b.pads[1].readCount != 0 {
+				t.Errorf("wrong side effects\nwant:none\ngot :ppu=%d apu=%d pad1=%d pad2=%d", len(p.reads), a.statusReads, b.pads[0].readCount, b.pads[1].readCount)
 			}
 		})
 	}
@@ -133,52 +135,29 @@ func TestBusWrite(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
-		addr      uint16
-		check     func(b *bus, p *fakePPU, a *fakeAPU) (got, want byte)
-		wantStall int
+		name          string
+		addr          uint16
+		wantRAM0      byte
+		wantPPU       map[uint16]byte
+		wantAPU       map[uint16]byte
+		wantIO        map[uint16]byte // $4000 からのオフセットではなくアドレスで書く
+		wantPRGRAM0   byte            // $7000（prgRAM[0x1000]）
+		wantStall     int
+		wantReadAfter map[uint16]byte
 	}{
-		{
-			name:  "when $1800 is written, write ram $0000",
-			addr:  0x1800,
-			check: func(b *bus, _ *fakePPU, _ *fakeAPU) (byte, byte) { return b.ram[0], 0xAB },
-		},
-		{
-			name:  "when $2006 is written, write to ppu",
-			addr:  0x2006,
-			check: func(_ *bus, p *fakePPU, _ *fakeAPU) (byte, byte) { return p.writes[0x2006], 0xAB },
-		},
-		{
-			name:      "when $4014 is written on a put cycle, write to ppu and stall 513 cycles",
-			addr:      0x4014,
-			check:     func(_ *bus, p *fakePPU, _ *fakeAPU) (byte, byte) { return p.writes[0x4014], 0xAB },
-			wantStall: 513,
-		},
-		{
-			name:  "when $4000 is written, write to apu and keep the value",
-			addr:  0x4000,
-			check: func(b *bus, _ *fakePPU, a *fakeAPU) (byte, byte) { return a.writes[0x4000] & b.io[0x00], 0xAB },
-		},
-		{
-			name:  "when $4018 is written, keep the value without apu",
-			addr:  0x4018,
-			check: func(b *bus, _ *fakePPU, a *fakeAPU) (byte, byte) { return b.io[0x18] | byte(len(a.writes)), 0xAB },
-		},
-		{
-			name:  "when $5000 is written, ignore it",
-			addr:  0x5000,
-			check: func(b *bus, _ *fakePPU, _ *fakeAPU) (byte, byte) { return b.read(0x5000), 0x00 },
-		},
-		{
-			name:  "when $7000 is written, write prg-ram",
-			addr:  0x7000,
-			check: func(b *bus, _ *fakePPU, _ *fakeAPU) (byte, byte) { return b.cart.prgRAM[0x1000], 0xAB },
-		},
-		{
-			name:  "when $8000 is written, prg-rom does not change",
-			addr:  0x8000,
-			check: func(b *bus, _ *fakePPU, _ *fakeAPU) (byte, byte) { return b.read(0x8000), 0x00 },
-		},
+		{name: "when $1800 is written, write ram $0000", addr: 0x1800, wantRAM0: 0xAB},
+		{name: "when $2006 is written, write to ppu", addr: 0x2006, wantPPU: map[uint16]byte{0x2006: 0xAB}},
+		{name: "when $4014 is written on a put cycle, write to ppu and stall 513 cycles", addr: 0x4014, wantPPU: map[uint16]byte{0x4014: 0xAB}, wantStall: 513, wantIO: map[uint16]byte{0x4014: 0x00}},
+		{name: "when $4000 is written, write to apu and keep the value", addr: 0x4000, wantAPU: map[uint16]byte{0x4000: 0xAB}, wantIO: map[uint16]byte{0x4000: 0xAB}},
+		{name: "when $4013 is written, write to apu", addr: 0x4013, wantAPU: map[uint16]byte{0x4013: 0xAB}, wantIO: map[uint16]byte{0x4013: 0xAB}},
+		{name: "when $4015 is written, write to apu", addr: 0x4015, wantAPU: map[uint16]byte{0x4015: 0xAB}, wantIO: map[uint16]byte{0x4015: 0xAB}},
+		{name: "when $4016 is written, keep the value without apu", addr: 0x4016, wantIO: map[uint16]byte{0x4016: 0xAB}},
+		{name: "when $4017 is written, write to apu", addr: 0x4017, wantAPU: map[uint16]byte{0x4017: 0xAB}, wantIO: map[uint16]byte{0x4017: 0xAB}},
+		{name: "when $4018 is written, keep the value without apu", addr: 0x4018, wantIO: map[uint16]byte{0x4018: 0xAB}},
+		{name: "when $4019 is written, keep the value without apu", addr: 0x4019, wantIO: map[uint16]byte{0x4019: 0xAB}},
+		{name: "when $5000 is written, change nothing", addr: 0x5000},
+		{name: "when $7000 is written, write prg-ram", addr: 0x7000, wantPRGRAM0: 0xAB},
+		{name: "when $8000 is written, prg-rom does not change", addr: 0x8000, wantReadAfter: map[uint16]byte{0x8000: 0x00}},
 	}
 
 	for _, tt := range tests {
@@ -187,9 +166,32 @@ func TestBusWrite(t *testing.T) {
 
 			b, p, a := newTestBus(t, 0)
 			a.cycles = 1 // 1 + 4 は奇数なので put サイクル
+			before := b.io
 			b.write(tt.addr, 0xAB)
-			if got, want := tt.check(b, p, a); got != want {
-				t.Errorf("wrong value\nwant:%#02x\ngot :%#02x", want, got)
+
+			if b.ram[0] != tt.wantRAM0 {
+				t.Errorf("wrong ram $0000\nwant:%#02x\ngot :%#02x", tt.wantRAM0, b.ram[0])
+			}
+			if !reflect.DeepEqual(p.writes, tt.wantPPU) {
+				t.Errorf("wrong ppu writes\nwant:%#v\ngot :%#v", tt.wantPPU, p.writes)
+			}
+			if !reflect.DeepEqual(a.writes, tt.wantAPU) {
+				t.Errorf("wrong apu writes\nwant:%#v\ngot :%#v", tt.wantAPU, a.writes)
+			}
+			wantIO := before
+			for addr, v := range tt.wantIO {
+				wantIO[addr-0x4000] = v
+			}
+			if b.io != wantIO {
+				t.Errorf("wrong io\nwant:%#v\ngot :%#v", wantIO, b.io)
+			}
+			if b.cart.prgRAM[0x1000] != tt.wantPRGRAM0 {
+				t.Errorf("wrong prg-ram $7000\nwant:%#02x\ngot :%#02x", tt.wantPRGRAM0, b.cart.prgRAM[0x1000])
+			}
+			for addr, v := range tt.wantReadAfter {
+				if got := b.read(addr); got != v {
+					t.Errorf("wrong value at %#04x\nwant:%#02x\ngot :%#02x", addr, v, got)
+				}
 			}
 			if got := b.takeStallCycles(); got != tt.wantStall {
 				t.Errorf("wrong stall cycles\nwant:%d\ngot :%d", tt.wantStall, got)
@@ -217,12 +219,44 @@ func TestBusOAMDMACycles(t *testing.T) {
 			b, _, a := newTestBus(t, 0)
 			a.cycles = tt.apuCycles
 			b.write(0x4014, 0x02)
-			b.addStallCycles(1)
-			if got := b.takeStallCycles(); got != tt.want+1 {
-				t.Errorf("wrong stall cycles\nwant:%d\ngot :%d", tt.want+1, got)
+			if got := b.takeStallCycles(); got != tt.want {
+				t.Errorf("wrong stall cycles\nwant:%d\ngot :%d", tt.want, got)
 			}
 			if got := b.takeStallCycles(); got != 0 {
 				t.Errorf("wrong stall cycles after take\nwant:0\ngot :%d", got)
+			}
+		})
+	}
+}
+
+func TestBusAddStallCycles(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		adds []int
+		dma  bool
+		want int
+	}{
+		{name: "when dmc dma stalls, return the added cycles", adds: []int{4}, want: 4},
+		{name: "when dmc dma stalls twice, sum them", adds: []int{4, 3}, want: 7},
+		{name: "when dmc dma and oam dma both stall, sum them", adds: []int{4}, dma: true, want: 517},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b, _, a := newTestBus(t, 0)
+			a.cycles = 3
+			if tt.dma {
+				b.write(0x4014, 0x02)
+			}
+			for _, c := range tt.adds {
+				b.addStallCycles(c)
+			}
+			if got := b.takeStallCycles(); got != tt.want {
+				t.Errorf("wrong stall cycles\nwant:%d\ngot :%d", tt.want, got)
 			}
 		})
 	}

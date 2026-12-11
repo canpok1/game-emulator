@@ -7,7 +7,7 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
-func TestBusController(t *testing.T) {
+func TestBusControllerPorts(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -67,6 +67,19 @@ func TestBusController(t *testing.T) {
 			},
 			want: []byte{0, 0, 0, 0, 0, 0, 0, 0},
 		},
+		{
+			name:    "when strobe rises again while reading, restart from A",
+			buttons: machine.Buttons(machine.ButtonA | machine.ButtonSelect),
+			act: func(b *bus) []byte {
+				b.write(0x4016, 1)
+				b.write(0x4016, 0)
+				got := []byte{b.read(0x4016), b.read(0x4016)}
+				b.write(0x4016, 1)
+				b.write(0x4016, 0)
+				return append(got, b.read(0x4016), b.read(0x4016), b.read(0x4016))
+			},
+			want: []byte{1, 0, 1, 0, 1},
+		},
 	}
 
 	for _, tt := range tests {
@@ -76,6 +89,40 @@ func TestBusController(t *testing.T) {
 			b, _, _ := newTestBus(t, 0)
 			b.pads[0].load(tt.buttons)
 			if got := tt.act(b); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("wrong bits\nwant:%#v\ngot :%#v", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestControllerRead(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		buttons machine.Buttons
+		strobe  bool
+		advance bool
+		reads   int
+		want    []byte
+	}{
+		{name: "when strobe is 1, keep returning A", buttons: machine.Buttons(machine.ButtonA), strobe: true, advance: true, reads: 3, want: []byte{1, 1, 1}},
+		{name: "when not advancing, keep returning the same bit", buttons: machine.Buttons(machine.ButtonA), advance: false, reads: 3, want: []byte{1, 1, 1}},
+		{name: "when advancing past 8 reads, return 1", buttons: 0, advance: true, reads: 10, want: []byte{0, 0, 0, 0, 0, 0, 0, 0, 1, 1}},
+		{name: "when loaded with down and left, read them at 6th and 7th", buttons: machine.Buttons(machine.ButtonDown | machine.ButtonLeft), advance: true, reads: 8, want: []byte{0, 0, 0, 0, 0, 1, 1, 0}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var p controller
+			p.load(tt.buttons)
+			got := make([]byte, tt.reads)
+			for i := range got {
+				got[i] = p.read(tt.strobe, tt.advance)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("wrong bits\nwant:%#v\ngot :%#v", tt.want, got)
 			}
 		})
