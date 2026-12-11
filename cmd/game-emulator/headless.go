@@ -41,7 +41,7 @@ func runHeadless(st emulator.Storage, args []string, stdout, stderr io.Writer) e
 	traceAccess := fs.String("trace-memory-access", "", "-trace-file に、CPU がこの範囲のアドレスを読み書きしたら 1 回 1 行を、そのときの時刻の位置（NES は PPU のドットとライン）つきで書く（16進、範囲は「-」、カンマ区切り。例: 0x2000-0x401F,0x0770）")
 	traceStart := fs.Int("trace-start-frame", 0, "-trace-file に書き始めるフレーム番号（0 なら最初のフレームから）")
 	traceStop := fs.Int("trace-stop-frame", 0, "-trace-file に書くのをこのフレームで終える（0 なら最後のフレームまで）")
-	videoFile := fs.String("video-file", "", "動かしたフレームすべての画面と音を MP4（H.264・AAC）で保存するパス。ffmpeg が要る")
+	videoFile := fs.String("video-file", "", "動かしたフレームすべての画面と音を MP4（H.264・AAC）で保存するパス（動かすフレームが要る）。ffmpeg が要る")
 	videoScale := fs.Int("video-scale", 3, "-video-file の画面を何倍に拡大するか（1 以上）")
 	watch := fs.String("print-memory", "", "PNG を保存するときと最後に値を表示する CPU のアドレス（16進、カンマ区切り。例: 0x0770,0x075F）")
 	if err := fs.Parse(args); err != nil {

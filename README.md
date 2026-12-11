@@ -41,7 +41,7 @@ ROM を全速で動かし、指定のフレームの画面を PNG に、動か�
 | `-load-state FILE` | 電源を入れる代わりに、状態のファイル（`.state`）から始める |
 | `-save-state FILE`・`-save-state-frame N` | N フレーム目（省略すると最後）のあとに状態を保存する |
 | `-screenshot-frames N,N,...`・`-screenshot-every N`・`-screenshot-dir DIR` | 指定のフレームの画面を `DIR/frame000123.png` に保存する（`DIR` は既にあるもの） |
-| `-video-file FILE`・`-video-scale N` | 動かしたフレームすべての画面と音を MP4（H.264・AAC）で保存する。画面はドットをぼかさずに N 倍（省略すると 3 倍）に拡大する。[ffmpeg](https://ffmpeg.org/) を PATH に入れておく（macOS: `brew install ffmpeg`、Ubuntu: `sudo apt install ffmpeg`） |
+| `-video-file FILE`・`-video-scale N` | 動かしたフレームすべての画面と音を MP4（H.264・AAC）で保存する（動かすフレームが要るので、`-stop-frame` か `-autoplay` と使う）。失敗したときは、前からあるファイルを上書きしない。画面はドットをぼかさずに N 倍（省略すると 3 倍）に拡大する。[ffmpeg](https://ffmpeg.org/) を PATH に入れておく（macOS: `brew install ffmpeg`、Ubuntu: `sudo apt install ffmpeg`） |
 | `-print-memory ADDR,...` | PNG を保存するときと最後に、CPU のメモリの値を表示する（16 進） |
 | `-trace-file FILE`・`-trace-start-frame N`・`-trace-stop-frame N` | デバッグ用。N〜N フレーム目（省略すると最初・最後）の実行ログを書く。書くものは次の 2 つで選ぶ（どちらかが要る）。いまは NES のみで、ほかのハードではエラー |
 | `-trace-instructions` | 実行ログに CPU の命令ごとに 1 行を書く（NES は nestest.log の形）。1 フレームで約 1 万行になる |

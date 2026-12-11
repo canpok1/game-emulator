@@ -96,16 +96,18 @@ func (v *videoWriter) audioPath() string { return filepath.Join(v.tmpDir, "audio
 func (v *videoWriter) start(w, h int) error {
 	v.bounds = [2]int{w, h}
 	v.frameBytes = make([]byte, w*h*4)
-	v.cmd = exec.Command(v.ffmpeg, v.encodeArgs(w, h)...) //nolint:gosec // ffmpeg は利用者の環境のもの。引数はこのパッケージで組み立てる
-	v.cmd.Stderr = &v.stderr
-	stdin, err := v.cmd.StdinPipe()
+	cmd := exec.Command(v.ffmpeg, v.encodeArgs(w, h)...) //nolint:gosec // ffmpeg は利用者の環境のもの。引数はこのパッケージで組み立てる
+	cmd.Stderr = &v.stderr
+	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return fmt.Errorf("failed to open stdin of ffmpeg: %w", err)
 	}
-	v.stdin = stdin
-	if err := v.cmd.Start(); err != nil {
+	if err := cmd.Start(); err != nil {
+		_ = stdin.Close()
 		return fmt.Errorf("failed to start ffmpeg; command: %v: %w", v.ffmpeg, err)
 	}
+	// 起動できてから覚える（wait と abort は、v.cmd があれば標準入力もあるものとして扱う）
+	v.cmd, v.stdin = cmd, stdin
 	return nil
 }
 
@@ -123,13 +125,14 @@ func (v *videoWriter) encodeArgs(w, h int) []string {
 	}
 }
 
-// muxArgs は映像と音を 1 つの MP4 にまとめる ffmpeg の引数。音が無ければ映像だけにする。
-func (v *videoWriter) muxArgs() []string {
+// muxArgs は映像と音を 1 つの MP4 にして out に書く ffmpeg の引数。音が無ければ映像だけにする。
+// 形式は拡張子に頼らず MP4 に決める。
+func (v *videoWriter) muxArgs(out string) []string {
 	args := []string{"-hide_banner", "-loglevel", "error", "-y", "-i", v.videoPath()}
 	if v.samples > 0 {
 		args = append(args, "-f", "f32le", "-ar", strconv.Itoa(v.sampleRate), "-ac", "2", "-i", v.audioPath(), "-c:a", "aac", "-b:a", "192k")
 	}
-	return append(args, "-c:v", "copy", "-movflags", "+faststart", v.path)
+	return append(args, "-c:v", "copy", "-movflags", "+faststart", "-f", "mp4", out)
 }
 
 // writeFrame は 1 フレームの画面を ffmpeg へ流し、音を一時ファイルに足す。
@@ -142,7 +145,7 @@ func (v *videoWriter) writeFrame(out machine.Output) error {
 	}
 	b := out.Frame.Bounds()
 	w, h := b.Dx(), b.Dy()
-	if v.cmd == nil {
+	if v.frameBytes == nil {
 		if err := v.start(w, h); err != nil {
 			return err
 		}
@@ -204,11 +207,31 @@ func (v *videoWriter) close() (err error) {
 	if err := v.audio.Flush(); err != nil {
 		return fmt.Errorf("failed to write audio for video: %w", err)
 	}
+	return v.mux()
+}
+
+// mux は映像と音をまとめる。失敗したときに path にある前のファイルを壊さないよう、path と同じディレクトリの一時ファイルに書いてから置き換える。
+// 一時ファイルの名前は「.」で始まるので、ffmpeg が「-」で始まるオプションと読み違えることもない。
+func (v *videoWriter) mux() error {
+	f, err := os.CreateTemp(filepath.Dir(v.path), "."+filepath.Base(v.path)+"-*.tmp")
+	if err != nil {
+		return fmt.Errorf("failed to create temp file for video; path: %v: %w", v.path, err)
+	}
+	tmp := f.Name()
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("failed to close temp file for video; path: %v: %w", tmp, err)
+	}
 	var stderr bytes.Buffer
-	mux := exec.Command(v.ffmpeg, v.muxArgs()...) //nolint:gosec // encodeArgs と同じ
+	mux := exec.Command(v.ffmpeg, v.muxArgs(tmp)...) //nolint:gosec // encodeArgs と同じ
 	mux.Stderr = &stderr
 	if err := mux.Run(); err != nil {
+		_ = os.Remove(tmp)
 		return fmt.Errorf("failed to mux video and audio; ffmpeg: %v: %w", stderr.String(), err)
+	}
+	if err := os.Rename(tmp, v.path); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("failed to save video; path: %v: %w", v.path, err)
 	}
 	return nil
 }
