@@ -4,8 +4,8 @@
 
 | 種類 | 置き場所 | 例 |
 |---|---|---|
-| 単体テスト | 対象と同じディレクトリに `<対象>_test.go` | `cmd/game-emulator/main_test.go`（`run()` を引数ごとに通しで動かす） |
-| 結合テスト | `test/it/` | `test/it/accuracycoin_test.go`（精度テスト ROM の AccuracyCoin を `nes.Factory` から動かし、項目ごとの結果が `test/roms/accuracycoin/expected.tsv` と同じか）、`test/it/state_test.go`（AccuracyCoin の実行中に状態を保存して別の NES に読み込むと、そのあとの画面と状態が同じになるか。nes-go が保存した状態のファイル `test/it/testdata/accuracycoin-nes-go-1500.json` と同じ状態を保存し、そのファイルを読み込めるか） |
+| 単体テスト | 対象と同じディレクトリに `<対象>_test.go` | `cmd/game-emulator/main_test.go`（`run()` を引数ごとに通しで動かす）、`internal/domain/emulator/*_test.go`（ハードは `fake_test.go` の偽の Machine・Factory を使う） |
+| 結合テスト | `test/it/` | `test/it/accuracycoin_test.go`（精度テスト ROM の AccuracyCoin を `nes.Factory` から動かし、項目ごとの結果が `test/roms/accuracycoin/expected.tsv` と同じか）、`test/it/state_test.go`（AccuracyCoin の実行中に状態を保存して別の NES に読み込むと、そのあとの画面と状態が同じになるか。nes-go が保存した状態のファイル `test/it/testdata/accuracycoin-nes-go-1500.json` と同じ状態を保存し、そのファイルを読み込めるか。エミュレータの機能で nes-go のファイルを新しい形式に保存し直せるか） |
 | リポジトリの構成のテスト | `test/rules/` | `test/rules/roms_test.go`（ROM が `test/roms/` の下にライセンスのファイルと一緒にあるか） |
 
 - テストのパッケージ名は、同じディレクトリの既存テストに合わせる。非公開の関数を直接確かめたいときは同じパッケージ、そうでなければ `_test` パッケージ

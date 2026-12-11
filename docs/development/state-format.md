@@ -1,6 +1,6 @@
 # 状態のファイルの形式（ステート）
 
-エミュレータの状態を保存した JSON の形式。ハードごとの中身は各ハードの `SaveState` が作り、`LoadState` が読む（`machine.Machine`）。外側の `version`・`system`・`rom_sha256` は、エミュレータの機能（`internal/domain/emulator`、まだ無い）がハードの JSON を包んで付ける。
+エミュレータの状態を保存した JSON の形式。ハードごとの中身は各ハードの `SaveState` が作り、`LoadState` が読む（`machine.Machine`）。エミュレータの機能（`internal/domain/emulator/state.go`）がそれを包み、どのハード・どの ROM の状態かを外側に付ける。ファイルの拡張子は `.state`。
 
 ## 方針
 
@@ -15,11 +15,31 @@
 
 `RunFrame` の合間に保存・読み込みする。`RunFrame` はフレームを描き終えたところで返るので、読み込んだあとの次の `RunFrame` の入力から続きが再生できる。同じ状態から同じ入力を与えれば、同じフレームが同じ順で出る（`internal/domain/nes/machine_state_test.go`）。
 
+## 外側（ステートのファイル全体）
+
+```json
+{
+  "format": "game-emulator-state",
+  "version": 1,
+  "system": "nes",
+  "rom_sha256": "76081aea...",
+  "machine": { ... }
+}
+```
+
+| キー | 値 |
+|---|---|
+| `format` | `"game-emulator-state"` で固定。違えばステートのファイルではないとして断る |
+| `version` | 外側の形式の版（整数、いまは 1）。これより新しければ断る。無いか 1 未満なら、壊れたものとして断る |
+| `system` | ハードの種類（`machine.System`。`nes`・`gb`）。いま動かしているハードと違えば断る |
+| `rom_sha256` | ROM ファイルの中身全体（ヘッダを含む）の SHA-256（16進の小文字）。いま開いている ROM と違えば断る |
+| `machine` | ハードの状態（下記）。ハードが `SaveState` で作り、`LoadState` で読む |
+
+nes-go の状態のファイル（`format` が `"nes-go-state"`）も読める。中身が NES の状態と同じキーなので、ファイル全体を NES の `LoadState` へそのまま渡す。nes-go のファイルの `rom_sha256` は PRG-ROM と CHR-ROM だけの SHA-256 なので、NES がカートリッジの値と比べて確かめる。保存すると、このページの形式になる。
+
 ## NES
 
-キーは nes-go の状態のファイル（`format` が `nes-go-state`、`version` 1）の中身と同じにしてある。nes-go のファイルの `format`・`rom_sha256` は知らないキーとして無視されるので、nes-go のファイルもそのまま読める（`test/it/state_test.go` が nes-go で保存したファイルで確かめる）。
-
-エミュレータの機能は、この JSON を包んで外側に `version`・`system`・`rom_sha256` を付け、別の ROM の状態を読み込まないよう確かめる（NES の `LoadState` は ROM を確かめない）。外側の形式はエミュレータの機能を作るときにここへ書く。
+`machine` の中身。キーは nes-go の状態のファイル（`format` が `nes-go-state`、`version` 1）の中身と同じにしてある。nes-go のファイルの `format` は知らないキーとして無視し、`rom_sha256` はあればカートリッジの PRG-ROM と CHR-ROM の SHA-256 と比べる（違えば断る）。そのため nes-go のファイルもそのまま読める（`test/it/state_test.go` が nes-go で保存したファイルで確かめる）。
 
 ```json
 {

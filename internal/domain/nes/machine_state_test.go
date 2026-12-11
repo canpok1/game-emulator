@@ -278,6 +278,7 @@ func TestNESLoadStateError(t *testing.T) {
 		{name: "when PPU delay is out of range, fail", data: `{"version":1,"nes":{"ppu_delay_cycle":8}}`, wantErr: errStateFormat, wantMsg: "ppu_delay_cycle"},
 		{name: "when CPU cycles before is negative, fail", data: `{"version":1,"nes":{"cpu_before_cycle":-1}}`, wantErr: errStateFormat, wantMsg: "cpu_before_cycle"},
 		{name: "when CHR-ROM cartridge gets CHR-RAM, fail", data: `{"version":1,"bus":{"chr_ram":"00"}}`, wantErr: errStateFormat, wantMsg: "bus.chr_ram"},
+		{name: "when nes-go rom_sha256 is for another ROM, fail", data: `{"version":1,"rom_sha256":"00"}`, wantErr: errStateROMMismatch, wantMsg: "rom_sha256"},
 		{name: "when bytes have odd length, fail", data: `{"version":1,"bus":{"wram":"0"}}`, wantErr: errStateFormat},
 		{name: "when CPU cycles are negative, fail", data: `{"version":1,"nes":{"cpu_cycle":-1}}`, wantErr: errStateFormat, wantMsg: "nes.cpu_cycle"},
 		{name: "when VRAM address is over 15 bits, fail", data: `{"version":1,"ppu":{"internal_registers":{"v":32768}}}`, wantErr: errStateFormat, wantMsg: "internal_registers.v"},
