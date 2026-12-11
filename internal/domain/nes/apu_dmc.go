@@ -2,7 +2,7 @@ package nes
 
 // 仕様: docs/spec/nes/apu.md
 
-// dmcRateTable は DMC のタイマーの周期（NTSC、CPU サイクル）。docs/spec/nes/apu.md の「DMC」
+// dmcRateTable は DMC のタイマーの周期（NTSC、CPU サイクル）。docs/spec/nes/apu.md の「DMC」の表
 var dmcRateTable = [16]uint16{
 	428, 380, 340, 320, 286, 254, 226, 214, 190, 160, 142, 128, 106, 84, 72, 54,
 }

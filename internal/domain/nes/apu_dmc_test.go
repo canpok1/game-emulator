@@ -1,6 +1,7 @@
 package nes
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 )
@@ -307,6 +308,57 @@ func TestAPUDMCEnableAndIRQ(t *testing.T) {
 			}
 			if got := d.isActive(); got != tt.wantLive {
 				t.Errorf("wrong active\nwant:%v\ngot :%v", tt.wantLive, got)
+			}
+		})
+	}
+}
+
+func TestAPUDMCRegisters(t *testing.T) {
+	t.Parallel()
+
+	// docs/spec/nes/apu.md の「DMC」のレートの表（NTSC、CPU サイクル）
+	rates := [16]uint16{428, 380, 340, 320, 286, 254, 226, 214, 190, 160, 142, 128, 106, 84, 72, 54}
+
+	tests := []struct {
+		name       string
+		control    byte
+		address    byte
+		length     byte
+		wantPeriod uint16
+		wantAddr   uint16
+		wantLength uint16
+	}{
+		{name: "when registers are 0, start at $C000 with 1 byte", control: 0x00, address: 0x00, length: 0x00, wantPeriod: rates[0], wantAddr: 0xC000, wantLength: 1},
+		{name: "when registers are max, start at $FFC0 with 4081 bytes", control: 0x0F, address: 0xFF, length: 0xFF, wantPeriod: rates[15], wantAddr: 0xFFC0, wantLength: 4081},
+	}
+	for r := range rates {
+		tests = append(tests, struct {
+			name       string
+			control    byte
+			address    byte
+			length     byte
+			wantPeriod uint16
+			wantAddr   uint16
+			wantLength uint16
+		}{name: fmt.Sprintf("when rate is $%X, period is %d", r, rates[r]), control: 0xC0 | byte(r), wantPeriod: rates[r], wantAddr: 0xC000, wantLength: 1})
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			d := newAPUDMC()
+			d.writeControl(tt.control)
+			d.writeSampleAddress(tt.address)
+			d.writeSampleLength(tt.length)
+			if d.timerPeriod != tt.wantPeriod {
+				t.Errorf("wrong period\nwant:%v\ngot :%v", tt.wantPeriod, d.timerPeriod)
+			}
+			if d.sampleAddress != tt.wantAddr {
+				t.Errorf("wrong address\nwant:%#04x\ngot :%#04x", tt.wantAddr, d.sampleAddress)
+			}
+			if d.sampleLength != tt.wantLength {
+				t.Errorf("wrong length\nwant:%v\ngot :%v", tt.wantLength, d.sampleLength)
 			}
 		})
 	}

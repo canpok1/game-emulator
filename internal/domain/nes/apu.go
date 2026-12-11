@@ -14,8 +14,9 @@ const (
 // cpuClockHz は NTSC の CPU のクロック（21.477272 MHz ÷ 12）。
 const cpuClockHz = 236250000.0 / 11 / 12
 
-// DMC の DMA で CPU が止まるサイクル数（DMA のページ。OAM DMA と重なったときなどの細かい違いは扱わない）。
-// 実機のロード DMA は $4015 の書き込みから 2 APU サイクルほど後に起きるが、ここでは書き込んだ命令のあと最初に APU を進めたときに読む。
+// DMC の DMA で CPU が止まるサイクル数。OAM DMA と重なったときなどの細かい違いは扱わない。
+// 実機のロード DMA は $4015 の書き込みから 2 APU サイクルほど後に起きるが、
+// ここでは書き込んだ命令のあと最初に APU を進めたときに読む。
 const (
 	dmcLoadDMACycles   = 3 // $4015 で始めた直後の読み出し
 	dmcReloadDMACycles = 4 // 再生中の読み出し
@@ -46,11 +47,12 @@ type apu struct {
 
 	sampler *apuSampler // サンプルを作らないときは nil
 
-	cycles    uint64 // 電源投入から進めた CPU サイクル数（$4017 の書き込みの遅れの判定、APU サイクルの区切り、バスの OAMDMA の get / put の判定に使う）
+	cycles    uint64 // 電源投入から進めた CPU サイクル数
 	irqActive bool   // CPU へ出している IRQ の状態
 }
 
 // newAPU は電源投入時の APU を作る。sampleRate が 0 より大きければ、そのサンプルレートで音のサンプルを作る。
+// サンプルは takeAudio で受け取るまで溜まり続けるので、作るときは毎フレーム受け取る。
 func newAPU(bus apuBus, sampleRate int) *apu {
 	a := &apu{
 		bus:          bus,
@@ -220,6 +222,7 @@ func (a *apu) updateIRQ() {
 }
 
 // cpuCycles は電源投入から進めた CPU サイクル数。APU は命令単位で進むので、いま実行している命令の頭のサイクルにあたる。
+// $4017 の書き込みの遅れ・APU サイクルの区切り・バスの OAMDMA の get / put の判定に使う。
 func (a *apu) cpuCycles() uint64 {
 	return a.cycles
 }

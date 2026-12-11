@@ -107,6 +107,7 @@ func (f *apuFrameCounter) step() apuFrameClock {
 	return clock
 }
 
+// setIRQFlag はフレーム割り込みフラグを立てる。割り込みを禁止（I = 1）しているときは立てない
 func (f *apuFrameCounter) setIRQFlag() {
 	if !f.irqInhibit {
 		f.irqFlag = true

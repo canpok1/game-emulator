@@ -83,6 +83,17 @@ func TestAPUFrameCounter(t *testing.T) {
 				half:    []int{3, 3 + 14913, 3 + 37281},
 			},
 		},
+		{
+			// 5 ステップのモードも、get サイクルで書いたときは 4 サイクル後に効く
+			name:   "when write 0x80 (5-step) at get cycle, clock 4 cycles later",
+			write:  ptr(0x80),
+			get:    true,
+			cycles: 4 + 7457,
+			want: frameEvents{
+				quarter: []int{4, 4 + 7457},
+				half:    []int{4},
+			},
+		},
 	}
 
 	for _, tt := range tests {
