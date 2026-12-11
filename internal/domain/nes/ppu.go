@@ -55,8 +55,9 @@ type ppu struct {
 	oamAddr byte // $2003
 	oam     [256]byte
 
-	scroll ppuScroll     // 内部レジスタ v・t・x・w
-	bg     ppuBackground // BG のシフトレジスタ
+	scroll  ppuScroll     // 内部レジスタ v・t・x・w
+	bg      ppuBackground // BG のシフトレジスタ
+	sprites ppuSprites    // 次のラインに描くスプライト
 
 	frame *image.RGBA // 描いている画面。フレームをまたいで同じものを使う
 
@@ -218,6 +219,15 @@ func (p *ppu) step() {
 		}
 		if p.dot == ppuDotCopyHorizontal {
 			p.scroll.copyHorizontal()
+
+			// 次のラインのスプライトを選ぶ。プリレンダーラインではスプライト評価をしない
+			if visibleLine {
+				if p.sprites.evaluate(&p.oam, p.scanline, p.ctrl.spriteHeight(), p.ctrl.spritePatternTable(), p.bus.readPPU) {
+					p.status.spriteOverflow = true
+				}
+			} else {
+				p.sprites.clear()
+			}
 		}
 		if preRenderLine && p.dot >= ppuDotCopyVerticalFirst && p.dot <= ppuDotCopyVerticalLast {
 			p.scroll.copyVertical()
@@ -266,9 +276,25 @@ func (p *ppu) renderPixel() {
 		bgPalette, bgPixel = p.bg.pixel(p.scroll.x)
 	}
 
-	// パレットのアドレス（$3F00 からのオフセット）。BG が透明なら背景色
+	var spPalette, spPixel byte
+	var behind, isZero bool
+	if p.mask.spriteEnabled() && (x >= 8 || p.mask.spriteLeftEnabled()) {
+		spPalette, spPixel, behind, isZero = p.sprites.pixel(x)
+	}
+
+	// スプライト0ヒット: 0 番のスプライトと BG の不透明なドットが重なった（X = 255 は除く）
+	if isZero && bgPixel != 0 && spPixel != 0 && x != 255 {
+		p.status.spriteZeroHit = true
+	}
+
+	// パレットのアドレス（$3F00 からのオフセット）
 	var paletteAddr byte
-	if bgPixel != 0 {
+	switch {
+	case bgPixel == 0 && spPixel == 0:
+		paletteAddr = 0
+	case bgPixel == 0 || (spPixel != 0 && !behind):
+		paletteAddr = 0x10 | spPalette<<2 | spPixel
+	default:
 		paletteAddr = bgPalette<<2 | bgPixel
 	}
 
