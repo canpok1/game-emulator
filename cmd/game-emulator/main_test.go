@@ -60,6 +60,12 @@ func TestRun(t *testing.T) {
 			wantStdout: "",
 		},
 		{
+			name:       "when headless trace memory access range is reversed, fail with usage error",
+			args:       []string{"headless", "-stop-frame", "2", "-trace-file", "t.log", "-trace-memory-access", "0x4000-0x2000", testROM},
+			wantCode:   2,
+			wantStdout: "",
+		},
+		{
 			name:       "when headless frames is negative, fail with usage error",
 			args:       []string{"headless", "-stop-frame", "-1", testROM},
 			wantCode:   2,
@@ -258,7 +264,7 @@ func TestRunHeadlessFiles(t *testing.T) {
 		},
 		{
 			name:       "when trace file is given, write trace of given frame",
-			args:       []string{"headless", "-load-state", state, "-stop-frame", "2", "-trace-file", filepath.Join(dir, "trace.log"), "-trace-start-frame", "2", testROM},
+			args:       []string{"headless", "-load-state", state, "-stop-frame", "2", "-trace-file", filepath.Join(dir, "trace.log"), "-trace-instructions", "-trace-memory-access", "0x2000-0x401F", "-trace-start-frame", "2", testROM},
 			wantStdout: []string{"frame 2: done"},
 			wantFiles:  []string{"trace.log"},
 		},

@@ -97,3 +97,29 @@ func TestButtonsWith(t *testing.T) {
 		})
 	}
 }
+
+func TestAddressRangeContains(t *testing.T) {
+	t.Parallel()
+
+	r := machine.AddressRange{First: 0x2000, Last: 0x401F}
+	tests := []struct {
+		name string
+		addr uint32
+		want bool
+	}{
+		{name: "when address is before first, return false", addr: 0x1FFF, want: false},
+		{name: "when address is first, return true", addr: 0x2000, want: true},
+		{name: "when address is last, return true", addr: 0x401F, want: true},
+		{name: "when address is after last, return false", addr: 0x4020, want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := r.Contains(tt.addr); got != tt.want {
+				t.Errorf("wrong contains\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
+	}
+}

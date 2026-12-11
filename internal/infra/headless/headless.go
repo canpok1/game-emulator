@@ -29,9 +29,10 @@ type Options struct {
 
 	Watch []uint32 // PNG を保存するときと最後に値を表示する CPU のアドレス
 
-	// TracePath が空でなければ、TraceStartFrame〜TraceStopFrame のフレームの実行ログ（CPU の命令と I/O レジスタの読み書き）を書く。
+	// TracePath が空でなければ、TraceStartFrame〜TraceStopFrame のフレームの実行ログ（書くものは Trace）を書く。
 	// フレームは Step を呼んだ回数（1 から数える）。TraceStopFrame が 0 なら最後のフレームまで
 	TracePath       string
+	Trace           machine.TraceOptions
 	TraceStartFrame int
 	TraceStopFrame  int
 
@@ -52,7 +53,9 @@ func (o Options) Validate() error {
 		return fmt.Errorf("failed to validate options, save frame needs save state path; save frame: %v: %w", o.SaveStateFrame, errOptions)
 	case o.TracePath != "" && o.Frames == 0:
 		return fmt.Errorf("failed to validate options, trace needs frames to run; trace path: %v: %w", o.TracePath, errOptions)
-	case o.TracePath == "" && (o.TraceStartFrame != 0 || o.TraceStopFrame != 0):
+	case o.TracePath != "" && !o.Trace.Instructions && len(o.Trace.MemoryAccess) == 0:
+		return fmt.Errorf("failed to validate options, trace needs instructions or memory access; trace path: %v: %w", o.TracePath, errOptions)
+	case o.TracePath == "" && (o.TraceStartFrame != 0 || o.TraceStopFrame != 0 || o.Trace.Instructions || len(o.Trace.MemoryAccess) > 0):
 		return fmt.Errorf("failed to validate options, trace frames need trace path; start: %v, stop: %v: %w", o.TraceStartFrame, o.TraceStopFrame, errOptions)
 	case o.TraceStartFrame < 0 || o.TraceStopFrame < 0 || (o.TraceStopFrame != 0 && o.TraceStopFrame < o.TraceStartFrame) || o.TraceStartFrame > o.Frames || o.TraceStopFrame > o.Frames:
 		return fmt.Errorf("failed to validate options, trace frames are out of frames; start: %v, stop: %v, frames: %v: %w", o.TraceStartFrame, o.TraceStopFrame, o.Frames, errOptions)

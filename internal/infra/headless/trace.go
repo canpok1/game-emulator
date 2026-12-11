@@ -18,6 +18,7 @@ type traceFile struct {
 	tracer      machine.Tracer // nil なら実行ログを書かない
 	file        *os.File
 	w           *bufio.Writer
+	opts        machine.TraceOptions
 	start, stop int
 	closed      bool
 }
@@ -40,7 +41,7 @@ func openTrace(s *emulator.Session, opts Options) (*traceFile, error) {
 	if stop == 0 {
 		stop = opts.Frames
 	}
-	return &traceFile{tracer: tracer, file: f, w: bufio.NewWriter(f), start: start, stop: stop}, nil
+	return &traceFile{tracer: tracer, file: f, w: bufio.NewWriter(f), opts: opts.Trace, start: start, stop: stop}, nil
 }
 
 // beginFrame は frame 番目のフレームを動かす前に呼ぶ。範囲の初めで書き始め、範囲を過ぎたら止める。
@@ -50,9 +51,9 @@ func (t *traceFile) beginFrame(frame int) error {
 	}
 	switch frame {
 	case t.start:
-		t.tracer.SetTrace(t.w)
+		t.tracer.SetTrace(t.w, t.opts)
 	case t.stop + 1:
-		t.tracer.SetTrace(nil)
+		t.tracer.SetTrace(nil, machine.TraceOptions{})
 	}
 	if frame >= t.start && frame <= t.stop {
 		if _, err := fmt.Fprintf(t.w, "--- frame %v ---\n", frame); err != nil {
@@ -68,7 +69,7 @@ func (t *traceFile) close() error {
 		return nil
 	}
 	t.closed = true
-	t.tracer.SetTrace(nil)
+	t.tracer.SetTrace(nil, machine.TraceOptions{})
 	if err := t.w.Flush(); err != nil {
 		_ = t.file.Close()
 		return fmt.Errorf("failed to write trace; path: %v: %w", t.file.Name(), err)

@@ -3,86 +3,104 @@ package nes
 import (
 	"fmt"
 	"io"
+
+	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
-// 実行ログ（machine.Tracer）。命令ごとに nestest.log の形の 1 行を書き、その命令の中で CPU が I/O レジスタ
-// （$2000〜$401F）を読み書きしたら、続けて 1 回につき 1 行を書く。I/O の行は、CPU が読み書きした瞬間の PPU の位置
-// （次に進めるドット・ライン。命令の行の PPU と同じ順）を持つ。読み書きの位置は CPU のサイクルの 2 ドット目と 3 ドット目のあいだ
-// （ppuDotsBeforeAccess）。DMA（OAMDMA・DMC）の読み出しは CPU の読み書きではないので書かない。
+// 実行ログ（machine.Tracer）。命令ごとに nestest.log の形の 1 行を書き（TraceOptions.Instructions）、
+// その命令の中で CPU が指定の範囲のアドレス（TraceOptions.MemoryAccess）を読み書きしたら、続けて 1 回につき 1 行を書く。
+// 読み書きの行は、CPU が読み書きした瞬間の PPU の位置（次に進めるドット・ライン。命令の行の PPU と同じ順）を持つ。
+// 読み書きの位置は CPU のサイクルの 2 ドット目と 3 ドット目のあいだ（ppuDotsBeforeAccess）。
+// DMA（OAMDMA・DMC）の読み出しは CPU の読み書きではないので書かない。
 //
 // 例（命令の行の PPU は命令を始める前の位置。$2002 は 4 サイクル目に読む）:
 //
 //	C5F5  AD 02 20  LDA $2002 = 00                  A:00 X:00 Y:00 P:26 SP:FB PPU: 30,241 CYC:29658
 //	      R $2002 = $80  PPU: 41,241
 
-// ioAccessKind は I/O の読み書きの種類。
-type ioAccessKind byte
+// accessKind は読み書きの種類。
+type accessKind byte
 
 const (
-	ioRead       ioAccessKind = iota
-	ioHaltedRead              // DMA で止まっている CPU が読み出しを繰り返したもの（副作用も起きる）
-	ioWrite
-	ioDummyWrite // 読み書きする命令のダミーの書き込み（元の値の書き戻し）
+	accessRead       accessKind = iota
+	accessHaltedRead            // DMA で止まっている CPU が読み出しを繰り返したもの（副作用も起きる）
+	accessWrite
+	accessDummyWrite // 読み書きする命令のダミーの書き込み（元の値の書き戻し）
 )
 
 // String は実行ログに書く種類の名前。
-func (k ioAccessKind) String() string {
+func (k accessKind) String() string {
 	switch k {
-	case ioHaltedRead:
+	case accessHaltedRead:
 		return "R(halted)"
-	case ioWrite:
+	case accessWrite:
 		return "W"
-	case ioDummyWrite:
+	case accessDummyWrite:
 		return "W(dummy)"
 	}
 	return "R"
 }
 
-// ioAccess は CPU が I/O レジスタを読み書きした 1 回。
-type ioAccess struct {
-	kind     ioAccessKind
+// memoryAccess は CPU が読み書きした 1 回。
+type memoryAccess struct {
+	kind     accessKind
 	addr     uint16
 	data     byte
 	scanline uint16
 	dot      uint16
 }
 
-// String は実行ログの I/O の 1 行の形にする。
-func (a ioAccess) String() string {
+// String は実行ログの読み書きの 1 行の形にする。
+func (a memoryAccess) String() string {
 	return fmt.Sprintf("      %v $%04X = $%02X  PPU:%3d,%3d", a.kind, a.addr, a.data, a.dot, a.scanline)
 }
 
-// isIORegister は addr が実行ログに残す I/O レジスタ（PPU の $2000〜$3FFF と、APU・コントローラの $4000〜$401F）か。
-func isIORegister(addr uint16) bool {
-	return addr >= 0x2000 && addr <= 0x401F
+// accessTrace は命令の中の読み書きのうち、範囲に入るものをためる。
+type accessTrace struct {
+	ppu      *ppu
+	ranges   []machine.AddressRange
+	accesses []memoryAccess
 }
 
-// ioTrace は命令の中の I/O の読み書きをためる。
-type ioTrace struct {
-	ppu      *ppu
-	accesses []ioAccess
+// traced は addr の読み書きを残すか。
+func (t *accessTrace) traced(addr uint16) bool {
+	for _, r := range t.ranges {
+		if r.Contains(uint32(addr)) {
+			return true
+		}
+	}
+	return false
 }
 
 // position は今の PPU の位置（次に進めるライン・ドット）。
-func (t *ioTrace) position() (scanline, dot uint16) {
+func (t *accessTrace) position() (scanline, dot uint16) {
 	return t.ppu.scanline, t.ppu.dot
 }
 
-// record は I/O の読み書きを 1 回ためる。
-func (t *ioTrace) record(a ioAccess) {
+// record は読み書きを 1 回ためる。
+func (t *accessTrace) record(a memoryAccess) {
 	t.accesses = append(t.accesses, a)
 }
 
-// SetTrace は実行ログの書き出し先を決める。nil で止める（machine.Tracer）。
-func (n *nes) SetTrace(w io.Writer) {
+// SetTrace は実行ログの書き出し先と書くものを決める。w が nil なら止める（machine.Tracer）。
+func (n *nes) SetTrace(w io.Writer, opts machine.TraceOptions) {
 	n.traceOut = w
+	n.cpu.trace = nil
+	n.bus.accessTrace = nil
 	if w == nil {
-		n.cpu.trace = nil
-		n.bus.ioTrace = nil
 		return
 	}
-	n.cpu.trace = &cpuTrace{}
-	n.bus.ioTrace = &ioTrace{ppu: n.ppu}
+	if opts.Instructions {
+		n.cpu.trace = &cpuTrace{}
+	}
+	if len(opts.MemoryAccess) > 0 {
+		n.bus.accessTrace = &accessTrace{ppu: n.ppu, ranges: append([]machine.AddressRange(nil), opts.MemoryAccess...)}
+	}
+}
+
+// stopTrace は実行ログを止める。
+func (n *nes) stopTrace() {
+	n.SetTrace(nil, machine.TraceOptions{})
 }
 
 // writeTrace は 1 命令ぶんの実行ログを書く。書けなければ実行ログを止める（エミュレーションは続ける）。
@@ -92,17 +110,20 @@ func (n *nes) writeTrace() {
 	if n.traceOut == nil {
 		return
 	}
-	t := n.bus.ioTrace
 	// リセットの処理と、止まった（STP）CPU は命令を読まないので、命令の行を書かない
-	if len(n.cpu.trace.fetched) > 0 {
-		if _, err := fmt.Fprintln(n.traceOut, n.cpu.trace.String()); err != nil {
-			n.SetTrace(nil)
+	if t := n.cpu.trace; t != nil && len(t.fetched) > 0 {
+		if _, err := fmt.Fprintln(n.traceOut, t.String()); err != nil {
+			n.stopTrace()
 			return
 		}
 	}
+	t := n.bus.accessTrace
+	if t == nil {
+		return
+	}
 	for _, a := range t.accesses {
 		if _, err := fmt.Fprintln(n.traceOut, a.String()); err != nil {
-			n.SetTrace(nil)
+			n.stopTrace()
 			return
 		}
 	}

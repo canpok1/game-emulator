@@ -23,6 +23,9 @@ func (fakeMachine) Info() machine.Info         { return machine.Info{System: mac
 func (fakeMachine) SaveState() ([]byte, error) { return []byte("0"), nil }
 func (fakeMachine) LoadState([]byte) error     { return nil }
 
+// traceInstructions は命令だけを書く実行ログの指定。
+var traceInstructions = machine.TraceOptions{Instructions: true}
+
 func TestRun(t *testing.T) {
 	t.Parallel()
 
@@ -64,11 +67,13 @@ func TestRun(t *testing.T) {
 		{name: "when shot frame is after last frame, fail", opts: Options{Frames: 2, ShotFrames: map[int]bool{3: true}}, wantErr: errOptions},
 		{name: "when shot every is negative, fail", opts: Options{Frames: 2, ShotEvery: -1}, wantErr: errOptions},
 		{name: "when trace frames are given without trace path, fail", opts: Options{Frames: 2, TraceStartFrame: 1}, wantErr: errOptions},
-		{name: "when trace stop frame is before start frame, fail", opts: Options{Frames: 4, TracePath: "t.log", TraceStartFrame: 3, TraceStopFrame: 2}, wantErr: errOptions},
-		{name: "when trace start frame is after last frame, fail", opts: Options{Frames: 2, TracePath: "t.log", TraceStartFrame: 3}, wantErr: errOptions},
-		{name: "when trace path is given with frames 0, fail", opts: Options{Frames: 0, SaveStatePath: "s.state", TracePath: "t.log"}, wantErr: errOptions},
-		{name: "when trace stop frame is after last frame, fail", opts: Options{Frames: 2, TracePath: "t.log", TraceStopFrame: 3}, wantErr: errOptions},
-		{name: "when machine cannot trace, fail", opts: Options{Frames: 2, TracePath: "t.log"}, wantErr: errTraceUnsupported},
+		{name: "when trace stop frame is before start frame, fail", opts: Options{Frames: 4, TracePath: "t.log", Trace: traceInstructions, TraceStartFrame: 3, TraceStopFrame: 2}, wantErr: errOptions},
+		{name: "when trace start frame is after last frame, fail", opts: Options{Frames: 2, TracePath: "t.log", Trace: traceInstructions, TraceStartFrame: 3}, wantErr: errOptions},
+		{name: "when trace path is given with frames 0, fail", opts: Options{Frames: 0, SaveStatePath: "s.state", TracePath: "t.log", Trace: traceInstructions}, wantErr: errOptions},
+		{name: "when trace stop frame is after last frame, fail", opts: Options{Frames: 2, TracePath: "t.log", Trace: traceInstructions, TraceStopFrame: 3}, wantErr: errOptions},
+		{name: "when trace path is given without things to trace, fail", opts: Options{Frames: 2, TracePath: "t.log"}, wantErr: errOptions},
+		{name: "when trace options are given without trace path, fail", opts: Options{Frames: 2, Trace: traceInstructions}, wantErr: errOptions},
+		{name: "when machine cannot trace, fail", opts: Options{Frames: 2, TracePath: "t.log", Trace: traceInstructions}, wantErr: errTraceUnsupported},
 		{name: "when out dir does not exist, fail", opts: Options{Frames: 2, ShotEvery: 1}, outDir: "missing", wantErr: errOptions},
 	}
 
@@ -119,7 +124,7 @@ func (m *fakeTracer) RunFrame(in machine.Input) machine.Output {
 	return m.fakeMachine.RunFrame(in)
 }
 
-func (m *fakeTracer) SetTrace(w io.Writer) { m.w = w }
+func (m *fakeTracer) SetTrace(w io.Writer, _ machine.TraceOptions) { m.w = w }
 
 func TestRunTrace(t *testing.T) {
 	t.Parallel()
@@ -141,7 +146,7 @@ func TestRunTrace(t *testing.T) {
 
 			path := filepath.Join(t.TempDir(), "t.log")
 			m := &fakeTracer{}
-			opts := Options{Frames: 3, TracePath: path, TraceStartFrame: tt.start, TraceStopFrame: tt.stop, Log: io.Discard}
+			opts := Options{Frames: 3, TracePath: path, Trace: machine.TraceOptions{Instructions: true}, TraceStartFrame: tt.start, TraceStopFrame: tt.stop, Log: io.Discard}
 			if err := Run(emulator.NewSession(m, []byte("rom")), opts); err != nil {
 				t.Fatalf("failed to run: %v", err)
 			}
