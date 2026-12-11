@@ -16,7 +16,7 @@
 
 | パッケージ | 中身 |
 |---|---|
-| `cmd/game-emulator` | バイナリは1つ。`main.go`（引数の振り分け）・`window.go`（ウィンドウ）・`headless.go`（`game-emulator headless`、画面なし）。`main` は `run()` を呼ぶだけにし、`main_test.go` から通しで動かす |
+| `cmd/game-emulator` | バイナリは1つ。`main.go`（引数の振り分け・ハードの登録・ROM を開く処理）・`window.go`（ウィンドウ）・`headless.go`（`game-emulator headless`、画面なし）。`main` は `run()` を呼ぶだけにし、`main_test.go` から通しで動かす |
 | `internal/infra/desktop` | ebiten を包む。ウィンドウへの描画・入力・音。名前はライブラリ名と重ねない |
 | `internal/infra/headless` | 画面なしで全速で動かし、画面を PNG に、状態をファイルに書く（WAV・MP4 はこれから）。自動操作スクリプトの解析と再生は `emulator` |
 | `internal/infra/storage` | ファイルの読み書き（ROM・セーブ・ステート・設定） |

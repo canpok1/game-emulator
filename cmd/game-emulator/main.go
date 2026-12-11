@@ -1,7 +1,8 @@
 // Command game-emulator はゲーム機のエミュレータ。
 //
-//	game-emulator [-version]        ウィンドウを開く
+//	game-emulator <ROM>                    ウィンドウで ROM を動かす
 //	game-emulator headless [フラグ] <ROM>  画面を出さずに動かす
+//	game-emulator -version                 版を表示する
 //
 // cmd/game-emulator は組み立てだけを受け持つ（docs/development/architecture.md）。
 package main
@@ -13,13 +14,15 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
+
+	"github.com/canpok1/game-emulator/internal/domain/emulator"
+	"github.com/canpok1/game-emulator/internal/domain/machine"
+	"github.com/canpok1/game-emulator/internal/domain/nes"
 )
 
 // version はリリースのときに GoReleaser が -ldflags "-X main.version=..." で埋め込む。
 var version = "dev"
-
-// helloMessage は骨組みの段階で、ウィンドウに出す文言。
-const helloMessage = "Hello, World!"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -39,21 +42,29 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	fs := flag.NewFlagSet("game-emulator", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		_, _ = fmt.Fprintln(fs.Output(), "使い方: game-emulator [フラグ] <ROM>\n       game-emulator headless [フラグ] <ROM>")
+		fs.PrintDefaults()
+	}
 	showVersion := fs.Bool("version", false, "版を表示して終わる")
 	if err := fs.Parse(args); err != nil {
 		return parseErrorCode(err)
 	}
-	if fs.NArg() > 0 {
-		return exitCode(logger, fmt.Errorf("failed to parse args, unknown subcommand; arg: %q", fs.Arg(0)))
-	}
 	if *showVersion {
+		if fs.NArg() > 0 {
+			return exitCode(logger, fmt.Errorf("failed to parse args, -version takes no args; args: %q: %w", fs.Args(), errWindowArgs))
+		}
 		if _, err := fmt.Fprintln(stdout, version); err != nil {
 			return exitCode(logger, fmt.Errorf("failed to write version: %w", err))
 		}
 		return 0
 	}
+	if fs.NArg() != 1 {
+		fs.Usage()
+		return exitCode(logger, fmt.Errorf("failed to parse args, want one ROM; args: %q: %w", fs.Args(), errWindowArgs))
+	}
 
-	if err := runWindow(); err != nil {
+	if err := runWindow(fs.Arg(0)); err != nil {
 		return exitCode(logger, err)
 	}
 	return 0
@@ -67,7 +78,7 @@ func exitCode(logger *slog.Logger, err error) int {
 	if errors.Is(err, errParseFlags) {
 		return parseErrorCode(err)
 	}
-	if errors.Is(err, errHeadlessArgs) {
+	if errors.Is(err, errHeadlessArgs) || errors.Is(err, errWindowArgs) {
 		// 引数の誤りは flag パッケージに合わせて 2
 		logger.Error("failed to run", slog.Any("error", err))
 		return 2
@@ -82,4 +93,23 @@ func parseErrorCode(err error) int {
 		return 0
 	}
 	return 2
+}
+
+// newCatalog は対応するハードを登録した Catalog を作る。ハードを足すときはここに 1 行足す。
+func newCatalog() *emulator.Catalog {
+	return emulator.NewCatalog(nes.Factory{})
+}
+
+// openSession は ROM のファイルを読み、ハードを判定して電源を入れた Session を作る。
+// ファイルの読み込みは、internal/infra/storage を作るまでここで行う。
+func openSession(romPath string, opts machine.Options) (*emulator.Session, error) {
+	rom, err := os.ReadFile(romPath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read ROM; path: %v: %w", romPath, err)
+	}
+	m, _, err := newCatalog().Open(filepath.Base(romPath), rom, opts)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open ROM; path: %v: %w", romPath, err)
+	}
+	return emulator.NewSession(m, rom), nil
 }

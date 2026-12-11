@@ -6,23 +6,16 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
 	"github.com/canpok1/game-emulator/internal/domain/machine"
-	"github.com/canpok1/game-emulator/internal/domain/nes"
 	"github.com/canpok1/game-emulator/internal/infra/headless"
 )
 
 // errHeadlessArgs は headless の引数の組み合わせが正しくないときのエラー。
 var errHeadlessArgs = errors.New("invalid headless args")
-
-// newCatalog は対応するハードを登録した Catalog を作る。ハードを足すときはここに 1 行足す。
-func newCatalog() *emulator.Catalog {
-	return emulator.NewCatalog(nes.Factory{})
-}
 
 // runHeadless は画面を出さずに ROM を動かす。
 //
@@ -61,15 +54,10 @@ func runHeadless(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 
-	rom, err := os.ReadFile(romPath)
+	session, err := openSession(romPath, machine.Options{})
 	if err != nil {
-		return fmt.Errorf("failed to read ROM; path: %v: %w", romPath, err)
+		return err
 	}
-	m, _, err := newCatalog().Open(filepath.Base(romPath), rom, machine.Options{})
-	if err != nil {
-		return fmt.Errorf("failed to open ROM; path: %v: %w", romPath, err)
-	}
-	session := emulator.NewSession(m, rom)
 
 	if *loadState != "" {
 		data, err := os.ReadFile(*loadState)

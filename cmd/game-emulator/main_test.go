@@ -11,7 +11,7 @@ import (
 // testROM は通しで動かすのに使う、同梱の AccuracyCoin（MIT）。
 const testROM = "../../test/roms/accuracycoin/AccuracyCoin.nes"
 
-// ウィンドウを開く場合（引数なし）は画面が要るので、ここでは確かめない。
+// ウィンドウを開く場合（ROM を開けたとき）は画面が要るので、ここでは確かめない。ウィンドウを開く前に失敗する場合だけを確かめる。
 func TestRun(t *testing.T) {
 	t.Parallel()
 
@@ -130,9 +130,9 @@ func TestRun(t *testing.T) {
 			wantStdout: "",
 		},
 		{
-			name:       "when -version has extra arg, fail",
+			name:       "when -version has extra arg, fail with usage error",
 			args:       []string{"-version", "extra"},
-			wantCode:   1,
+			wantCode:   2,
 			wantStdout: "",
 		},
 		{
@@ -148,9 +148,27 @@ func TestRun(t *testing.T) {
 			wantStdout: "",
 		},
 		{
-			name:       "when unknown subcommand, fail",
-			args:       []string{"unknown"},
+			name:       "when window ROM does not exist, fail",
+			args:       []string{"missing.nes"},
 			wantCode:   1,
+			wantStdout: "",
+		},
+		{
+			name:       "when window ROM is unknown, fail",
+			args:       []string{"main.go"},
+			wantCode:   1,
+			wantStdout: "",
+		},
+		{
+			name:       "when window has no ROM, fail with usage error",
+			args:       []string{},
+			wantCode:   2,
+			wantStdout: "",
+		},
+		{
+			name:       "when window has two ROMs, fail with usage error",
+			args:       []string{testROM, testROM},
+			wantCode:   2,
 			wantStdout: "",
 		},
 		{
