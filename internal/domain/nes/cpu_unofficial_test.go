@@ -86,7 +86,7 @@ func TestOpcodesTable(t *testing.T) {
 		name           string
 		wantDocumented int
 	}{
-		{name: "when the table is complete, every opcode has a mnemonic, cycles and a body, and 151 are documented", wantDocumented: 151},
+		{name: "when the table is complete, every opcode has a mnemonic and a body, and 151 are documented", wantDocumented: 151},
 	}
 
 	for _, tt := range tests {
@@ -95,8 +95,8 @@ func TestOpcodesTable(t *testing.T) {
 
 			documented := 0
 			for code, o := range opcodes {
-				if o.exec == nil || o.cycles == 0 || o.mnemonic == "" {
-					t.Errorf("wrong table entry at %#02x\nwant:mnemonic, cycles and body\ngot :mnemonic=%q cycles=%d body=%v", code, o.mnemonic, o.cycles, o.exec != nil)
+				if o.exec == nil || o.mnemonic == "" {
+					t.Errorf("wrong table entry at %#02x\nwant:mnemonic and body\ngot :mnemonic=%q body=%v", code, o.mnemonic, o.exec != nil)
 				}
 				if o.documented {
 					documented++

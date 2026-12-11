@@ -826,3 +826,53 @@ func TestCPUSampleNMI(t *testing.T) {
 	c.sampleNMI()
 	checkEqual(t, "NMI", true, c.shouldNMI)
 }
+
+// opcodeCycles はオペコードごとの基本のサイクル数（ページをまたがず、分岐しないとき）。
+var opcodeCycles = [256]int{
+	7, 6, 4, 8, 3, 3, 5, 5, 3, 2, 2, 2, 4, 4, 6, 6, // $00
+	2, 5, 4, 8, 4, 4, 6, 6, 2, 4, 2, 7, 4, 4, 7, 7, // $10
+	6, 6, 4, 8, 3, 3, 5, 5, 4, 2, 2, 2, 4, 4, 6, 6, // $20
+	2, 5, 4, 8, 4, 4, 6, 6, 2, 4, 2, 7, 4, 4, 7, 7, // $30
+	6, 6, 4, 8, 3, 3, 5, 5, 3, 2, 2, 2, 3, 4, 6, 6, // $40
+	2, 5, 4, 8, 4, 4, 6, 6, 2, 4, 2, 7, 4, 4, 7, 7, // $50
+	6, 6, 4, 8, 3, 3, 5, 5, 4, 2, 2, 2, 5, 4, 6, 6, // $60
+	2, 5, 4, 8, 4, 4, 6, 6, 2, 4, 2, 7, 4, 4, 7, 7, // $70
+	2, 6, 2, 6, 3, 3, 3, 3, 2, 2, 2, 2, 4, 4, 4, 4, // $80
+	2, 6, 4, 6, 4, 4, 4, 4, 2, 5, 2, 5, 5, 5, 5, 5, // $90
+	2, 6, 2, 6, 3, 3, 3, 3, 2, 2, 2, 2, 4, 4, 4, 4, // $A0
+	2, 5, 4, 5, 4, 4, 4, 4, 2, 4, 2, 4, 4, 4, 4, 4, // $B0
+	2, 6, 2, 8, 3, 3, 5, 5, 2, 2, 2, 2, 4, 4, 6, 6, // $C0
+	2, 5, 4, 8, 4, 4, 6, 6, 2, 4, 2, 7, 4, 4, 7, 7, // $D0
+	2, 6, 2, 8, 3, 3, 5, 5, 2, 2, 2, 2, 4, 4, 6, 6, // $E0
+	2, 5, 4, 8, 4, 4, 6, 6, 2, 4, 2, 7, 4, 4, 7, 7, // $F0
+}
+
+func TestCPUOpcodeCycles(t *testing.T) {
+	t.Parallel()
+
+	// ページをまたがないとき、どの命令も基本のサイクル数で終わる。分岐は成立するかでサイクル数が変わるので、分岐のテストで見る
+	tests := []struct {
+		name string
+	}{
+		{name: "when index does not cross page, take the base cycles"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			for code := range 256 {
+				if opcodes[code].mode == modeRelative {
+					continue
+				}
+				// オペランドは $80FF（絶対）と $FF（ゼロページ・間接）。($FF),Y の指す先も $80FF にする
+				c, b := newTestCPU(t, []byte{byte(code), 0xFF, 0x80})
+				b.mem[0x00FF] = 0xFF
+				b.mem[0x0000] = 0x80
+				if got := c.step(); got != opcodeCycles[code] {
+					t.Errorf("wrong cycles at %#02x %v\nwant:%d\ngot :%d", code, opcodes[code].mnemonic, opcodeCycles[code], got)
+				}
+			}
+		})
+	}
+}

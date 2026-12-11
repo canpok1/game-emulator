@@ -121,26 +121,17 @@ func (c *cpu) writeAddress(mode addressingMode, op []byte) (addr uint16, pageCro
 }
 
 // operandValue は Immediate ならオペランドを、そうでなければ実効アドレスを読んだ値を返す。
-func (c *cpu) operandValue(mode addressingMode, op []byte) (v byte, pageCrossed bool) {
+// 絶対,X・絶対,Y・間接,Y でページをまたぐと、address がダミーの読み出しを 1 回足す（そのぶん 1 サイクル長くなる）。
+func (c *cpu) operandValue(mode addressingMode, op []byte) byte {
+	var v byte
 	if mode == modeImmediate {
 		v = op[0]
 	} else {
-		var addr uint16
-		addr, pageCrossed = c.address(mode, op)
+		addr, _ := c.address(mode, op)
 		v = c.read(addr)
 	}
 	c.traceData(v)
-	return v, pageCrossed
-}
-
-// readOperand は operandValue と同じく値を読み、読み出し命令でかかる追加のサイクル数を返す。
-// 絶対,X・絶対,Y・間接,Y で実効アドレスがページをまたぐと 1 になる。
-func (c *cpu) readOperand(o *opcode, op []byte) (v byte, extra int) {
-	v, pageCrossed := c.operandValue(o.mode, op)
-	if pageCrossed && (o.mode == modeAbsoluteX || o.mode == modeAbsoluteY || o.mode == modeIndirectY) {
-		extra = 1
-	}
-	return v, extra
+	return v
 }
 
 // traceAddress は実行ログにアドレスを足す。
@@ -165,11 +156,11 @@ func (c *cpu) tracePeek(addr uint16) {
 	}
 }
 
-// branch は分岐命令の共通の手順。taken なら分岐し、成立で +1、分岐先が次の命令と別のページならさらに +1 する。
-func (c *cpu) branch(o *opcode, op []byte, taken bool) int {
+// branch は分岐命令の共通の手順。taken なら分岐する。分岐すると 1 サイクル、分岐先が次の命令と別のページならさらに 1 サイクル長くなる。
+func (c *cpu) branch(o *opcode, op []byte, taken bool) {
 	addr, pageCrossed := c.address(o.mode, op)
 	if !taken {
-		return o.cycles
+		return
 	}
 	// 分岐するときは次の命令のバイトを読んで捨て、ページをまたぐときは上位バイトを直す前のアドレスも読んで捨てる
 	next := c.pc
@@ -178,10 +169,9 @@ func (c *cpu) branch(o *opcode, op []byte, taken bool) int {
 	if pageCrossed {
 		c.branchPoll = branchPollCrossed
 		c.read(next&0xFF00 | addr&0x00FF)
-		return o.cycles + 2
+		return
 	}
 	c.branchPoll = branchPollTaken
-	return o.cycles + 1
 }
 
 // readForModify は読み書きする命令（ASL・INC など）の読み出し。実機と同じく、読んだ値をそのまま一度書き戻してから（ダミーの書き込み）返す。

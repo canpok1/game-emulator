@@ -170,11 +170,7 @@ func (c *cpu) execute() {
 		c.trace.mode = o.mode
 	}
 
-	cycles := o.exec(c, o, operand)
-	// 表のサイクル数よりバスに触った回数が少なければ、足りないぶんを進める（命令ごとのテストで 0 になることを確かめている）
-	for c.cycles < cycles {
-		c.idle()
-	}
+	o.exec(c, o, operand)
 	if code == opcodeBRK {
 		// BRK は割り込みの受け付けと同じ手順で、最後に割り込みを判定しない
 		return

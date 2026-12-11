@@ -1,7 +1,7 @@
 package nes
 
 // opASL は ASL。1ビット左へずらす。あふれたビットは C へ。
-func opASL(c *cpu, o *opcode, operand []byte) int {
+func opASL(c *cpu, o *opcode, operand []byte) {
 	var b, ans byte
 	if o.mode == modeAccumulator {
 		b = c.a
@@ -17,5 +17,4 @@ func opASL(c *cpu, o *opcode, operand []byte) int {
 	}
 	c.setNZ(ans)
 	c.setFlag(flagC, b&0x80 != 0)
-	return o.cycles
 }

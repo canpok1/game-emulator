@@ -1,7 +1,7 @@
 package nes
 
 // opROR は ROR。C を通して1ビット右へ回す。
-func opROR(c *cpu, o *opcode, operand []byte) int {
+func opROR(c *cpu, o *opcode, operand []byte) {
 	var b, ans byte
 	if o.mode == modeAccumulator {
 		b = c.a
@@ -17,5 +17,4 @@ func opROR(c *cpu, o *opcode, operand []byte) int {
 	}
 	c.setNZ(ans)
 	c.setFlag(flagC, b&0x01 != 0)
-	return o.cycles
 }
