@@ -50,6 +50,7 @@ var (
 	menuCursorColor   = color.RGBA{R: 0x30, G: 0x60, B: 0xc0, A: 0xff}
 	menuTextColor     = color.White
 	menuDisabledColor = color.Gray{Y: 0x90}
+	menuMessageColor  = color.RGBA{R: 0x80, G: 0x30, B: 0x30, A: 0xff}
 )
 
 // menuLayout はメニューを描く位置と大きさ。画面の大きさから決め、描くときとマウスの位置を行に直すときで同じものを使う。
@@ -66,7 +67,8 @@ func newMenuLayout(h float64) menuLayout {
 	fontSize := max(8, h/24)
 	l := menuLayout{fontSize: fontSize, line: fontSize * 1.5, margin: fontSize}
 	l.itemsTop = l.margin + l.line*1.5
-	l.rows = max(1, int((h-l.itemsTop-l.margin)/l.line))
+	// いちばん下の 1 行は知らせ（MenuView.Message）に空けておく
+	l.rows = max(1, int((h-l.itemsTop-l.margin-l.line)/l.line))
 	return l
 }
 
@@ -172,6 +174,12 @@ func (g *game) drawMenu(screen *ebiten.Image) {
 	}
 	if v.More {
 		g.drawText(screen, "▼", float64(sw)-l.margin*2, l.itemsTop+float64(l.rows)*l.line, menuTextColor)
+	}
+	if v.Message != "" {
+		// 知らせは画面のいちばん下の行に出す
+		y := float64(sh) - l.line
+		vector.FillRect(screen, 0, float32(y), sw, float32(l.line), menuMessageColor, false)
+		g.drawText(screen, truncateRight(printable(v.Message), float64(sw)-l.margin*2, g.face), l.margin, y+(l.line-l.fontSize)/2, menuTextColor)
 	}
 }
 

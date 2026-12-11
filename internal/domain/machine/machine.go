@@ -42,6 +42,9 @@ var ErrStateForAnotherROM = errors.New("state is for another ROM")
 type Factory interface {
 	// System はこの Factory が作るハードの種類を返す。
 	System() System
+	// Extensions はこのハードの ROM のファイルの拡張子（「.nes」のように点から、小文字）を返す。
+	// フォルダの中から ROM を探すときに使う（Detect は中身だけで判定することがあるので、読む前に絞るため）。
+	Extensions() []string
 	// Detect は ROM がこのハードのものかを、ファイル名（拡張子）と中身から判定する。
 	Detect(name string, rom []byte) bool
 	// New は ROM の中身から電源を入れた直後のハードを作る。対応していない ROM ならエラーを返す。

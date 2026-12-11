@@ -11,9 +11,11 @@ import (
 // testROM は通しで動かすのに使う、同梱の AccuracyCoin（MIT）。
 const testROM = "../../test/roms/accuracycoin/AccuracyCoin.nes"
 
-// ウィンドウを開く場合（ROM を開けたとき）は画面が要るので、ここでは確かめない。ウィンドウを開く前に失敗する場合だけを確かめる。
+// ウィンドウを開く場合（引数なし・ROM を開けたとき）は画面が要るので、ここでは確かめない。ウィンドウを開く前に失敗する場合だけを確かめる。
 func TestRun(t *testing.T) {
 	t.Parallel()
+
+	emptyDir := t.TempDir() // ROM の無いフォルダ
 
 	tests := []struct {
 		name       string
@@ -166,9 +168,9 @@ func TestRun(t *testing.T) {
 			wantStdout: "",
 		},
 		{
-			name:       "when window has no ROM, fail with usage error",
-			args:       []string{},
-			wantCode:   2,
+			name:       "when window folder has no ROM, fail",
+			args:       []string{emptyDir},
+			wantCode:   1,
 			wantStdout: "",
 		},
 		{

@@ -88,6 +88,15 @@ func (OS) ReadDir(dir string) ([]emulator.DirEntry, error) {
 	return entries, nil
 }
 
+// IsDir は path がフォルダかを返す。
+func (OS) IsDir(path string) (bool, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return false, fmt.Errorf("failed to stat; path: %v: %w", path, err)
+	}
+	return info.IsDir(), nil
+}
+
 // ConfigPath は設定のファイルのパスを返す（OS の設定フォルダ/game-emulator/config.json）。
 // OS の設定フォルダは os.UserConfigDir（Linux は $XDG_CONFIG_HOME か ~/.config、macOS は ~/Library/Application Support、
 // Windows は %AppData%）。

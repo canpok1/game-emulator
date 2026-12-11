@@ -60,6 +60,14 @@ func (q *audioQueue) Write(samples []machine.StereoSample) {
 	}
 }
 
+// Clear はたまっているサンプルを捨てる（ROM を開き直したとき、前のゲームの音を鳴らさないため）。
+func (q *audioQueue) Clear() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.head, q.size = 0, 0
+	q.last = machine.StereoSample{}
+}
+
 // Buffered はたまっているサンプルの数を返す。
 func (q *audioQueue) Buffered() int {
 	q.mu.Lock()

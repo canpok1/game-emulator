@@ -27,6 +27,11 @@ func (Factory) System() machine.System {
 	return machine.SystemNES
 }
 
+// Extensions は NES の ROM の拡張子を返す。
+func (Factory) Extensions() []string {
+	return []string{".nes"}
+}
+
 // Detect は ROM が iNES 形式かを中身で判定する。ファイル名は見ない。
 func (Factory) Detect(_ string, rom []byte) bool {
 	return isINES(rom)

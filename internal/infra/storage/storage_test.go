@@ -217,3 +217,42 @@ func TestOSReadDir(t *testing.T) {
 		})
 	}
 }
+
+func TestOSIsDir(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.nes"), nil, 0o600); err != nil {
+		t.Fatalf("failed to write file: %v", err)
+	}
+	tests := []struct {
+		name         string
+		path         string
+		want         bool
+		wantNotExist bool
+	}{
+		{name: "when path is a dir, return true", path: dir, want: true},
+		{name: "when path is a file, return false", path: filepath.Join(dir, "a.nes"), want: false},
+		{name: "when path does not exist, return error wrapping fs.ErrNotExist", path: filepath.Join(dir, "missing"), wantNotExist: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := OS{}.IsDir(tt.path)
+			if tt.wantNotExist {
+				if !errors.Is(err, fs.ErrNotExist) {
+					t.Fatalf("wrong error\nwant:%v\ngot :%v", fs.ErrNotExist, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("failed to check dir: %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("wrong is dir\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
+	}
+}

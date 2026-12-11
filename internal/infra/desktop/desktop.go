@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"io/fs"
 	"log/slog"
+	"path/filepath"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -23,9 +25,6 @@ const (
 	defaultScreenHeight = 240
 )
 
-// errNoROM は ROM を開いていない App を Run に渡したときのエラー。
-var errNoROM = errors.New("failed to run window, no rom is opened")
-
 // Options はウィンドウの開き方。
 type Options struct {
 	// Title はウィンドウのタイトル。
@@ -38,16 +37,13 @@ type Options struct {
 }
 
 // Run はウィンドウを開いて app を回し、ウィンドウが閉じられるか、メニューで「終了する」を選ぶまで戻らない。
-// app は ROM を開いておく。音を鳴らすなら、app のハードは SampleRate で音を作るように作っておく。
+// app が ROM を開いていなければ、ROM を選ぶ画面から始まる。音を鳴らすなら、app のハードは SampleRate で音を作るように作っておく。
 //
 // ebiten の Update（1 秒に 60 回）ごとに、メニューを閉じていれば emulator.Pacer が決めた回数（0〜2 回）だけ Session.Step を呼び、
 // キーボードとゲームパッドの入力を 1P に入れる。メニューを開いているあいだは、入力をメニューの操作に使い、ゲームは止める。
 func Run(app *emulator.App, opts Options) error {
 	if opts.Scale < 1 {
 		opts.Scale = 1
-	}
-	if app.Session() == nil {
-		return errNoROM
 	}
 	face, err := newMenuFace()
 	if err != nil {
@@ -58,22 +54,19 @@ func Run(app *emulator.App, opts Options) error {
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 	g := &game{
 		app:    app,
+		title:  opts.Title,
 		scale:  opts.Scale,
 		width:  defaultScreenWidth,
 		height: defaultScreenHeight,
 		face:   face,
 	}
-	fps := app.Session().Machine().Info().FPS
-	if opts.DisableSound {
-		g.pacer = emulator.NewPacer(fps, SampleRate, nil, systemClock{})
-	} else {
+	if !opts.DisableSound {
 		g.audio = newAudioQueue(audioQueueCapacity)
 		player, err := startAudio(g.audio)
 		if err != nil {
 			return err
 		}
 		g.player = player
-		g.pacer = emulator.NewPacer(fps, SampleRate, g.audio, systemClock{})
 	}
 	if err := ebiten.RunGame(g); err != nil && !errors.Is(err, ebiten.Termination) {
 		return fmt.Errorf("failed to run game: %w", err)
@@ -84,9 +77,12 @@ func Run(app *emulator.App, opts Options) error {
 // game は ebiten.Game の実装。Update・Draw・Layout は ebiten が同じ goroutine から順に呼ぶ。
 type game struct {
 	app      *emulator.App
-	audio    *audioQueue   // nil なら音を鳴らさない。音は pacer が渡す
-	player   *audio.Player // 鳴らしている Player。参照を持ち続けて止まらないようにする
-	pacer    *emulator.Pacer
+	audio    *audioQueue       // nil なら音を鳴らさない。音は pacer が渡す
+	player   *audio.Player     // 鳴らしている Player。参照を持ち続けて止まらないようにする
+	pacer    *emulator.Pacer   // session の速さ合わせ。ROM を開き直したら作り直す
+	session  *emulator.Session // pacer を作ったときの Session
+	romPath  string            // ウィンドウのタイトルに出している ROM
+	title    string
 	gamepads gamepads
 	scale    int
 	face     *text.GoTextFace
@@ -108,6 +104,9 @@ func (g *game) Update() error {
 	hand := withoutOpposites(pressedButtons(defaultKeyBindings, ebiten.IsKeyPressed) | g.gamepads.pressedButtons())
 
 	wasMenu := g.app.MenuVisible()
+	if paths := droppedPaths(ebiten.DroppedFiles()); len(paths) > 0 {
+		g.app.Drop(paths)
+	}
 	g.menuInput.update(g.app, &g.gamepads, g.menuLayout())
 	if err := g.app.TakeError(); err != nil {
 		slog.Error("failed to do menu action", slog.Any("error", err))
@@ -115,7 +114,8 @@ func (g *game) Update() error {
 	if g.app.QuitRequested() {
 		return ebiten.Termination
 	}
-	if g.app.MenuVisible() {
+	g.followROM()
+	if !g.app.Running() {
 		return nil
 	}
 	if wasMenu {
@@ -129,7 +129,7 @@ func (g *game) Update() error {
 		}
 	}
 
-	session := g.app.Session()
+	session := g.session
 	if frame := g.pacer.Tick(func() machine.Output { return session.Step(hand) }); frame != nil {
 		// 画面が来なかったときは前の画面を出し続ける
 		g.frame = frame
@@ -143,6 +143,32 @@ func (g *game) Update() error {
 		ebiten.SetWindowSize(w*g.scale, h*g.scale)
 	}
 	return nil
+}
+
+// followROM は App が開いている ROM が変わったら、速さ合わせを作り直し、ウィンドウのタイトルを変える。
+func (g *game) followROM() {
+	s := g.app.Session()
+	if s == g.session {
+		return
+	}
+	g.session = s
+	g.frame = nil
+	if g.audio != nil {
+		g.audio.Clear()
+	}
+	if s == nil {
+		g.pacer = nil
+		return
+	}
+	var out emulator.AudioOut
+	if g.audio != nil {
+		out = g.audio
+	}
+	g.pacer = emulator.NewPacer(s.Machine().Info().FPS, SampleRate, out, systemClock{})
+	if p := g.app.ROMPath(); p != g.romPath {
+		g.romPath = p
+		ebiten.SetWindowTitle(g.title + " - " + filepath.Base(p))
+	}
 }
 
 func (g *game) Draw(screen *ebiten.Image) {
@@ -219,4 +245,28 @@ func packedPixels(img *image.RGBA) []byte {
 		out = append(out, img.Pix[i:i+4*w]...)
 	}
 	return out
+}
+
+// droppedPaths はウィンドウへドラッグ&ドロップされたファイルとフォルダの実際のパスを返す（ebiten.DroppedFiles の一番上の階層）。
+// 実際のパスが分からないもの（ebiten.AbsPather でないもの）は使わない。
+func droppedPaths(dropped fs.FS) []string {
+	if dropped == nil {
+		return nil
+	}
+	entries, err := fs.ReadDir(dropped, ".")
+	if err != nil {
+		return nil
+	}
+	var paths []string
+	for _, e := range entries {
+		f, err := dropped.Open(e.Name())
+		if err != nil {
+			continue
+		}
+		if p, ok := f.(ebiten.AbsPather); ok {
+			paths = append(paths, p.AbsPath())
+		}
+		_ = f.Close()
+	}
+	return paths
 }

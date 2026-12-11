@@ -1,46 +1,108 @@
 package emulator
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
+	"strings"
 
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
-// App はウィンドウ版のエミュレータの機能（ROM を開いて回す・メニュー・終了）をまとめる。ebiten を使わないので、
+// errNoROMInFolder は開いたフォルダに ROM が無いときのエラー。
+var errNoROMInFolder = errors.New("no rom in folder")
+
+// AppOptions は App の作り方。
+type AppOptions struct {
+	// Machine はハードを作るときに渡す（サンプルレートなど）。
+	Machine machine.Options
+	// Controls はメニューの「操作方法」に出す行（キーとボタンの割り当て）。「■」で始まる行は見出しとして使う。
+	Controls []string
+	// ConfigPath は設定のファイルのパス。空なら設定を読み書きしない（最近使った ROM・ROM のフォルダを覚えない）。
+	ConfigPath string
+	// HomeDir は「フォルダをたどって選ぶ」で、ほかに手がかりが無いときに最初に開くフォルダ。
+	HomeDir string
+}
+
+// App はウィンドウ版のエミュレータの機能（ROM を選んで開く・回す・メニュー・終了）をまとめる。ebiten を使わないので、
 // 偽の Machine と Storage でテストできる。インフラ層（internal/infra/desktop）は、毎ティック入力を App に渡し、
 // Running のあいだだけ Session を進め、MenuView を描く。
+//
+// ROM を開いていないあいだは、メニュー（ROM を選ぶ画面）を開いたままにする。
 type App struct {
 	catalog *Catalog
 	st      Storage
-	opts    machine.Options
+	opts    AppOptions
 
 	romPath string   // 開いている ROM のパス。空なら開いていない
 	rom     []byte   // 開いている ROM の中身（電源を入れ直すときに使う）
 	session *Session // 開いている ROM を回す Session。nil なら開いていない
 
-	controls []string // 操作方法のページに出す行。割り当てを持つインフラ層が決める
-
-	menu menu
-	quit bool
-	err  error // メニューの操作で起きたエラー。TakeError で取り出す
+	menu    menu
+	message string // メニューの下に出す知らせ（開けなかった理由など）。次の操作で消す
+	quit    bool
+	err     error // メニューの操作で起きた、ログに出すエラー。TakeError で取り出す
+	// configErr は最後に設定を読めなかったときのエラーの文。メニューを作り直すたびに同じエラーをログに出さないように使う
+	configErr string
 }
 
-// NewApp は App を作る。opts はハードを作るときに渡す（サンプルレートなど）。
-// controls はメニューの「操作方法」に出す行（キーとボタンの割り当て）。「■」で始まる行は見出しとして使う。
-func NewApp(catalog *Catalog, st Storage, opts machine.Options, controls []string) *App {
-	return &App{catalog: catalog, st: st, opts: opts, controls: controls}
+// NewApp は App を作る。ROM を開いていないので、メニュー（ROM を選ぶ画面）を開いた状態で始まる。
+func NewApp(catalog *Catalog, st Storage, opts AppOptions) *App {
+	a := &App{catalog: catalog, st: st, opts: opts}
+	a.menu.closable = func() bool { return a.session != nil }
+	a.OpenMenu()
+	return a
 }
 
-// TakeError はメニューの操作で起きたエラー（電源の入れ直しに失敗したなど）を返し、忘れる。無ければ nil。
-// インフラ層が毎ティック呼んでログに出す。
+// TakeError はメニューの操作で起きたエラー（設定を保存できなかった・電源の入れ直しに失敗したなど）を返し、忘れる。
+// 無ければ nil。インフラ層が毎ティック呼んでログに出す。
 func (a *App) TakeError() error {
 	err := a.err
 	a.err = nil
 	return err
 }
 
-// Open は romPath の ROM を読み、ハードを判定して電源を入れる。メニューは閉じる。失敗したときは前の状態のまま。
+// OpenPath は path が ROM のファイルならそれを開き、フォルダならフォルダで起動する（OpenFolder）。
+// コマンドの引数と、ウィンドウへのドラッグ&ドロップで使う。
+func (a *App) OpenPath(path string) error {
+	isDir, err := a.st.IsDir(path)
+	if err != nil {
+		return fmt.Errorf("failed to open path: %w", err)
+	}
+	if isDir {
+		return a.OpenFolder(path)
+	}
+	return a.Open(path)
+}
+
+// OpenFolder はフォルダで起動する。ROM が無ければエラーを返す。ROM があればフォルダを ROM のフォルダとして覚え、
+// 1 つならすぐ開き、2 つ以上ならその一覧をメニューに出す（「1 フォルダ＝1 ゲーム」で置けばフォルダを渡すだけで遊べる）。
+func (a *App) OpenFolder(dir string) error {
+	roms, err := a.romsIn(dir)
+	if err != nil {
+		return err
+	}
+	switch len(roms) {
+	case 0:
+		return fmt.Errorf("failed to open folder; dir: %v: %w", dir, errNoROMInFolder)
+	case 1:
+		// 開けたときだけ ROM のフォルダとして覚える
+		if err := a.Open(filepath.Join(dir, roms[0].name)); err != nil {
+			return err
+		}
+		a.setROMDir(dir)
+		return nil
+	default:
+		a.setROMDir(dir)
+		a.OpenMenu()
+		a.menu.push(a.folderPage(dir))
+		return nil
+	}
+}
+
+// Open は romPath の ROM を読み、ハードを判定して電源を入れる。最近使った ROM に覚え、メニューは閉じる。
+// 失敗したときは前の状態のまま。
 func (a *App) Open(romPath string) error {
 	rom, err := a.st.ReadFile(romPath)
 	if err != nil {
@@ -52,11 +114,13 @@ func (a *App) Open(romPath string) error {
 	}
 	a.romPath, a.rom, a.session = romPath, rom, s
 	a.menu.close()
+	a.message = ""
+	a.updateConfig(func(c *Config) { c.AddRecentROM(romPath) })
 	return nil
 }
 
 func (a *App) newSession(name string, rom []byte) (*Session, error) {
-	m, _, err := a.catalog.Open(name, rom, a.opts)
+	m, _, err := a.catalog.Open(name, rom, a.opts.Machine)
 	if err != nil {
 		return nil, fmt.Errorf("failed to start machine: %w", err)
 	}
@@ -100,13 +164,16 @@ func (a *App) MenuVisible() bool {
 // OpenMenu はメニューを開く（ゲームは止まる）。開いていれば何もしない。
 func (a *App) OpenMenu() {
 	if !a.menu.visible() {
+		a.message = ""
 		a.menu.open(a.mainPage())
 	}
 }
 
 // ToggleMenu は閉じていればメニューを開き、開いていれば閉じる（ゲームパッドのホームボタンなど）。
+// ROM を開いていなければ閉じない。
 func (a *App) ToggleMenu() {
 	if a.menu.visible() {
+		a.message = ""
 		a.menu.close()
 		return
 	}
@@ -115,6 +182,9 @@ func (a *App) ToggleMenu() {
 
 // Press はメニューの操作 k を行う。メニューが閉じていれば何もしない。
 func (a *App) Press(k MenuKey) {
+	if a.menu.visible() {
+		a.message = ""
+	}
 	a.menu.press(k)
 }
 
@@ -125,12 +195,31 @@ func (a *App) Point(row int) {
 
 // Click は画面の row 行目の項目を選ぶ。
 func (a *App) Click(row int) {
+	if a.menu.visible() {
+		a.message = ""
+	}
 	a.menu.click(row)
+}
+
+// Drop はウィンドウへドラッグ&ドロップされたパスを開く（最初の 1 つだけ）。開けなければメニューに理由を出す。
+func (a *App) Drop(paths []string) {
+	if len(paths) == 0 {
+		return
+	}
+	if err := a.OpenPath(paths[0]); err != nil {
+		a.OpenMenu()
+		a.message = openErrorMessage(filepath.Base(paths[0]), err)
+		a.err = fmt.Errorf("failed to open dropped path; path: %v: %w", paths[0], err)
+	}
 }
 
 // MenuView は rows 行に収まるぶんのメニューを返す。閉じていれば空。
 func (a *App) MenuView(rows int) MenuView {
-	return a.menu.view(rows)
+	v := a.menu.view(rows)
+	if a.menu.visible() {
+		v.Message = a.message
+	}
+	return v
 }
 
 // QuitRequested はメニューで「終了する」を選んだかを返す。
@@ -138,28 +227,234 @@ func (a *App) QuitRequested() bool {
 	return a.quit
 }
 
-// mainPage はゲーム中に開くメニューの最初のページ。
+// config は設定を読む。読めなければ空の設定にして、エラーをログ用に残す。
+func (a *App) config() *Config {
+	if a.opts.ConfigPath == "" {
+		return &Config{}
+	}
+	c, err := LoadConfig(a.st, a.opts.ConfigPath)
+	switch {
+	case err == nil:
+		a.configErr = ""
+	case err.Error() != a.configErr:
+		a.configErr = err.Error()
+		a.err = err
+	}
+	return c
+}
+
+// updateConfig は設定を書き換えて保存する。失敗したらエラーをログ用に残す（遊ぶのは続けられる）。
+func (a *App) updateConfig(update func(c *Config)) {
+	if a.opts.ConfigPath == "" {
+		return
+	}
+	if err := UpdateConfig(a.st, a.opts.ConfigPath, update); err != nil {
+		a.err = err
+	}
+}
+
+func (a *App) setROMDir(dir string) {
+	a.updateConfig(func(c *Config) { c.ROMDir = dir })
+}
+
+// openAction は path の ROM を開く項目の動作。開けなければメニューに理由を出す。
+func (a *App) openAction(path string) func() {
+	return func() {
+		if err := a.Open(path); err != nil {
+			a.message = openErrorMessage(filepath.Base(path), err)
+			a.err = fmt.Errorf("failed to open rom from menu; path: %v: %w", path, err)
+		}
+	}
+}
+
+// mainPage はメニューの最初のページ。ROM を開いていればゲーム中のメニュー、開いていなければ ROM を選ぶ画面になる。
 func (a *App) mainPage() *menuPage {
-	return &menuPage{title: "メニュー", build: func(p *menuPage) {
+	return &menuPage{build: func(p *menuPage) {
+		c := a.config()
 		if a.session != nil {
+			p.title = "メニュー - " + filepath.Base(a.romPath)
 			p.add("ゲームに戻る", a.menu.close)
 			p.add("電源を入れ直す", func() {
 				if err := a.PowerCycle(); err != nil {
 					a.err = fmt.Errorf("failed to power cycle from menu: %w", err)
 				}
 			})
+		} else {
+			p.title = "game-emulator"
+			p.add("ROM やフォルダをここへドラッグ&ドロップしても開けます", nil)
+			if len(c.RecentROMs) > 0 {
+				// 2 回目以降は Enter 1 回で前回の ROM を開けるように、先頭に置く（カーソルは最初の選べる項目に合う）
+				p.add("前回の ROM: "+filepath.Base(c.RecentROMs[0]), a.openAction(c.RecentROMs[0]))
+			}
 		}
+		if len(c.RecentROMs) > 0 {
+			p.add("最近使った ROM...", func() { a.menu.push(a.recentPage()) })
+		}
+		if c.ROMDir != "" {
+			dir := c.ROMDir
+			p.add("ROM のフォルダ: "+dir, func() { a.menu.push(a.folderPage(dir)) })
+		}
+		p.add("フォルダをたどって選ぶ...", func() { a.menu.push(a.browsePage(a.browseStart(c))) })
 		p.add("操作方法", func() { a.menu.push(a.controlsPage()) })
 		p.add("終了する", func() { a.quit = true })
+	}}
+}
+
+// recentPage は最近使った ROM の一覧。
+func (a *App) recentPage() *menuPage {
+	return &menuPage{title: "最近使った ROM", build: func(p *menuPage) {
+		for _, path := range a.config().RecentROMs {
+			p.add(filepath.Base(path)+"（"+filepath.Dir(path)+"）", a.openAction(path))
+		}
+		p.add("戻る", a.menu.back)
+	}}
+}
+
+// romEntry はフォルダの中の ROM 1 つと、開けるかを確かめた結果。
+type romEntry struct {
+	name   string
+	system machine.System
+	err    error // 開けないときの理由
+}
+
+// romsIn は dir の中の ROM（登録したハードの拡張子のファイル）を名前の順に返す。開けるかも確かめる。
+func (a *App) romsIn(dir string) ([]romEntry, error) {
+	entries, err := a.st.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list roms; dir: %v: %w", dir, err)
+	}
+	var roms []romEntry
+	for _, e := range entries {
+		if e.IsDir || !a.catalog.IsROMName(e.Name) {
+			continue
+		}
+		r := romEntry{name: e.Name}
+		rom, err := a.st.ReadFile(filepath.Join(dir, e.Name))
+		if err != nil {
+			r.err = err
+		} else {
+			r.system, r.err = a.catalog.Check(e.Name, rom)
+		}
+		roms = append(roms, r)
+	}
+	return roms, nil
+}
+
+// addROMs は roms を項目にする。ハード名を付け、開けない ROM は理由を添えて選べない項目にする。
+func (a *App) addROMs(p *menuPage, dir string, roms []romEntry) {
+	for _, r := range roms {
+		if r.err != nil {
+			p.add(r.name+"（開けません: "+romErrorReason(r.err)+"）", nil)
+			continue
+		}
+		p.add("["+strings.ToUpper(string(r.system))+"] "+r.name, a.openAction(filepath.Join(dir, r.name)))
+	}
+}
+
+// cachedROMs は romsIn の結果を、最初に呼んだときに 1 度だけ作って覚える関数を返す。ページの項目は選ぶたびに
+// 作り直すので、そのたびに ROM を全部読み直さないように、ページごとに使う。
+func (a *App) cachedROMs(dir string) func() ([]romEntry, error) {
+	var (
+		roms   []romEntry
+		err    error
+		loaded bool
+	)
+	return func() ([]romEntry, error) {
+		if !loaded {
+			roms, err = a.romsIn(dir)
+			loaded = true
+		}
+		return roms, err
+	}
+}
+
+// folderPage は dir の中の ROM の一覧。
+func (a *App) folderPage(dir string) *menuPage {
+	list := a.cachedROMs(dir)
+	return &menuPage{title: dir, build: func(p *menuPage) {
+		roms, err := list()
+		switch {
+		case err != nil:
+			p.add("フォルダを開けません", nil)
+		case len(roms) == 0:
+			p.add("ROM がありません", nil)
+		default:
+			a.addROMs(p, dir, roms)
+		}
+		p.add("戻る", a.menu.back)
+	}}
+}
+
+// browseStart は「フォルダをたどって選ぶ」で最初に開くフォルダ。開いている ROM・ROM のフォルダ・前回の ROM・ホームの順に探す。
+func (a *App) browseStart(c *Config) string {
+	switch {
+	case a.romPath != "":
+		return filepath.Dir(a.romPath)
+	case c.ROMDir != "":
+		return c.ROMDir
+	case len(c.RecentROMs) > 0:
+		return filepath.Dir(c.RecentROMs[0])
+	default:
+		return a.opts.HomeDir
+	}
+}
+
+// browsePage はフォルダをたどって ROM を選ぶページ。フォルダと ROM を並べ、このフォルダを ROM のフォルダにすることもできる。
+func (a *App) browsePage(dir string) *menuPage {
+	list := a.cachedROMs(dir)
+	return &menuPage{title: dir, build: func(p *menuPage) {
+		if parent := filepath.Dir(dir); parent != dir {
+			p.add("↑ 上のフォルダ", func() { a.menu.replace(a.browsePage(parent)) })
+		}
+		p.add("このフォルダを ROM のフォルダにする", func() {
+			a.setROMDir(dir)
+			a.message = "ROM のフォルダにしました: " + dir
+		})
+		entries, err := a.st.ReadDir(dir)
+		if err != nil {
+			p.add("フォルダを開けません", nil)
+		}
+		for _, e := range entries {
+			if e.IsDir && !strings.HasPrefix(e.Name, ".") {
+				sub := filepath.Join(dir, e.Name)
+				p.add(e.Name+string(filepath.Separator), func() { a.menu.replace(a.browsePage(sub)) })
+			}
+		}
+		if roms, err := list(); err == nil {
+			a.addROMs(p, dir, roms)
+		}
+		p.add("戻る", a.menu.back)
 	}}
 }
 
 // controlsPage はキーボードとゲームパッドの割り当てを見せるページ。
 func (a *App) controlsPage() *menuPage {
 	return &menuPage{title: "操作方法", build: func(p *menuPage) {
-		for _, line := range a.controls {
+		for _, line := range a.opts.Controls {
 			p.add(line, nil)
 		}
 		p.add("戻る", a.menu.back)
 	}}
+}
+
+// romErrorReason は ROM を開けない理由を、画面に出す文にする。
+func romErrorReason(err error) string {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "ファイルがありません"
+	case errors.Is(err, fs.ErrPermission):
+		return "読む権限がありません"
+	case IsUnknownROM(err):
+		return "どのハードの ROM か分かりません"
+	default:
+		return "対応していない形式です"
+	}
+}
+
+// openErrorMessage はファイルやフォルダを開けなかったときに、メニューに出す知らせを作る。
+func openErrorMessage(name string, err error) string {
+	if errors.Is(err, errNoROMInFolder) {
+		return name + " に ROM がありません"
+	}
+	return name + " を開けません: " + romErrorReason(err)
 }

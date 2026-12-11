@@ -33,6 +33,8 @@ type MenuView struct {
 	More bool
 	// Less は Items の上にまだ項目があるか。
 	Less bool
+	// Message はメニューの下に出す知らせ（開けなかった理由など）。空なら出さない。
+	Message string
 }
 
 // menuItem はメニューの項目 1 つ。action が nil なら選べない（説明の文）。
@@ -118,6 +120,9 @@ func (p *menuPage) view(rows int) MenuView {
 type menu struct {
 	pages []*menuPage
 	rows  int // 最後に View で描いた行数（ページ送りの幅）
+	// closable はメニューを閉じてよいかを返す。nil なら常に閉じてよい。閉じてはいけないとき（ROM を開いていない）は、
+	// 最初のページで戻っても閉じない
+	closable func() bool
 }
 
 func (m *menu) open(p *menuPage) {
@@ -126,6 +131,14 @@ func (m *menu) open(p *menuPage) {
 }
 
 func (m *menu) close() {
+	if m.closable != nil && !m.closable() {
+		// 閉じられないときは最初のページに戻す
+		if len(m.pages) > 1 {
+			m.pages = m.pages[:1]
+			m.top().rebuild()
+		}
+		return
+	}
 	m.pages = nil
 }
 
@@ -143,12 +156,20 @@ func (m *menu) push(p *menuPage) {
 	p.rebuild()
 }
 
-// back は 1 つ前のページへ戻る。最初のページならメニューを閉じる。
+// replace はいまのページを p に替える（フォルダをたどるとき。戻ると、たどる前のページへ戻る）。
+func (m *menu) replace(p *menuPage) {
+	m.pages[len(m.pages)-1] = p
+	p.rebuild()
+}
+
+// back は 1 つ前のページへ戻る。最初のページならメニューを閉じる（閉じられなければ何もしない）。
 func (m *menu) back() {
-	m.pages = m.pages[:len(m.pages)-1]
-	if m.visible() {
-		m.top().rebuild()
+	if len(m.pages) == 1 {
+		m.close()
+		return
 	}
+	m.pages = m.pages[:len(m.pages)-1]
+	m.top().rebuild()
 }
 
 // press は操作 k を行う。メニューが閉じていれば何もしない。

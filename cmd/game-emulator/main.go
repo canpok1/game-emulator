@@ -1,6 +1,6 @@
 // Command game-emulator はゲーム機のエミュレータ。
 //
-//	game-emulator <ROM>                    ウィンドウで ROM を動かす
+//	game-emulator [ROM かフォルダ]         ウィンドウで動かす（無ければ ROM を選ぶ画面から）
 //	game-emulator headless [フラグ] <ROM>  画面を出さずに動かす
 //	game-emulator -version                 版を表示する
 //
@@ -44,7 +44,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("game-emulator", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		_, _ = fmt.Fprintln(fs.Output(), "使い方: game-emulator [フラグ] <ROM>\n       game-emulator headless [フラグ] <ROM>")
+		_, _ = fmt.Fprintln(fs.Output(), "使い方: game-emulator [フラグ] [ROM かフォルダ]\n       game-emulator headless [フラグ] <ROM>")
 		fs.PrintDefaults()
 	}
 	showVersion := fs.Bool("version", false, "版を表示して終わる")
@@ -62,9 +62,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
-	if fs.NArg() != 1 {
+	if fs.NArg() > 1 {
 		fs.Usage()
-		return exitCode(logger, fmt.Errorf("failed to parse args, want one ROM; args: %q: %w", fs.Args(), errWindowArgs))
+		return exitCode(logger, fmt.Errorf("failed to parse args, want one rom or folder at most; args: %q: %w", fs.Args(), errWindowArgs))
 	}
 
 	if err := runWindow(storage.OS{}, fs.Arg(0), wo, logger); err != nil {

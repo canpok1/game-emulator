@@ -131,3 +131,21 @@ func TestAudioQueuePlaying(t *testing.T) {
 		})
 	}
 }
+
+func TestAudioQueueClear(t *testing.T) {
+	t.Parallel()
+
+	q := newAudioQueue(4)
+	q.Write([]machine.StereoSample{{L: 0.1, R: 0.2}, {L: 0.3, R: 0.4}})
+	_, _ = q.Read(make([]byte, bytesPerSample))
+	q.Clear()
+	if got := q.Buffered(); got != 0 {
+		t.Errorf("wrong buffered after clear\nwant:0\ngot :%d", got)
+	}
+	// 前の音の最後の値で埋めず、無音で埋める
+	p := make([]byte, bytesPerSample)
+	_, _ = q.Read(p)
+	if want := make([]byte, bytesPerSample); !reflect.DeepEqual(p, want) {
+		t.Errorf("wrong sample after clear\nwant:%v\ngot :%v", want, p)
+	}
+}
