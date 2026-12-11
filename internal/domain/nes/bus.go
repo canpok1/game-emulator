@@ -99,7 +99,7 @@ func isPPUStatus(addr uint16) bool {
 	return addr >= 0x2000 && addr <= 0x3FFF && addr%8 == 2
 }
 
-// readNoTick は時間を進めずに addr を読む（read の中身と DMA の読み出し）。CPU の読み出し（cpuRead）と、DMA の読み出し（serviceDMA。サイクルは serviceDMA が進める）が使う。
+// readNoTick は時間を進めずに addr を読む。CPU の読み出し（cpuRead）と、DMA の読み出し（serviceDMA。サイクルは serviceDMA が進める）が使う。
 func (b *bus) readNoTick(addr uint16) byte {
 	var data byte
 	switch {
