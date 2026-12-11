@@ -318,13 +318,14 @@ func TestRemoteOperations(t *testing.T) {
 
 	held := machine.Buttons(machine.ButtonB)
 	tests := []struct {
-		name    string
-		noROM   bool
-		noClock bool
-		setup   func(t *testing.T, a *App)
-		op      func(ctx context.Context, r *Remote) error
-		wantErr error  // errors.Is で比べる。anyErr ならエラーであればよい
-		check   func(t *testing.T, a *App)
+		name        string
+		noROM       bool
+		noClock     bool
+		setup       func(t *testing.T, a *App)
+		op          func(ctx context.Context, r *Remote) error
+		wantErr     error // errors.Is で比べる
+		wantSomeErr bool  // エラーであればよい
+		check       func(t *testing.T, a *App)
 	}{
 		{
 			name:    "when pause without ROM, fail",
@@ -339,10 +340,10 @@ func TestRemoteOperations(t *testing.T) {
 			wantErr: errRemoteNotRunning,
 		},
 		{
-			name:    "when open missing ROM, fail and keep running ROM",
-			op:      func(ctx context.Context, r *Remote) error { return r.OpenPath(ctx, "/r/missing.nes") },
-			wantErr: anyErr,
-			check:   wantROM("/r/fake.nes"),
+			name:        "when open missing ROM, fail and keep running ROM",
+			op:          func(ctx context.Context, r *Remote) error { return r.OpenPath(ctx, "/r/missing.nes") },
+			wantSomeErr: true,
+			check:       wantROM("/r/fake.nes"),
 		},
 		{
 			name:  "when open ROM, run it",
@@ -389,7 +390,7 @@ func TestRemoteOperations(t *testing.T) {
 			op: func(ctx context.Context, r *Remote) error {
 				path, err := r.SaveState(ctx)
 				if err == nil && path != "/r/fake-20261211-120304.state" {
-					return fmt.Errorf("wrong path: %v: %w", path, anyErr)
+					return fmt.Errorf("wrong path: %v: %w", path, errWrongResult)
 				}
 				return err
 			},
@@ -410,7 +411,7 @@ func TestRemoteOperations(t *testing.T) {
 			op: func(ctx context.Context, r *Remote) error {
 				paths, err := r.ListStates(ctx)
 				if want := []string{"/r/fake-20261211-120304-2.state", "/r/fake-20261211-120304.state"}; err == nil && !reflect.DeepEqual(paths, want) {
-					return fmt.Errorf("wrong paths: %#v: %w", paths, anyErr)
+					return fmt.Errorf("wrong paths: %#v: %w", paths, errWrongResult)
 				}
 				return err
 			},
@@ -435,7 +436,7 @@ func TestRemoteOperations(t *testing.T) {
 			op: func(ctx context.Context, r *Remote) error {
 				return r.LoadState(ctx, "/r/fake-20261211-120304.state", "/r/missing.txt")
 			},
-			wantErr: anyErr,
+			wantSomeErr: true,
 			check: func(t *testing.T, a *App) {
 				t.Helper()
 				if m := fakeMachineOf(t, a); m.loadData != nil {
@@ -500,8 +501,8 @@ func TestRemoteOperations(t *testing.T) {
 			err := tt.op(t.Context(), a.Remote())
 			stop()
 			switch {
-			case tt.wantErr == anyErr && err == nil, tt.wantErr != anyErr && !errors.Is(err, tt.wantErr):
-				t.Fatalf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
+			case tt.wantSomeErr && err == nil, !tt.wantSomeErr && !errors.Is(err, tt.wantErr):
+				t.Fatalf("wrong error\nwant:%v (some error: %v)\ngot :%v", tt.wantErr, tt.wantSomeErr, err)
 			}
 			if tt.check != nil {
 				tt.check(t, a)
@@ -510,8 +511,8 @@ func TestRemoteOperations(t *testing.T) {
 	}
 }
 
-// anyErr は、どのエラーでもよいことを表す（TestRemoteOperations）。
-var anyErr = errors.New("any error")
+// errWrongResult は TestRemoteOperations の op が、結果が違うときに返すエラー。
+var errWrongResult = errors.New("wrong result")
 
 func wantROM(path string) func(t *testing.T, a *App) {
 	return func(t *testing.T, a *App) {
