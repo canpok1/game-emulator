@@ -114,9 +114,9 @@ $0497	CPUBehavior2	DMC Reload Timing	PASS
 $0498	CPUBehavior2	DMC Playback Rate	PASS
 $0485	PPUBehavior	CHR ROM is not writable	PASS
 $0404	PPUBehavior	PPU Register Mirroring	PASS
-$044E	PPUBehavior	PPU Register Open Bus	FAIL(5)
+$044E	PPUBehavior	PPU Register Open Bus	PASS
 $0476	PPUBehavior	PPU Read Buffer	PASS
-$047E	PPUBehavior	Palette RAM Quirks	FAIL(6)
+$047E	PPUBehavior	Palette RAM Quirks	PASS
 $0450	PPUTiming	VBlank beginning	PASS
 $0451	PPUTiming	VBlank end	PASS
 $0452	PPUTiming	NMI Control	PASS

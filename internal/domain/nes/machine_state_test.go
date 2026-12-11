@@ -233,9 +233,10 @@ func TestNESLoadStatePartial(t *testing.T) {
 		{
 			// nes-go の状態のファイルには無い、省略できるキー
 			name: "when optional keys are given, load them",
-			data: `{"version":1,"cpu":{"interrupt_poll":{"nmi":true,"irq":true},"jammed":true},"bus":{"open_bus":64,"oam_dma_pending":true,"oam_dma_page":2},"ppu":{"ignore_writes":true}}`,
+			data: `{"version":1,"cpu":{"interrupt_poll":{"nmi":true,"irq":true},"jammed":true},"bus":{"open_bus":64,"oam_dma_pending":true,"oam_dma_page":2},"ppu":{"ignore_writes":true,"io_latch_decay":[1,2,3,4,5,1,2,3]}}`,
 			want: func(n *nes) {
 				n.ppu.ignoreWrites = true
+				n.ppu.ioLatchDecay = [8]uint8{1, 2, 3, 4, 5, 1, 2, 3}
 				n.cpu.pending = interruptPoll{nmi: true, irq: true}
 				n.cpu.jammed = true
 				n.bus.openBus = 0x40
@@ -294,6 +295,8 @@ func TestNESLoadStatePartial(t *testing.T) {
 			want := newNES(t)
 			// ignore_writes が無ければ、PPU は電源投入直後の書き込みを無視する期間を過ぎたものとする
 			want.ppu.ignoreWrites = false
+			// io_latch_decay が無ければ、I/O ラッチの全ビットを入れ直した直後とする
+			want.ppu.ioLatchDecay = fullIOLatchDecay()
 			tt.want(want)
 			checkEqual(t, "state", stateJSON(t, want), stateJSON(t, n))
 		})
@@ -309,9 +312,13 @@ func TestNESSaveStateOptionalKeys(t *testing.T) {
 		wantKeys map[string]bool // キー（cpu.jammed など）があるか
 	}{
 		{
-			name:     "when optional values are zero, omit their keys",
-			setup:    func(n *nes) { n.ppu.ignoreWrites = false },
-			wantKeys: map[string]bool{"cpu.irq_poll_i": false, "cpu.interrupt_poll": false, "cpu.jammed": false, "bus.open_bus": false, "bus.oam_dma_pending": false, "bus.oam_dma_page": false, "ppu.ignore_writes": false},
+			name: "when optional values are zero, omit their keys",
+			setup: func(n *nes) {
+				n.ppu.ignoreWrites = false
+				// I/O ラッチの全ビットを入れ直した直後（キーが無いときに読み込む値）
+				n.ppu.ioLatchDecay = fullIOLatchDecay()
+			},
+			wantKeys: map[string]bool{"cpu.irq_poll_i": false, "cpu.interrupt_poll": false, "cpu.jammed": false, "bus.open_bus": false, "bus.oam_dma_pending": false, "bus.oam_dma_page": false, "ppu.ignore_writes": false, "ppu.io_latch_decay": false},
 		},
 		{
 			name: "when optional values are set, save their keys",
@@ -321,9 +328,10 @@ func TestNESSaveStateOptionalKeys(t *testing.T) {
 				n.cpu.jammed = true
 				n.bus.openBus = 0x40
 				n.bus.oamDMAPending, n.bus.oamDMAPage = true, 0x02
+				n.ppu.ioLatchDecay[0] = 1
 			},
 			// 電源投入直後なので ignore_writes も入る
-			wantKeys: map[string]bool{"cpu.irq_poll_i": false, "cpu.interrupt_poll": true, "cpu.jammed": true, "bus.open_bus": true, "bus.oam_dma_pending": true, "bus.oam_dma_page": true, "ppu.ignore_writes": true},
+			wantKeys: map[string]bool{"cpu.irq_poll_i": false, "cpu.interrupt_poll": true, "cpu.jammed": true, "bus.open_bus": true, "bus.oam_dma_pending": true, "bus.oam_dma_page": true, "ppu.ignore_writes": true, "ppu.io_latch_decay": true},
 		},
 	}
 
@@ -383,6 +391,8 @@ func TestNESLoadStateError(t *testing.T) {
 		{name: "when name tables are 2, fail", data: `{"version":1,"bus":{"name_tables":["",""]}}`, wantErr: errStateFormat, wantMsg: "name_tables"},
 		{name: "when pad read count is out of range, fail", data: `{"version":1,"bus":{"pad_read_counts":[9,0]}}`, wantErr: errStateFormat, wantMsg: "pad_read_counts[0]"},
 		{name: "when stall cycles are out of range, fail", data: `{"version":1,"bus":{"stall_cycles":1025}}`, wantErr: errStateFormat, wantMsg: "stall_cycles"},
+		{name: "when I/O latch decay does not have 8 counters, fail", data: `{"version":1,"ppu":{"io_latch_decay":[1,2]}}`, wantErr: errStateFormat, wantMsg: "ppu.io_latch_decay"},
+		{name: "when I/O latch decay is out of range, fail", data: `{"version":1,"ppu":{"io_latch_decay":[1,2,3,4,5,6,1,2]}}`, wantErr: errStateFormat, wantMsg: "ppu.io_latch_decay[5]"},
 		{name: "when PPU delay is out of range, fail", data: `{"version":1,"nes":{"ppu_delay_cycle":8}}`, wantErr: errStateFormat, wantMsg: "ppu_delay_cycle"},
 		{name: "when CPU cycles before is negative, fail", data: `{"version":1,"nes":{"cpu_before_cycle":-1}}`, wantErr: errStateFormat, wantMsg: "cpu_before_cycle"},
 		{name: "when CHR-ROM cartridge gets CHR-RAM, fail", data: `{"version":1,"bus":{"chr_ram":"00"}}`, wantErr: errStateFormat, wantMsg: "bus.chr_ram"},

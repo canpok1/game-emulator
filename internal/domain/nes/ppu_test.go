@@ -155,6 +155,20 @@ func TestPPUReadRegister(t *testing.T) {
 			},
 		},
 		{
+			// グレースケールのときは、色と同じく下位 4 ビットを 0 にして返す（パレット RAM の値は変えない）
+			name: "when palette is read with grayscale, clear low 4 bits",
+			setup: func(p *ppu, b *fakePPUBus) {
+				p.mask = 0x01
+				p.scroll.v = 0x3F01
+				b.vram[0x3F01] = 0x2A
+			},
+			addr: 0x2007, reads: 1, want: 0x20,
+			check: func(t *testing.T, _ *ppu, b *fakePPUBus) {
+				t.Helper()
+				checkEqual(t, "palette RAM", byte(0x2A), b.vram[0x3F01])
+			},
+		},
+		{
 			name: "when palette is read with increment 32, add 32 to v",
 			setup: func(p *ppu, _ *fakePPUBus) {
 				p.ctrl = 0x04
@@ -886,6 +900,71 @@ func TestPPUVBlankReadRace(t *testing.T) {
 			p.run(1)
 			runUntil(t, p, ppuVBlankLine, 2)
 			checkEqual(t, "VBlank in next frame", true, p.status.vblank)
+		})
+	}
+}
+
+func TestPPUIOLatchDecay(t *testing.T) {
+	t.Parallel()
+
+	// $2000 に $FF を書いてから frames フレーム待ち、途中で refresh を読んで、$2000（書き込み専用）を読む
+	tests := []struct {
+		name    string
+		frames  int
+		refresh func(p *ppu)
+		want    byte
+	}{
+		{name: "when frames pass less than decay frames, keep the latch", frames: ioLatchDecayFrames - 1, want: 0xFF},
+		{name: "when decay frames pass, the latch decays to 0", frames: ioLatchDecayFrames, want: 0x00},
+		{
+			// $2002 を読むと上位 3 ビットだけ入れ直す。VBlank のあいだに読むので bit 7 は 1
+			name:   "when $2002 is read in the middle, only the upper 3 bits are refreshed",
+			frames: ioLatchDecayFrames,
+			refresh: func(p *ppu) {
+				p.status = ppuStatus{vblank: true, spriteZeroHit: true}
+				p.readRegister(0x2002)
+			},
+			want: 0xC0,
+		},
+		{
+			// パレットを読むと下位 6 ビットだけ入れ直す（上位 2 ビットはオープンバス）
+			name:   "when palette is read in the middle, only the lower 6 bits are refreshed",
+			frames: ioLatchDecayFrames,
+			refresh: func(p *ppu) {
+				p.scroll.v = 0x3F01
+				p.readRegister(0x2007) // パレット $3F01 は $2A
+			},
+			want: 0x2A,
+		},
+		{
+			// パレット以外の $2007 は読んだ値（1回前のバッファ）で全ビットを入れ直す
+			name:   "when non-palette PPUDATA is read in the middle, all bits are refreshed",
+			frames: ioLatchDecayFrames,
+			refresh: func(p *ppu) {
+				p.readBuffer = 0x5A
+				p.scroll.v = 0x2000
+				p.readRegister(0x2007)
+			},
+			want: 0x5A,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p, b := newTestPPU(t)
+			b.vram[0x3F01] = 0x2A
+			p.writeRegister(0x2000, 0xFF)
+			p.ctrl = 0 // NMI を出さない
+			for f := range tt.frames {
+				if f == tt.frames/2 && tt.refresh != nil {
+					tt.refresh(p)
+				}
+				p.run(1)
+				runUntil(t, p, ppuPreRenderLine, 2)
+			}
+			checkEqual(t, "latch", tt.want, p.readRegister(0x2000))
 		})
 	}
 }

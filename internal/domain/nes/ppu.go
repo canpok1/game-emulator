@@ -35,6 +35,11 @@ const (
 	ppuDotOAMAddrResetFirst = 257
 	ppuDotOAMAddrResetLast  = 320
 
+	// ioLatchDecayFrames は、I/O ラッチのビットが入れ直されないまま 0 に消えるまでのフレーム数。
+	// 実機はアナログな動きで温度などで変わる（Wiki は 3〜30ms で少なくとも 1 ビット消える）。
+	// AccuracyCoin のすすめる 5〜30 フレームの中から、Wiki の値に近い短いほうを選んだ
+	ioLatchDecayFrames = 5
+
 	// grayscaleMask は、グレースケールのときに色と AND する値（明るさだけを残し、色相を 0 にする）
 	grayscaleMask = 0x30
 
@@ -75,6 +80,8 @@ type ppu struct {
 
 	readBuffer byte // PPUDATA の読み出しバッファ
 	ioLatch    byte // I/O ラッチ（書き込み専用のレジスタを読んだときに返る値）
+	// ioLatchDecay は I/O ラッチのビットごとの、0 に消えるまでの残りフレーム数。ビットを入れ直すと ioLatchDecayFrames に戻る
+	ioLatchDecay [8]uint8
 
 	rendered bool // このフレームの画面をもう返したか
 
@@ -89,16 +96,19 @@ func newPPU(bus ppuBus) *ppu {
 		bus:          bus,
 		frame:        image.NewRGBA(image.Rect(0, 0, screenWidth, screenHeight)),
 		ignoreWrites: true,
+		ioLatchDecay: fullIOLatchDecay(),
 	}
 }
 
 // readRegister は $2000〜$3FFF（8バイトごとのミラー）を読む。
 func (p *ppu) readRegister(addr uint16) byte {
 	var data byte
+	latchMask := byte(0xFF) // 読んだ値で I/O ラッチを入れ直すビット（オープンバスのビットは入れ直さない）
 	switch addr % 8 {
 	case 2:
 		// PPUSTATUS: 下位5ビットはオープンバス
 		data = p.status.toByte() | (p.ioLatch & 0x1F)
+		latchMask = 0xE0
 		p.scroll.clearW()
 		p.status.vblank = false
 		if p.scanline == ppuVBlankLine && p.dot == 1 {
@@ -120,7 +130,12 @@ func (p *ppu) readRegister(addr uint16) byte {
 		v := p.bus.readPPU(vramAddr)
 		if vramAddr >= paletteBase {
 			// パレットはすぐに返す（上位2ビットはオープンバス）。バッファにはパレットの「下」のネームテーブルの値が入る
+			if p.mask.grayscale() {
+				// グレースケールのときは、色と同じく下位 4 ビットを 0 にして返す
+				v &= grayscaleMask
+			}
 			data = (v & 0x3F) | (p.ioLatch & 0xC0)
+			latchMask = 0x3F
 			p.readBuffer = p.bus.readPPU(vramAddr - 0x1000)
 		} else {
 			data = p.readBuffer
@@ -132,13 +147,36 @@ func (p *ppu) readRegister(addr uint16) byte {
 		return p.ioLatch
 	}
 
-	p.ioLatch = data
+	p.refreshIOLatch(data, latchMask)
 	return data
+}
+
+// refreshIOLatch は I/O ラッチの mask のビットを data で入れ直し、消えるまでのフレーム数を戻す。
+func (p *ppu) refreshIOLatch(data, mask byte) {
+	p.ioLatch = p.ioLatch&^mask | data&mask
+	for i := range p.ioLatchDecay {
+		if mask&(1<<i) != 0 {
+			p.ioLatchDecay[i] = ioLatchDecayFrames
+		}
+	}
+}
+
+// decayIOLatch は 1 フレームぶん I/O ラッチのビットを古くし、入れ直されないまま ioLatchDecayFrames たったビットを 0 にする。
+func (p *ppu) decayIOLatch() {
+	for i := range p.ioLatchDecay {
+		if p.ioLatchDecay[i] == 0 {
+			continue
+		}
+		p.ioLatchDecay[i]--
+		if p.ioLatchDecay[i] == 0 {
+			p.ioLatch &^= 1 << i
+		}
+	}
 }
 
 // writeRegister は $2000〜$3FFF に書く。
 func (p *ppu) writeRegister(addr uint16, data byte) {
-	p.ioLatch = data
+	p.refreshIOLatch(data, 0xFF)
 
 	if p.ignoreWrites && ignoredAfterPowerOn(addr) {
 		// 電源投入直後は、最初のプリレンダーラインまで無視する
@@ -288,6 +326,7 @@ func (p *ppu) step() {
 	}
 
 	if preRenderLine && p.dot == 1 {
+		p.decayIOLatch()
 		p.ignoreWrites = false
 		p.status.vblank = false
 		p.status.spriteZeroHit = false
