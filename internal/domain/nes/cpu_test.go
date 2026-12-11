@@ -814,3 +814,15 @@ func TestCPUNMISampledAtCycleEnd(t *testing.T) {
 		})
 	}
 }
+
+func TestCPUSampleNMI(t *testing.T) {
+	t.Parallel()
+
+	// DMA で止まっているサイクルでもバスが sampleNMI を呼ぶ。そこで上がった線は、あとで下りても NMI を覚えている
+	c, _ := newTestCPU(t, []byte{0xEA})
+	c.receiveNMI(true)
+	c.sampleNMI()
+	c.receiveNMI(false)
+	c.sampleNMI()
+	checkEqual(t, "NMI", true, c.shouldNMI)
+}

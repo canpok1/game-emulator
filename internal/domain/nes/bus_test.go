@@ -528,3 +528,43 @@ func TestBusDMAWaitsForRead(t *testing.T) {
 		})
 	}
 }
+
+func TestBusCycleEnd(t *testing.T) {
+	t.Parallel()
+
+	// どの経路でも、1 サイクルにつき読み書きの前（clock）とあと（clockEnd）を 1 回ずつ呼ぶ。DMA で止まっているサイクルでは haltedCycleEnd も呼ぶ
+	tests := []struct {
+		name       string
+		operate    func(b *bus)
+		wantTicks  int
+		wantHalted int
+	}{
+		{name: "when CPU reads, call clock and clockEnd once", operate: func(b *bus) { b.read(0x0000) }, wantTicks: 1},
+		{name: "when CPU writes, call clock and clockEnd once", operate: func(b *bus) { b.write(0x0000, 1) }, wantTicks: 1},
+		{name: "when CPU writes a dummy value, call clock and clockEnd once", operate: func(b *bus) { b.dummyWrite(0x0000, 1) }, wantTicks: 1},
+		{name: "when CPU is idle, call clock and clockEnd once", operate: func(b *bus) { b.idle() }, wantTicks: 1},
+		{
+			name: "when OAMDMA halts CPU, call clockEnd every cycle and haltedCycleEnd every halted cycle",
+			operate: func(b *bus) {
+				b.writeNoTick(0x4014, 0x02)
+				b.read(0x0000)
+			},
+			wantTicks: 1 + 514, wantHalted: 514,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b, _, _, ticks := newDMATestBus(t, 100)
+			ends, halted := 0, 0
+			b.clockEnd = func() { ends++ }
+			b.haltedCycleEnd = func() { halted++ }
+			tt.operate(b)
+			checkEqual(t, "clock", tt.wantTicks, *ticks)
+			checkEqual(t, "clockEnd", tt.wantTicks, ends)
+			checkEqual(t, "haltedCycleEnd", tt.wantHalted, halted)
+		})
+	}
+}

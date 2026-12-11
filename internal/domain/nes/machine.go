@@ -83,6 +83,7 @@ func newNES(cart *cartridge, sampleRate int) *nes {
 	b.apu = n.apu
 	b.clock = n.tick
 	b.clockEnd = n.tickEnd
+	b.haltedCycleEnd = n.cpu.sampleNMI
 	return n
 }
 
@@ -111,8 +112,9 @@ func (n *nes) step(in machine.Input) bool {
 		pending := n.cpuBeforeCycles
 		n.cpuBeforeCycles = 0
 		for range pending {
-			n.tick()
-			n.tickEnd()
+			n.bus.tick()
+			n.bus.tickEnd()
+			n.cpu.sampleNMI()
 		}
 		if n.takeFrameReady() {
 			return true

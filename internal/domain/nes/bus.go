@@ -65,6 +65,8 @@ type bus struct {
 	clock func()
 	// clockEnd は CPU の 1 サイクルのうち、読み書きのあとのぶん PPU を進める。読み書きのあとに呼ぶ。nil なら何もしない
 	clockEnd func()
+	// haltedCycleEnd は DMA で CPU が止まっているサイクルの終わりに呼ぶ（CPU が NMI 線を見る）。nil なら何もしない
+	haltedCycleEnd func()
 }
 
 // newBus は電源を入れた直後のバスを作る。cpu・ppu・apu はあとからつなぐ（つなぐ前に読み書きしない）。
@@ -193,7 +195,7 @@ func (b *bus) idle() {
 	b.lastCycleRead = false
 }
 
-// tick は CPU の 1 サイクルのうち、読み書きの前のぶん PPU・APU を進める。
+// tick は CPU の 1 サイクルのうち、読み書きの前のぶん PPU・APU を進める。put サイクルなら、その前にコントローラのストローブを移す。
 func (b *bus) tick() {
 	if !isGetCycle(b.apu.cpuCycles()) {
 		b.latchPadStrobe()

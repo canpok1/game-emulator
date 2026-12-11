@@ -13,6 +13,6 @@ CPU・PPU のアドレス空間、ミラー、`$4000`〜`$4017` の I/O、OAMDMA
 
 - `$2000`〜`$3FFF`（PPU のレジスタ）、PPU のアドレス空間：[docs/spec/nes/ppu.md](../../docs/spec/nes/ppu.md)
 - `$4000`〜`$4015`・`$4017` の書き込み（APU）：[docs/spec/nes/apu.md](../../docs/spec/nes/apu.md)
-- `$4016`・`$4017` の読み出し（コントローラ）：[docs/spec/nes/controller.md](../../docs/spec/nes/controller.md)
+- `$4016`・`$4017` の読み出しと `$4016` の書き込み（コントローラ・ストローブ）：[docs/spec/nes/controller.md](../../docs/spec/nes/controller.md)
 - NMI の受け渡し（PPU → CPU）：[docs/spec/nes/cpu.md](../../docs/spec/nes/cpu.md#割り込み)、[docs/spec/nes/ppu.md](../../docs/spec/nes/ppu.md#vblank-と-nmi)
 - `$6000`〜`$FFFF`（カートリッジ）、ネームテーブルのミラーリング：[docs/spec/nes/cartridge.md](../../docs/spec/nes/cartridge.md)
