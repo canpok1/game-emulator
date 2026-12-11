@@ -22,6 +22,10 @@ var stateSkipFields = map[string]string{
 	"nes.audio":                     "RunFrame が返す音の置き場所",
 	"nes.cpu.trace":                 "実行ログ",
 	"nes.cpu.cycles":                "命令の中で数えるサイクル数。状態は命令の切れ目で保存する",
+	"nes.cpu.pollPrev":              "命令の中の割り込みの判定。命令の終わりで pending にまとめる",
+	"nes.cpu.pollCur":               "命令の中の割り込みの判定。命令の終わりで pending にまとめる",
+	"nes.cpu.pollFirst":             "命令の中の割り込みの判定。命令の終わりで pending にまとめる",
+	"nes.cpu.branchPoll":            "命令の中の割り込みの判定。命令の終わりで pending にまとめる",
 	"nes.frameReady":                "命令の中だけ立つ。step から戻るときは frameEnded に移している",
 	"nes.cpu.resetPC":               "nestest の自動実行用",
 	"nes.cpu.hasResetPC":            "nestest の自動実行用",
@@ -29,6 +33,10 @@ var stateSkipFields = map[string]string{
 	"nes.apu.sampler":               "音を間引く途中経過。読み込んだあとも鳴らしている続きのまま使う",
 	"nes.apu.pulse1.onesComplement": "矩形波 1 か 2 かで決まる定数",
 	"nes.apu.pulse2.onesComplement": "矩形波 1 か 2 かで決まる定数",
+	"nes.apu.dmc.timerReloaded":     "そのサイクルの書き込みだけが見る。次のサイクルの初めに下りる",
+	"nes.bus.dmaCycles":             "命令の中だけ数える。step から戻るときは 0",
+	"nes.bus.lastCycleRead":         "DMA で止まったあいだだけ使う。命令の切れ目では常に false",
+	"nes.bus.lastReadAddr":          "DMA で止まったあいだだけ使う。命令の切れ目では意味を持たない",
 	"nes.bus.cart.header":           "ROM の中身",
 	"nes.bus.cart.prgROM":           "ROM の中身",
 	"nes.bus.cart.chrWritable":      "ROM の中身",
@@ -222,12 +230,31 @@ func TestNESLoadStatePartial(t *testing.T) {
 		{
 			// nes-go の状態のファイルには無い、省略できるキー
 			name: "when optional keys are given, load them",
-			data: `{"version":1,"cpu":{"irq_poll_i":4,"jammed":true},"bus":{"open_bus":64},"ppu":{"ignore_writes":true}}`,
+			data: `{"version":1,"cpu":{"interrupt_poll":{"nmi":true,"irq":true},"jammed":true},"bus":{"open_bus":64,"oam_dma_pending":true,"oam_dma_page":2},"ppu":{"ignore_writes":true}}`,
 			want: func(n *nes) {
 				n.ppu.ignoreWrites = true
-				n.cpu.irqPollI, n.cpu.hasIRQPollI = flagI, true
+				n.cpu.pending = interruptPoll{nmi: true, irq: true}
 				n.cpu.jammed = true
 				n.bus.openBus = 0x40
+				n.bus.oamDMAPending, n.bus.oamDMAPage = true, 0x02
+			},
+		},
+		{
+			// 前の版の状態のファイル：interrupt_poll が無ければ、読み込んだ時点の線と I（irq_poll_i があればその I）で決める
+			name: "when interrupt_poll is missing, decide pending interrupts from lines and irq_poll_i",
+			data: `{"version":1,"cpu":{"registers":{"p":36},"nmi_pending":true,"irq_line":true,"irq_poll_i":0}}`,
+			want: func(n *nes) {
+				n.cpu.p = 0x24
+				n.cpu.shouldNMI, n.cpu.irqLine = true, true
+				n.cpu.pending = interruptPoll{nmi: true, irq: true}
+			},
+		},
+		{
+			name: "when interrupt_poll and irq_poll_i are missing, mask IRQ with I",
+			data: `{"version":1,"cpu":{"registers":{"p":36},"irq_line":true}}`,
+			want: func(n *nes) {
+				n.cpu.p = 0x24
+				n.cpu.irqLine = true
 			},
 		},
 		{
@@ -281,17 +308,19 @@ func TestNESSaveStateOptionalKeys(t *testing.T) {
 		{
 			name:     "when optional values are zero, omit their keys",
 			setup:    func(n *nes) { n.ppu.ignoreWrites = false },
-			wantKeys: map[string]bool{"cpu.irq_poll_i": false, "cpu.jammed": false, "bus.open_bus": false, "ppu.ignore_writes": false},
+			wantKeys: map[string]bool{"cpu.irq_poll_i": false, "cpu.interrupt_poll": false, "cpu.jammed": false, "bus.open_bus": false, "bus.oam_dma_pending": false, "bus.oam_dma_page": false, "ppu.ignore_writes": false},
 		},
 		{
 			name: "when optional values are set, save their keys",
 			setup: func(n *nes) {
-				n.cpu.irqPollI, n.cpu.hasIRQPollI = 0, true
+				// IRQ の線が立っていて I が 0 でも、命令の中で判定していなければ受け付けない（前の版の判定と違うので書く）
+				n.cpu.p, n.cpu.irqLine = flagR, true
 				n.cpu.jammed = true
 				n.bus.openBus = 0x40
+				n.bus.oamDMAPending, n.bus.oamDMAPage = true, 0x02
 			},
 			// 電源投入直後なので ignore_writes も入る
-			wantKeys: map[string]bool{"cpu.irq_poll_i": true, "cpu.jammed": true, "bus.open_bus": true, "ppu.ignore_writes": true},
+			wantKeys: map[string]bool{"cpu.irq_poll_i": false, "cpu.interrupt_poll": true, "cpu.jammed": true, "bus.open_bus": true, "bus.oam_dma_pending": true, "bus.oam_dma_page": true, "ppu.ignore_writes": true},
 		},
 	}
 

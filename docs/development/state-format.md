@@ -43,7 +43,7 @@ nes-go の状態のファイル（`format` が `"nes-go-state"`）も読める�
 
 ## NES
 
-`machine` の中身。キーは nes-go の状態のファイル（`format` が `nes-go-state`、`version` 1）の中身と同じにしてあり、それに省略できるキー（`cpu` の `irq_poll_i`・`jammed`、`bus` の `open_bus`、`ppu` の `ignore_writes`）を足している。nes-go のファイルの `format` は知らないキーとして無視し、`rom_sha256` はあればカートリッジの PRG-ROM と CHR-ROM の SHA-256 と比べる（違えば断る）。そのため nes-go のファイルもそのまま読める（`test/it/state_test.go` が nes-go で保存したファイルで確かめる）。
+`machine` の中身。キーは nes-go の状態のファイル（`format` が `nes-go-state`、`version` 1）の中身と同じにしてあり、それに省略できるキー（`cpu` の `irq_poll_i`・`jammed`・`interrupt_poll`、`bus` の `open_bus`・`oam_dma_pending`・`oam_dma_page`、`ppu` の `ignore_writes`）を足している。nes-go のファイルの `format` は知らないキーとして無視し、`rom_sha256` はあればカートリッジの PRG-ROM と CHR-ROM の SHA-256 と比べる（違えば断る）。そのため nes-go のファイルもそのまま読める（`test/it/state_test.go` が nes-go で保存したファイルで確かめる）。
 
 ```json
 {
@@ -82,7 +82,8 @@ nes-go の状態のファイル（`format` が `"nes-go-state"`）も読める�
 | `nmi_pending` | 次の命令の前に NMI を受け付けるか |
 | `nmi_line` | NMI 線の状態（立ち上がりで NMI を出すため、前の値を覚える） |
 | `irq_line` | IRQ 線の状態 |
-| `irq_poll_i` | CLI・SEI・PLP の直後だけある。次の命令の前に IRQ を受け付けるか決めるときに使う I（`4` か `0`。I を変える前の値） |
+| `irq_poll_i` | 前の版のファイルで、CLI・SEI・PLP の直後だけある。`interrupt_poll` が無いときに、IRQ を受け付けるか決める I（`4` か `0`。I を変える前の値）として使う。読むだけで書かない |
+| `interrupt_poll` | 前の命令の最後から 2 番目のサイクルで割り込みを判定した結果（`nmi`・`irq`。次の命令の前に受け付けるもの）。無いときは前の版と同じく、`nmi_pending` と、`irq_line` と I（`irq_poll_i` があればそれ）から決める。そうして決まる値と同じときは書かない |
 | `jammed` | STP で CPU が止まっているときだけ `true` で入る（無ければ止まっていない） |
 
 ### `ppu`
@@ -110,7 +111,7 @@ nes-go の状態のファイル（`format` が `"nes-go-state"`）も読める�
 | `triangle` | `step`・`timer_period`・`timer_value`・`control`・`linear_reload`・`linear_value`・`reload_flag` |
 | `noise` | `mode`・`timer_period`・`timer_value`・`shift`（15 ビットの LFSR）・`envelope` |
 | `dmc` | `irq_enabled`・`loop`・`irq_flag`・`timer_period`・`timer_value`・`sample_address`・`sample_length`・`current_address`・`bytes_remaining`・`sample_buffer`・`buffer_filled`・`shift`・`bits_remaining`・`silence`・`output_level` |
-| `dmc_load_pending` | $4015 で DMC を始めた直後の読み出し（ロード DMA）を待っているか |
+| `dmc_load_pending` | 前の版で、$4015 で DMC を始めた直後の読み出し（ロード DMA）を待っていたか。いまは DMC が読みたがっているかをサンプルバッファと残りバイトから決めるので、読み込んでも使わず、常に `false` で保存する |
 | `cpu_cycles` | 電源を入れてからの CPU サイクル数（get / put サイクルの区別に使う） |
 | `irq_line` | APU が CPU へ出している IRQ の状態 |
 
@@ -126,7 +127,8 @@ nes-go の状態のファイル（`format` が `"nes-go-state"`）も読める�
 | `chr_ram` | CHR-RAM（8KB）。CHR-RAM のカートリッジのときだけ書く。CHR-ROM のカートリッジに `chr_ram` のある状態を読み込もうとしたら断る |
 | `name_tables` | ネームテーブル $2000・$2400・$2800・$2C00 の4面（属性テーブルを含めて 1KB ずつ）。ミラーリングで使われない面も書く |
 | `palettes` | パレット $3F00〜$3F1F（32 バイト）。$3F10・$3F14・$3F18・$3F1C は $3F00・$3F04・$3F08・$3F0C のミラーで、読み書きはミラー元へ行くので、ファイルのこの4バイトは使われない（電源投入時の 0 のまま） |
-| `stall_cycles` | OAMDMA などで CPU を止める残りのサイクル数 |
+| `stall_cycles` | 前の版で、OAMDMA などで CPU を止める残りのサイクル数。いまは DMA を CPU の読み出しのサイクルの中で行うので常に 0 で保存する。前の版のファイルに値が入っていれば、読み込んだ次の命令のあとで進める |
+| `oam_dma_pending`・`oam_dma_page` | `$4014` に書かれて、次の CPU の読み出しで始める OAMDMA と、写すページ。待っていなければ省く |
 | `pad_strobe` | コントローラのストローブ（$4016 の bit 0） |
 | `pad_read_counts` | 1P・2P のコントローラを、ストローブのあと何回読んだか |
 | `open_bus` | CPU のデータバスに最後に載った値（オープンバス）。0 なら省く |

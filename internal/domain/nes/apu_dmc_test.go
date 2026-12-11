@@ -363,3 +363,34 @@ func TestAPUDMCRegisters(t *testing.T) {
 		})
 	}
 }
+
+func TestAPUDMCWriteControlOnReload(t *testing.T) {
+	t.Parallel()
+
+	// レート $F（54 サイクル）で動かし、タイマーが入れ直す前後のサイクルで $4010 にレート $0（428 サイクル）を書く
+	tests := []struct {
+		name      string
+		cycles    int // 書く前に進める CPU サイクル数。54 回目でタイマーが入れ直す
+		wantValue uint16
+	}{
+		{name: "when written 1 cycle before the reload, reload with the new period", cycles: 53, wantValue: 0},
+		{name: "when written on the reload cycle, reload with the new period", cycles: 54, wantValue: 427},
+		{name: "when written 1 cycle after the reload, keep the old period until the next reload", cycles: 55, wantValue: 52},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			d := newAPUDMC()
+			d.writeControl(0x0F)
+			d.timerValue = 53
+			for range tt.cycles {
+				d.clockTimer()
+			}
+			d.writeControl(0x00)
+			checkEqual(t, "timer value", tt.wantValue, d.timerValue)
+			checkEqual(t, "timer period", uint16(428), d.timerPeriod)
+		})
+	}
+}

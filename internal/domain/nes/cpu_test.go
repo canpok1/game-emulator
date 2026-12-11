@@ -12,6 +12,17 @@ type fakeCPUBus struct {
 	reads  []uint16    // read で読んだアドレス（peek は含めない）
 	writes []busAccess // write で書いたアドレスと値
 	idles  int         // idle で進めたサイクル数
+
+	// raiseAt 回目の読み書きのあとで raise を呼ぶ（命令の途中のサイクルで割り込みの線を上げるテスト用）。0 なら呼ばない
+	raiseAt int
+	raise   func()
+}
+
+// accessed は読み書きを 1 回数え、raiseAt 回目なら raise を呼ぶ。
+func (b *fakeCPUBus) accessed() {
+	if b.raiseAt != 0 && len(b.reads)+len(b.writes) == b.raiseAt {
+		b.raise()
+	}
 }
 
 // busAccess はバスへの書き込み1回。
@@ -22,15 +33,18 @@ type busAccess struct {
 
 func (b *fakeCPUBus) read(addr uint16) byte {
 	b.reads = append(b.reads, addr)
+	b.accessed()
 	return b.mem[addr]
 }
 func (b *fakeCPUBus) write(addr uint16, data byte) {
 	b.writes = append(b.writes, busAccess{addr: addr, data: data})
 	b.mem[addr] = data
+	b.accessed()
 }
 func (b *fakeCPUBus) dummyWrite(addr uint16, data byte) { b.write(addr, data) }
 func (b *fakeCPUBus) peek(addr uint16) byte             { return b.mem[addr] }
 func (b *fakeCPUBus) takeStallCycles() (cycles int)     { cycles, b.stall = b.stall, 0; return cycles }
+func (b *fakeCPUBus) takeDMACycles() int                { return 0 }
 func (b *fakeCPUBus) idle()                             { b.idles++ }
 
 // interruptCycles は割り込み（RESET・NMI・IRQ）の受け付けにかかるサイクル数。
@@ -247,14 +261,14 @@ func TestCPUInterrupts(t *testing.T) {
 		{
 			name:       "when NMI stays high, do not interrupt again",
 			act:        func(c *cpu) { c.nmiLine = true; c.receiveNMI(true) },
-			wantPC:     testProgramStart + 1,
+			wantPC:     testProgramStart + 2,
 			wantS:      0xFD,
 			wantCycles: 2,
 		},
 		{
 			name:       "when IRQ is high and I is set, ignore it",
 			act:        func(c *cpu) { c.receiveIRQ(true) },
-			wantPC:     testProgramStart + 1,
+			wantPC:     testProgramStart + 2,
 			wantS:      0xFD,
 			wantCycles: 2,
 		},
@@ -272,10 +286,12 @@ func TestCPUInterrupts(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			c, bus := newTestCPU(t, []byte{0xEA})
+			// 線が変わったあとの命令（NOP）の中で割り込みを判定し、その次の step で受け付ける
+			c, bus := newTestCPU(t, []byte{0xEA, 0xEA})
 			bus.mem[vectorNMI+1] = 0x91
 			bus.mem[vectorIRQ+1] = 0x92
 			tt.act(c)
+			c.step()
 			cycles := c.step()
 			if c.pc != tt.wantPC || c.s != tt.wantS {
 				t.Errorf("wrong pc or s\nwant:%#04x %#02x\ngot :%#04x %#02x", tt.wantPC, tt.wantS, c.pc, c.s)
@@ -398,22 +414,21 @@ func TestCPUInterruptPollTiming(t *testing.T) {
 		{
 			name:   "when CLI clears I with IRQ high, run one more instruction before IRQ",
 			prog:   []byte{0x58, 0xEA, 0xEA},
-			act:    func(c *cpu) { c.receiveIRQ(true) },
+			setup:  func(c *cpu, _ *fakeCPUBus) { c.receiveIRQ(true) },
 			steps:  1,
 			wantPC: testProgramStart + 2,
 		},
 		{
 			name:   "when CLI clears I with IRQ high, take IRQ after the next instruction",
 			prog:   []byte{0x58, 0xEA, 0xEA},
-			act:    func(c *cpu) { c.receiveIRQ(true) },
+			setup:  func(c *cpu, _ *fakeCPUBus) { c.receiveIRQ(true) },
 			steps:  2,
 			wantPC: 0x9200,
 		},
 		{
 			name:   "when SEI sets I with IRQ high, still take IRQ right after it",
 			prog:   []byte{0x78, 0xEA},
-			setup:  func(c *cpu, _ *fakeCPUBus) { c.p = flagR },
-			act:    func(c *cpu) { c.receiveIRQ(true) },
+			setup:  func(c *cpu, _ *fakeCPUBus) { c.p = flagR; c.receiveIRQ(true) },
 			steps:  1,
 			wantPC: 0x9200,
 		},
@@ -423,8 +438,8 @@ func TestCPUInterruptPollTiming(t *testing.T) {
 			setup: func(c *cpu, b *fakeCPUBus) {
 				c.s = 0xFC
 				b.mem[0x01FD] = flagR
+				c.receiveIRQ(true)
 			},
-			act:    func(c *cpu) { c.receiveIRQ(true) },
 			steps:  1,
 			wantPC: testProgramStart + 2,
 		},
@@ -436,8 +451,8 @@ func TestCPUInterruptPollTiming(t *testing.T) {
 				b.mem[0x01FB] = flagR
 				b.mem[0x01FC] = 0x00
 				b.mem[0x01FD] = 0x88
+				c.receiveIRQ(true)
 			},
-			act:    func(c *cpu) { c.receiveIRQ(true) },
 			steps:  1,
 			wantPC: 0x9200,
 		},
@@ -477,7 +492,9 @@ func TestCPUInterruptPollTiming(t *testing.T) {
 				tt.setup(c, bus)
 			}
 			c.step()
-			tt.act(c)
+			if tt.act != nil {
+				tt.act(c)
+			}
 			for range tt.steps {
 				c.step()
 			}
@@ -632,6 +649,7 @@ func TestCPUCycleAccesses(t *testing.T) {
 			prog: []byte{0xEA},
 			setup: func(c *cpu, _ *fakeCPUBus) {
 				c.receiveNMI(true)
+				c.pending = interruptPoll{nmi: true}
 			},
 			wantReads: []uint16{0x8000, 0x8000, vectorNMI, vectorNMI + 1},
 			want:      interruptCycles,
@@ -642,6 +660,7 @@ func TestCPUCycleAccesses(t *testing.T) {
 			setup: func(c *cpu, _ *fakeCPUBus) {
 				c.p = flagR
 				c.receiveIRQ(true)
+				c.pending = interruptPoll{irq: true}
 			},
 			wantReads: []uint16{0x8000, 0x8000, vectorIRQ, vectorIRQ + 1},
 			want:      interruptCycles,
@@ -670,6 +689,97 @@ func TestCPUCycleAccesses(t *testing.T) {
 			if tt.wantReads != nil && !slices.Equal(b.reads, tt.wantReads) {
 				t.Errorf("wrong reads\nwant:%#04x\ngot :%#04x", tt.wantReads, b.reads)
 			}
+		})
+	}
+}
+
+func TestCPUInterruptPollCycle(t *testing.T) {
+	t.Parallel()
+
+	// 命令の途中のサイクル（raiseAt 回目の読み書き）で割り込みの線を上げ、2 回 step したあとの PC と積んだ P を見る。
+	// 最後から 2 番目のサイクルまでに上がれば命令のすぐあとで受け付け、最後のサイクルなら次の命令のあとになる
+	tests := []struct {
+		name       string
+		prog       []byte
+		p          byte
+		irq        bool // 上げるのは IRQ（false なら NMI）
+		raiseAt    int
+		wantPC     uint16
+		wantPushed byte // スタックに積んだ P（$01FB。積まなければ 0）
+	}{
+		{name: "when NMI rises in the second-to-last cycle, take it right after the instruction", prog: []byte{0xAD, 0x00, 0x03, 0xEA}, raiseAt: 3, wantPC: 0x9100, wantPushed: flagR | flagI | flagZ},
+		{name: "when NMI rises in the last cycle, run one more instruction before it", prog: []byte{0xAD, 0x00, 0x03, 0xEA}, raiseAt: 4, wantPC: testProgramStart + 4},
+		{name: "when IRQ rises in the first cycle of a taken branch, take it right after the branch", prog: []byte{0xF0, 0x00, 0xEA}, p: flagR | flagZ, irq: true, raiseAt: 1, wantPC: 0x9200, wantPushed: flagR | flagZ},
+		{name: "when IRQ rises in the second cycle of a taken branch, run one more instruction before it", prog: []byte{0xF0, 0x00, 0xEA}, p: flagR | flagZ, irq: true, raiseAt: 2, wantPC: testProgramStart + 3},
+		{name: "when IRQ rises in the second cycle of a branch not taken, take it right after the branch", prog: []byte{0xF0, 0x00, 0xEA}, p: flagR, irq: true, raiseAt: 1, wantPC: 0x9200, wantPushed: flagR},
+		{name: "when IRQ rises before fixing the high byte of a branch across a page, take it right after the branch", prog: []byte{0xF0, 0xFC}, p: flagR | flagZ, irq: true, raiseAt: 3, wantPC: 0x9200, wantPushed: flagR | flagZ},
+		{name: "when NMI rises while BRK pushes PC, BRK jumps to NMI vector with B set", prog: []byte{0x00, 0x00}, raiseAt: 4, wantPC: 0x9101, wantPushed: flagR | flagB | flagI},
+		{name: "when NMI rises after BRK pushed PC, BRK jumps to IRQ vector and NMI waits one instruction", prog: []byte{0x00, 0x00}, raiseAt: 5, wantPC: 0x9201, wantPushed: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c, b := newTestCPU(t, tt.prog)
+			// ハンドラは NOP（2 回目の step で 1 命令進む）
+			b.mem[vectorNMI+1], b.mem[0x9100] = 0x91, 0xEA
+			b.mem[vectorIRQ+1], b.mem[0x9200] = 0x92, 0xEA
+			c.p = tt.p
+			if tt.p == 0 {
+				c.p = flagR | flagI
+			}
+			b.reads, b.writes = nil, nil
+			b.raiseAt = tt.raiseAt
+			b.raise = func() {
+				if tt.irq {
+					c.receiveIRQ(true)
+				} else {
+					c.receiveNMI(true)
+				}
+			}
+			c.step()
+			b.raiseAt = 0
+			c.step()
+			checkEqual(t, "PC", tt.wantPC, c.pc)
+			if tt.wantPushed != 0 {
+				checkEqual(t, "pushed P", tt.wantPushed, b.mem[0x01FB])
+			}
+		})
+	}
+}
+
+func TestCPUInterruptHijackIRQ(t *testing.T) {
+	t.Parallel()
+
+	// IRQ を受け付けている途中で NMI が上がったとき。NOP のあと IRQ の 7 サイクルに入り、PC の下位を積むサイクル（4 サイクル目、通しで 6 回目の読み書き）までに
+	// NMI を見つければ NMI のベクタを読む
+	tests := []struct {
+		name    string
+		raiseAt int
+		wantPC  uint16
+	}{
+		{name: "when NMI rises by the cycle pushing PCL, IRQ jumps to NMI vector", raiseAt: 6, wantPC: 0x9100},
+		{name: "when NMI rises in the cycle pushing P, IRQ jumps to IRQ vector", raiseAt: 7, wantPC: 0x9200},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c, b := newTestCPU(t, []byte{0xEA, 0xEA})
+			b.mem[vectorNMI+1] = 0x91
+			b.mem[vectorIRQ+1] = 0x92
+			c.p = flagR
+			c.receiveIRQ(true)
+			b.reads, b.writes = nil, nil
+			b.raiseAt = tt.raiseAt
+			b.raise = func() { c.receiveNMI(true) }
+			c.step()
+			c.step()
+			checkEqual(t, "PC", tt.wantPC, c.pc)
+			// IRQ・NMI で積む P は B が 0
+			checkEqual(t, "pushed P", flagR, b.mem[0x01FB])
 		})
 	}
 }

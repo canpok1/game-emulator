@@ -176,9 +176,11 @@ func (c *cpu) branch(o *opcode, op []byte, taken bool) int {
 	c.read(next)
 	c.pc = addr
 	if pageCrossed {
+		c.branchPoll = branchPollCrossed
 		c.read(next&0xFF00 | addr&0x00FF)
 		return o.cycles + 2
 	}
+	c.branchPoll = branchPollTaken
 	return o.cycles + 1
 }
 

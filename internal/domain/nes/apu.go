@@ -14,20 +14,8 @@ const (
 // cpuClockHz は NTSC の CPU のクロック（21.477272 MHz ÷ 12）。
 const cpuClockHz = 236250000.0 / 11 / 12
 
-// DMC の DMA で CPU が止まるサイクル数。OAM DMA と重なったときなどの細かい違いは扱わない。
-// 実機のロード DMA は $4015 の書き込みから 2 APU サイクルほど後に起きるが、
-// ここでは書き込んだ命令のあと最初に APU を進めたときに読む。
-const (
-	dmcLoadDMACycles   = 3 // $4015 で始めた直後の読み出し
-	dmcReloadDMACycles = 4 // 再生中の読み出し
-)
-
 // apuBus は APU から見たバス。
 type apuBus interface {
-	// readDMA は CPU のアドレス空間を、時間を進めずに読む（DMC のサンプル）。
-	readDMA(addr uint16) byte
-	// addStallCycles は CPU を止めるサイクル数を足す（DMC の DMA）。
-	addStallCycles(cycles int)
 	// sendIRQ は IRQ の線の状態を CPU へ伝える。
 	sendIRQ(active bool)
 }
@@ -43,7 +31,6 @@ type apu struct {
 	triangle       *apuTriangle
 	noise          *apuNoise
 	dmc            *apuDMC
-	dmcLoadPending bool // $4015 で DMC を始めた直後の読み出し（ロード DMA）か
 
 	sampler *apuSampler // サンプルを作らないときは nil
 
@@ -117,9 +104,6 @@ func (a *apu) writeRegister(addr uint16, data byte) {
 			l.setEnabled((data>>i)&0x01 == 0x01)
 		}
 		a.dmc.setEnabled(data&0x10 == 0x10)
-		// ロード DMA は、$4015 で有効にした時点でサンプルバッファが空で読むものがあるときだけ起きる
-		// （バッファが埋まっていれば、次の読み出しは空になってからのリロード DMA）
-		_, a.dmcLoadPending = a.dmc.needsFetch()
 		a.updateIRQ()
 	case 0x4017:
 		// バスは書き込みの前に APU を 1 サイクル進めるので、書き込んだサイクルは a.cycles - 1
@@ -178,7 +162,6 @@ func (a *apu) run(cpuCycles int) {
 		a.triangle.clockTimer()
 		a.noise.clockTimer()
 		a.dmc.clockTimer()
-		a.fetchDMCSample()
 		if a.cycles%2 == 1 {
 			a.pulse1.clockTimer()
 			a.pulse2.clockTimer()
@@ -199,20 +182,17 @@ func (a *apu) takeAudio() []float32 {
 	return a.sampler.take()
 }
 
-// fetchDMCSample は DMC のサンプルバッファが空で残りバイトがあれば、メモリから読んで渡し、CPU を止めるサイクル数をバスに伝える。
-func (a *apu) fetchDMCSample() {
-	addr, ok := a.dmc.needsFetch()
-	if !ok {
-		return
-	}
-	a.dmc.fill(a.bus.readDMA(addr))
+// dmcRequest は DMC のサンプルバッファが空で残りバイトがあれば、読むアドレスと true を返す（バスが DMA で読む）。
+// $4015 で始めた直後（ロード DMA）も、再生中にバッファが空になったとき（リロード DMA）も同じ。
+func (a *apu) dmcRequest() (uint16, bool) {
+	return a.dmc.needsFetch()
+}
 
-	cycles := dmcReloadDMACycles
-	if a.dmcLoadPending {
-		cycles = dmcLoadDMACycles
-	}
-	a.dmcLoadPending = false
-	a.bus.addStallCycles(cycles)
+// dmcFill はバスが DMA で読んだサンプルを DMC に渡す。
+func (a *apu) dmcFill(data byte) {
+	a.dmc.fill(data)
+	// 最後のバイトを読むと DMC の割り込みフラグが立つことがある
+	a.updateIRQ()
 }
 
 // updateIRQ はフレーム割り込みフラグか DMC の割り込みフラグが変わったら CPU へ伝える（IRQ はレベルで受ける）。

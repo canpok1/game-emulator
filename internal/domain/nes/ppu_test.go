@@ -6,17 +6,15 @@ import (
 	"testing"
 )
 
-// fakePPUBus は配列だけの PPU のアドレス空間と CPU のアドレス空間。NMI の線の状態を残す。
+// fakePPUBus は配列だけの PPU のアドレス空間。NMI の線の状態を残す。
 type fakePPUBus struct {
 	vram     [0x4000]byte
-	cpu      [0x10000]byte
 	nmi      bool
 	nmiRises int // NMI の線が偽から真になった回数
 }
 
 func (b *fakePPUBus) readPPU(addr uint16) byte        { return b.vram[addr&0x3FFF] }
 func (b *fakePPUBus) writePPU(addr uint16, data byte) { b.vram[addr&0x3FFF] = data }
-func (b *fakePPUBus) readDMA(addr uint16) byte        { return b.cpu[addr] }
 
 func (b *fakePPUBus) sendNMI(active bool) {
 	if active && !b.nmi {
@@ -267,27 +265,6 @@ func TestPPUWriteRegister(t *testing.T) {
 				// 上位は下位 6 ビットだけ使う（$E3 → $23）
 				checkEqual(t, "VRAM[$2345]", byte(0x66), b.vram[0x2345])
 				checkEqual(t, "v", uint16(0x2346), p.scroll.v)
-			},
-		},
-		{
-			name: "when OAMDMA is written, copy CPU page to OAM from OAMADDR with wrap and keep I/O latch",
-			setup: func(_ *ppu, b *fakePPUBus) {
-				for i := range 256 {
-					b.cpu[0x0300+i] = byte(i)
-				}
-			},
-			writes: [][2]uint16{{0x2003, 0x10}, {0x4014, 0x03}},
-			check: func(t *testing.T, p *ppu, _ *fakePPUBus) {
-				t.Helper()
-				// OAM[$10] にページの先頭、OAM[$0F] にページの最後が入り、OAMADDR は一周して戻る
-				checkEqual(t, "OAM[$10]", byte(0x00), p.oam[0x10])
-				checkEqual(t, "OAM[$11]", byte(0x01), p.oam[0x11])
-				checkEqual(t, "OAM[$0F]", byte(0xFF), p.oam[0x0F])
-				checkEqual(t, "OAMADDR", byte(0x10), p.oamAddr)
-				// OAM[$1E] は属性のバイトなので bit 2〜4 が落ちる（$0E → $02）
-				checkEqual(t, "OAM[$1E]", byte(0x02), p.oam[0x1E])
-				// I/O ラッチは $2003 に書いた値のまま
-				checkEqual(t, "I/O latch", byte(0x10), p.ioLatch)
 			},
 		},
 	}

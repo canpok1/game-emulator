@@ -18,6 +18,9 @@ type busState struct {
 	PadStrobe   bool       `json:"pad_strobe"`
 	PadReads    []int      `json:"pad_read_counts"`    // 1P・2P
 	OpenBus     byte       `json:"open_bus,omitempty"` // CPU のデータバスに最後に載った値（nes-go には無い）
+	// OAMDMAPending・OAMDMAPage は $4014 に書かれ、次の CPU の読み出しで始まる OAMDMA（nes-go には無い）
+	OAMDMAPending bool `json:"oam_dma_pending,omitempty"`
+	OAMDMAPage    byte `json:"oam_dma_page,omitempty"`
 }
 
 func (b *bus) state() busState {
@@ -30,6 +33,9 @@ func (b *bus) state() busState {
 		PadStrobe:   b.padStrobe,
 		PadReads:    []int{b.pads[0].readCount, b.pads[1].readCount},
 		OpenBus:     b.openBus,
+
+		OAMDMAPending: b.oamDMAPending,
+		OAMDMAPage:    b.oamDMAPage,
 	}
 	if b.cart.chrWritable {
 		s.CHRRAM = hexBytes(append([]byte(nil), b.cart.chr...))
@@ -89,6 +95,8 @@ func (b *bus) setState(s busState) {
 	b.stallCycles = s.StallCycles
 	b.padStrobe = s.PadStrobe
 	b.openBus = s.OpenBus
+	b.oamDMAPending = s.OAMDMAPending
+	b.oamDMAPage = s.OAMDMAPage
 	b.pads[0].readCount = s.PadReads[0]
 	b.pads[1].readCount = s.PadReads[1]
 }
