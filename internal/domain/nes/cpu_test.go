@@ -1,7 +1,6 @@
 package nes
 
 import (
-	"errors"
 	"testing"
 )
 
@@ -28,9 +27,7 @@ func newTestCPU(t *testing.T, prog []byte) (*cpu, *fakeCPUBus) {
 	bus.mem[vectorReset] = byte(testProgramStart & 0xFF)
 	bus.mem[vectorReset+1] = byte(testProgramStart >> 8)
 	c := newCPU(bus)
-	if _, err := c.step(); err != nil {
-		t.Fatalf("failed to reset: %v", err)
-	}
+	c.step()
 	return c, bus
 }
 
@@ -172,10 +169,7 @@ func TestCPUStep(t *testing.T) {
 			if tt.setup != nil {
 				tt.setup(c, bus)
 			}
-			cycles, err := c.step()
-			if err != nil {
-				t.Fatalf("failed to step: %v", err)
-			}
+			cycles := c.step()
 
 			want := tt.want
 			if !tt.wantS {
@@ -255,10 +249,7 @@ func TestCPUInterrupts(t *testing.T) {
 			bus.mem[vectorNMI+1] = 0x91
 			bus.mem[vectorIRQ+1] = 0x92
 			tt.act(c)
-			cycles, err := c.step()
-			if err != nil {
-				t.Fatalf("failed to step: %v", err)
-			}
+			cycles := c.step()
 			if c.pc != tt.wantPC || c.s != tt.wantS {
 				t.Errorf("wrong pc or s\nwant:%#04x %#02x\ngot :%#04x %#02x", tt.wantPC, tt.wantS, c.pc, c.s)
 			}
@@ -298,35 +289,9 @@ func TestCPUReset(t *testing.T) {
 			bus.mem[vectorReset+1] = 0x81
 			c := newCPU(bus)
 			tt.setup(c)
-			cycles, err := c.step()
-			if err != nil {
-				t.Fatalf("failed to step: %v", err)
-			}
+			cycles := c.step()
 			if c.pc != tt.wantPC || cycles != interruptCycles || c.p != flagR|flagI || c.s != 0xFD {
 				t.Errorf("wrong state after reset\nwant:pc=%#04x cycles=%d p=%#02x s=0xfd\ngot :pc=%#04x cycles=%d p=%#02x s=%#02x", tt.wantPC, interruptCycles, flagR|flagI, c.pc, cycles, c.p, c.s)
-			}
-		})
-	}
-}
-
-func TestCPUUnsupportedOpcode(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		prog []byte
-	}{
-		{name: "when opcode is not in the table, fail", prog: []byte{0x02}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			c, _ := newTestCPU(t, tt.prog)
-			_, err := c.step()
-			if !errors.Is(err, errUnsupportedOpcode) {
-				t.Errorf("wrong error\nwant:%v\ngot :%v", errUnsupportedOpcode, err)
 			}
 		})
 	}
@@ -379,9 +344,7 @@ func TestCPUTrace(t *testing.T) {
 				tt.setup(c, bus)
 			}
 			c.trace = &cpuTrace{}
-			if _, err := c.step(); err != nil {
-				t.Fatalf("failed to step: %v", err)
-			}
+			c.step()
 			if got := c.trace.String(); got != tt.want {
 				t.Errorf("wrong trace\nwant:%s\ngot :%s", tt.want, got)
 			}
