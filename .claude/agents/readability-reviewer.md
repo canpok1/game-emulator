@@ -1,6 +1,6 @@
 ---
 name: readability-reviewer
-description: このリポジトリの前提を知らない読み手として、変更差分（コード・ドキュメント）だけを読み、何をする変更かを説明したうえで分かりにくかった点を挙げるエージェント。 自己レビュー（docs/development/review.md）で /code-review と同時に呼ぶ。呼び出し側は、説明が変更の意図と合っているかを突き合わせる。指摘のみを行い、修正はしない。
+description: このリポジトリの前提を知らない読み手として、変更差分（コード・ドキュメント）と変更後のファイルだけを読み、何をする変更かを説明したうえで分かりにくかった点を挙げるエージェント。 自己レビュー（docs/development/review.md）で /code-review と同時に呼ぶ。呼び出し側は、説明が変更の意図と合っているかを突き合わせる。指摘のみを行い、修正はしない。
 tools: Read, Glob, Grep, Bash
 model: haiku
 ---

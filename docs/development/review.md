@@ -37,7 +37,7 @@ PR はすべて、実装者が自分でレビューしてからレビュー待�
 | `spec-reviewer` エージェント | ハードの仕様の観点 | docs/spec/<ハード>/ の仕様要約（と出典の NESdev Wiki・Pan Docs）との食い違い |
 | `coding-rule-reviewer` エージェント | コーディング規約の観点 | エラーの包み方（同じパッケージの中の `return err` など lint で見られないもの）、文言の言語、置き場所 |
 | `test-reviewer` エージェント | テストの観点 | テストの有無、テーブル駆動・ケース名 |
-| `readability-reviewer` エージェント | 理解しやすさの観点 | 前提を知らない軽量モデル（Haiku）が差分だけを読み、何をする変更かを説明して、分かりにくかった点を挙げる |
+| `readability-reviewer` エージェント | 理解しやすさの観点 | 前提を知らない軽量モデル（Haiku）が差分と変更後のファイルだけを読み、何をする変更かを説明して、分かりにくかった点を挙げる |
 | `doc-sync-reviewer` エージェント | ドキュメントの観点 | docs・`.claude/rules/`・CLAUDE.md・REVIEW.md・README の更新漏れ、種別の一覧の食い違い |
 
 Claude Code に頼むときは「自己レビューして」と言えばよい（CLAUDE.md にこの手順を書いてある）。エージェントの定義は `.claude/agents/` にある。観点を1つの大きなレビューにまとめず分けているのは、観点が多いと見落としが出やすいため。ハードの仕様を `/code-review` と `spec-reviewer` の両方が見るのは、`/code-review` が main にマージされた REVIEW.md しか読まず、作業ツリーの docs/spec/ を根拠にする保証が無いため。`spec-reviewer` は差分のパス（`internal/domain/nes/`・`internal/domain/gb/`）から、読む要約と出典を選ぶ。

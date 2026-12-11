@@ -21,7 +21,7 @@ game-emulator は Go で書く、複数のゲーム機に対応したエミュ�
 | テストの書き方（テーブル駆動・テスト用 ROM） | [docs/development/testing.md](../docs/development/testing.md) |
 | 状態のファイル（ステート）の形式 | [docs/development/state-format.md](../docs/development/state-format.md) |
 | 自己レビューと PR を出すときのルール | [docs/development/review.md](../docs/development/review.md) |
-| レビューの観点（重要度・報告しないもの・規約・テスト・ドキュメント・ハードの仕様） | [REVIEW.md](../REVIEW.md) |
+| レビューの観点（重要度・報告しないもの・規約・テスト・ドキュメント・理解しやすさ・ハードの仕様） | [REVIEW.md](../REVIEW.md) |
 | 進め方 | [docs/development/roadmap.md](../docs/development/roadmap.md) |
 | ハードの仕様の要約 | [docs/spec/README.md](../docs/spec/README.md) |
 
