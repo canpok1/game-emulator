@@ -15,7 +15,7 @@ func newROMApp(t *testing.T, files map[string]string) (*App, *fakeStorage) {
 	t.Helper()
 	st := newFakeStorage(files)
 	catalog := NewCatalog(badROMFactory{})
-	return NewApp(catalog, st, AppOptions{Controls: testControls, ConfigPath: testConfigPath, HomeDir: "/home"}), st
+	return NewApp(catalog, st, AppOptions{Controls: testControls, ConfigPath: testConfigPath, HomeDir: "/home", Clock: testClock()}), st
 }
 
 // badROMFactory は .nes を自分のものと判定し、中身が "bad" なら New で失敗する。
@@ -428,7 +428,7 @@ func TestAppWithoutConfigPath(t *testing.T) {
 	t.Parallel()
 
 	st := newFakeStorage(map[string]string{"/g/a.nes": "rom", "/g/b.nes": "rom"})
-	a := NewApp(NewCatalog(badROMFactory{}), st, AppOptions{HomeDir: "/home"})
+	a := NewApp(NewCatalog(badROMFactory{}), st, AppOptions{HomeDir: "/home", Clock: testClock()})
 	if err := a.OpenPath("/g"); err != nil {
 		t.Fatalf("failed to open folder: %v", err)
 	}

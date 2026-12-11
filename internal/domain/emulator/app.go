@@ -23,6 +23,8 @@ type AppOptions struct {
 	ConfigPath string
 	// HomeDir は「フォルダをたどって選ぶ」で、ほかに手がかりが無いときに最初に開くフォルダ。
 	HomeDir string
+	// Clock はステートのファイル名に付ける日時を取る時計。nil ならステートを保存しない（項目を出さない）。
+	Clock Clock
 }
 
 // App はウィンドウ版のエミュレータの機能（ROM を選んで開く・回す・メニュー・終了）をまとめる。ebiten を使わないので、
@@ -279,6 +281,10 @@ func (a *App) mainPage() *menuPage {
 					a.err = fmt.Errorf("failed to power cycle from menu: %w", err)
 				}
 			})
+			if a.opts.Clock != nil {
+				p.add("ステートを保存する", a.saveStateAction)
+			}
+			p.add("ステートを読み込む...", func() { a.menu.push(a.statesPage()) })
 		} else {
 			p.title = "game-emulator"
 			p.add("ROM やフォルダをここへドラッグ&ドロップしても開けます", nil)

@@ -11,7 +11,7 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
 )
 
-// hintFrames は電源を入れてから、画面の下にメニューの開き方を出しておくフレーム数（約 5 秒）。
+// hintFrames は電源を入れてから、画面の下にメニューの開き方を出しておくティック数（約 5 秒）。
 const hintFrames = 300
 
 // hintText は遊び始めに出す、メニューの開き方の案内。
