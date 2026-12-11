@@ -1,0 +1,20 @@
+package emulator
+
+// Storage はファイルの読み書き（ポート）。インフラ層が実装する（internal/infra/storage）。テストではメモリの偽物を使う。
+// ROM・設定・電池付き RAM・ステート・自動操作スクリプトのファイルはすべてこれを通して読み書きする。
+type Storage interface {
+	// ReadFile はファイルの中身を返す。ファイルが無いときのエラーは fs.ErrNotExist を包む。
+	ReadFile(path string) ([]byte, error)
+	// WriteFile はファイルを data で置き換える。途中で失敗しても前の中身が壊れないように書く。親のフォルダが無ければ作る。
+	WriteFile(path string, data []byte) error
+	// ReadDir はフォルダの中身を名前の順に返す。
+	ReadDir(dir string) ([]DirEntry, error)
+}
+
+// DirEntry はフォルダの中のファイル 1 つ。
+type DirEntry struct {
+	// Name はファイル名（フォルダのパスを含まない）。
+	Name string
+	// IsDir はフォルダかどうか。
+	IsDir bool
+}

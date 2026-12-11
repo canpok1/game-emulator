@@ -66,7 +66,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return exitCode(logger, fmt.Errorf("failed to parse args, want one ROM; args: %q: %w", fs.Args(), errWindowArgs))
 	}
 
-	if err := runWindow(fs.Arg(0), wo); err != nil {
+	if err := runWindow(fs.Arg(0), wo, logger); err != nil {
 		return exitCode(logger, err)
 	}
 	return 0
@@ -103,9 +103,8 @@ func newCatalog() *emulator.Catalog {
 }
 
 // openSession は ROM のファイルを読み、ハードを判定して電源を入れた Session を作る。
-// ファイルの読み込みは、internal/infra/storage を作るまでここで行う。
-func openSession(romPath string, opts machine.Options) (*emulator.Session, error) {
-	rom, err := os.ReadFile(romPath)
+func openSession(st emulator.Storage, romPath string, opts machine.Options) (*emulator.Session, error) {
+	rom, err := st.ReadFile(romPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read ROM; path: %v: %w", romPath, err)
 	}

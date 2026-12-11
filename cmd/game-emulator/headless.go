@@ -1,17 +1,18 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 	"strings"
 
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 	"github.com/canpok1/game-emulator/internal/infra/headless"
+	"github.com/canpok1/game-emulator/internal/infra/storage"
 )
 
 // errHeadlessArgs は headless の引数の組み合わせが正しくないときのエラー。
@@ -43,7 +44,6 @@ func runHeadless(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("failed to parse headless args, want one ROM; args: %q: %w", fs.Args(), errHeadlessArgs)
 	}
 	romPath := fs.Arg(0)
-	// ファイルの読み込み（ROM・状態・自動操作スクリプト）は、internal/infra/storage を作るまでここで行う
 
 	opts := headless.Options{ShotEvery: *shotEvery, OutDir: *out, SaveStatePath: *saveState, SaveStateFrame: *saveFrame, Log: stdout}
 	var err error
@@ -54,13 +54,13 @@ func runHeadless(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 
-	session, err := openSession(romPath, machine.Options{})
+	session, err := openSession(storage.OS{}, romPath, machine.Options{})
 	if err != nil {
 		return err
 	}
 
 	if *loadState != "" {
-		data, err := os.ReadFile(*loadState)
+		data, err := storage.OS{}.ReadFile(*loadState)
 		if err != nil {
 			return fmt.Errorf("failed to read state; path: %v: %w", *loadState, err)
 		}
@@ -91,12 +91,11 @@ func runHeadless(args []string, stdout, stderr io.Writer) error {
 }
 
 func readScript(path string) (*emulator.Script, error) {
-	f, err := os.Open(path)
+	data, err := storage.OS{}.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open autoplay script; path: %v: %w", path, err)
 	}
-	defer func() { _ = f.Close() }()
-	script, err := emulator.ParseScript(f)
+	script, err := emulator.ParseScript(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("failed to read autoplay script; path: %v: %w", path, err)
 	}
