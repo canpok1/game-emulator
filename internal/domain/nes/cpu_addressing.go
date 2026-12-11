@@ -74,8 +74,8 @@ func (c *cpu) address(mode addressingMode, op []byte) (addr uint16, pageCrossed 
 		c.traceAddress(addr)
 	case modeIndirectY:
 		ptr := op[0]
-		h := c.bus.read(uint16(ptr + 1))
 		l := c.bus.read(uint16(ptr))
+		h := c.bus.read(uint16(ptr + 1))
 		base := uint16(h)<<8 | uint16(l)
 		c.traceAddress(base)
 		addr = base + uint16(c.y)
@@ -108,6 +108,16 @@ func (c *cpu) operandValue(mode addressingMode, op []byte) (v byte, pageCrossed 
 	return v, pageCrossed
 }
 
+// readOperand は operandValue と同じく値を読み、読み出し命令でかかる追加のサイクル数を返す。
+// 絶対,X・絶対,Y・間接,Y で実効アドレスがページをまたぐと 1 になる。
+func (c *cpu) readOperand(o *opcode, op []byte) (v byte, extra int) {
+	v, pageCrossed := c.operandValue(o.mode, op)
+	if pageCrossed && (o.mode == modeAbsoluteX || o.mode == modeAbsoluteY || o.mode == modeIndirectY) {
+		extra = 1
+	}
+	return v, extra
+}
+
 // traceAddress は実行ログにアドレスを足す。
 func (c *cpu) traceAddress(addr uint16) {
 	if c.trace != nil {
@@ -128,4 +138,17 @@ func (c *cpu) tracePeek(addr uint16) {
 	if c.trace != nil {
 		c.traceData(c.bus.peek(addr))
 	}
+}
+
+// branch は分岐命令の共通の手順。taken なら分岐し、成立で +1、分岐先が次の命令と別のページならさらに +1 する。
+func (c *cpu) branch(o *opcode, op []byte, taken bool) int {
+	addr, pageCrossed := c.address(o.mode, op)
+	if !taken {
+		return o.cycles
+	}
+	c.pc = addr
+	if pageCrossed {
+		return o.cycles + 2
+	}
+	return o.cycles + 1
 }

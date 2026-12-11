@@ -9,7 +9,7 @@ $0475	CPUBehavior	The B Flag	PASS
 $0406	CPUBehavior	Dummy read cycles	FAIL(1)
 $0407	CPUBehavior	Dummy write cycles	FAIL(2)
 $0408	CPUBehavior	Open Bus	FAIL(1)
-$047D	CPUBehavior	All NOP instructions	FAIL(2)
+$047D	CPUBehavior	All NOP instructions	PASS
 $046E	CPUInstructions	Absolute Indexed	PASS
 $046F	CPUInstructions	Zero Page Indexed	PASS
 $0470	CPUInstructions	Indirect	PASS
@@ -37,13 +37,13 @@ $0423	UnofficialOps_SRE	$53 SRE (Indirect)	PASS
 $0424	UnofficialOps_SRE	$57 SRE ZeroPage	PASS
 $0425	UnofficialOps_SRE	$5B SRE Absolute	PASS
 $0426	UnofficialOps_SRE	$5F SRE Absolute	PASS
-$0427	UnofficialOps_RRA	$63 RRA (Indirect)	FAIL(5)
-$0428	UnofficialOps_RRA	$67 RRA ZeroPage	FAIL(5)
-$0429	UnofficialOps_RRA	$6F RRA Absolute	FAIL(5)
-$042A	UnofficialOps_RRA	$73 RRA (Indirect)	FAIL(5)
-$042B	UnofficialOps_RRA	$77 RRA ZeroPage	FAIL(5)
-$042C	UnofficialOps_RRA	$7B RRA Absolute	FAIL(5)
-$042D	UnofficialOps_RRA	$7F RRA Absolute	FAIL(5)
+$0427	UnofficialOps_RRA	$63 RRA (Indirect)	PASS
+$0428	UnofficialOps_RRA	$67 RRA ZeroPage	PASS
+$0429	UnofficialOps_RRA	$6F RRA Absolute	PASS
+$042A	UnofficialOps_RRA	$73 RRA (Indirect)	PASS
+$042B	UnofficialOps_RRA	$77 RRA ZeroPage	PASS
+$042C	UnofficialOps_RRA	$7B RRA Absolute	PASS
+$042D	UnofficialOps_RRA	$7F RRA Absolute	PASS
 $042E	UnofficialOps__AX	$83 SAX (Indirect)	PASS
 $042F	UnofficialOps__AX	$87 SAX ZeroPage	PASS
 $0430	UnofficialOps__AX	$8F SAX Absolute	PASS
@@ -54,20 +54,20 @@ $0434	UnofficialOps__AX	$AF LAX Absolute	PASS
 $0435	UnofficialOps__AX	$B3 LAX (Indirect)	PASS
 $0436	UnofficialOps__AX	$B7 LAX ZeroPage	PASS
 $0437	UnofficialOps__AX	$BF LAX Absolute	PASS
-$0438	UnofficialOps_DCP	$C3 DCP (Indirect)	FAIL(5)
-$0439	UnofficialOps_DCP	$C7 DCP ZeroPage	FAIL(5)
-$043A	UnofficialOps_DCP	$CF DCP Absolute	FAIL(5)
-$043B	UnofficialOps_DCP	$D3 DCP (Indirect)	FAIL(5)
-$043C	UnofficialOps_DCP	$D7 DCP ZeroPage	FAIL(5)
-$043D	UnofficialOps_DCP	$DB DCP Absolute	FAIL(5)
-$043E	UnofficialOps_DCP	$DF DCP Absolute	FAIL(5)
-$043F	UnofficialOps_ISC	$E3 ISC (Indirect)	FAIL(5)
-$0440	UnofficialOps_ISC	$E7 ISC ZeroPage	FAIL(5)
-$0441	UnofficialOps_ISC	$EF ISC Absolute	FAIL(5)
-$0442	UnofficialOps_ISC	$F3 ISC (Indirect)	FAIL(5)
-$0443	UnofficialOps_ISC	$F7 ISC ZeroPage	FAIL(5)
-$0444	UnofficialOps_ISC	$FB ISC Absolute	FAIL(5)
-$0445	UnofficialOps_ISC	$FF ISC Absolute	FAIL(5)
+$0438	UnofficialOps_DCP	$C3 DCP (Indirect)	PASS
+$0439	UnofficialOps_DCP	$C7 DCP ZeroPage	PASS
+$043A	UnofficialOps_DCP	$CF DCP Absolute	PASS
+$043B	UnofficialOps_DCP	$D3 DCP (Indirect)	PASS
+$043C	UnofficialOps_DCP	$D7 DCP ZeroPage	PASS
+$043D	UnofficialOps_DCP	$DB DCP Absolute	PASS
+$043E	UnofficialOps_DCP	$DF DCP Absolute	PASS
+$043F	UnofficialOps_ISC	$E3 ISC (Indirect)	PASS
+$0440	UnofficialOps_ISC	$E7 ISC ZeroPage	PASS
+$0441	UnofficialOps_ISC	$EF ISC Absolute	PASS
+$0442	UnofficialOps_ISC	$F3 ISC (Indirect)	PASS
+$0443	UnofficialOps_ISC	$F7 ISC ZeroPage	PASS
+$0444	UnofficialOps_ISC	$FB ISC Absolute	PASS
+$0445	UnofficialOps_ISC	$FF ISC Absolute	PASS
 $0446	UnofficialOps_SH_	$93 SHA (Indirect)	FAIL(7)
 $0447	UnofficialOps_SH_	$9F SHA Absolute	FAIL(7)
 $0448	UnofficialOps_SH_	$9B SHS Absolute	FAIL(7)
@@ -82,7 +82,7 @@ $0414	UnofficialOps_Immediates	$8B ANE #Immediate	PASS
 $0415	UnofficialOps_Immediates	$AB LXA #Immediate	PASS
 $0416	UnofficialOps_Immediates	$CB AXS #Immediate	PASS
 $0417	UnofficialOps_Immediates	$EB SBC #Immediate	PASS
-$0461	CPUInterrupts	Interrupt flag latency	FAIL(2)
+$0461	CPUInterrupts	Interrupt flag latency	FAIL(10)
 $0462	CPUInterrupts	NMI Overlap BRK	FAIL(2)
 $0463	CPUInterrupts	NMI Overlap IRQ	FAIL(1)
 $046C	DMATests	DMA + Open Bus	FAIL(1)

@@ -114,8 +114,8 @@ func normalizeState(t *testing.T, data []byte) map[string]any {
 	return s
 }
 
-// TestStateCompatibleWithNESGo は、nes-go が保存した状態のファイルと同じ形・同じ中身の状態を保存し、
-// nes-go のファイルをそのまま読み込めるかを確かめる。
+// TestStateCompatibleWithNESGo は、nes-go が保存した状態のファイルをそのまま読み込み、同じ形・同じ中身で保存し直せるかを確かめる。
+// 実機に合わせて直した振る舞いがあるので、同じフレーム数を動かした結果は nes-go と同じにはならない。
 func TestStateCompatibleWithNESGo(t *testing.T) {
 	t.Parallel()
 
@@ -132,31 +132,6 @@ func TestStateCompatibleWithNESGo(t *testing.T) {
 		name    string
 		prepare func(t *testing.T, m machine.Machine) // 比べる前に m を動かす、または読み込む
 	}{
-		{
-			name: "when run the same frames as nes-go, save the same state",
-			prepare: func(t *testing.T, m machine.Machine) {
-				t.Helper()
-				for i := range nesGoStateFrames {
-					m.RunFrame(accuracyCoinInput(i))
-				}
-			},
-		},
-		{
-			// nes-go の入力スクリプトを電源投入から再生しても nes-go と同じに効く（emulator.Session が 1 Step 遅らせる）
-			name: "when nes-go script is played from power-on by session, save the same state",
-			prepare: func(t *testing.T, m machine.Machine) {
-				t.Helper()
-				script, err := emulator.ParseScript(strings.NewReader("120 -\n5 START\n3875 -\n"))
-				if err != nil {
-					t.Fatalf("failed to parse script: %v", err)
-				}
-				s := emulator.NewSession(m, rom)
-				s.PlayScript(script)
-				for range nesGoStateFrames {
-					s.Step(0)
-				}
-			},
-		},
 		{
 			name: "when nes-go state is loaded, save the same state",
 			prepare: func(t *testing.T, m machine.Machine) {
@@ -185,6 +160,53 @@ func TestStateCompatibleWithNESGo(t *testing.T) {
 				t.Errorf("wrong state\nwant:same as nes-go (%v)\ngot :different", nesGoStatePath)
 			}
 		})
+	}
+}
+
+// TestSessionScriptTiming は、nes-go の入力スクリプトを電源投入から emulator.Session で再生すると、
+// nes-go と同じく入力を RunFrame に渡したとき（k フレーム目の入力を k+1 回目に渡す）と同じ状態になるかを確かめる。
+func TestSessionScriptTiming(t *testing.T) {
+	t.Parallel()
+
+	rom, err := os.ReadFile(accuracyCoinROMPath)
+	if err != nil {
+		t.Fatalf("failed to read ROM; path: %v: %v", accuracyCoinROMPath, err)
+	}
+	run := func(t *testing.T, prepare func(m machine.Machine)) []byte {
+		t.Helper()
+		m, err := nes.Factory{}.New(rom, machine.Options{})
+		if err != nil {
+			t.Fatalf("failed to create NES; path: %v: %v", accuracyCoinROMPath, err)
+		}
+		prepare(m)
+		data, err := m.SaveState()
+		if err != nil {
+			t.Fatalf("failed to save state: %v", err)
+		}
+		return data
+	}
+
+	want := run(t, func(m machine.Machine) {
+		for i := range nesGoStateFrames {
+			m.RunFrame(accuracyCoinInput(i))
+		}
+	})
+	got := run(t, func(m machine.Machine) {
+		script, err := emulator.ParseScript(strings.NewReader("120 -\n5 START\n3875 -\n"))
+		if err != nil {
+			t.Fatalf("failed to parse script: %v", err)
+		}
+		s := emulator.NewSession(m, rom)
+		s.PlayScript(script)
+		for range nesGoStateFrames {
+			s.Step(0)
+		}
+	})
+	wantState, gotState := normalizeState(t, want), normalizeState(t, got)
+	for key, w := range wantState {
+		if !reflect.DeepEqual(w, gotState[key]) {
+			t.Errorf("wrong state; key: %v\nwant:same as RunFrame with the script input\ngot :different", key)
+		}
 	}
 }
 

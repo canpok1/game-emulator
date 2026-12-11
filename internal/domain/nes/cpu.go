@@ -21,6 +21,9 @@ const (
 	vectorIRQ   uint16 = 0xFFFE
 )
 
+// jammedCycles は STP で止まっているあいだ、step 1回で進めるサイクル数。
+const jammedCycles = 1
+
 // interruptCycles は割り込み（RESET・NMI・IRQ）の受け付けにかかるサイクル数。
 const interruptCycles = 7
 
@@ -50,6 +53,13 @@ type cpu struct {
 	nmiLine     bool // 前に受け取った NMI 線の状態（下りから上りへ変わったときに割り込む）
 	irqLine     bool // IRQ 線の状態（レベルで受けるので、線が立っているあいだ I = 0 なら割り込む）
 
+	// irqPollI があれば、次の命令の前に IRQ を確かめるとき、いまの I の代わりにこの値を使う。
+	// CLI・SEI・PLP は I を変える前に割り込みを確かめるため、I の変化が効くのは次の命令のあとになる。
+	irqPollI    byte
+	hasIRQPollI bool
+
+	jammed bool // STP で止まっている。RESET まで何も受け付けない
+
 	// resetPC があれば、RESET でベクタを読まずにここから始める（nestest の自動実行用）。
 	resetPC    uint16
 	hasResetPC bool
@@ -77,12 +87,22 @@ func (c *cpu) step() int {
 		c.reset()
 		return interruptCycles
 	}
+	if c.jammed {
+		// DMA で止まるサイクルは、止まっているあいだも取り出して時間を進める
+		return jammedCycles + c.bus.takeStallCycles()
+	}
+
+	irqMasked := c.p & flagI
+	if c.hasIRQPollI {
+		irqMasked = c.irqPollI
+		c.hasIRQPollI = false
+	}
 	if c.shouldNMI {
 		c.interrupt(vectorNMI)
 		c.shouldNMI = false
 		return interruptCycles
 	}
-	if c.irqLine && c.p&flagI == 0 {
+	if c.irqLine && irqMasked == 0 {
 		// IRQ 線は割り込みの原因が下ろすまで立ったままなので、ここでは下ろさない
 		c.interrupt(vectorIRQ)
 		return interruptCycles
@@ -117,8 +137,11 @@ func (c *cpu) fetch() byte {
 }
 
 // reset は RESET を受け付ける。I を 1 にして、ベクタ（または resetPC）から始める。
+// RESET は電源投入時だけ（リセットボタンは無い）なので、S は電源投入時の $FD のまま減らさない。
 func (c *cpu) reset() {
 	c.p |= flagI
+	c.jammed = false
+	c.hasIRQPollI = false
 	if c.hasResetPC {
 		c.pc = c.resetPC
 	} else {
@@ -189,7 +212,19 @@ func (c *cpu) setNZ(v byte) {
 	c.setFlag(flagZ, v == 0)
 }
 
-// setOverflow は before から after への変化で符号が変わったかで V を決める。
-func (c *cpu) setOverflow(before, after byte) {
-	c.setFlag(flagV, (before^after)&0x80 != 0)
+// addWithCarry は A + b + C を A に入れ、N・Z・C・V を決める。SBC は b を反転して呼ぶ。
+// V は、足す2つの符号が同じで、結果の符号がそれと違うとき 1。
+func (c *cpu) addWithCarry(b byte) {
+	sum := uint16(c.a) + uint16(b) + uint16(c.p&flagC)
+	r := byte(sum)
+	c.setFlag(flagV, (c.a^r)&(b^r)&0x80 != 0)
+	c.setFlag(flagC, sum > 0xFF)
+	c.a = r
+	c.setNZ(r)
+}
+
+// delayIRQPoll は、次の命令の前に IRQ を確かめるとき、いまの（変える前の）I を使わせる。
+func (c *cpu) delayIRQPoll() {
+	c.irqPollI = c.p & flagI
+	c.hasIRQPollI = true
 }

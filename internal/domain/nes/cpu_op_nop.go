@@ -1,6 +1,6 @@
 package nes
 
-// opNOP は NOP。何もしない。オペランドがあれば、アドレスを作るだけで読みはしない（nes-go と同じ）。
+// opNOP は NOP。何もしない。オペランドのアドレスがあれば、そこを読んで捨てる（読むと状態が変わるレジスタは変わる）。
 func opNOP(c *cpu, o *opcode, operand []byte) int {
 	cycles := o.cycles
 	switch o.mode {
@@ -9,7 +9,7 @@ func opNOP(c *cpu, o *opcode, operand []byte) int {
 	case modeImplied, modeAccumulator:
 	default:
 		addr, pageCrossed := c.address(o.mode, operand)
-		c.tracePeek(addr)
+		c.traceData(c.bus.read(addr))
 		if o.mode == modeAbsoluteX && pageCrossed {
 			cycles++
 		}

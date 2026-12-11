@@ -43,7 +43,7 @@ nes-go の状態のファイル（`format` が `"nes-go-state"`）も読める�
 
 ## NES
 
-`machine` の中身。キーは nes-go の状態のファイル（`format` が `nes-go-state`、`version` 1）の中身と同じにしてある。nes-go のファイルの `format` は知らないキーとして無視し、`rom_sha256` はあればカートリッジの PRG-ROM と CHR-ROM の SHA-256 と比べる（違えば断る）。そのため nes-go のファイルもそのまま読める（`test/it/state_test.go` が nes-go で保存したファイルで確かめる）。
+`machine` の中身。キーは nes-go の状態のファイル（`format` が `nes-go-state`、`version` 1）の中身と同じにしてあり、それに省略できるキー（`cpu` の `irq_poll_i`・`jammed`）を足している。nes-go のファイルの `format` は知らないキーとして無視し、`rom_sha256` はあればカートリッジの PRG-ROM と CHR-ROM の SHA-256 と比べる（違えば断る）。そのため nes-go のファイルもそのまま読める（`test/it/state_test.go` が nes-go で保存したファイルで確かめる）。
 
 ```json
 {
@@ -82,6 +82,8 @@ nes-go の状態のファイル（`format` が `"nes-go-state"`）も読める�
 | `nmi_pending` | 次の命令の前に NMI を受け付けるか |
 | `nmi_line` | NMI 線の状態（立ち上がりで NMI を出すため、前の値を覚える） |
 | `irq_line` | IRQ 線の状態 |
+| `irq_poll_i` | CLI・SEI・PLP の直後だけある。次の命令の前に IRQ を受け付けるか決めるときに使う I（`4` か `0`。I を変える前の値） |
+| `jammed` | STP で CPU が止まっているときだけ `true` で入る（無ければ止まっていない） |
 
 ### `ppu`
 
