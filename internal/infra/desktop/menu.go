@@ -15,7 +15,7 @@ import (
 const hintFrames = 300
 
 // hintText は遊び始めに出す、メニューの開き方の案内。
-const hintText = "Esc / ホームボタン / SELECT+START: メニュー"
+const hintText = "Esc / ホームボタン: メニュー"
 
 // Controls はメニューの「操作方法」に出す行（キーボードとゲームパッドの割り当て）。emulator.NewApp に渡す。
 // 割り当て（defaultKeyBindings・defaultGamepadBindings・メニューのボタン）を変えたら、ここも合わせる。
@@ -31,7 +31,7 @@ func Controls() []string {
 		"A・B・X・Y: 右・下・上・左のボタン",
 		"L・R: LB・RB",
 		"START・SELECT: スタート・セレクト",
-		"メニュー: ホーム・SELECT+START",
+		"メニュー: ホームボタン",
 		"メニューの中: 十字ボタン・決定 右・戻る 下",
 		"■ マウス（メニュー）",
 		"左クリック: 決定　右クリック: 戻る",

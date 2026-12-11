@@ -124,26 +124,13 @@ func (g *gamepads) repeated(b ebiten.StandardGamepadButton) bool {
 	return false
 }
 
-// justPressedMenuButton は、どれかのゲームパッドでメニューを開く・閉じる操作をした瞬間かを返す。
-// ホームボタンを押したときと、SELECT と START を両方押したとき（後から押したほうを押した瞬間）。
+// justPressedMenuButton は、どれかのゲームパッドでホームボタン（メニューを開く・閉じる）を押した瞬間かを返す。
+// SELECT と START はゲームで使うので、メニューを開くのには使わない。
 func (g *gamepads) justPressedMenuButton() bool {
 	for _, id := range g.ids {
-		if !ebiten.IsStandardGamepadLayoutAvailable(id) {
-			continue
-		}
-		duration := func(b ebiten.StandardGamepadButton) int { return inpututil.StandardGamepadButtonPressDuration(id, b) }
-		if isMenuCombo(duration(ebiten.StandardGamepadButtonCenterCenter), duration(ebiten.StandardGamepadButtonCenterLeft), duration(ebiten.StandardGamepadButtonCenterRight)) {
+		if ebiten.IsStandardGamepadLayoutAvailable(id) && inpututil.IsStandardGamepadButtonJustPressed(id, ebiten.StandardGamepadButtonCenterCenter) {
 			return true
 		}
 	}
 	return false
-}
-
-// isMenuCombo は、ホーム・SELECT・START を押してからのティック数（押していなければ 0）から、
-// メニューを開く・閉じる操作をした瞬間かを返す。
-func isMenuCombo(home, selectButton, start int) bool {
-	if home == 1 {
-		return true
-	}
-	return selectButton > 0 && start > 0 && (selectButton == 1 || start == 1)
 }

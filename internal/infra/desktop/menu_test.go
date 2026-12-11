@@ -30,34 +30,6 @@ func TestMenuLayoutRow(t *testing.T) {
 	}
 }
 
-func TestIsMenuCombo(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name                      string
-		home, selectButton, start int
-		want                      bool
-	}{
-		{name: "when nothing is pressed, return false", want: false},
-		{name: "when home is just pressed, return true", home: 1, want: true},
-		{name: "when home is held, return false", home: 2, want: false},
-		{name: "when start is just pressed while select is held, return true", selectButton: 10, start: 1, want: true},
-		{name: "when select is just pressed while start is held, return true", selectButton: 1, start: 10, want: true},
-		{name: "when both are held, return false", selectButton: 10, start: 10, want: false},
-		{name: "when only start is just pressed, return false", start: 1, want: false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			if got := isMenuCombo(tt.home, tt.selectButton, tt.start); got != tt.want {
-				t.Errorf("wrong combo\nwant:%v\ngot :%v", tt.want, got)
-			}
-		})
-	}
-}
-
 func TestIsRepeat(t *testing.T) {
 	t.Parallel()
 
