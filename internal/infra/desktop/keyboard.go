@@ -40,3 +40,15 @@ func pressedButtons(bindings []keyBinding, pressed func(ebiten.Key) bool) machin
 	}
 	return bs
 }
+
+// withoutOpposites は、左右（上下）が両方押されていたら両方を離した組を返す。実機の十字ボタンでは起きない入力で、
+// ゲームによっては表示や動きが乱れるため。キーボード・十字ボタン・スティック・複数のゲームパッドを合わせたあとに通す。
+func withoutOpposites(bs machine.Buttons) machine.Buttons {
+	if bs.Has(machine.ButtonLeft) && bs.Has(machine.ButtonRight) {
+		bs &^= machine.Buttons(machine.ButtonLeft) | machine.Buttons(machine.ButtonRight)
+	}
+	if bs.Has(machine.ButtonUp) && bs.Has(machine.ButtonDown) {
+		bs &^= machine.Buttons(machine.ButtonUp) | machine.Buttons(machine.ButtonDown)
+	}
+	return bs
+}
