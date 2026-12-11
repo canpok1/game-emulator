@@ -56,7 +56,8 @@ func (o Options) Validate() error {
 	case o.TracePath != "" && !o.Trace.Instructions && len(o.Trace.MemoryAccess) == 0:
 		return fmt.Errorf("failed to validate options, trace needs instructions or memory access; trace path: %v: %w", o.TracePath, errOptions)
 	case o.TracePath == "" && (o.TraceStartFrame != 0 || o.TraceStopFrame != 0 || o.Trace.Instructions || len(o.Trace.MemoryAccess) > 0):
-		return fmt.Errorf("failed to validate options, trace frames need trace path; start: %v, stop: %v: %w", o.TraceStartFrame, o.TraceStopFrame, errOptions)
+		return fmt.Errorf("failed to validate options, trace options need trace path; start: %v, stop: %v, instructions: %v, memory access: %v: %w",
+			o.TraceStartFrame, o.TraceStopFrame, o.Trace.Instructions, o.Trace.MemoryAccess, errOptions)
 	case o.TraceStartFrame < 0 || o.TraceStopFrame < 0 || (o.TraceStopFrame != 0 && o.TraceStopFrame < o.TraceStartFrame) || o.TraceStartFrame > o.Frames || o.TraceStopFrame > o.Frames:
 		return fmt.Errorf("failed to validate options, trace frames are out of frames; start: %v, stop: %v, frames: %v: %w", o.TraceStartFrame, o.TraceStopFrame, o.Frames, errOptions)
 	case o.ShotEvery < 0:
@@ -100,9 +101,7 @@ func Run(s *emulator.Session, opts Options) error {
 	defer func() { _ = trace.close() }()
 
 	for range opts.Frames {
-		if err := trace.beginFrame(s.Frames() + 1); err != nil {
-			return err
-		}
+		trace.beginFrame(s.Frames() + 1)
 		out := s.Step(0)
 		frame := s.Frames()
 		if opts.ShotFrames[frame] || (opts.ShotEvery > 0 && frame%opts.ShotEvery == 0) {

@@ -29,6 +29,11 @@ func TestNESTraceMemoryAccess(t *testing.T) {
 		{name: "when address after I/O registers is written, record nothing", access: func(n *nes) { n.bus.write(0x4020, 0x01) }, want: nil},
 		{name: "when RAM mirror before PPU is written, record nothing", access: func(n *nes) { n.bus.write(0x1FFF, 0x01) }, want: nil},
 		{name: "when cartridge is read, record nothing", access: func(n *nes) { n.bus.read(0x8000) }, want: nil},
+		// OAMDMA は $4014 に書いたあとの読み出しのサイクルで行う。DMA の読み出し（$4000〜）は CPU の読み書きではないので残さない
+		{name: "when OAM DMA reads traced range, record only CPU accesses", access: func(n *nes) {
+			n.bus.write(0x4014, 0x40)
+			n.bus.read(0x8000)
+		}, want: []memoryAccess{{kind: accessWrite, addr: 0x4014, data: 0x40}}},
 	}
 
 	for _, tt := range tests {
@@ -112,6 +117,11 @@ func TestNESTraceOutput(t *testing.T) {
 			name:       "when only program reads are traced, write opcode and operand reads",
 			opts:       machine.TraceOptions{MemoryAccess: []machine.AddressRange{{First: 0x8000, Last: 0x8001}}},
 			wantPrefix: []string{"      R $8000 = $A9", "      R $8001 = $80"},
+		},
+		{
+			name:       "when reset reads traced vector, write reset mark before its access lines",
+			opts:       machine.TraceOptions{Instructions: true, MemoryAccess: []machine.AddressRange{{First: 0xFFFC, Last: 0xFFFD}}},
+			wantPrefix: []string{"----  reset or interrupt", "      R $FFFC = $00", "      R $FFFD = $80", "8000  A9 80", "8002  8D 00 20", "8005  A9 01", "8007  8D 16 40"},
 		},
 		{name: "when stopped, write nothing", opts: machine.TraceOptions{Instructions: true}, stop: true},
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -35,6 +36,7 @@ func TestRun(t *testing.T) {
 		wantLog   string // <dir> は保存先
 		wantFiles []string
 		outDir    string // 空でなければ一時ディレクトリの下のこの名前（作らない）を PNG の保存先にする
+		tracer    bool   // 実行ログを書けるハードで動かす
 		wantErr   error
 	}{
 		{
@@ -73,6 +75,7 @@ func TestRun(t *testing.T) {
 		{name: "when trace stop frame is after last frame, fail", opts: Options{Frames: 2, TracePath: "t.log", Trace: traceInstructions, TraceStopFrame: 3}, wantErr: errOptions},
 		{name: "when trace path is given without things to trace, fail", opts: Options{Frames: 2, TracePath: "t.log"}, wantErr: errOptions},
 		{name: "when trace options are given without trace path, fail", opts: Options{Frames: 2, Trace: traceInstructions}, wantErr: errOptions},
+		{name: "when trace file cannot be created, fail", opts: Options{Frames: 2, TracePath: "missing/t.log", Trace: traceInstructions}, tracer: true, wantErr: fs.ErrNotExist},
 		{name: "when machine cannot trace, fail", opts: Options{Frames: 2, TracePath: "t.log", Trace: traceInstructions}, wantErr: errTraceUnsupported},
 		{name: "when out dir does not exist, fail", opts: Options{Frames: 2, ShotEvery: 1}, outDir: "missing", wantErr: errOptions},
 	}
@@ -95,7 +98,11 @@ func TestRun(t *testing.T) {
 			if opts.TracePath != "" {
 				opts.TracePath = filepath.Join(dir, opts.TracePath)
 			}
-			err := Run(emulator.NewSession(fakeMachine{}, []byte("rom")), opts)
+			var m machine.Machine = fakeMachine{}
+			if tt.tracer {
+				m = &fakeTracer{}
+			}
+			err := Run(emulator.NewSession(m, []byte("rom")), opts)
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
 			}

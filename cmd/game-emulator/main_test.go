@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
 // testROM は通しで動かすのに使う、同梱の AccuracyCoin（MIT）。
@@ -290,5 +293,38 @@ func TestRunHeadlessFiles(t *testing.T) {
 				t.Errorf("wrong files; case: %v\nwant:%v exists\ngot :%v", tt.name, f, err)
 			}
 		}
+	}
+}
+
+func TestParseAddrRanges(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		s       string
+		want    []machine.AddressRange
+		wantErr bool
+	}{
+		{name: "when empty, return no ranges", s: "", want: nil},
+		{name: "when range is given, return it", s: "0x2000-0x401F", want: []machine.AddressRange{{First: 0x2000, Last: 0x401F}}},
+		{name: "when single address without 0x is given, return one-address range", s: "770", want: []machine.AddressRange{{First: 0x0770, Last: 0x0770}}},
+		{name: "when several are given, return all", s: "0x2000-0x2007, 0x4016", want: []machine.AddressRange{{First: 0x2000, Last: 0x2007}, {First: 0x4016, Last: 0x4016}}},
+		{name: "when range is reversed, fail", s: "0x4000-0x2000", wantErr: true},
+		{name: "when address is not hex, fail", s: "0x20G0", wantErr: true},
+		{name: "when address is over 16 bits, fail", s: "0x10000", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := parseAddrRanges(tt.s)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
+			}
+			if !reflect.DeepEqual(tt.want, got) {
+				t.Errorf("wrong ranges\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
 	}
 }

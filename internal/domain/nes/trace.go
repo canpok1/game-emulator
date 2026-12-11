@@ -110,14 +110,21 @@ func (n *nes) writeTrace() {
 	if n.traceOut == nil {
 		return
 	}
-	// リセットの処理と、止まった（STP）CPU は命令を読まないので、命令の行を書かない
-	if t := n.cpu.trace; t != nil && len(t.fetched) > 0 {
-		if _, err := fmt.Fprintln(n.traceOut, t.String()); err != nil {
+	t := n.bus.accessTrace
+	if ct := n.cpu.trace; ct != nil {
+		line := ct.String()
+		if len(ct.fetched) == 0 {
+			// リセット・割り込み（NMI・IRQ）の処理と、止まった（STP）CPU は命令を読まない。読み書きがあれば、その前に印の行を書く
+			if t == nil || len(t.accesses) == 0 {
+				return
+			}
+			line = fmt.Sprintf("----  reset or interrupt                          PPU:%3d,%3d CYC:%d", ct.dot, ct.scanline, ct.cycle)
+		}
+		if _, err := fmt.Fprintln(n.traceOut, line); err != nil {
 			n.stopTrace()
 			return
 		}
 	}
-	t := n.bus.accessTrace
 	if t == nil {
 		return
 	}

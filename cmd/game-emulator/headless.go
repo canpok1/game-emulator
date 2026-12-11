@@ -171,9 +171,9 @@ func parseAddrRanges(s string) ([]machine.AddressRange, error) {
 	return ranges, nil
 }
 
-// parseAddr は 16 進のアドレス（0x はあってもなくてもよい）を読む。
+// parseAddr は 16 進のアドレス（0x はあってもなくてもよい。CPU のアドレスは 16 ビット）を読む。
 func parseAddr(s string) (uint32, error) {
-	n, err := strconv.ParseUint(strings.TrimPrefix(strings.ToLower(strings.TrimSpace(s)), "0x"), 16, 32)
+	n, err := strconv.ParseUint(strings.TrimPrefix(strings.ToLower(strings.TrimSpace(s)), "0x"), 16, 16)
 	if err != nil {
 		return 0, fmt.Errorf("failed to parse address; value: %q: %w", s, err)
 	}

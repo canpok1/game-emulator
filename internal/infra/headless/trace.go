@@ -45,9 +45,10 @@ func openTrace(s *emulator.Session, opts Options) (*traceFile, error) {
 }
 
 // beginFrame は frame 番目のフレームを動かす前に呼ぶ。範囲の初めで書き始め、範囲を過ぎたら止める。
-func (t *traceFile) beginFrame(frame int) error {
+// 書けなくても動かすのは続け（PNG や状態の保存を止めない）、失敗は close で返す（bufio.Writer は失敗を覚えている）。
+func (t *traceFile) beginFrame(frame int) {
 	if t.tracer == nil {
-		return nil
+		return
 	}
 	switch frame {
 	case t.start:
@@ -56,11 +57,8 @@ func (t *traceFile) beginFrame(frame int) error {
 		t.tracer.SetTrace(nil, machine.TraceOptions{})
 	}
 	if frame >= t.start && frame <= t.stop {
-		if _, err := fmt.Fprintf(t.w, "--- frame %v ---\n", frame); err != nil {
-			return fmt.Errorf("failed to write trace; frame: %v: %w", frame, err)
-		}
+		_, _ = fmt.Fprintf(t.w, "--- frame %v ---\n", frame)
 	}
-	return nil
 }
 
 // close は実行ログを止めてファイルを閉じる。2 回目からは何もしない。
