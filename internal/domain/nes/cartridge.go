@@ -177,3 +177,12 @@ func (c *cartridge) nametable(addr uint16) (table int, offset int) {
 	}
 	return int(t), int(off & 0x03FF)
 }
+
+// powerOnCopy は電源を入れた直後のカートリッジ（RAM と CHR-RAM が 0）を作る。ROM の中身は共有する。
+func (c *cartridge) powerOnCopy() *cartridge {
+	cp := &cartridge{header: c.header, prgROM: c.prgROM, chr: c.chr, chrWritable: c.chrWritable, hash: c.hash}
+	if c.chrWritable {
+		cp.chr = make([]byte, len(c.chr))
+	}
+	return cp
+}

@@ -1,7 +1,6 @@
 package nes
 
 import (
-	"errors"
 	"fmt"
 
 	"github.com/canpok1/game-emulator/internal/domain/machine"
@@ -13,9 +12,6 @@ const (
 	// powerOnPPUDelayCycles は電源投入直後に PPU を止めておく CPU サイクル数（nes-go と同じ）。
 	powerOnPPUDelayCycles = 7
 )
-
-// errStateNotSupported はステートの保存・読み込みにまだ対応していないときのエラー。
-var errStateNotSupported = errors.New("save state is not supported yet")
 
 // Factory は NES を作る。machine.Factory を満たす。
 type Factory struct{}
@@ -129,16 +125,6 @@ func (n *nes) takeAudio() []machine.StereoSample {
 // Info は NES の情報を返す。
 func (n *nes) Info() machine.Info {
 	return machine.Info{System: machine.SystemNES, FPS: fps}
-}
-
-// SaveState はまだ対応していない。
-func (n *nes) SaveState() ([]byte, error) {
-	return nil, errStateNotSupported
-}
-
-// LoadState はまだ対応していない。
-func (n *nes) LoadState([]byte) error {
-	return errStateNotSupported
 }
 
 // ReadMemory は CPU のアドレス addr の値を、読み出しの副作用なしで返す（machine.MemoryReader）。
