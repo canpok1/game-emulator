@@ -93,6 +93,12 @@ func TestRun(t *testing.T) {
 			wantStdout: "",
 		},
 		{
+			name:       "when headless video scale is 0, fail with usage error",
+			args:       []string{"headless", "-stop-frame", "3", "-video-file", "out.mp4", "-video-scale", "0", testROM},
+			wantCode:   2,
+			wantStdout: "",
+		},
+		{
 			name:       "when headless watch address is over 16 bits, fail with usage error",
 			args:       []string{"headless", "-stop-frame", "1", "-print-memory", "0x10000", testROM},
 			wantCode:   2,

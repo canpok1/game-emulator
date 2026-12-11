@@ -18,7 +18,7 @@
 |---|---|
 | `cmd/game-emulator` | バイナリは1つ。`main.go`（引数の振り分け・ハードの登録・ROM を開く処理）・`window.go`（ウィンドウの起動。ROM を選んで開くのは `emulator.App`）・`headless.go`（`game-emulator headless`、画面なし）。`main` は `run()` を呼ぶだけにし、`main_test.go` から通しで動かす |
 | `internal/infra/desktop` | ebiten を包む。ウィンドウへの描画・入力・音・メニューの描画（日本語のフォント M PLUS 1p を `fonts/` に同梱、OFL）。名前はライブラリ名と重ねない |
-| `internal/infra/headless` | 画面なしで全速で動かし、画面を PNG に、状態をファイルに、実行ログ（`machine.Tracer`）をファイルに書く（WAV・MP4 はこれから）。自動操作スクリプトの解析と再生は `emulator` |
+| `internal/infra/headless` | 画面なしで全速で動かし、画面を PNG に、画面と音を MP4 に（ffmpeg を外部のコマンドとして動かす）、状態をファイルに、実行ログ（`machine.Tracer`）をファイルに書く。自動操作スクリプトの解析と再生は `emulator` |
 | `internal/infra/storage` | ファイルの読み書き（ROM・ステート・自動操作スクリプトの読み込みと、設定の読み書き。フォルダの一覧と、パスがフォルダかの判定。電池付き RAM とステートの書き込みも、作るときにここを通す）。`emulator.Storage` の実装。書き込みは一時ファイルに書いてから名前を変えて置き換える。設定のファイルは OS の設定フォルダの `game-emulator/config.json` |
 | `internal/infra/mcp` | MCP の SDK を包む（AI が人と同じ操作をする） |
 | `internal/domain/machine` | ハードに共通の interface（`Machine`・`Factory`、任意の `Battery`・`MemoryReader`・`Tracer`）と入出力の型 |

@@ -1,4 +1,4 @@
-// Package headless は画面を出さずにエミュレータを全速で回し、画面を PNG に、状態をファイルに書く
+// Package headless は画面を出さずにエミュレータを全速で回し、画面を PNG に、画面と音を MP4 に、状態をファイルに書く
 // （docs/development/architecture.md）。`game-emulator headless` が使う。
 package headless
 
@@ -36,6 +36,12 @@ type Options struct {
 	TraceStartFrame int
 	TraceStopFrame  int
 
+	// VideoPath が空でなければ、動かしたフレームすべての画面と音を MP4 で保存する。ffmpeg が要る。
+	// 音を入れるには、ハードを machine.Options.SampleRate に VideoSampleRate を渡して作っておく
+	VideoPath  string
+	VideoScale int    // 動画の画面を何倍に拡大するか（1 以上）
+	FFmpegPath string // 使う ffmpeg。空なら PATH から探す
+
 	Log io.Writer // 保存したファイルと Watch の値を 1 行ずつ書く
 }
 
@@ -60,6 +66,10 @@ func (o Options) Validate() error {
 			o.TraceStartFrame, o.TraceStopFrame, o.Trace.Instructions, o.Trace.MemoryAccess, errOptions)
 	case o.TraceStartFrame < 0 || o.TraceStopFrame < 0 || (o.TraceStopFrame != 0 && o.TraceStopFrame < o.TraceStartFrame) || o.TraceStartFrame > o.Frames || o.TraceStopFrame > o.Frames:
 		return fmt.Errorf("failed to validate options, trace frames are out of frames; start: %v, stop: %v, frames: %v: %w", o.TraceStartFrame, o.TraceStopFrame, o.Frames, errOptions)
+	case o.VideoPath != "" && o.Frames == 0:
+		return fmt.Errorf("failed to validate options, video needs frames to run; video path: %v: %w", o.VideoPath, errOptions)
+	case o.VideoPath != "" && o.VideoScale < 1:
+		return fmt.Errorf("failed to validate options, video scale must be 1 or more; video scale: %v: %w", o.VideoScale, errOptions)
 	case o.ShotEvery < 0:
 		return fmt.Errorf("failed to validate options, shot every is negative; shot every: %v: %w", o.ShotEvery, errOptions)
 	}
@@ -100,10 +110,26 @@ func Run(s *emulator.Session, opts Options) error {
 	// エラーで抜けるときも閉じる（正常に終わるときは下で閉じてエラーを返す。2 回目の close は何もしない）
 	defer func() { _ = trace.close() }()
 
+	// ffmpeg が無いことを動かす前に知らせるため、ここで作る
+	var video *videoWriter
+	if opts.VideoPath != "" {
+		video, err = newVideoWriter(opts.FFmpegPath, opts.VideoPath, opts.VideoScale, s.Machine().Info().FPS, VideoSampleRate)
+		if err != nil {
+			return err
+		}
+		// 途中で失敗したときは、書きかけの動画で VideoPath を上書きせずに片付ける（正常に終わったときは下で close 済みなので何もしない）
+		defer video.abort()
+	}
+
 	for range opts.Frames {
 		trace.beginFrame(s.Frames() + 1)
 		out := s.Step(0)
 		frame := s.Frames()
+		if video != nil {
+			if err := video.writeFrame(out); err != nil {
+				return err
+			}
+		}
 		if opts.ShotFrames[frame] || (opts.ShotEvery > 0 && frame%opts.ShotEvery == 0) {
 			path := filepath.Join(opts.OutDir, fmt.Sprintf("frame%06d.png", frame))
 			if err := writePNG(path, out.Frame); err != nil {
@@ -124,6 +150,14 @@ func Run(s *emulator.Session, opts Options) error {
 	}
 	if err := trace.close(); err != nil {
 		return err
+	}
+	if video != nil {
+		if err := video.close(); err != nil {
+			return err
+		}
+		if err := logf(opts.Log, "frame %v: video saved: %v\n", s.Frames(), opts.VideoPath); err != nil {
+			return err
+		}
 	}
 	return logf(opts.Log, "frame %v: done%v\n", s.Frames(), watchValues(s, opts.Watch))
 }
