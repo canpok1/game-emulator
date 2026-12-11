@@ -36,8 +36,9 @@ const (
 	ppuDotOAMAddrResetLast  = 320
 
 	// ioLatchDecayFrames は、I/O ラッチのビットが入れ直されないまま 0 に消えるまでのフレーム数。
-	// 実機はアナログな動きで温度などで変わる（Wiki は 3〜30ms で少なくとも 1 ビット消える）。AccuracyCoin のすすめる 5〜30 フレームの中から決めた
-	ioLatchDecayFrames = 30
+	// 実機はアナログな動きで温度などで変わる（Wiki は 3〜30ms で少なくとも 1 ビット消える）。
+	// AccuracyCoin のすすめる 5〜30 フレームの中から、Wiki の値に近い短いほうを選んだ
+	ioLatchDecayFrames = 5
 
 	// grayscaleMask は、グレースケールのときに色と AND する値（明るさだけを残し、色相を 0 にする）
 	grayscaleMask = 0x30
@@ -95,6 +96,7 @@ func newPPU(bus ppuBus) *ppu {
 		bus:          bus,
 		frame:        image.NewRGBA(image.Rect(0, 0, screenWidth, screenHeight)),
 		ignoreWrites: true,
+		ioLatchDecay: fullIOLatchDecay(),
 	}
 }
 

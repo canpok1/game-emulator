@@ -168,6 +168,10 @@ func (p *ppu) setState(s ppuState) {
 	p.ioLatchDecay = fullIOLatchDecay()
 	for i, d := range s.IOLatchDecay {
 		p.ioLatchDecay[i] = uint8(d)
+		if d == 0 {
+			// 残りが 0 のビットはもう消えている
+			p.ioLatch &^= 1 << i
+		}
 	}
 }
 

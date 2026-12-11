@@ -233,10 +233,10 @@ func TestNESLoadStatePartial(t *testing.T) {
 		{
 			// nes-go の状態のファイルには無い、省略できるキー
 			name: "when optional keys are given, load them",
-			data: `{"version":1,"cpu":{"interrupt_poll":{"nmi":true,"irq":true},"jammed":true},"bus":{"open_bus":64,"oam_dma_pending":true,"oam_dma_page":2},"ppu":{"ignore_writes":true,"io_latch_decay":[1,2,3,4,5,6,7,8]}}`,
+			data: `{"version":1,"cpu":{"interrupt_poll":{"nmi":true,"irq":true},"jammed":true},"bus":{"open_bus":64,"oam_dma_pending":true,"oam_dma_page":2},"ppu":{"ignore_writes":true,"io_latch_decay":[1,2,3,4,5,1,2,3]}}`,
 			want: func(n *nes) {
 				n.ppu.ignoreWrites = true
-				n.ppu.ioLatchDecay = [8]uint8{1, 2, 3, 4, 5, 6, 7, 8}
+				n.ppu.ioLatchDecay = [8]uint8{1, 2, 3, 4, 5, 1, 2, 3}
 				n.cpu.pending = interruptPoll{nmi: true, irq: true}
 				n.cpu.jammed = true
 				n.bus.openBus = 0x40
@@ -391,6 +391,8 @@ func TestNESLoadStateError(t *testing.T) {
 		{name: "when name tables are 2, fail", data: `{"version":1,"bus":{"name_tables":["",""]}}`, wantErr: errStateFormat, wantMsg: "name_tables"},
 		{name: "when pad read count is out of range, fail", data: `{"version":1,"bus":{"pad_read_counts":[9,0]}}`, wantErr: errStateFormat, wantMsg: "pad_read_counts[0]"},
 		{name: "when stall cycles are out of range, fail", data: `{"version":1,"bus":{"stall_cycles":1025}}`, wantErr: errStateFormat, wantMsg: "stall_cycles"},
+		{name: "when I/O latch decay does not have 8 counters, fail", data: `{"version":1,"ppu":{"io_latch_decay":[1,2]}}`, wantErr: errStateFormat, wantMsg: "ppu.io_latch_decay"},
+		{name: "when I/O latch decay is out of range, fail", data: `{"version":1,"ppu":{"io_latch_decay":[1,2,3,4,5,6,1,2]}}`, wantErr: errStateFormat, wantMsg: "ppu.io_latch_decay[5]"},
 		{name: "when PPU delay is out of range, fail", data: `{"version":1,"nes":{"ppu_delay_cycle":8}}`, wantErr: errStateFormat, wantMsg: "ppu_delay_cycle"},
 		{name: "when CPU cycles before is negative, fail", data: `{"version":1,"nes":{"cpu_before_cycle":-1}}`, wantErr: errStateFormat, wantMsg: "cpu_before_cycle"},
 		{name: "when CHR-ROM cartridge gets CHR-RAM, fail", data: `{"version":1,"bus":{"chr_ram":"00"}}`, wantErr: errStateFormat, wantMsg: "bus.chr_ram"},

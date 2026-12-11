@@ -926,13 +926,35 @@ func TestPPUIOLatchDecay(t *testing.T) {
 			},
 			want: 0xC0,
 		},
+		{
+			// パレットを読むと下位 6 ビットだけ入れ直す（上位 2 ビットはオープンバス）
+			name:   "when palette is read in the middle, only the lower 6 bits are refreshed",
+			frames: ioLatchDecayFrames,
+			refresh: func(p *ppu) {
+				p.scroll.v = 0x3F01
+				p.readRegister(0x2007) // パレット $3F01 は $2A
+			},
+			want: 0x2A,
+		},
+		{
+			// パレット以外の $2007 は読んだ値（1回前のバッファ）で全ビットを入れ直す
+			name:   "when non-palette PPUDATA is read in the middle, all bits are refreshed",
+			frames: ioLatchDecayFrames,
+			refresh: func(p *ppu) {
+				p.readBuffer = 0x5A
+				p.scroll.v = 0x2000
+				p.readRegister(0x2007)
+			},
+			want: 0x5A,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			p, _ := newTestPPU(t)
+			p, b := newTestPPU(t)
+			b.vram[0x3F01] = 0x2A
 			p.writeRegister(0x2000, 0xFF)
 			p.ctrl = 0 // NMI を出さない
 			for f := range tt.frames {
