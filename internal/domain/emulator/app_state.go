@@ -102,8 +102,9 @@ func (a *App) LoadState(path string) error {
 		}
 		return fmt.Errorf("failed to load state, battery file is not backed up; path: %v: %w", path, err)
 	}
-	// 再生中の自動操作スクリプトは、読み込んだ状態には合わないので止める（電源を入れ直したときと同じ）
+	// 再生中の自動操作スクリプトと、外から押したままのボタン・前の画面は、読み込んだ状態には合わないので止める（電源を入れ直したときと同じ）
 	a.session.StopScript()
+	a.remote.reset()
 	a.menu.close()
 	return nil
 }

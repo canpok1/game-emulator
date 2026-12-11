@@ -228,6 +228,19 @@ func (m *menu) click(row int) {
 }
 
 // view は rows 行に収まるぶんのいまのページを返す。閉じていれば空。
+// contents はいまのページの見出しと、すべての項目の文言を返す。view と違い、描く行数やスクロールの位置を変えない
+// （外から様子を見るときに、人が見ているメニューを動かさないため）。閉じていれば空。
+func (m *menu) contents() (title string, items []string) {
+	if !m.visible() {
+		return "", nil
+	}
+	p := m.top()
+	for _, it := range p.items {
+		items = append(items, it.label)
+	}
+	return p.title, items
+}
+
 func (m *menu) view(rows int) MenuView {
 	if !m.visible() {
 		return MenuView{}

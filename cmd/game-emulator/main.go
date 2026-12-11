@@ -1,6 +1,7 @@
 // Command game-emulator はゲーム機のエミュレータ。
 //
 //	game-emulator [ROM かフォルダ]         ウィンドウで動かす（無ければ ROM を選ぶ画面から）
+//	game-emulator -mcp-listen-addr localhost:8765 ...  ウィンドウで動かし、AI が MCP で人と同じ操作をできるようにする
 //	game-emulator headless [フラグ] <ROM>  画面を出さずに動かす
 //	game-emulator -version                 版を表示する
 //
@@ -15,6 +16,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
 	"github.com/canpok1/game-emulator/internal/domain/machine"
@@ -50,6 +52,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	showVersion := fs.Bool("version", false, "版を表示して終わる")
 	var wo windowOptions
 	fs.BoolVar(&wo.disableSound, "disable-sound", false, "音を鳴らさない（オーディオデバイスを開かない。オーディオデバイスが無くて起動できないときに使う）")
+	fs.StringVar(&wo.mcpAddr, "mcp-listen-addr", "", "AI（Claude など）が MCP でウィンドウを操作できるように、このアドレス（localhost:8765 など。自分の PC の中だけ）で待ち受ける")
 	if err := fs.Parse(args); err != nil {
 		return parseErrorCode(err)
 	}
@@ -64,7 +67,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if fs.NArg() > 1 {
 		fs.Usage()
+		if strings.HasPrefix(fs.Arg(1), "-") {
+			return exitCode(logger, fmt.Errorf("failed to parse args, flags must come before rom or folder; args: %q: %w", fs.Args(), errWindowArgs))
+		}
 		return exitCode(logger, fmt.Errorf("failed to parse args, want one rom or folder at most; args: %q: %w", fs.Args(), errWindowArgs))
+	}
+	if wo.mcpAddr != "" {
+		if err := checkMCPAddr(wo.mcpAddr); err != nil {
+			return exitCode(logger, err)
+		}
 	}
 
 	if err := runWindow(storage.OS{}, fs.Arg(0), wo, logger); err != nil {

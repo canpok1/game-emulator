@@ -10,6 +10,7 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/vector"
 
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
+	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
 // hintFrames は電源を入れてから、画面の下にメニューの開き方を出しておくティック数（約 5 秒）。
@@ -53,6 +54,8 @@ var (
 	menuTextColor     = color.White
 	menuDisabledColor = color.Gray{Y: 0x90}
 	menuMessageColor  = color.RGBA{R: 0x80, G: 0x30, B: 0x30, A: 0xff}
+	// remoteBackColor は「AI 操作中」の下地。人の操作の案内と見分けられるように色を付ける
+	remoteBackColor = color.RGBA{R: 0x20, G: 0x70, B: 0x40, A: 0xe0}
 )
 
 // menuLayout はメニューを描く位置と大きさ。画面の大きさから決め、描くときとマウスの位置を行に直すときで同じものを使う。
@@ -207,6 +210,37 @@ func (g *game) drawFPS(screen *ebiten.Image) {
 	x := float64(screen.Bounds().Dx()) - w
 	vector.FillRect(screen, float32(x), 0, float32(w), float32(l.line*0.8), menuBackColor, false)
 	g.drawText(screen, s, x+l.margin/2, (l.line*0.8-g.face.Size)/2, menuTextColor)
+}
+
+// remoteSymbols は「AI 操作中」の横に出すボタンの名前のうち、記号にするもの。
+var remoteSymbols = map[string]string{"UP": "↑", "DOWN": "↓", "LEFT": "←", "RIGHT": "→"}
+
+// remoteLabel は AI（MCP）が操作しているあいだに出す文。押しているボタン bs を並べる。
+func remoteLabel(bs machine.Buttons) string {
+	label := "AI 操作中"
+	for _, n := range emulator.ButtonNames(bs) {
+		if s, ok := remoteSymbols[n]; ok {
+			n = s
+		}
+		label += " " + n
+	}
+	return label
+}
+
+// drawRemote は画面の右上に、AI が操作していることを知らせる文 label を描く（見ている人が分かるように）。
+// メニューを開いているときも出す（AI がメニューを開いたことも分かるように）。FPS を出しているときはその下に描く。
+func (g *game) drawRemote(screen *ebiten.Image, label string, belowFPS bool) {
+	l := g.menuLayout()
+	g.face.Size = l.fontSize * 0.8
+	h := l.line * 0.8
+	w := textWidth(label, g.face) + l.margin
+	x := float64(screen.Bounds().Dx()) - w
+	y := 0.0
+	if belowFPS {
+		y = h
+	}
+	vector.FillRect(screen, float32(x), float32(y), float32(w), float32(h), remoteBackColor, false)
+	g.drawText(screen, label, x+l.margin/2, y+(h-g.face.Size)/2, menuTextColor)
 }
 
 // drawText は s を (x, y) を左上にして描く。s は printable と truncateRight を通しておく。

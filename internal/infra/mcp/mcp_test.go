@@ -1,0 +1,334 @@
+package mcp
+
+import (
+	"context"
+	"errors"
+	"image"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/canpok1/game-emulator/internal/domain/emulator"
+	"github.com/canpok1/game-emulator/internal/domain/machine"
+)
+
+// errFake は fakeController が返すエラー。
+var errFake = errors.New("fake error")
+
+// fakeController は呼ばれた操作を覚える Controller。
+type fakeController struct {
+	status emulator.WindowStatus
+	calls  []string
+	err    error // あれば操作で返す
+}
+
+func (f *fakeController) record(call string) error {
+	f.calls = append(f.calls, call)
+	return f.err
+}
+
+func (f *fakeController) Status(context.Context) (emulator.WindowStatus, error) {
+	return f.status, nil
+}
+
+func (f *fakeController) Screenshot() *image.RGBA { return image.NewRGBA(image.Rect(0, 0, 2, 2)) }
+
+func (f *fakeController) Hold(_ context.Context, bs machine.Buttons) error {
+	return f.record("hold " + strings.Join(emulator.ButtonNames(bs), " "))
+}
+
+func (f *fakeController) Press(_ context.Context, bs machine.Buttons, d time.Duration) error {
+	return f.record("press " + strings.Join(emulator.ButtonNames(bs), " ") + " " + d.String())
+}
+
+func (f *fakeController) Pause(context.Context) error  { return f.record("pause") }
+func (f *fakeController) Resume(context.Context) error { return f.record("resume") }
+func (f *fakeController) OpenPath(_ context.Context, path string) error {
+	return f.record("open " + path)
+}
+
+func (f *fakeController) ListROMs(context.Context) (emulator.ROMList, error) {
+	return emulator.ROMList{Recent: []string{"/r/a.nes"}, Folder: "/g", FolderROMs: []string{"/g/b.nes"}}, f.record("list roms")
+}
+
+func (f *fakeController) PowerCycle(context.Context) error { return f.record("power cycle") }
+func (f *fakeController) PlayScript(_ context.Context, path string, fromPowerOn bool) error {
+	if fromPowerOn {
+		return f.record("play " + path + " from power-on")
+	}
+	return f.record("play " + path)
+}
+func (f *fakeController) StopScript(context.Context) error { return f.record("stop script") }
+func (f *fakeController) SaveState(context.Context) (string, error) {
+	return "/r/a-1.state", f.record("save state")
+}
+
+func (f *fakeController) ListStates(context.Context) ([]string, error) {
+	return []string{"/r/a-2.state", "/r/a-1.state"}, f.record("list states")
+}
+
+func (f *fakeController) LoadState(_ context.Context, path, scriptPath string) error {
+	return f.record("load " + path + " " + scriptPath)
+}
+
+// connect は c を操作するサーバーに、メモリの上でつないだクライアントのセッションを返す。
+func connect(t *testing.T, c Controller) *sdk.ClientSession {
+	t.Helper()
+	ct, st := sdk.NewInMemoryTransports()
+	if _, err := NewServer(c, "test").Connect(t.Context(), st, nil); err != nil {
+		t.Fatalf("failed to connect server: %v", err)
+	}
+	cs, err := sdk.NewClient(&sdk.Implementation{Name: "test"}, nil).Connect(t.Context(), ct, nil)
+	if err != nil {
+		t.Fatalf("failed to connect client: %v", err)
+	}
+	t.Cleanup(func() { _ = cs.Close() })
+	return cs
+}
+
+// resultText は結果の文の部分をつなげ、画像の数を返す。
+func resultText(res *sdk.CallToolResult) (text string, images int) {
+	var parts []string
+	for _, c := range res.Content {
+		switch c := c.(type) {
+		case *sdk.TextContent:
+			parts = append(parts, c.Text)
+		case *sdk.ImageContent:
+			images++
+		}
+	}
+	return strings.Join(parts, "\n"), images
+}
+
+func TestTools(t *testing.T) {
+	t.Parallel()
+
+	running := emulator.WindowStatus{Running: true, ROM: "/r/a.nes"}
+	tests := []struct {
+		name       string
+		tool       string
+		args       map[string]any
+		status     emulator.WindowStatus
+		err        error
+		wantCalls  []string
+		wantText   string
+		wantImages int
+		wantError  bool
+	}{
+		{
+			name:       "when screenshot while running, return screen and status",
+			tool:       "screenshot",
+			status:     running,
+			wantText:   "ROM: /r/a.nes\ngame: running",
+			wantImages: 1,
+		},
+		{
+			name:     "when screenshot without ROM, return status only",
+			tool:     "screenshot",
+			wantText: "ROM: none (no ROM is running)",
+		},
+		{
+			name:       "when press_buttons, press for milliseconds and return screen",
+			tool:       "press_buttons",
+			args:       map[string]any{"buttons": []string{"a", "RIGHT"}, "duration_ms": 500},
+			status:     running,
+			wantCalls:  []string{"press RIGHT A 500ms"},
+			wantText:   "ROM: /r/a.nes\ngame: running",
+			wantImages: 1,
+		},
+		{
+			name:      "when press_buttons has unknown button, fail without pressing",
+			tool:      "press_buttons",
+			args:      map[string]any{"buttons": []string{"TURBO"}, "duration_ms": 500},
+			wantError: true,
+		},
+		{
+			name:      "when press_buttons is refused, return error",
+			tool:      "press_buttons",
+			args:      map[string]any{"buttons": []string{"A"}, "duration_ms": 500},
+			err:       errFake,
+			wantCalls: []string{"press A 500ms"},
+			wantError: true,
+		},
+		{
+			name:      "when hold_buttons, hold them",
+			tool:      "hold_buttons",
+			args:      map[string]any{"buttons": []string{"B", "LEFT"}},
+			wantCalls: []string{"hold LEFT B"},
+			wantText:  "holding: LEFT B",
+		},
+		{
+			name:      "when hold_buttons is empty, release all",
+			tool:      "hold_buttons",
+			args:      map[string]any{"buttons": []string{}},
+			wantCalls: []string{"hold "},
+			wantText:  "released all buttons",
+		},
+		{
+			name:      "when pause, pause",
+			tool:      "pause",
+			wantCalls: []string{"pause"},
+			wantText:  "paused",
+		},
+		{
+			name:      "when resume, resume",
+			tool:      "resume",
+			wantCalls: []string{"resume"},
+			wantText:  "resumed",
+		},
+		{
+			name:      "when open_rom, open path",
+			tool:      "open_rom",
+			args:      map[string]any{"path": "/r/a.nes"},
+			wantCalls: []string{"open /r/a.nes"},
+			wantText:  "opened: /r/a.nes",
+		},
+		{
+			name:      "when list_roms, list recent and folder",
+			tool:      "list_roms",
+			wantCalls: []string{"list roms"},
+			wantText:  "recent ROMs:\n  - /r/a.nes\nROM folder: /g\n  - /g/b.nes",
+		},
+		{
+			name:      "when power_cycle, power cycle",
+			tool:      "power_cycle",
+			wantCalls: []string{"power cycle"},
+			wantText:  "power cycled",
+		},
+		{
+			name:      "when play_script from power-on, play from power-on",
+			tool:      "play_script",
+			args:      map[string]any{"path": "/r/a.txt", "from_power_on": true},
+			wantCalls: []string{"play /r/a.txt from power-on"},
+			wantText:  "playing: /r/a.txt",
+		},
+		{
+			name:      "when stop_script, stop",
+			tool:      "stop_script",
+			wantCalls: []string{"stop script"},
+			wantText:  "stopped the autoplay script",
+		},
+		{
+			name:      "when save_state, return path",
+			tool:      "save_state",
+			wantCalls: []string{"save state"},
+			wantText:  "saved: /r/a-1.state",
+		},
+		{
+			name:      "when list_states, list paths",
+			tool:      "list_states",
+			wantCalls: []string{"list states"},
+			wantText:  "state files:\n  - /r/a-2.state\n  - /r/a-1.state",
+		},
+		{
+			name:      "when load_state with script, load and play",
+			tool:      "load_state",
+			args:      map[string]any{"path": "/r/a-1.state", "script_path": "/r/a.txt"},
+			wantCalls: []string{"load /r/a-1.state /r/a.txt"},
+			wantText:  "loaded: /r/a-1.state, playing: /r/a.txt",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := &fakeController{status: tt.status, err: tt.err}
+			cs := connect(t, c)
+			res, err := cs.CallTool(t.Context(), &sdk.CallToolParams{Name: tt.tool, Arguments: tt.args})
+			if err != nil {
+				t.Fatalf("failed to call tool: %v", err)
+			}
+			if res.IsError != tt.wantError {
+				t.Fatalf("wrong error result\nwant:%v\ngot :%v (%#v)", tt.wantError, res.IsError, res.Content)
+			}
+			if !reflect.DeepEqual(c.calls, tt.wantCalls) {
+				t.Errorf("wrong calls\nwant:%#v\ngot :%#v", tt.wantCalls, c.calls)
+			}
+			if tt.wantError {
+				return
+			}
+			text, images := resultText(res)
+			if text != tt.wantText || images != tt.wantImages {
+				t.Errorf("wrong result\nwant:%q (%v images)\ngot :%q (%v images)", tt.wantText, tt.wantImages, text, images)
+			}
+		})
+	}
+}
+
+func TestFormatStatus(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		status emulator.WindowStatus
+		want   string
+	}{
+		{
+			name: "when paused with menu and message, show them",
+			status: emulator.WindowStatus{
+				Running: true, ROM: "/r/a.nes", Paused: true, MenuVisible: true,
+				MenuTitle: "メニュー - a.nes", MenuItems: []string{"ゲームに戻る", "終了する"}, Message: "保存しました",
+			},
+			want: "ROM: /r/a.nes\ngame: paused (menu is open)\nmenu: メニュー - a.nes\n  - ゲームに戻る\n  - 終了する\nmessage: 保存しました",
+		},
+		{
+			name:   "when autoplay script is playing, show progress",
+			status: emulator.WindowStatus{Running: true, ROM: "/r/a.nes", Script: true, ScriptFrame: 10, ScriptTotal: 100},
+			want:   "ROM: /r/a.nes\ngame: running\nautoplay script: playing (10/100 frames)",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := FormatStatus(tt.status); got != tt.want {
+				t.Errorf("wrong status\nwant:%q\ngot :%q", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestToolList(t *testing.T) {
+	t.Parallel()
+
+	cs := connect(t, &fakeController{})
+	res, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatalf("failed to list tools: %v", err)
+	}
+	var got []string
+	for _, tool := range res.Tools {
+		got = append(got, tool.Name)
+	}
+	// 人にできない操作（メモリを読む・1 フレームずつ進める・速さを変える）とウィンドウを閉じる操作は出さない
+	want := []string{"hold_buttons", "list_roms", "list_states", "load_state", "open_rom", "pause", "play_script", "power_cycle", "press_buttons", "resume", "save_state", "screenshot", "stop_script"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("wrong tools\nwant:%#v\ngot :%#v", want, got)
+	}
+}
+
+// TestHandler は、Handler が Streamable HTTP でツールを受け付けるかを確かめる。
+func TestHandler(t *testing.T) {
+	t.Parallel()
+
+	c := &fakeController{}
+	srv := httptest.NewServer(Handler(NewServer(c, "test")))
+	defer srv.Close()
+	cs, err := sdk.NewClient(&sdk.Implementation{Name: "test"}, nil).Connect(t.Context(), &sdk.StreamableClientTransport{Endpoint: srv.URL}, nil)
+	if err != nil {
+		t.Fatalf("failed to connect: %v", err)
+	}
+	defer func() { _ = cs.Close() }()
+	if _, err := cs.CallTool(t.Context(), &sdk.CallToolParams{Name: "pause"}); err != nil {
+		t.Fatalf("failed to call tool: %v", err)
+	}
+	if want := []string{"pause"}; !reflect.DeepEqual(c.calls, want) {
+		t.Errorf("wrong calls\nwant:%#v\ngot :%#v", want, c.calls)
+	}
+}

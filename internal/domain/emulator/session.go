@@ -79,6 +79,14 @@ func (s *Session) Playing() bool {
 	return s.script != nil
 }
 
+// ScriptProgress は自動操作スクリプトを再生中か、再生中なら何フレーム目まで使ったかと、全体のフレーム数を返す。
+func (s *Session) ScriptProgress() (playing bool, frame, total int) {
+	if s.script == nil {
+		return false, 0, 0
+	}
+	return true, s.scriptFrame, s.script.TotalFrames()
+}
+
 // Frames は電源投入（またはステートの読み込み）から Step を呼んだ回数を返す。
 func (s *Session) Frames() int {
 	return s.frames

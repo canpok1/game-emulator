@@ -47,6 +47,8 @@ func (a *App) PlayScript(path string, fromPowerOn bool) error {
 		}
 	}
 	a.session.PlayScript(script)
+	// 外から押したままのボタンは再生中はゲームに届かず、再生が終わったときに残っていると思わぬ入力になるので離す
+	a.remote.release()
 	a.menu.close()
 	return nil
 }

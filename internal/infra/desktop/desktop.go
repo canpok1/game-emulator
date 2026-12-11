@@ -107,7 +107,7 @@ type game struct {
 }
 
 func (g *game) Update() error {
-	hand := withoutOpposites(pressedButtons(defaultKeyBindings, ebiten.IsKeyPressed) | g.gamepads.pressedButtons())
+	hand := pressedButtons(defaultKeyBindings, ebiten.IsKeyPressed) | g.gamepads.pressedButtons()
 
 	wasMenu := g.app.MenuVisible()
 	if paths := droppedPaths(ebiten.DroppedFiles()); len(paths) > 0 {
@@ -117,6 +117,8 @@ func (g *game) Update() error {
 		g.app.ToggleFullscreen()
 	}
 	g.menuInput.update(g.app, &g.gamepads, g.menuLayout())
+	// AI（MCP）から頼まれた操作は、人のメニューの操作のあと、ゲームを進める前に行う
+	g.app.RunRemote()
 	g.applyDisplay()
 	g.app.SaveBattery()
 	if g.app.QuitRequested() || ebiten.IsWindowBeingClosed() {
@@ -142,8 +144,8 @@ func (g *game) Update() error {
 	}
 
 	g.hintLeft = max(0, g.hintLeft-1)
-	session := g.session
-	if frame := g.pacer.Tick(func() machine.Output { return session.Step(hand) }); frame != nil {
+	// キーボード・ゲームパッドのボタンと AI が押しているボタンは、App.Step が合わせて（左右・上下の同時押しを除いて）1P に入れる
+	if frame := g.pacer.Tick(func() machine.Output { return g.app.Step(hand) }); frame != nil {
 		// 画面が来なかったときは前の画面を出し続ける
 		g.frame = frame
 	}
@@ -200,8 +202,12 @@ func (g *game) Draw(screen *ebiten.Image) {
 	case g.hintLeft > 0:
 		g.drawHint(screen, hintText)
 	}
-	if g.display.ShowFPS && !g.app.MenuVisible() {
+	showFPS := g.display.ShowFPS && !g.app.MenuVisible()
+	if showFPS {
 		g.drawFPS(screen)
+	}
+	if r := g.app.Remote(); r.Active() {
+		g.drawRemote(screen, remoteLabel(r.Buttons()), showFPS)
 	}
 }
 
