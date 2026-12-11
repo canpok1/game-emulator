@@ -1,0 +1,17 @@
+---
+paths:
+  - "internal/domain/nes/machine*.go"
+---
+
+# NES の本体（部品の同期・割り込みの配線・入力）を触るときに読む仕様
+
+CPU・PPU・APU を進める順番、割り込みの配線、コントローラへの入力の渡し方を実装・修正・レビューするときは、次の仕様要約に従う。要約と食い違う実装にしない。要約で判断がつかないときは、要約の「出典」の NESdev Wiki を読んで確かめる。
+
+**作業を始める前に、Read ツールで次の要約を読む。** 一度読んでいれば読み直さなくてよい。
+
+- [docs/spec/nes/cpu.md](../../docs/spec/nes/cpu.md#割り込み)（割り込みの受け付け）
+- [docs/spec/nes/ppu.md](../../docs/spec/nes/ppu.md#vblank-と-nmi)（VBlank と NMI、フレームのタイミング）
+- [docs/spec/nes/apu.md](../../docs/spec/nes/apu.md#フレームカウンタ4017)（フレーム IRQ）
+- [docs/spec/nes/controller.md](../../docs/spec/nes/controller.md)（コントローラ）
+
+nes-go から引き継いだ、実機とのずれは [docs/development/roadmap.md](../../docs/development/roadmap.md#既知の課題) の「本体（CPU・PPU・APU の同期）」にある。移植が終わるまでは直さない。

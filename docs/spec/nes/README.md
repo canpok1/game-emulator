@@ -15,6 +15,8 @@ NES（NTSC 版ファミコン）を実装・レビューするときに参照す
 | [cartridge.md](./cartridge.md) | iNES ファイル形式、マッパー0（NROM）、ネームテーブルのミラーリング | `internal/domain/nes/cartridge*.go` |
 | [controller.md](./controller.md) | 標準コントローラ（`$4016` / `$4017`） | `internal/domain/nes/controller*.go` |
 
+本体（`machine*.go`）は CPU・PPU・APU を同期させ、割り込みと入力を配線する。開くと cpu.md・ppu.md・apu.md・controller.md の関係する節を読むよう指示される（`.claude/rules/spec-nes-machine.md`）。
+
 バスはアドレスごとに複数の要約にまたがる。`bus*.go` を開いたときは memory-map.md を読むよう指示され、そこから触るアドレスに応じた要約へ案内する（`.claude/rules/spec-nes-memory-map.md`）。
 
 ## マッパー0の市販ゲームで特に効く点
