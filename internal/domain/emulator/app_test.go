@@ -107,21 +107,21 @@ func TestAppMenu(t *testing.T) {
 		},
 		{
 			name:        "when controls is chosen, controls page opens",
-			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
+			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
 			wantVisible: true,
 			wantFrames:  3,
 			wantTitle:   "操作方法",
 		},
 		{
 			name:        "when back key is pressed on controls page, first page shows again",
-			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyBack},
+			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyBack},
 			wantVisible: true,
 			wantFrames:  3,
 			wantTitle:   "メニュー - fake.nes",
 		},
 		{
 			name:        "when quit is chosen, quit is requested",
-			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
+			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
 			wantVisible: true,
 			wantQuit:    true,
 			wantFrames:  3,
@@ -204,9 +204,9 @@ func TestAppMenuMouse(t *testing.T) {
 			wantRunning: true,
 		},
 		{
-			name:       "when seventh row is clicked, controls page opens",
+			name:       "when eighth row is clicked, controls page opens",
 			point:      -1,
-			click:      6,
+			click:      7,
 			wantCursor: 2,
 			wantTitle:  "操作方法",
 		},
@@ -361,7 +361,7 @@ func TestAppMenuWithoutROM(t *testing.T) {
 	t.Parallel()
 
 	a := newTestApp(t, false)
-	want := []string{"ROM やフォルダをここへドラッグ&ドロップしても開けます", "フォルダをたどって選ぶ...", "操作方法", "終了する"}
+	want := []string{"ROM やフォルダをここへドラッグ&ドロップしても開けます", "フォルダをたどって選ぶ...", "設定...", "操作方法", "終了する"}
 	if got := a.MenuView(10).Items; !reflect.DeepEqual(got, want) {
 		t.Errorf("wrong items\nwant:%#v\ngot :%#v", want, got)
 	}

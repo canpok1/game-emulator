@@ -133,7 +133,7 @@ func TestAppStartPage(t *testing.T) {
 			config: "",
 			wantItems: []string{
 				"ROM やフォルダをここへドラッグ&ドロップしても開けます",
-				"フォルダをたどって選ぶ...", "操作方法", "終了する",
+				"フォルダをたどって選ぶ...", "設定...", "操作方法", "終了する",
 			},
 		},
 		{
@@ -148,7 +148,7 @@ func TestAppStartPage(t *testing.T) {
 			keys:   []MenuKey{MenuKeyBack},
 			wantItems: []string{
 				"ROM やフォルダをここへドラッグ&ドロップしても開けます",
-				"前回の ROM: b.nes", "最近使った ROM...", "ROM のフォルダ: /g", "フォルダをたどって選ぶ...", "操作方法", "終了する",
+				"前回の ROM: b.nes", "最近使った ROM...", "ROM のフォルダ: /g", "フォルダをたどって選ぶ...", "設定...", "操作方法", "終了する",
 			},
 		},
 		{

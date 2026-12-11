@@ -310,7 +310,7 @@ func TestAppStateWithoutROMOrClock(t *testing.T) {
 		t.Fatalf("failed to open ROM: %v", err)
 	}
 	a.OpenMenu()
-	want := []string{"ゲームに戻る", "電源を入れ直す", "ステートを読み込む...", "自動操作スクリプトを再生...", "フォルダをたどって選ぶ...", "操作方法", "終了する"}
+	want := []string{"ゲームに戻る", "電源を入れ直す", "ステートを読み込む...", "自動操作スクリプトを再生...", "フォルダをたどって選ぶ...", "設定...", "操作方法", "終了する"}
 	if got := a.MenuView(20).Items; !reflect.DeepEqual(got, want) {
 		t.Errorf("wrong items without clock\nwant:%#v\ngot :%#v", want, got)
 	}

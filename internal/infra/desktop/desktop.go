@@ -13,6 +13,7 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/audio"
+	"github.com/hajimehoshi/ebiten/v2/inpututil"
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
@@ -29,8 +30,6 @@ const (
 type Options struct {
 	// Title はウィンドウのタイトル。
 	Title string
-	// Scale はウィンドウの大きさを、ハードの画面の何倍にするか。
-	Scale int
 	// DisableSound が true なら音を鳴らさず、オーディオデバイスも開かない。速さは経過時間で合わせる。
 	// オーディオデバイスが無い環境では、ebiten がゲームループをエラーで止めるので、これで避ける。
 	DisableSound bool
@@ -42,23 +41,23 @@ type Options struct {
 // ebiten の Update（1 秒に 60 回）ごとに、メニューを閉じていれば emulator.Pacer が決めた回数（0〜2 回）だけ Session.Step を呼び、
 // キーボードとゲームパッドの入力を 1P に入れる。メニューを開いているあいだは、入力をメニューの操作に使い、ゲームは止める。
 func Run(app *emulator.App, opts Options) error {
-	if opts.Scale < 1 {
-		opts.Scale = 1
-	}
 	face, err := newMenuFace()
 	if err != nil {
 		return err
 	}
+	setMaxWindowScale(app, defaultScreenWidth, defaultScreenHeight)
+	d := app.Display()
 	ebiten.SetWindowTitle(opts.Title)
-	ebiten.SetWindowSize(defaultScreenWidth*opts.Scale, defaultScreenHeight*opts.Scale)
+	ebiten.SetWindowSize(defaultScreenWidth*d.Scale, defaultScreenHeight*d.Scale)
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
+	ebiten.SetFullscreen(d.Fullscreen)
 	g := &game{
-		app:    app,
-		title:  opts.Title,
-		scale:  opts.Scale,
-		width:  defaultScreenWidth,
-		height: defaultScreenHeight,
-		face:   face,
+		app:     app,
+		title:   opts.Title,
+		display: d,
+		width:   defaultScreenWidth,
+		height:  defaultScreenHeight,
+		face:    face,
 	}
 	if !opts.DisableSound {
 		g.audio = newAudioQueue(audioQueueCapacity)
@@ -85,7 +84,7 @@ type game struct {
 	romPath  string            // ウィンドウのタイトルに出している ROM
 	title    string
 	gamepads gamepads
-	scale    int
+	display  emulator.Display // ウィンドウに映した表示の設定
 	face     *text.GoTextFace
 
 	frame  *image.RGBA   // 最後に Step で受け取った画面。次の Step で中身が変わる
@@ -108,7 +107,11 @@ func (g *game) Update() error {
 	if paths := droppedPaths(ebiten.DroppedFiles()); len(paths) > 0 {
 		g.app.Drop(paths)
 	}
+	if inpututil.IsKeyJustPressed(ebiten.KeyF11) {
+		g.app.ToggleFullscreen()
+	}
 	g.menuInput.update(g.app, &g.gamepads, g.menuLayout())
+	g.applyDisplay()
 	if err := g.app.TakeError(); err != nil {
 		slog.Error("failed to do menu action", slog.Any("error", err))
 	}
@@ -142,7 +145,7 @@ func (g *game) Update() error {
 	if w, h := g.frame.Rect.Dx(), g.frame.Rect.Dy(); w != g.width || h != g.height {
 		// ハードの画面の大きさが変わったら（ROM を開き直したときなど）、ウィンドウの大きさも合わせ直す
 		g.width, g.height = w, h
-		ebiten.SetWindowSize(w*g.scale, h*g.scale)
+		ebiten.SetWindowSize(w*g.display.Scale, h*g.display.Scale)
 	}
 	return nil
 }
@@ -179,17 +182,18 @@ func (g *game) Draw(screen *ebiten.Image) {
 	if g.frame != nil {
 		g.drawFrame(screen)
 	}
-	if g.app.MenuVisible() {
-		g.drawMenu(screen)
-		return
-	}
 	s := g.app.Session()
 	switch {
+	case g.app.MenuVisible():
+		g.drawMenu(screen)
 	case s == nil:
 	case s.Playing():
 		g.drawHint(screen, playingText)
 	case g.hintLeft > 0:
 		g.drawHint(screen, hintText)
+	}
+	if g.display.ShowFPS && !g.app.MenuVisible() {
+		g.drawFPS(screen)
 	}
 }
 
@@ -222,6 +226,34 @@ func fitRect(w, h, outW, outH int) (scale, x, y float64) {
 func (g *game) Layout(outsideWidth, outsideHeight int) (int, int) {
 	w, h := g.LayoutF(float64(outsideWidth), float64(outsideHeight))
 	return int(w), int(h)
+}
+
+// applyDisplay は App の表示の設定が変わっていたら、ウィンドウに映す。
+func (g *game) applyDisplay() {
+	// ウィンドウを別のモニタへ移したときのために、毎ティック上限を決め直す
+	setMaxWindowScale(g.app, g.width, g.height)
+	d := g.app.Display()
+	if d.Scale != g.display.Scale {
+		ebiten.SetWindowSize(g.width*d.Scale, g.height*d.Scale)
+	}
+	if d.Fullscreen != g.display.Fullscreen {
+		ebiten.SetFullscreen(d.Fullscreen)
+	}
+	g.display = d
+}
+
+// setMaxWindowScale は、いまのモニタに収まる倍率の上限を app に知らせる。モニタが分からない（nil）ときは何もしない。
+func setMaxWindowScale(app *emulator.App, w, h int) {
+	if m := ebiten.Monitor(); m != nil {
+		mw, mh := m.Size()
+		app.SetMaxWindowScale(maxWindowScale(mw, mh, w, h))
+	}
+}
+
+// maxWindowScale は、大きさ monW×monH のモニタに収まるウィンドウの倍率（画面 w×h の何倍か）の上限を返す。
+// タイトルバーやタスクバーのぶん、モニタの 9 割に収める。収まらなくても 1 は返す。
+func maxWindowScale(monW, monH, w, h int) int {
+	return max(1, min(monW*9/10/w, monH*9/10/h))
 }
 
 // LayoutF は画面を、ウィンドウの大きさに画面の拡大率（高解像度ディスプレイ）を掛けた実際の画素数で描く

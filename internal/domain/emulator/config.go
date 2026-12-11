@@ -15,9 +15,15 @@ const MaxRecentROMs = 10
 // 知らないキーは読むときに捨て、保存し直すと消える（新しい版で足したキーは、古い版で保存すると消える）。
 type Config struct {
 	// RecentROMs は最近使った ROM の絶対パス。新しい順。
-	RecentROMs []string `json:"recent_roms"`
+	RecentROMs []string `json:"recent_roms,omitempty"`
 	// ROMDir は ROM を置いているフォルダ。ROM を選ぶ画面に一覧を出す。空なら決めていない。
 	ROMDir string `json:"rom_dir,omitempty"`
+	// WindowScale はウィンドウの大きさを、ハードの画面の何倍にするか（1〜MaxWindowScale）。0 なら決めていない（DefaultWindowScale）。
+	WindowScale int `json:"window_scale,omitempty"`
+	// Fullscreen はフルスクリーンで表示するか。
+	Fullscreen bool `json:"fullscreen,omitempty"`
+	// ShowFPS は画面の右上に FPS（1 秒あたりの描画回数）を出すか。
+	ShowFPS bool `json:"show_fps,omitempty"`
 }
 
 // LoadConfig は path の設定を読む。ファイルが無ければ空の設定を返す。

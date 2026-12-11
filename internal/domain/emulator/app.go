@@ -41,10 +41,13 @@ type App struct {
 	rom     []byte   // 開いている ROM の中身（電源を入れ直すときに使う）
 	session *Session // 開いている ROM を回す Session。nil なら開いていない
 
-	menu    menu
-	message string // メニューの下に出す知らせ（開けなかった理由など）。次の操作で消す
-	quit    bool
-	err     error // メニューの操作で起きた、ログに出すエラー。TakeError で取り出す
+	menu           menu
+	message        string // メニューの下に出す知らせ（開けなかった理由など）。次の操作で消す
+	quit           bool
+	err            error   // メニューの操作で起きた、ログに出すエラー。TakeError で取り出す
+	display        Display // 表示の設定。起動時に設定から読み、変えたら設定に覚える
+	maxWindowScale int     // モニタに収まる倍率の上限。0 なら決めていない（MaxWindowScale）
+
 	// configErr は最後に設定を読めなかったときのエラーの文。メニューを作り直すたびに同じエラーをログに出さないように使う
 	configErr string
 }
@@ -53,6 +56,7 @@ type App struct {
 func NewApp(catalog *Catalog, st Storage, opts AppOptions) *App {
 	a := &App{catalog: catalog, st: st, opts: opts}
 	a.menu.closable = func() bool { return a.session != nil }
+	a.display = displayFromConfig(a.config())
 	a.OpenMenu()
 	return a
 }
@@ -308,6 +312,7 @@ func (a *App) mainPage() *menuPage {
 			p.add("ROM のフォルダ: "+dir, func() { a.menu.push(a.folderPage(dir)) })
 		}
 		p.add("フォルダをたどって選ぶ...", func() { a.menu.push(a.browsePage(a.browseStart(c))) })
+		p.add("設定...", func() { a.menu.push(a.settingsPage()) })
 		p.add("操作方法", func() { a.menu.push(a.controlsPage()) })
 		p.add("終了する", func() { a.quit = true })
 	}}
