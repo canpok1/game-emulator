@@ -196,7 +196,6 @@ func TestCPUStep(t *testing.T) {
 		}, want: cpuRegs{p: 0xE3, pc: 0x1234}, wantCycles: 6},
 		{name: "when PHP, push P with B and bit 5 set even if bit 5 of P is clear", prog: []byte{0x08}, setup: func(c *cpu, _ *fakeCPUBus) { c.p = flagC }, wantS: true, want: cpuRegs{s: 0xFC, p: flagC, pc: pc(1)}, wantMem: map[uint16]byte{0x01FD: flagC | flagB | flagR}, wantCycles: 3},
 		{name: "when NOP, only advance PC", prog: []byte{0xEA}, want: cpuRegs{p: p0, pc: pc(1)}, wantCycles: 2},
-		// DMA などで止まったサイクル
 	}
 
 	for _, tt := range tests {

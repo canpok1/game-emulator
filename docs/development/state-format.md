@@ -45,7 +45,7 @@
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "nes": { ... },
   "cpu": { ... },
   "ppu": { ... },

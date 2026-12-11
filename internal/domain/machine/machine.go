@@ -38,6 +38,9 @@ type Machine interface {
 // ErrStateForAnotherROM は、ステートが別の ROM のものだったときのエラー。ハードとエミュレータの機能が使う。
 var ErrStateForAnotherROM = errors.New("state is for another ROM")
 
+// ErrStateTooOld は、ステートがもう読まない古い版の形式だったときのエラー。ハードが使う。
+var ErrStateTooOld = errors.New("state is in an old format")
+
 // Factory は ROM からハードを作る。ハードごとに1つあり、cmd/ が登録する。
 type Factory interface {
 	// System はこの Factory が作るハードの種類を返す。

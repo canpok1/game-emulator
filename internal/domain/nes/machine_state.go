@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+
+	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
 // ステート（状態の保存と読み込み）。形式は docs/development/state-format.md に書く。
@@ -80,8 +82,11 @@ func (n *nes) LoadState(data []byte) error {
 	if v.Version < 1 {
 		return fmt.Errorf("failed to load NES state, version is missing or invalid; version: %v: %w", v.Version, errStateFormat)
 	}
-	if v.Version != stateVersion {
-		return fmt.Errorf("failed to load NES state, version is not supported; version: %v, supported: %v: %w", v.Version, stateVersion, errStateVersion)
+	if v.Version < stateVersion {
+		return fmt.Errorf("failed to load NES state, version is old; version: %v, supported: %v: %w", v.Version, stateVersion, machine.ErrStateTooOld)
+	}
+	if v.Version > stateVersion {
+		return fmt.Errorf("failed to load NES state, version is newer; version: %v, supported: %v: %w", v.Version, stateVersion, errStateVersion)
 	}
 	// 電源を入れた直後の値を初期値にする。カートリッジの RAM も電源を入れた直後（0）にする
 	s := newNES(n.bus.cart.powerOnCopy(), 0).state()

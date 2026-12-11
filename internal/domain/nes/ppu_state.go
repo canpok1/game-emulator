@@ -275,6 +275,10 @@ func (p *ppu) setState(s ppuState) {
 	p.addressBus, p.octalLatch = s.AddressBus.Address, s.AddressBus.OctalLatch
 	for i, d := range s.IOLatchDecay {
 		p.ioLatchDecay[i] = uint8(d)
+		if d == 0 {
+			// 残りが 0 のビットはもう消えている（減衰は 0 のビットを数えないので、ここで消さないと残り続ける）
+			p.ioLatch &^= 1 << i
+		}
 	}
 }
 
