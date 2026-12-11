@@ -175,6 +175,43 @@ func TestBusOpenBus(t *testing.T) {
 	}
 }
 
+func TestBusDummyWrite(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		addr      uint16
+		wantPPU   map[uint16]byte
+		wantRAM0  byte
+		wantStall int
+	}{
+		{name: "when $4014 is dummy-written, do not start OAMDMA", addr: 0x4014, wantPPU: nil, wantStall: 0},
+		{name: "when RAM is dummy-written, write it", addr: 0x0000, wantRAM0: 0xAB},
+		{name: "when $2007 is dummy-written, write to ppu", addr: 0x2007, wantPPU: map[uint16]byte{0x2007: 0xAB}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b, p, _ := newTestBus(t, 0)
+			b.dummyWrite(tt.addr, 0xAB)
+			if !reflect.DeepEqual(p.writes, tt.wantPPU) {
+				t.Errorf("wrong ppu writes\nwant:%#v\ngot :%#v", tt.wantPPU, p.writes)
+			}
+			if b.ram[0] != tt.wantRAM0 {
+				t.Errorf("wrong ram $0000\nwant:%#02x\ngot :%#02x", tt.wantRAM0, b.ram[0])
+			}
+			if got := b.takeStallCycles(); got != tt.wantStall {
+				t.Errorf("wrong stall cycles\nwant:%d\ngot :%d", tt.wantStall, got)
+			}
+			if got := b.read(0x5000); got != 0xAB {
+				t.Errorf("wrong open bus\nwant:%#02x\ngot :%#02x", 0xAB, got)
+			}
+		})
+	}
+}
+
 func TestBusWrite(t *testing.T) {
 	t.Parallel()
 

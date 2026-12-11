@@ -36,6 +36,8 @@ type cpuBus interface {
 	read(addr uint16) byte
 	// write は addr に書く。
 	write(addr uint16, data byte)
+	// dummyWrite は読み書きする命令が元の値を書き戻すダミーの書き込み。すぐあとに本当の書き込みが続く。
+	dummyWrite(addr uint16, data byte)
 	// peek は addr の値を、状態を変えずに返す（実行ログ用。PPU のレジスタは 0）。
 	peek(addr uint16) byte
 	// takeStallCycles は OAMDMA などで CPU が止まるサイクル数を返し、0 に戻す。

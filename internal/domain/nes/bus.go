@@ -143,6 +143,16 @@ func (b *bus) write(addr uint16, data byte) {
 	// $4020〜$5FFF は拡張 ROM。マッパー0 には何もつながっていないので無視する
 }
 
+// dummyWrite は読み書きする命令のダミーの書き込み（元の値の書き戻し）。$4014 では OAMDMA を始めない。
+// DMA は書き込みのサイクルでは始まらず、すぐあとの本当の書き込みのあとに、その値のページで1回だけ行われるため。
+func (b *bus) dummyWrite(addr uint16, data byte) {
+	if addr == 0x4014 {
+		b.openBus = data
+		return
+	}
+	b.write(addr, data)
+}
+
 // oamDMACycles は OAMDMA で CPU が止まるサイクル数。止まるのは書き込みの次のサイクルで、そこが get サイクルなら
 // 読み出しを get サイクルにそろえる 1 サイクルが入って 514、put サイクルなら 513。
 // 書き込みは STA $4014（abs、4 サイクル目に書く）を想定し、命令の頭から 3 サイクル後とする（nes-go と同じ）。

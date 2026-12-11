@@ -27,8 +27,9 @@ func (b *fakeCPUBus) write(addr uint16, data byte) {
 	b.writes = append(b.writes, busAccess{addr: addr, data: data})
 	b.mem[addr] = data
 }
-func (b *fakeCPUBus) peek(addr uint16) byte         { return b.mem[addr] }
-func (b *fakeCPUBus) takeStallCycles() (cycles int) { cycles, b.stall = b.stall, 0; return cycles }
+func (b *fakeCPUBus) dummyWrite(addr uint16, data byte) { b.write(addr, data) }
+func (b *fakeCPUBus) peek(addr uint16) byte             { return b.mem[addr] }
+func (b *fakeCPUBus) takeStallCycles() (cycles int)     { cycles, b.stall = b.stall, 0; return cycles }
 
 // testProgramStart はテストのプログラムを置くアドレス。
 const testProgramStart uint16 = 0x8000

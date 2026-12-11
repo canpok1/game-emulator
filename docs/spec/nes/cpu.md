@@ -76,10 +76,10 @@ NV1B DIZC
 - **分岐命令：** 成立しなければ 2、成立すれば 3、成立して分岐先が次の命令と別のページなら 4
 - ページをまたぐ読み出しでは、CPU はまず「下位だけ足したアドレス」をダミーで読んでから正しいアドレスを読む。ほとんどのアドレスでは副作用が無いが、PPU や APU のレジスタでは読むことで状態が変わりうる
 - 書き込み命令・読み書き命令の絶対,X・絶対,Y・間接,Y は、ページをまたがなくてもその1サイクルで実効アドレスを読む（またいだときは「下位だけ足したアドレス」を読む）
-- 読み書き命令（ASL・INC など）は、読んだ値をいったんそのまま書き戻して（ダミーの書き込み）から、新しい値を書く
+- 読み書き命令（ASL・INC など）は、読んだ値をいったんそのまま書き戻して（ダミーの書き込み）から、新しい値を書く。`$4014` に向けると、DMA は書き込みのサイクルでは始まらないので、OAMDMA は2回目（新しい値）のページで1回だけ行われる
 - JSR は、オペランドの下位バイトを読み、戻り先を積んでから上位バイトを読む
 
-出典: [CPU addressing modes](https://www.nesdev.org/wiki/CPU_addressing_modes)、[Instruction reference](https://www.nesdev.org/wiki/Instruction_reference)、[6502_cpu.txt](https://www.nesdev.org/6502_cpu.txt)（命令のサイクルごとの動き）
+出典: [CPU addressing modes](https://www.nesdev.org/wiki/CPU_addressing_modes)、[Instruction reference](https://www.nesdev.org/wiki/Instruction_reference)、[6502_cpu.txt](https://www.nesdev.org/6502_cpu.txt)（命令のサイクルごとの動き）、[AccuracyCoin](https://github.com/100thCoin/AccuracyCoin) のソースの INC $4014 の項目（読み書き命令で $4014 に書いたときの OAMDMA）
 
 ## 割り込み
 

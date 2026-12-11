@@ -177,6 +177,6 @@ func (c *cpu) branch(o *opcode, op []byte, taken bool) int {
 // 命令は返した値を変えて、もう一度書く。
 func (c *cpu) readForModify(addr uint16) byte {
 	b := c.bus.read(addr)
-	c.bus.write(addr, b)
+	c.bus.dummyWrite(addr, b)
 	return b
 }
