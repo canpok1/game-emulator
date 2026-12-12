@@ -15,8 +15,8 @@ const (
 	cpuTestROMFrames = 5
 	// mooneyeDir は mooneye-test-suite のフォルダ。
 	mooneyeDir = "../../../test/roms/mooneye-test-suite"
-	// mooneyeFrames は mooneye-test-suite を動かすフレーム数。画面（PPU）がまだ無いので、テストの始めに画面を切る処理が
-	// LY を待って時間切れになるまでに 50 フレームほどかかる。それに余裕を見た数。
+	// mooneyeFrames は mooneye-test-suite を動かすフレーム数。いちばん長いもの（acceptance/timer/div_write）で 50 フレームほどかかる。
+	// それに余裕を見た数。
 	mooneyeFrames = 120
 )
 
@@ -24,27 +24,54 @@ const (
 var passRegisters = [6]byte{3, 5, 8, 13, 21, 34}
 
 // mooneyePassing は、合格することを確かめる mooneye-test-suite の ROM（mooneyeDir からのパス）。
-// 画面（PPU）・音（APU）・シリアル・MBC を使うものは、その部品を作るときに足す
-// （OAM DMA の始まりと始め直しの acceptance/oam_dma_start・oam_dma_restart も LY を使うので、PPU を作るときに足す）。
+// 音（APU）・シリアル・MBC・スプライトを使うものは、その部品を作るときに足す。
+// 通らずに残っているものは testing.md の「GB のテスト用 ROM」に書く。
 var mooneyePassing = []string{
+	"acceptance/add_sp_e_timing.gb",
 	"acceptance/bits/mem_oam.gb",
 	"acceptance/bits/reg_f.gb",
 	"acceptance/bits/unused_hwio-GS.gb",
 	"acceptance/boot_div-dmgABCmgb.gb",
 	"acceptance/boot_regs-dmgABC.gb",
+	"acceptance/call_cc_timing.gb",
+	"acceptance/call_cc_timing2.gb",
+	"acceptance/call_timing.gb",
+	"acceptance/call_timing2.gb",
 	"acceptance/div_timing.gb",
 	"acceptance/ei_sequence.gb",
 	"acceptance/ei_timing.gb",
+	"acceptance/halt_ime0_ei.gb",
+	"acceptance/halt_ime0_nointr_timing.gb",
 	"acceptance/halt_ime1_timing.gb",
 	"acceptance/if_ie_registers.gb",
 	"acceptance/instr/daa.gb",
 	"acceptance/interrupts/ie_push.gb",
 	"acceptance/intr_timing.gb",
+	"acceptance/jp_cc_timing.gb",
+	"acceptance/jp_timing.gb",
+	"acceptance/ld_hl_sp_e_timing.gb",
 	"acceptance/oam_dma/basic.gb",
 	"acceptance/oam_dma/reg_read.gb",
+	"acceptance/oam_dma_restart.gb",
+	"acceptance/oam_dma_start.gb",
+	"acceptance/oam_dma_timing.gb",
 	"acceptance/pop_timing.gb",
+	"acceptance/ppu/hblank_ly_scx_timing-GS.gb",
+	"acceptance/ppu/intr_1_2_timing-GS.gb",
+	"acceptance/ppu/intr_2_0_timing.gb",
+	"acceptance/ppu/intr_2_mode0_timing.gb",
+	"acceptance/ppu/intr_2_mode3_timing.gb",
+	"acceptance/ppu/intr_2_oam_ok_timing.gb",
+	"acceptance/ppu/stat_irq_blocking.gb",
+	"acceptance/ppu/stat_lyc_onoff.gb",
+	"acceptance/ppu/vblank_stat_intr-GS.gb",
+	"acceptance/push_timing.gb",
 	"acceptance/rapid_di_ei.gb",
+	"acceptance/ret_cc_timing.gb",
+	"acceptance/ret_timing.gb",
 	"acceptance/reti_intr_timing.gb",
+	"acceptance/reti_timing.gb",
+	"acceptance/rst_timing.gb",
 	"acceptance/timer/div_write.gb",
 	"acceptance/timer/rapid_toggle.gb",
 	"acceptance/timer/tim00.gb",

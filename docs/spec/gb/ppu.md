@@ -25,6 +25,18 @@ GB の画面は 160×144 ドットの 4 階調。PPU は上から下へ 1 ライ
 
 出典: [Rendering](https://gbdev.io/pandocs/Rendering.html)、[STAT](https://gbdev.io/pandocs/STAT.html#line-153)
 
+### ドット単位の細かい位置（mooneye-test-suite に合わせたもの）
+
+Pan Docs に無い細かい位置は、mooneye-test-suite（白黒の GB の実機で確かめてある）の結果に合わせる。
+
+- ライン 153 で LY が 0 を返すのは 4 ドット目から
+- ライン 1〜143 のモード 2 は、前のラインの終わりの 4 ドット前から始まる（STAT のモードとモード 2 の STAT 割り込みも）。LY が変わるのはラインの初め（`acceptance/ppu/intr_2_0_timing`・`intr_2_mode0_timing`・`hblank_ly_scx_timing-GS`）
+- ライン 0 のモード 2（と、その STAT 割り込み）は、ラインが始まって 4 ドットあとから始まる（`acceptance/ppu/intr_1_2_timing-GS`。このテストが確かめるのは割り込みの時刻だけで、その 4 ドットのあいだに STAT のモードが何を返すかは確かめていない。この要約ではモード 1 のままとする）
+- LCD を入れたときの最初のライン 0 は、モード 2 が無く、モード 0 から始まってモード 3 に進む（`acceptance/ppu/stat_lyc_onoff`・`lcdon_timing-GS` の説明）
+- 電源投入（起動 ROM のあと）の PPU は、STAT が `$85`（LY = 0 のモード 1）になるライン 153 の途中にいる。ラインの中の位置は分からないので、100 ドット目とする
+
+出典: [mooneye-test-suite](https://github.com/Gekkio/mooneye-test-suite)
+
 ## LCDC（`$FF40`）
 
 | bit | 内容 | 0 | 1 |
@@ -70,8 +82,10 @@ GB の画面は 160×144 ドットの 4 階調。PPU は上から下へ 1 ライ
 
 - 線がすでに 1 のときに別の条件が成り立っても、立ち上がりが無いので割り込みは起きない（STAT ブロッキング）。たとえばモード 0 とモード 1 の両方を選ぶと、モード 0 から続けてモード 1 に入るので、モード 1 の割り込みは起きない
 - VBlank 割り込み（IF の bit 0）は STAT 割り込みとは別で、LY が 144 になってモード 1 に入るときに立つ
+- DMG では、モード 2 を条件に選んでいると、ライン 144 に入るとき（VBlank 割り込みと同じとき）にも STAT 割り込みが立つ（mooneye-test-suite の `acceptance/ppu/vblank_stat_intr-GS`）
+- LYC = LY の比べ合わせは PPU が動いているときだけ行う。LCD を切っているあいだ、STAT の bit 2 と STAT 割り込みの線は切ったときのままで、LYC を書き換えても変わらない。LCD を入れると LY = 0 と比べ直す（mooneye-test-suite の `acceptance/ppu/stat_lyc_onoff`）
 
-出典: [Interrupt Sources](https://gbdev.io/pandocs/Interrupt_Sources.html#int-48--stat-interrupt)
+出典: [Interrupt Sources](https://gbdev.io/pandocs/Interrupt_Sources.html#int-48--stat-interrupt)、[mooneye-test-suite](https://github.com/Gekkio/mooneye-test-suite)
 
 ## VRAM
 
