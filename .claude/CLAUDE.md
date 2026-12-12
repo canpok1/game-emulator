@@ -24,9 +24,11 @@ game-emulator は Go で書く、複数のゲーム機に対応したエミュ�
 | 自己レビューと PR を出すときのルール | [docs/development/review.md](../docs/development/review.md) |
 | レビューの観点（重要度・報告しないもの・規約・テスト・ドキュメント・理解しやすさ・ハードの仕様） | [REVIEW.md](../REVIEW.md) |
 | 進め方 | [docs/development/roadmap.md](../docs/development/roadmap.md) |
+| オンボーディングのカリキュラム（コースごと） | [docs/onboarding/](../docs/onboarding/README.md) |
 | ハードの仕様の要約 | [docs/spec/README.md](../docs/spec/README.md) |
 
 - 「オンボーディングして」「どこから読めばいい？」と頼まれたら、`onboarding` スキル（`.claude/skills/onboarding/`）で、目的（コース）と経験を聞いたうえでその時点のコードからカリキュラムを作る
+- リポジトリ版のカリキュラム（`docs/onboarding/`）は、[docs/onboarding/README.md](../docs/onboarding/README.md#古くなっていたら) の時機に、同じスキルの「リポジトリ版を作り直す」で作り直す
 
 ## 守ること
 

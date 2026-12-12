@@ -126,5 +126,6 @@ git push origin v0.1.0
 - 作るのは macOS（amd64・arm64）・Windows（amd64・arm64）・Linux（amd64）。macOS と Windows は `CGO_ENABLED=0` で ubuntu からクロスビルドする。Linux は ebiten が cgo を要するため、ランナーと同じ amd64 だけ
 - OS ごとの tar.gz / zip に、`game-emulator` と README・LICENSE・利用者向けのドキュメント（`docs/usage/`）と、そこから相対リンクしている画像・`state-format.md`・`roadmap.md` を入れる（`.goreleaser.yaml` の `archives.files`）
 - 版は `-ldflags "-X main.version=..."` で埋め込み、`game-emulator -version` で表示する
+- タグを打つ前に、オンボーディングのカリキュラム（`docs/onboarding/`）を作り直すかを見る（時機は [docs/onboarding/README.md](../onboarding/README.md#古くなっていたら)）
 - リリースノートは、前のタグからの main のコミットの件名を `changelog.groups` で「新しい機能」「改善」「不具合の修正」に分ける。ほかの種別は載せない。画面で先に Release を作ったときも、`release.mode: replace` で本文を GoReleaser のノートに置き換える
 - macOS 版は署名していない。初回は `xattr -d com.apple.quarantine ./game-emulator` が要る（Release の本文と README の「はじめかた」に書いてある）
