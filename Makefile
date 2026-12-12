@@ -7,7 +7,7 @@ TOOL_GO       := GOTOOLCHAIN=$(shell go env GOVERSION) go
 GOLANGCI_LINT := $(TOOL_GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 GOVULNCHECK   := $(TOOL_GO) run golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
-.PHONY: all build check fmt lint vuln check-tidy test
+.PHONY: all build check fmt lint vuln check-tidy test roms check-roms
 
 all: check test
 
@@ -40,3 +40,16 @@ check-tidy:
 # C コンパイラも GL / X11 の開発ライブラリも要らない（docs/development/contributing.md の「前提条件」）
 test:
 	CGO_ENABLED=0 go test ./...
+
+# 自作のテスト ROM をソースから作る（cc65 の ca65 / ld65 が要る。brew install cc65 / apt install cc65）。
+# MMC1 のテスト ROM は、固定のバンクのプログラム（fixed.s）を先に作り、mmc1.s がそれを PRG-ROM の 2 か所に入れる
+MMC1_ROM_DIR = test/roms/mmc1-test
+roms:
+	cd $(MMC1_ROM_DIR) && ca65 -o fixed.o fixed.s && ld65 -C fixed.cfg -o fixed.bin fixed.o
+	cd $(MMC1_ROM_DIR) && ca65 -o mmc1.o mmc1.s && ld65 -C mmc1.cfg -o mmc1.nes mmc1.o
+	rm -f $(MMC1_ROM_DIR)/fixed.o $(MMC1_ROM_DIR)/fixed.bin $(MMC1_ROM_DIR)/mmc1.o
+
+# テスト ROM を作り直して差分が出たら失敗する（ソースを変えたのに .nes をコミットしていない）
+check-roms: roms
+	@git diff --exit-code -- $(MMC1_ROM_DIR)/mmc1.nes || \
+	(echo "$(MMC1_ROM_DIR)/mmc1.nes がソースと一致していません。make roms の結果をコミットしてください"; exit 1)

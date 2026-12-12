@@ -37,11 +37,14 @@ make lint        # golangci-lint（設定は .golangci.yml。フォーマット�
 make vuln        # govulncheck（使っている箇所に脆弱性があれば失敗）
 make check-tidy  # go mod tidy で差分が出たら失敗
 make test        # すべてのパッケージを cgo なしでテスト
+make roms        # 自作のテスト ROM（test/roms/mmc1-test）をソースから作り直す（cc65 が要る）
+make check-roms  # 作り直した結果がコミット済みの .nes と一致するか確かめる
 ```
 
 - `check-tidy` は、整理した `go.mod` / `go.sum` を作業ツリーに残す。差分が出たら中身を確かめてコミットする
 - golangci-lint と govulncheck は、`go.mod` で選ばれる Go（`go env GOVERSION`）でビルドして動かす（`Makefile` の `TOOL_GO`）。`go run パッケージ@版` は既定ではツール側の `go.mod` の版を選ぶため、golangci-lint が「対象の Go より古い Go でビルドされた」と止まり、govulncheck は古い標準ライブラリの脆弱性を報告してしまう
 - `make vuln` は脆弱性のデータベース（vuln.go.dev）に接続する
+- `make roms`・`make check-roms` は cc65 の ca65 / ld65 を使う（`brew install cc65`・`sudo apt-get install -y cc65`）。ビルド済みの ROM もコミットしているので、テストを動かすだけなら要らない
 
 ## 開発ルールを強制するツール
 
@@ -60,6 +63,7 @@ make test        # すべてのパッケージを cgo なしでテスト
 | 依存ライブラリの脆弱性 | govulncheck | `Makefile` |
 | `go.mod` / `go.sum` を整理しておく | `make check-tidy` | `Makefile` |
 | ROM は `test/roms/` の下に、ライセンスのファイルと一緒に置く | `.gitignore` と Go のテスト（`test/rules/roms_test.go`） | [testing.md](./testing.md#テスト用-rom) |
+| 自作のテスト ROM は、コミット済みの `.nes` がソースから作り直したものと一致する | `make check-roms`（CI の `test` ジョブ） | `Makefile` |
 | PR タイトルは「種別：内容」 | GitHub Actions（`pr-title`） | `.github/workflows/pr-title.yml`・`.github/pr-title-types.txt` |
 | PR のチェックリスト | GitHub Actions（`pr-checklist`） | `.github/workflows/pr-checklist.yml` |
 | main に直接コミットしない | GitHub のルールセット・Claude Code のフック | 下記「ブランチと PR」・`.claude/settings.json` |
@@ -74,7 +78,7 @@ make test        # すべてのパッケージを cgo なしでテスト
 
 | ワークフロー | ジョブ | 内容 |
 |---|---|---|
-| `test.yml` | `test` | 全ブランチの push で、`make lint` → `make vuln` → `make check-tidy` → `make test` |
+| `test.yml` | `test` | 全ブランチの push で、`make lint` → `make vuln` → `make check-tidy` → `make test` → `make check-roms`（cc65 を入れて自作のテスト ROM を作り直し、一致を確かめる） |
 | `pr-title.yml` | `title` | PR の作成・タイトルの編集・push・再オープン・ドラフト解除のたびに、タイトルが「種別：内容」の形か確かめる。外れたら使える種別をログに出して失敗する |
 | `pr-checklist.yml` | `checklist` | ドラフトでない PR の本文に、テンプレートの「PR作成者向けチェックリスト」の項目がすべてあり、すべてチェックされているか確かめる（[review.md](./review.md)） |
 | `release.yml` | `goreleaser` | ブランチの push ではスナップショットをビルドし Artifacts（`game-emulator`）に添付する。`v*` タグの push では `make check test` を通してから GitHub Release に登録する（下記「リリース」） |

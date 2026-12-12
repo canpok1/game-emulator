@@ -44,3 +44,9 @@ jobs:
       # すべてのパッケージを cgo なしでテストする
       - name: Test
         run: make test
+
+      # 自作のテスト ROM（test/roms/mmc1-test）をソースから作り直し、コミット済みの .nes と一致するか確かめる
+      - name: Check test ROMs
+        run: |
+          sudo apt-get install -y cc65
+          make check-roms
