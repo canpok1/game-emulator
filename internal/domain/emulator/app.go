@@ -57,7 +57,11 @@ type App struct {
 	message string // メニューの下に出す知らせ（開けなかった理由など）。次の操作で消す
 	// menuByPerson は、開いているメニューを人が開いたか、人が操作したか（キーボード・ゲームパッド・マウス・ドラッグ&ドロップ）。
 	// メニューを開いているときだけ意味を持つ。false なら AI（MCP）が開いて、人はまだ触っていない。AI は人のメニューを閉じられない（checkNotPersonMenu）
-	menuByPerson   bool
+	menuByPerson bool
+	// scriptByRemote は、再生している自動操作スクリプトを外から（AI が MCP で）始めたか。再生しているときだけ意味を持つ。
+	// AI が始めた再生では、画面の下に「再生中」の案内を出さない（AI の様子は帯に出す。PlayingRemoteScript）。人が始める再生（playScript）は false に、
+	// AI が始める再生（Remote の PlayScript・PlayScriptText・LoadState）は始めたあとで true にする
+	scriptByRemote bool
 	quit           bool
 	err            error   // メニューの操作で起きた、ログに出すエラー。TakeError で取り出す
 	display        Display // 表示の設定。起動時に設定から読み、変えたら設定に覚える

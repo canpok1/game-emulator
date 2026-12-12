@@ -135,10 +135,12 @@ type Remote struct {
 	// personMenu は人が開いたメニューでゲームを止めているか（App.personMenuOpen）。RunRemote のたびに更新する
 	personMenu atomic.Bool
 	// playing は自動操作スクリプトを再生しているか（Session.Playing）。RunRemote のたびに更新する
-	playing  atomic.Bool
-	closed   atomic.Bool   // ウィンドウを閉じたか
-	closedCh chan struct{} // ウィンドウを閉じたら閉じる（待っている依頼を断るため）
-	capture  atomic.Bool   // 画面を写すか（Enable）。外から操作しないときに、毎フレーム写さないため
+	playing atomic.Bool
+	// remoteScript は AI が始めた自動操作スクリプトを再生しているか（App.PlayingRemoteScript）。RunRemote のたびに更新する
+	remoteScript atomic.Bool
+	closed       atomic.Bool   // ウィンドウを閉じたか
+	closedCh     chan struct{} // ウィンドウを閉じたら閉じる（待っている依頼を断るため）
+	capture      atomic.Bool   // 画面を写すか（Enable）。外から操作しないときに、毎フレーム写さないため
 
 	mu        sync.Mutex
 	frames    uint64      // 描いたフレームの数（mu で守る）
@@ -187,6 +189,7 @@ func (r *Remote) updateState() {
 	r.running.Store(r.app.Running())
 	r.personMenu.Store(r.app.personMenuOpen())
 	r.playing.Store(r.app.session != nil && r.app.session.Playing())
+	r.remoteScript.Store(r.app.PlayingRemoteScript())
 }
 
 // Step は開いている ROM を 1 フレーム進める。1P には、手の入力 hand と外から押しているボタンの両方を入れる（どちらかが押していれば押す。
@@ -318,10 +321,12 @@ func (r *Remote) reset() {
 	r.resets++
 }
 
-// Active は外から使われているか（ボタンを押しているか、最後に画面を見られるか頼まれてから RemoteActiveDuration が経っていないか）を返す。
+// Active は外から使われているか（ボタンを押しているか、AI が始めた自動操作スクリプトを再生してゲームを進めているか、最後に画面を見られるか頼まれてから RemoteActiveDuration が経っていないか）を返す。
 // ウィンドウに「AI 操作中」と出すのに使う。
 func (r *Remote) Active() bool {
-	if r.Buttons() != 0 {
+	// AI が始めたスクリプトを再生している（ゲームを進めている）あいだも、AI が操作している。
+	// メニューで止めているあいだは、最後に頼まれた時刻で決める（AI がいなくなったまま出し続けないため）
+	if r.Buttons() != 0 || (r.remoteScript.Load() && r.running.Load()) {
 		return true
 	}
 	last := r.lastCall.Load()
@@ -662,6 +667,7 @@ func (r *Remote) PlayScript(ctx context.Context, path string, fromPowerOn bool) 
 		if err := a.PlayScript(path, fromPowerOn); err != nil {
 			return fmt.Errorf("failed to play autoplay script from remote: %w", err)
 		}
+		a.scriptByRemote = true
 		// do はこの関数が終わった時点で戻り、RunRemote が状態を写すより先になりうる。続けて WaitScript を呼んだときに
 		// 再生を始めたことが見えるように、ここで写す
 		r.updateState()
@@ -701,6 +707,7 @@ func (r *Remote) PlayScriptText(ctx context.Context, text string, fromPowerOn bo
 		if err := a.playScript(script, fromPowerOn); err != nil {
 			return fmt.Errorf("failed to play autoplay script text: %w", err)
 		}
+		a.scriptByRemote = true
 		// do はこの関数が終わった時点で戻り、RunRemote が状態を写すより先になりうる。続けて WaitScript を呼んだときに
 		// 再生を始めたことが見えるように、ここで写す
 		r.updateState()
@@ -816,6 +823,7 @@ func (r *Remote) LoadState(ctx context.Context, path, scriptPath string) error {
 		}
 		if script != nil {
 			a.session.PlayScript(script)
+			a.scriptByRemote = true
 		}
 		return nil
 	})

@@ -9,6 +9,71 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
+func TestSessionScriptButtons(t *testing.T) {
+	t.Parallel()
+
+	a := buttons(machine.ButtonA)
+	tests := []struct {
+		name   string
+		script string
+		hands  []machine.Buttons
+		after  func(s *Session)  // Step のあとに行うこと
+		want   []machine.Buttons // Step（と after）ごとの ScriptButtons
+	}{
+		{
+			// 電源投入の直後は 1 Step 遅らせるので、最初の Step はスクリプトを使わない
+			name:   "when script is played from power-on, show its buttons from second step",
+			script: "2 A\n1 -\n",
+			hands:  []machine.Buttons{0, 0, 0, 0},
+			want:   []machine.Buttons{0, a, a, 0},
+		},
+		{
+			name:   "when script is stopped, show no button",
+			script: "5 A\n",
+			hands:  []machine.Buttons{0, 0},
+			after:  func(s *Session) { s.StopScript() },
+			want:   []machine.Buttons{0, 0},
+		},
+		{
+			name:   "when script is played again, show no button until next step",
+			script: "5 A\n",
+			hands:  []machine.Buttons{0, 0},
+			after: func(s *Session) {
+				script, _ := ParseScript(strings.NewReader("5 A\n"))
+				s.PlayScript(script)
+			},
+			want: []machine.Buttons{0, 0},
+		},
+		{name: "when no script, show no button", hands: []machine.Buttons{a}, want: []machine.Buttons{0}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := NewSession(&fakeMachine{}, testROM)
+			if tt.script != "" {
+				script, err := ParseScript(strings.NewReader(tt.script))
+				if err != nil {
+					t.Fatalf("failed to parse script: %v", err)
+				}
+				s.PlayScript(script)
+			}
+			var got []machine.Buttons
+			for _, h := range tt.hands {
+				s.Step(h)
+				if tt.after != nil {
+					tt.after(s)
+				}
+				got = append(got, s.ScriptButtons())
+			}
+			if !reflect.DeepEqual(tt.want, got) {
+				t.Errorf("wrong script buttons\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
+	}
+}
+
 func TestSessionStep(t *testing.T) {
 	t.Parallel()
 
