@@ -59,7 +59,7 @@ func TestBus(t *testing.T) {
 			t.Parallel()
 
 			cart := &fakeCartridge{}
-			b := newBus(cart)
+			b := newBus(cart, 0)
 			b.write(tt.writeAddr, 0x5A)
 			if got := b.read(tt.readAddr); got != tt.want {
 				t.Errorf("wrong value; write: %#04x, read: %#04x\nwant:%#02x\ngot :%#02x", tt.writeAddr, tt.readAddr, tt.want, got)
@@ -89,7 +89,7 @@ func TestBusPowerOnIO(t *testing.T) {
 		{name: "when power is on, DMA is $FF", addr: dmaAddr, want: 0xFF},
 		{name: "when power is on, IE is $00", addr: ieAddr, want: 0x00},
 	}
-	b := newBus(&fakeCartridge{})
+	b := newBus(&fakeCartridge{}, 0)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -126,7 +126,7 @@ func TestBusPPUAccess(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			b := newBus(&fakeCartridge{})
+			b := newBus(&fakeCartridge{}, 0)
 			b.ppu.vram[0] = 0x11
 			b.ppu.oam[0] = 0x11
 			line := tt.line

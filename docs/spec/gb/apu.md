@@ -25,6 +25,16 @@ GB の音は 4 チャンネル。CPU・PPU と同じマスタークロックで�
 
 - NR52 の bit 7 を 0 にすると、APU のレジスタがすべて 0 になり、bit 7 を 1 に戻すまで NR52 以外は書けなくなる。波形 RAM と DIV-APU のカウンタには影響しない。DMG では長さのタイマー（NR11・NR21・NR31・NR41 の長さ）は書ける
 - NR52 の bit 3〜0 はチャンネルが鳴っているかを表す。書いてもチャンネルは止まらない
+- 読めないビット（書くだけのビットと使われていないビット）は 1 で読める。読んだときに 1 になるビットは次のとおり（Pan Docs の各レジスタの Read/Write の説明から決まる。mooneye-test-suite の boot_hwio が電源投入時に確かめる値とも一致する）。`$FF27`〜`$FF2F` は `$FF`
+
+| レジスタ | 1 になるビット | レジスタ | 1 になるビット | レジスタ | 1 になるビット |
+|---|---|---|---|---|---|
+| NR10 | `$80` | NR21 | `$3F` | NR41 | `$FF` |
+| NR11 | `$3F` | NR22 | `$00` | NR42 | `$00` |
+| NR12 | `$00` | NR23 | `$FF` | NR43 | `$00` |
+| NR13 | `$FF` | NR24 | `$BF` | NR44 | `$BF` |
+| NR14 | `$BF` | NR30〜NR34 | `$7F`・`$FF`・`$9F`・`$FF`・`$BF` | NR50〜NR52 | `$00`・`$00`・`$70` |
+
 - チャンネルは「トリガー」で鳴り始め、次のどれかで止まる：長さのタイマーが切れる、CH1 のスイープで周期があふれる、そのチャンネルの DAC を切る。**エンベロープで音量が 0 になっても止まらない**
 
 出典: [Audio Registers](https://gbdev.io/pandocs/Audio_Registers.html#global-control-registers)
@@ -38,6 +48,9 @@ DIV の bit 4 が 1 から 0 になるたびに 1 進むカウンタ（512 Hz、
 | 長さのタイマー | 2 | 256 Hz |
 | CH1 の周波数のスイープ | 4 | 128 Hz |
 | エンベロープ | 8 | 64 Hz |
+
+- 何回目で進めるかは Pan Docs に無い。[SameBoy](https://github.com/LIJI32/SameBoy)（MIT）の `Core/apu.c` では、カウンタを 1 進めたあと、奇数なら長さ、4 で割った余りが 3 ならスイープ、8 で割った余りが 7 ならエンベロープを進める
+- APU の電源の入り切りでは、DIV-APU のカウンタは 0 に戻らない（Pan Docs の NR52 の節）。電源を切っているあいだ、長さ・スイープ・エンベロープは進まない。SameBoy は電源を入れるとカウンタを 0 に戻す
 
 出典: [Audio Details](https://gbdev.io/pandocs/Audio_details.html#div-apu)
 
@@ -53,7 +66,14 @@ NRx4 の bit 7 に 1 を書くとチャンネルをトリガーする。DAC が�
 
 NRx4 の bit 6 が 1 のとき、256 Hz で進み、64（CH1・CH2・CH4）または 256（CH3）に達するとチャンネルを止める。NRx1 に書いた値から数え始めるので、書いた値が大きいほど早く止まる。
 
-出典: [Audio](https://gbdev.io/pandocs/Audio.html#length-timer)
+次の DIV-APU が長さを進めない回のときは、NRx4 の書き込みで次の 2 つが起きる（Audio Details の Obscure Behavior）。
+
+- 「長さを使う」を 0 から 1 にしたとき、長さのタイマーが切れていなければ 1 進める。それで切れて、トリガーもしないならチャンネルを止める
+- 長さを使うトリガーで、切れていた長さを戻すときは 64（CH3 は 256）ではなく 63（255）にする
+
+同じく、次の DIV-APU がエンベロープを進める回にトリガーすると、エンベロープのタイマーは 1 多く入る。
+
+出典: [Audio](https://gbdev.io/pandocs/Audio.html#length-timer)、[Audio Details](https://gbdev.io/pandocs/Audio_details.html#obscure-behavior)
 
 ### エンベロープ（CH1・CH2・CH4、NRx2）
 
@@ -154,3 +174,4 @@ VVVV DPPP   V: 初めの音量、D: 方向（0 = 下げる、1 = 上げる）、
 - DAC の入り切り・NR51・NR50 の変更は直流の変化になるので、ハイパスフィルタが戻すまで「ポン」という音が出る
 
 出典: [Audio Details](https://gbdev.io/pandocs/Audio_details.html#dacs)、[Audio Details](https://gbdev.io/pandocs/Audio_details.html#mixer)、[Audio Details](https://gbdev.io/pandocs/Audio_details.html#obscure-behavior)
+

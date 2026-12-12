@@ -20,6 +20,12 @@ const hintFrames = 300
 // hintText は遊び始めに出す、メニューの開き方の案内。
 const hintText = "Esc / ホームボタン / SELECT+START: メニュー"
 
+// MenuShortcutKeys はメニューの項目の右端に添える、同じことをするキーの表記。emulator.NewApp に渡す。
+// キーの割り当て（game.Update の F9・F11）を変えたら、ここと Controls も合わせる。
+func MenuShortcutKeys() emulator.ShortcutKeys {
+	return emulator.ShortcutKeys{Fullscreen: "F11", Record: "F9"}
+}
+
 // Controls はメニューの「操作方法」に出す行（キーボードとゲームパッドの割り当て）。emulator.NewApp に渡す。
 // 割り当て（defaultKeyBindings・defaultGamepadBindings・メニューのボタン）を変えたら、ここも合わせる。
 func Controls() []string {
@@ -56,6 +62,10 @@ var (
 	menuTextColor     = color.White
 	menuDisabledColor = color.Gray{Y: 0x90}
 	menuMessageColor  = color.RGBA{R: 0x80, G: 0x30, B: 0x30, A: 0xff}
+	// menuKeyColor は項目の右端に添えるショートカットキーの表記。項目の文言より目立たないように薄くする
+	menuKeyColor = color.Gray{Y: 0xa0}
+	// menuSeparatorColor はまとまりの間に引く区切りの線
+	menuSeparatorColor = color.Gray{Y: 0x60}
 	// remoteBackColor は AI の様子を出す帯の「AI 操作中」の行の下地。人の操作の案内と見分けられるように色を付ける
 	remoteBackColor = color.RGBA{R: 0x20, G: 0x70, B: 0x40, A: 0xe0}
 )
@@ -82,16 +92,30 @@ func newMenuLayout(left, w, h float64) menuLayout {
 	return l
 }
 
-// row は画面の (x, y) が何行目の項目かを返す。項目の行の外（左右の余白を含む）なら -1。
-func (l menuLayout) row(x, y float64) int {
-	if x < l.left || x >= l.left+l.width || y < l.itemsTop {
+// itemY は、区切りの線の有無が separated の項目を並べたときの、i 番目の項目の行の上端を返す。区切りの線は項目の上に
+// 半行ぶん（emulator.MenuSeparatorHeight）の高さを取る。
+func (l menuLayout) itemY(separated []bool, i int) float64 {
+	y := l.itemsTop + float64(i)*l.line
+	for _, s := range separated[:min(i+1, len(separated))] {
+		if s {
+			y += l.line * emulator.MenuSeparatorHeight
+		}
+	}
+	return y
+}
+
+// row は、区切りの線の有無が separated の項目を並べたときに、画面の (x, y) が何番目の項目かを返す。
+// 項目の行の外（左右の余白・区切りの線を含む）なら -1。
+func (l menuLayout) row(x, y float64, separated []bool) int {
+	if x < l.left || x >= l.left+l.width {
 		return -1
 	}
-	r := int((y - l.itemsTop) / l.line)
-	if r >= l.rows {
-		return -1
+	for i := range separated {
+		if top := l.itemY(separated, i); y >= top && y < top+l.line {
+			return i
+		}
 	}
-	return r
+	return -1
 }
 
 // menuLayout はいまの画面でのメニューの位置と大きさを返す。横はハードの画面と同じ範囲に描く（フルスクリーンなどで左右に余白があっても、
@@ -154,12 +178,13 @@ func (in *menuInput) update(app *emulator.App, pads *gamepads, l menuLayout) {
 		app.Press(emulator.MenuKeyPageDown)
 	}
 
-	// マウスの座標は LayoutF の画面の座標で来る
+	// マウスの座標は LayoutF の画面の座標で来る。キーでページが替わったかもしれないので、いまのページの区切りで項目に直す
+	v := app.MenuView(l.rows)
 	if follow {
-		app.Point(l.row(float64(x), float64(y)))
+		app.Point(l.row(float64(x), float64(y), v.Separated))
 	}
 	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
-		if r := l.row(float64(x), float64(y)); r >= 0 {
+		if r := l.row(float64(x), float64(y), v.Separated); r >= 0 {
 			app.Click(r)
 		}
 	}
@@ -187,7 +212,12 @@ func (g *game) drawMenu(screen *ebiten.Image) {
 	g.face.Size = l.fontSize
 	g.drawText(screen, truncateRight(printable(v.Title), w-l.margin*3, g.face), left+l.margin, l.margin, menuTextColor)
 	for i, item := range v.Items {
-		y := l.itemsTop + float64(i)*l.line
+		y := l.itemY(v.Separated, i)
+		if v.Separated[i] {
+			// 線は項目の上に空けた半行の真ん中に引く
+			ly := float32(y - l.line*emulator.MenuSeparatorHeight/2)
+			vector.StrokeLine(screen, float32(left+l.margin), ly, float32(left+w-l.margin), ly, 1, menuSeparatorColor, false)
+		}
 		if i == v.Cursor {
 			vector.FillRect(screen, float32(left+l.margin/2), float32(y), float32(w-l.margin), float32(l.line), menuCursorColor, false)
 		}
@@ -195,7 +225,16 @@ func (g *game) drawMenu(screen *ebiten.Image) {
 		if !v.Selectable[i] {
 			c = menuDisabledColor
 		}
-		g.drawText(screen, truncateRight(printable(item), w-l.margin*3, g.face), left+l.margin, y+(l.line-l.fontSize)/2, c)
+		ty := y + (l.line-l.fontSize)/2
+		labelW := w - l.margin*3
+		if key := v.Keys[i]; key != "" {
+			// キーの表記は右端にそろえて薄く描き、項目の文言はその手前で切る
+			kw, _ := text.Measure(key, g.face, 0)
+			kx := left + w - l.margin*1.5 - kw
+			g.drawText(screen, key, kx, ty, menuKeyColor)
+			labelW = max(0, kx-left-l.margin*2)
+		}
+		g.drawText(screen, truncateRight(printable(item), labelW, g.face), left+l.margin, ty, c)
 	}
 	if v.Less {
 		g.drawText(screen, "▲", left+w-l.margin*2, l.itemsTop-l.line, menuTextColor)
