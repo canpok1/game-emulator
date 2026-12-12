@@ -27,7 +27,7 @@ type windowOptions struct {
 // path が空なら ROM を選ぶ画面から始め、ROM のファイルならそれを、フォルダならフォルダで起動する。
 // path を開けないときは、ウィンドウを開く前に失敗する。
 func runWindow(st emulator.Storage, path string, wo windowOptions, logger *slog.Logger) error {
-	mo := machine.Options{SampleRate: desktop.SampleRate}
+	mo := machine.Options{SampleRate: desktop.SampleRate, Now: desktop.SystemClock{}.Now}
 	if wo.disableSound {
 		mo.SampleRate = 0
 	}

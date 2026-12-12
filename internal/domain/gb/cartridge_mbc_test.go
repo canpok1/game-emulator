@@ -211,7 +211,7 @@ func TestNewCartridgeRumble(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			c, err := newCartridge(buildROM(t, 0x8000, tt.cartType, 0x00, 0x00))
+			c, err := newCartridge(buildROM(t, 0x8000, tt.cartType, 0x00, 0x00), nil)
 			if err != nil {
 				t.Fatalf("failed to create cartridge: %v", err)
 			}
@@ -251,19 +251,19 @@ func TestNewCartridgeRAM(t *testing.T) {
 			rom := buildROM(t, 0x8000, tt.cartType, 0x00, 0x00)
 			rom[headerRAMSize] = tt.ramCode
 			rom[headerChecksum] = headerChecksumOf(rom)
-			c, err := newCartridge(rom)
+			c, err := newCartridge(rom, nil)
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
 			}
 			if err != nil {
 				return
 			}
-			ram := c.battery()
-			if got := ram != nil; got != tt.wantBattery {
+			b := c.battery()
+			if got := b != nil; got != tt.wantBattery {
 				t.Fatalf("wrong battery\nwant:%v\ngot :%v", tt.wantBattery, got)
 			}
-			if ram != nil && len(ram.data) != tt.wantSize {
-				t.Errorf("wrong battery RAM size\nwant:%d\ngot :%d", tt.wantSize, len(ram.data))
+			if b != nil && len(b.snapshot()) != tt.wantSize {
+				t.Errorf("wrong battery RAM size\nwant:%d\ngot :%d", tt.wantSize, len(b.snapshot()))
 			}
 		})
 	}
