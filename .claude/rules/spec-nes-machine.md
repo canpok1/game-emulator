@@ -13,5 +13,6 @@ CPU・PPU・APU を進める順番、割り込みの配線、コントローラ�
 - [docs/spec/nes/ppu.md](../../docs/spec/nes/ppu.md#vblank-と-nmi)（VBlank と NMI、フレームのタイミング）
 - [docs/spec/nes/apu.md](../../docs/spec/nes/apu.md#フレームカウンタ4017)（フレーム IRQ）
 - [docs/spec/nes/controller.md](../../docs/spec/nes/controller.md)（コントローラ）
+- [docs/spec/nes/ppu.md](../../docs/spec/nes/ppu.md#画面の端オーバースキャン)（画面の端。ウィンドウに出す範囲 `visibleRect` の根拠）
 
 nes-go から引き継いだ、実機とのずれは [docs/development/roadmap.md](../../docs/development/roadmap.md#既知の課題) の「本体（CPU・PPU・APU の同期）」と「CPU」にある。移植が終わったので、小さいものから直している。

@@ -3,6 +3,7 @@ package desktop
 import (
 	"bytes"
 	"image"
+	"math"
 	"testing"
 )
 
@@ -42,6 +43,24 @@ func TestPackedPixels(t *testing.T) {
 				t.Errorf("wrong pixels\nwant:%#v\ngot :%#v", tt.want, got)
 			}
 		})
+	}
+}
+
+func TestPackedPixelsReusesBuffer(t *testing.T) {
+	t.Parallel()
+
+	full := image.NewRGBA(image.Rect(0, 0, 3, 2))
+	for i := range full.Pix {
+		full.Pix[i] = byte(i)
+	}
+	var buf []byte
+	// 大きい SubImage を詰めてから小さい SubImage を詰めると、同じ領域に書き、前の残りは混ざらない
+	_ = packedPixels(full.SubImage(image.Rect(1, 0, 3, 2)).(*image.RGBA), &buf)
+	before := cap(buf)
+	got := packedPixels(full.SubImage(image.Rect(2, 0, 3, 2)).(*image.RGBA), &buf)
+	want := []byte{8, 9, 10, 11, 20, 21, 22, 23}
+	if !bytes.Equal(got, want) || cap(buf) != before || &got[0] != &buf[0] {
+		t.Errorf("wrong packed pixels\nwant:%v (cap %v, in buf)\ngot :%v (cap %v, in buf %v)", want, before, got, cap(buf), &got[0] == &buf[0])
 	}
 }
 
@@ -140,21 +159,25 @@ func TestGameMenuLayoutFollowsGameArea(t *testing.T) {
 
 	tests := []struct {
 		name             string
+		aiPanel          bool
 		screenW, screenH float64
 		wantLeft, wantW  float64
+		wantH            float64
 	}{
-		{name: "when screen fits game, menu spans whole width", screenW: 480, screenH: 480, wantLeft: 0, wantW: 480},
-		{name: "when screen is wider than game, menu stays over game", screenW: 1920, screenH: 1080, wantLeft: 420, wantW: 1080},
+		{name: "when screen fits game, menu spans whole width", screenW: 480, screenH: 480, wantLeft: 0, wantW: 480, wantH: 480},
+		{name: "when screen is wider than game, menu stays over game", screenW: 1920, screenH: 1080, wantLeft: 420, wantW: 1080, wantH: 1080},
+		// 帯の高さは 72 なので、ハードの画面と帯を合わせた 240×312 を 1080 の高さに収めると 1 ドットは 1080/312 倍
+		{name: "when panel is added and screen is wider, menu stays over game and above panel", aiPanel: true, screenW: 1920, screenH: 1080, wantLeft: 960 - 120*1080.0/312, wantW: 240 * 1080.0 / 312, wantH: 240 * 1080.0 / 312},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			g := &game{width: 240, height: 240, screenW: tt.screenW, screenH: tt.screenH}
+			g := &game{width: 240, height: 240, aiPanel: tt.aiPanel, screenW: tt.screenW, screenH: tt.screenH}
 			l := g.menuLayout()
-			if l.left != tt.wantLeft || l.width != tt.wantW {
-				t.Errorf("wrong menu range\nwant:left %v width %v\ngot :left %v width %v", tt.wantLeft, tt.wantW, l.left, l.width)
+			if math.Abs(l.left-tt.wantLeft) > 1e-9 || math.Abs(l.width-tt.wantW) > 1e-9 || math.Abs(l.height-tt.wantH) > 1e-9 {
+				t.Errorf("wrong menu range\nwant:left %v width %v height %v\ngot :left %v width %v height %v", tt.wantLeft, tt.wantW, tt.wantH, l.left, l.width, l.height)
 			}
 		})
 	}

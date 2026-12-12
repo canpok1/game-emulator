@@ -68,11 +68,11 @@ type menuLayout struct {
 	itemsTop float64 // 最初の項目の行の上端
 	rows     int     // 項目を出せる行数
 	height   float64 // メニューと案内を描く高さ（画面の上からこの高さまでに描く）
-	left     float64 // メニューと案内を描く範囲の左端
-	width    float64 // メニューと案内を描く範囲の幅（left からこの幅までに描く）
+	left     float64 // メニューと案内を描く範囲の左端（ハードの画面を置いた場所の左端）
+	width    float64 // メニューと案内を描く範囲の幅（left から右へこの幅までに描く）
 }
 
-// newMenuLayout は、画面の上から高さ h、横は left から幅 w の範囲に描くときのメニューの位置と大きさを決める。文字の大きさは h の 1/24。
+// newMenuLayout は、縦は画面の上から高さ h、横は left から幅 w の範囲に描くときのメニューの位置と大きさを決める。文字の大きさは h の 1/24。
 func newMenuLayout(left, w, h float64) menuLayout {
 	fontSize := max(8, h/24)
 	l := menuLayout{fontSize: fontSize, line: fontSize * 1.5, margin: fontSize, height: h, left: left, width: w}
@@ -82,9 +82,9 @@ func newMenuLayout(left, w, h float64) menuLayout {
 	return l
 }
 
-// row は画面の y 座標が何行目の項目かを返す。項目の行の外なら -1。
-func (l menuLayout) row(y float64) int {
-	if y < l.itemsTop {
+// row は画面の (x, y) が何行目の項目かを返す。項目の行の外（左右の余白を含む）なら -1。
+func (l menuLayout) row(x, y float64) int {
+	if x < l.left || x >= l.left+l.width || y < l.itemsTop {
 		return -1
 	}
 	r := int((y - l.itemsTop) / l.line)
@@ -146,10 +146,10 @@ func (in *menuInput) update(app *emulator.App, pads *gamepads, l menuLayout) {
 
 	// マウスの座標は LayoutF の画面の座標で来る
 	if mouseMoved {
-		app.Point(l.row(float64(y)))
+		app.Point(l.row(float64(x), float64(y)))
 	}
 	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
-		if r := l.row(float64(y)); r >= 0 {
+		if r := l.row(float64(x), float64(y)); r >= 0 {
 			app.Click(r)
 		}
 	}
@@ -172,32 +172,32 @@ func (g *game) drawMenu(screen *ebiten.Image) {
 	sw, sh := float32(screen.Bounds().Dx()), float32(l.height)
 	// 下地は左右の余白も含めて敷き、文字はハードの画面の範囲（l.left から l.width）に描く
 	vector.FillRect(screen, 0, 0, sw, sh, menuBackColor, false)
-	left, w := l.left, float32(l.width)
+	left, w := l.left, l.width
 
 	g.face.Size = l.fontSize
-	g.drawText(screen, truncateRight(printable(v.Title), float64(w)-l.margin*3, g.face), left+l.margin, l.margin, menuTextColor)
+	g.drawText(screen, truncateRight(printable(v.Title), w-l.margin*3, g.face), left+l.margin, l.margin, menuTextColor)
 	for i, item := range v.Items {
 		y := l.itemsTop + float64(i)*l.line
 		if i == v.Cursor {
-			vector.FillRect(screen, float32(left+l.margin/2), float32(y), w-float32(l.margin), float32(l.line), menuCursorColor, false)
+			vector.FillRect(screen, float32(left+l.margin/2), float32(y), float32(w-l.margin), float32(l.line), menuCursorColor, false)
 		}
 		c := color.Color(menuTextColor)
 		if !v.Selectable[i] {
 			c = menuDisabledColor
 		}
-		g.drawText(screen, truncateRight(printable(item), float64(w)-l.margin*3, g.face), left+l.margin, y+(l.line-l.fontSize)/2, c)
+		g.drawText(screen, truncateRight(printable(item), w-l.margin*3, g.face), left+l.margin, y+(l.line-l.fontSize)/2, c)
 	}
 	if v.Less {
-		g.drawText(screen, "▲", left+float64(w)-l.margin*2, l.itemsTop-l.line, menuTextColor)
+		g.drawText(screen, "▲", left+w-l.margin*2, l.itemsTop-l.line, menuTextColor)
 	}
 	if v.More {
-		g.drawText(screen, "▼", left+float64(w)-l.margin*2, l.itemsTop+float64(l.rows)*l.line, menuTextColor)
+		g.drawText(screen, "▼", left+w-l.margin*2, l.itemsTop+float64(l.rows)*l.line, menuTextColor)
 	}
 	if v.Message != "" {
 		// 知らせは画面のいちばん下の行に出す
 		y := float64(sh) - l.line
-		vector.FillRect(screen, float32(left), float32(y), w, float32(l.line), menuMessageColor, false)
-		g.drawText(screen, truncateRight(printable(v.Message), float64(w)-l.margin*2, g.face), left+l.margin, y+(l.line-l.fontSize)/2, menuTextColor)
+		vector.FillRect(screen, float32(left), float32(y), float32(w), float32(l.line), menuMessageColor, false)
+		g.drawText(screen, truncateRight(printable(v.Message), w-l.margin*2, g.face), left+l.margin, y+(l.line-l.fontSize)/2, menuTextColor)
 	}
 }
 
@@ -234,7 +234,7 @@ func recordingLabel(t time.Duration) string {
 	return fmt.Sprintf("● 録画中 %d:%02d", sec/60, sec%60)
 }
 
-// drawTopRight はハードの画面の右端の y の高さに、下地を付けて s を 1 行描き、描いた行の下端を返す。
+// drawTopRight はハードの画面を置いた場所の右端の、y の高さに、下地を付けて s を 1 行描き、描いた行の下端を返す。
 func (g *game) drawTopRight(screen *ebiten.Image, s string, y float64, c color.Color) float64 {
 	l := g.menuLayout()
 	g.face.Size = l.fontSize * 0.8
