@@ -258,6 +258,14 @@ OAM は 256 バイト（スプライト 64 個 × 4 バイト）。
 
 出典: [PPU rendering#Preface](https://www.nesdev.org/wiki/PPU_rendering)、[PPU sprite priority](https://www.nesdev.org/wiki/PPU_sprite_priority)
 
+### 画面の端（オーバースキャン）
+
+- 当時の NTSC のテレビは画面の外周を映さない。上下はテレビによって差が大きく、中央の 256 × 224 より外はほとんど映らない。任天堂の title safe area は、左右 16 ドット・上下 24 ラインを映らないかもしれない範囲としていた
+- ゲームの多くは、横スクロールでタイルを書き換える継ぎ目を隠すため、PPUMASK の m / M を 0 にして左端 8 ドットを背景色にする。背景色が黒い場面では、左端だけに黒い帯が出る
+- このエミュレータのウィンドウ版は、左右 8 ドットずつを切った幅 240 で出す（`nes.visibleRect`）。PPU の出力（256 × 240）は変えない
+
+出典: [Overscan](https://www.nesdev.org/wiki/Overscan)
+
 ## スプライト0ヒット
 
 **ステータスバーとスクロールする面の境目をスプライト0ヒットで知るゲームがある。** フラグが立たないと、境目を待つループから抜けられずにゲームが止まる。

@@ -36,7 +36,8 @@ func TestPackedPixels(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := packedPixels(tt.img)
+			var buf []byte
+			got := packedPixels(tt.img, &buf)
 			if !bytes.Equal(got, tt.want) {
 				t.Errorf("wrong pixels\nwant:%#v\ngot :%#v", tt.want, got)
 			}
@@ -129,6 +130,31 @@ func TestGameWindowSizeAndMenuHeight(t *testing.T) {
 			}
 			if got := g.menuLayout().height; got != tt.wantMenuHeight {
 				t.Errorf("wrong menu height\nwant:%v\ngot :%v", tt.wantMenuHeight, got)
+			}
+		})
+	}
+}
+
+func TestGameMenuLayoutFollowsGameArea(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name             string
+		screenW, screenH float64
+		wantLeft, wantW  float64
+	}{
+		{name: "when screen fits game, menu spans whole width", screenW: 480, screenH: 480, wantLeft: 0, wantW: 480},
+		{name: "when screen is wider than game, menu stays over game", screenW: 1920, screenH: 1080, wantLeft: 420, wantW: 1080},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			g := &game{width: 240, height: 240, screenW: tt.screenW, screenH: tt.screenH}
+			l := g.menuLayout()
+			if l.left != tt.wantLeft || l.width != tt.wantW {
+				t.Errorf("wrong menu range\nwant:left %v width %v\ngot :left %v width %v", tt.wantLeft, tt.wantW, l.left, l.width)
 			}
 		})
 	}

@@ -19,14 +19,20 @@ type fakeMachine struct {
 	lastIn   machine.Input
 	pads     []machine.Buttons // RunFrame ごとの 1P のボタン
 	saveErr  error
-	loadData []byte // 最後に LoadState に渡されたもの
+	loadData []byte          // 最後に LoadState に渡されたもの
+	visible  image.Rectangle // Info で返すウィンドウに出す範囲
 }
 
 func (f *fakeMachine) RunFrame(in machine.Input) machine.Output {
 	f.frames++
 	f.lastIn = in
 	f.pads = append(f.pads, in.Pads[0])
-	return machine.Output{Frame: image.NewRGBA(image.Rect(0, 0, 2, 2))}
+	// 画素ごとに違う値にして、どこを切り出したか分かるようにする
+	frame := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	for i := range frame.Pix {
+		frame.Pix[i] = byte(i)
+	}
+	return machine.Output{Frame: frame}
 }
 
 func (f *fakeMachine) Info() machine.Info {
@@ -34,7 +40,7 @@ func (f *fakeMachine) Info() machine.Info {
 	if system == "" {
 		system = machine.SystemNES
 	}
-	return machine.Info{System: system, FPS: 60}
+	return machine.Info{System: system, FPS: 60, Visible: f.visible}
 }
 
 func (f *fakeMachine) SaveState() ([]byte, error) {

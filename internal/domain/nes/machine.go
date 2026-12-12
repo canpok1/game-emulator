@@ -2,6 +2,7 @@ package nes
 
 import (
 	"fmt"
+	"image"
 	"io"
 
 	"github.com/canpok1/game-emulator/internal/domain/machine"
@@ -173,9 +174,14 @@ func (n *nes) takeAudio() []machine.StereoSample {
 	return n.audio
 }
 
+// visibleRect はウィンドウに出す範囲。左右 8 ドットずつを切る。
+// ゲームの多くは横スクロールの継ぎ目を隠すため左端 8 ドットを PPUMASK で背景色にしていて、背景が黒い場面では左だけに黒い帯ができ、
+// 画面が右に寄って見える。左右とも当時のテレビでは見えない範囲（オーバースキャン）なので、左右対称に切る（docs/spec/nes/ppu.md）。
+var visibleRect = image.Rect(8, 0, screenWidth-8, screenHeight)
+
 // Info は NES の情報を返す。
 func (n *nes) Info() machine.Info {
-	return machine.Info{System: machine.SystemNES, FPS: fps}
+	return machine.Info{System: machine.SystemNES, FPS: fps, Visible: visibleRect}
 }
 
 // ReadMemory は CPU のアドレス addr の値を、読み出しの副作用なしで返す（machine.MemoryReader）。

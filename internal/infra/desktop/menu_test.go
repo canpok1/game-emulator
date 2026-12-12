@@ -10,7 +10,7 @@ func TestMenuLayoutRow(t *testing.T) {
 	t.Parallel()
 
 	// 高さ 480 なら文字は 20、1 行は 30、余白は 20、項目は 65 から 12 行（いちばん下の 1 行は知らせに空ける）
-	l := newMenuLayout(480)
+	l := newMenuLayout(0, 512, 480)
 	tests := []struct {
 		name string
 		y    float64
