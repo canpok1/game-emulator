@@ -74,13 +74,18 @@ func (c *cpu) ei() {
 	}
 }
 
-// halt は HALT。CPU を止める。割り込みの要求で起きる処理と、IME = 0 で要求があるときに PC が進まない「HALT のバグ」
-// （docs/spec/gb/cpu.md の HALT）は、割り込みを作るときに足す。
+// halt は HALT。割り込みの要求が来るまで CPU を止める（起きるのは step）。
+// IME = 0 で要求がすでにあるときは止まらず、次の取り出しで PC が進まない（HALT のバグ。docs/spec/gb/cpu.md の HALT）。
 func (c *cpu) halt() {
+	if !c.ime && c.bus.pendingInterrupts() != 0 {
+		c.haltBug = true
+		return
+	}
 	c.halted = true
 }
 
-// stop は STOP。2 バイト目を読み飛ばして CPU を止める。ジョイパッドのボタンで抜ける処理は、ジョイパッドを作るときに足す。
+// stop は STOP。2 バイト目を読み飛ばして CPU を止める。ジョイパッドのボタンで抜ける処理と、STOP でシステムカウンタ（DIV）を 0 にして
+// 止める処理（docs/spec/gb/timer.md）は、ジョイパッドを作るときに一緒に足す。
 // STOP は GBC の速度の切り替えでだけ使われ、白黒の GB 用の市販ソフトは使わないので、状態による動きの違いは真似ない（docs/spec/gb/cpu.md の STOP）。
 func (c *cpu) stop() {
 	c.fetch()
