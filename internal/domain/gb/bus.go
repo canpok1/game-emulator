@@ -46,7 +46,7 @@ const (
 func newBus(cart cartridge, sampleRate int) *bus {
 	b := &bus{cart: cart, apu: newAPU(sampleRate)}
 	b.intr.flag = powerOnIF
-	b.serial = serial{sc: powerOnSC, clock: powerOnSerialClock, intr: &b.intr}
+	b.serial = serial{sc: powerOnSC, clockHigh: powerOnSerialClock, intr: &b.intr} // timer より先に作る（timer に b.serial.edge を渡すため）
 	b.timer = timer{counter: powerOnSystemCounter, intr: &b.intr, divAPU: b.apu.divEvent, serialEdge: b.serial.edge}
 	b.dma.reg = powerOnDMA
 	b.joypad = joypad{sel: powerOnJOYPSelect, intr: &b.intr}
@@ -54,7 +54,7 @@ func newBus(cart cartridge, sampleRate int) *bus {
 	return b
 }
 
-// tick は I/O の部品（タイマー（とシリアル）・カートリッジの時計・音・画面・OAM DMA）を 1 M サイクル進める。画面は 1 M サイクル = dotsPerMCycle ドット。
+// tick は I/O の部品（タイマー（シリアルのクロックはタイマーが進める）・カートリッジの時計・音・画面・OAM DMA）を 1 M サイクル進める。画面は 1 M サイクル = dotsPerMCycle ドット。
 // STOP で止まっているあいだは、システムカウンタ（DIV）と画面を進めない（docs/spec/gb/cpu.md の STOP）。
 // STOP の直前に TIMA があふれていれば、TMA を入れて割り込みを要求するところまでは済ませる。
 func (b *bus) tick() {

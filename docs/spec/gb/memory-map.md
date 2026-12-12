@@ -58,7 +58,9 @@ DMG にあるもの。
 - SC の読めないビット（bit 6〜1）は 1 で読める（電源投入時は `$7E`）
 - 内部クロックは、SC に書いた時刻ではなく電源投入からの大きなカウンタで決まる（mooneye-test-suite の boot_sclk_align の説明）。どのカウンタのどのビットかは Pan Docs に無い。[SameBoy](https://github.com/LIJI32/SameBoy)（MIT）の `Core/timing.c` では、システムカウンタ（ドットで数えて）の bit 7 が 1 から 0 になるたびに入れ替わるクロックを持ち、それが 0 になるたびに 1 ビット送る（512 ドットで 1 ビット = 8192 Hz）。DIV に書くとシステムカウンタは 0 になるので、そのときも入れ替わることがある
 
-出典: [Serial Data Transfer (Link Cable)](https://gbdev.io/pandocs/Serial_Data_Transfer_(Link_Cable).html)
+- SC に書くと、送ったビットの数え直しになる（SameBoy の `Core/memory.c`。途中でやめて新しく始めた転送も 8 ビット送る）
+
+出典: [Serial Data Transfer (Link Cable)](https://gbdev.io/pandocs/Serial_Data_Transfer_(Link_Cable).html)、[Power Up Sequence](https://gbdev.io/pandocs/Power_Up_Sequence.html)（SC の `$7E`）、[mooneye-test-suite](https://github.com/Gekkio/mooneye-test-suite)（`acceptance/serial/boot_sclk_align-dmgABCmgb`）、[SameBoy](https://github.com/LIJI32/SameBoy)（`Core/timing.c`・`Core/memory.c`）
 
 ## OAM DMA（`$FF46`）
 
