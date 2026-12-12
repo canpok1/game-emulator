@@ -21,6 +21,9 @@ type Session struct {
 	script      *Script // 再生中の自動操作スクリプト。nil なら再生していない
 	scriptFrame int     // 次の Step で使うスクリプトのフレーム番号
 	scriptDelay int     // スクリプトを使い始めるまでに手の入力で進める Step の数
+	// scriptButtons は、最後の Step でスクリプトが入れたボタン。スクリプトの入力を使わなかった Step のあとと、
+	// 再生を始めた・止めたときは 0。最後のフレームで再生を終えたあとは残るが、Playing が false なので使わない
+	scriptButtons machine.Buttons
 }
 
 // NewSession は電源を入れた直後の m を回す Session を作る。rom はステートのファイルの印に使う ROM ファイルの中身。
@@ -33,11 +36,13 @@ func NewSession(m machine.Machine, rom []byte) *Session {
 func (s *Session) Step(hand machine.Buttons) machine.Output {
 	in := machine.Input{}
 	in.Pads[0] = hand
+	s.scriptButtons = 0
 	if s.scriptDelay > 0 {
 		s.scriptDelay--
 	} else if s.script != nil {
 		if b, ok := s.script.ButtonsAt(s.scriptFrame); ok {
 			in.Pads[0] = b
+			s.scriptButtons = b
 		}
 		s.scriptFrame++
 		if s.scriptFrame >= s.script.TotalFrames() {
@@ -58,6 +63,7 @@ func (s *Session) Step(hand machine.Buttons) machine.Output {
 // nes-go と同じに効く。
 func (s *Session) PlayScript(script *Script) {
 	s.script = script
+	s.scriptButtons = 0
 	s.scriptFrame = 0
 	s.scriptDelay = 0
 	if s.poweredOn {
@@ -71,7 +77,13 @@ func (s *Session) PlayScript(script *Script) {
 // StopScript は自動操作スクリプトの再生をやめる。次の Step からは hand を使う。
 func (s *Session) StopScript() {
 	s.script = nil
+	s.scriptButtons = 0
 	s.scriptDelay = 0
+}
+
+// ScriptButtons は、最後の Step で自動操作スクリプトが入れたボタンを返す（画面に出すため）。スクリプトを使わなかったなら 0。
+func (s *Session) ScriptButtons() machine.Buttons {
+	return s.scriptButtons
 }
 
 // Playing は自動操作スクリプトを再生中かを返す。
