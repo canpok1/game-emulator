@@ -58,3 +58,24 @@ func TestRun(t *testing.T) {
 - AccuracyCoin のテストは、不合格の項目も含めて今の結果を `expected.tsv` に固定している。エミュレータを直して結果が変わったら `go test ./test/it/ -run TestAccuracyCoin -update-accuracycoin` で書き直し、差分（合格が増えた・落ちた項目）を PR に書く。実行に十数秒かかる
 - 合格の数は README の「対応状況」と画像（`docs/images/accuracycoin.png`）、roadmap.md の「既知の課題」にも書いてあるので、変わったら合わせて直す。画像は、`120 -`・`5 START`・`4500 -` の自動操作スクリプトで `game-emulator headless -autoplay <スクリプト> -stop-frame 4600 -screenshot-frames 4600 -screenshot-dir <フォルダ> test/roms/accuracycoin/AccuracyCoin.nes` を動かし、できた PNG をドットをぼかさずに 2 倍にして撮り直す
 - ROM の拡張子（`.nes`・`.gb` など）は `.gitignore` で `test/roms/` の外を除外し、`test/rules/roms_test.go` が `git ls-files` で、`test/roms/` の外に無いこと・同じフォルダにライセンスのファイルがあることを確かめる
+
+### GB のテスト用 ROM
+
+GB のテスト用 ROM として、ライセンスを確かめたもの（各リポジトリの LICENSE を見た）。同梱するときは `test/roms/<名前>/` に ROM とライセンスのファイルを置き、入手先・版（タグかコミット）・ハッシュを同じフォルダの README.md に書く。参照画像など ROM と一緒に使うファイルも同じフォルダに置く。
+
+| ROM | ライセンス | 見るもの | 合否の判定 |
+|---|---|---|---|
+| [mooneye-test-suite](https://github.com/Gekkio/mooneye-test-suite) | MIT | CPU の命令のタイミング・割り込み・タイマー・OAM DMA・PPU のタイミング・MBC など。項目ごとに 1 本 | 終わると `LD B,B`（`$40`）を実行する。そのとき B・C・D・E・H・L が 3・5・8・13・21・34 なら合格、すべて `$42` なら不合格。同じ値をシリアル転送でも送る |
+| [dmg-acid2](https://github.com/mattcurrie/dmg-acid2) | MIT | PPU の描画（背景・ウィンドウ・スプライトの優先と選び方・パレットなど） | 画面を、リポジトリの参照画像（`img/reference-dmg.png`）と 1 ドットずつ比べる（何フレーム目で比べるかは同梱するときに決める）。階調 0〜3 は RGB のグレー `$FF`・`$AA`・`$55`・`$00` で出す |
+| [rtc3test](https://github.com/aaaaaa123456789/rtc3test) | Unlicense | MBC3 の時計 | 画面に結果を出す（判定の方法は同梱するときに決める） |
+| [mealybug-tearoom-tests](https://github.com/mattcurrie/mealybug-tearoom-tests) | MIT | PPU のモード 3 の途中でのレジスタの書き換え（ラスター効果の細かいタイミング） | `LD B,B` を実行した時点の画面を、リポジトリの `expected/DMG-blob/` の参照画像と比べる |
+| [SingleStepTests/sm83](https://github.com/SingleStepTests/sm83) | MIT | CPU の命令 1 つずつ（ROM ではなく、オペコードごとの JSON。命令の前後のレジスタ・メモリと、M サイクルごとのバスの読み書き） | JSON の状態から 1 命令実行し、あとの状態と比べる。量が多いので、同梱するか・どこまで同梱するかは同梱するときに決める |
+
+- 動かすテストは `test/it/` に置き、AccuracyCoin と同じく `gb.Factory` から動かす。`LD B,B` を見つける方法（CPU の実行を見る仕組みを足すか）と、打ち切るフレーム数は、同梱するときに決める
+- mooneye は名前の末尾で対象の機種を分けている（`-dmgABC`・`-dmg0`・`-mgb`・`-S`・`-C` など）。白黒の DMG（`dmgABC`）向けと、機種を問わないものだけを動かす
+- AccuracyCoin と同じく、不合格の項目も含めて今の結果を期待値のファイルに固定し、結果が変わったら PR に差分を書く。実装の途中で不合格が多いうちも、この形で進める
+- dmg-acid2・mealybug-tearoom-tests の画面と比べるときは、DMG の階調 0〜3 を RGB のグレー `$FF`・`$AA`・`$55`・`$00` で出す（両方の README）
+
+- ライセンスが明記されていない ROM は同梱しない。GB では blargg のテスト ROM（cpu_instrs など）がこれにあたる（配布元にライセンスの表示が無い）。NES の nestest と同じく、手元で確かめて結果を PR に書くのには使ってよい
+- 自作のテスト ROM は RGBDS で作り、**1 命令につき 1 ファイル** にする。1 命令は [gbz80(7)](https://rgbds.gbdev.io/docs/gbz80.7) の命令の項目 1 つ（`LD r8,r8`・`BIT u3,r8` のように、レジスタだけが違うものはまとめて 1 つ）。`$CB` 前置の命令も含み、無効なオペコードは含まない。ソースと、ソースから ROM を作り直す手順を `test/roms/<名前>/` に一緒に置く。合否は mooneye と同じ `LD B,B` とレジスタの値で決め、同じ仕組みで判定できるようにする
+- テストの期待値は [docs/spec/gb/](../spec/gb/README.md) の要約と、その出典の Pan Docs に合わせる
