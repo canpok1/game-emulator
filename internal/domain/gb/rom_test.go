@@ -137,10 +137,10 @@ func TestMooneyeROMs(t *testing.T) {
 	}
 }
 
-// runTestROM はテスト ROM path を frames フレーム動かし、合格を知らせたかを確かめる。
+// runTestROM はテスト ROM path を最大 frames フレーム動かし、合格を知らせたかを確かめる。
 //
 // テスト ROM は合格（か不合格）を B〜L に入れて LD B,B を実行したあと、同じ場所で回り続ける（レジスタは変わらない）。
-// そこで LD B,B を見張らずに、決まったフレーム数だけ動かしてから CPU のレジスタを見る（docs/development/testing.md）。
+// そこで LD B,B を見張らずに、1 フレームごとに CPU のレジスタを見て、合格の値になるか frames フレームで止める（docs/development/testing.md）。
 func runTestROM(t *testing.T, path string, frames int) {
 	t.Helper()
 
@@ -152,11 +152,13 @@ func runTestROM(t *testing.T, path string, frames int) {
 	if err != nil {
 		t.Fatalf("failed to create GB: %v", err)
 	}
-	for range frames {
+	c := m.(*gb).cpu
+	registers := func() [6]byte { return [6]byte{c.b, c.c, c.d, c.e, c.h, c.l} }
+	// 合格の値は偶然にはそろわないので、そろった時点で止める（多くの ROM は 50 フレームほどで終わる）
+	for i := 0; i < frames && registers() != passRegisters; i++ {
 		m.RunFrame(machine.Input{})
 	}
-	c := m.(*gb).cpu
-	if got := [6]byte{c.b, c.c, c.d, c.e, c.h, c.l}; got != passRegisters {
+	if got := registers(); got != passRegisters {
 		t.Errorf("wrong registers, test ROM did not pass ($42 means fail)\nwant:%v\ngot :%v", passRegisters, got)
 	}
 }
