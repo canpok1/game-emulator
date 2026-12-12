@@ -46,11 +46,23 @@ func checkROMs(files []string) []string {
 			violations = append(violations, fmt.Sprintf("ROM must be under %s; file: %s", romDir, f))
 			continue
 		}
-		if !licensed[path.Dir(f)] {
-			violations = append(violations, fmt.Sprintf("ROM must have a LICENSE file in the same directory; file: %s", f))
+		if !hasLicense(licensed, path.Dir(f)) {
+			violations = append(violations, fmt.Sprintf("ROM must have a LICENSE file in the same directory or a parent directory under %s<name>/; file: %s", romDir, f))
 		}
 	}
 	return violations
+}
+
+// hasLicense は、dir か、test/roms/<名前>/ までの親のディレクトリにライセンスのファイルがあるかを返す。
+// 上流のディレクトリ構成のまま同梱したテスト ROM（mooneye-test-suite など）は、ライセンスのファイルが一番上にだけある。
+// test/roms/ の直下のライセンスのファイルは数えない（ROM ごとにライセンスを明記するため）。
+func hasLicense(licensed map[string]bool, dir string) bool {
+	for d := dir; strings.HasPrefix(d+"/", romDir) && d+"/" != romDir; d = path.Dir(d) {
+		if licensed[d] {
+			return true
+		}
+	}
+	return false
 }
 
 // repoFiles はリポジトリのファイル（コミット済みのものと、.gitignore で除外されていない未追跡のもの）を、ルートからの相対パスで返す。
@@ -95,9 +107,24 @@ func TestCheckROMs(t *testing.T) {
 			want:  []string{"ROM must be under test/roms/; file: foo.nes"},
 		},
 		{
-			name:  "when ROM has no LICENSE in the same directory, report it",
+			name:  "when ROM has LICENSE in a parent directory under test/roms/<name>, report nothing",
+			files: []string{"test/roms/foo/LICENSE", "test/roms/foo/sub/dir/foo.gb"},
+			want:  nil,
+		},
+		{
+			name:  "when ROM has LICENSE only directly under test/roms, report it",
 			files: []string{"test/roms/LICENSE", "test/roms/foo/foo.gbc"},
-			want:  []string{"ROM must have a LICENSE file in the same directory; file: test/roms/foo/foo.gbc"},
+			want:  []string{"ROM must have a LICENSE file in the same directory or a parent directory under test/roms/<name>/; file: test/roms/foo/foo.gbc"},
+		},
+		{
+			name:  "when ROM directly under test/roms has LICENSE next to it, report it",
+			files: []string{"test/roms/LICENSE", "test/roms/foo.gb"},
+			want:  []string{"ROM must have a LICENSE file in the same directory or a parent directory under test/roms/<name>/; file: test/roms/foo.gb"},
+		},
+		{
+			name:  "when LICENSE is in a sibling directory, report it",
+			files: []string{"test/roms/foo/LICENSE", "test/roms/bar/bar.gb"},
+			want:  []string{"ROM must have a LICENSE file in the same directory or a parent directory under test/roms/<name>/; file: test/roms/bar/bar.gb"},
 		},
 		{
 			name:  "when file is not ROM, report nothing",
