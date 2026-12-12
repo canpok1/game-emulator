@@ -102,6 +102,7 @@ func TestBusPPUAccess(t *testing.T) {
 
 	tests := []struct {
 		name string
+		line int // 0 なら 10
 		mode byte
 		addr uint16
 		want byte // addr に $5A を書いて読んだ値（VRAM・OAM は前もって $11 を入れておく）
@@ -111,6 +112,7 @@ func TestBusPPUAccess(t *testing.T) {
 		{name: "when PPU is in mode 2, OAM reads $FF and write is ignored", mode: modeOAM, addr: 0xFE00, want: openBus},
 		{name: "when PPU is in mode 3, OAM reads $FF", mode: modeDraw, addr: 0xFE00, want: openBus},
 		{name: "when PPU is in mode 0, OAM can be used", mode: modeHBlank, addr: 0xFE00, want: 0x5A},
+		{name: "when PPU is in mode 1, VRAM can be used", line: 144, mode: modeVBlank, addr: 0x8000, want: 0x5A},
 		{name: "when PPU is in mode 2, unusable area reads $FF", mode: modeOAM, addr: 0xFEA0, want: openBus},
 		{name: "when PPU is in mode 0, unusable area reads $00", mode: modeHBlank, addr: 0xFEA0, want: 0x00},
 	}
@@ -122,7 +124,11 @@ func TestBusPPUAccess(t *testing.T) {
 			b := newBus(&fakeCartridge{})
 			b.ppu.vram[0] = 0x11
 			b.ppu.oam[0] = 0x11
-			for b.ppu.line != 10 || b.ppu.mode != tt.mode {
+			line := tt.line
+			if line == 0 {
+				line = 10
+			}
+			for b.ppu.line != line || b.ppu.mode != tt.mode {
 				b.ppu.tick()
 			}
 			b.write(tt.addr, 0x5A)

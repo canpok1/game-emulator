@@ -127,6 +127,33 @@ func TestPPUBackground(t *testing.T) {
 			x: 0, y: 9, want: white,
 		},
 		{
+			name: "when WX is 7 and SCX is 3, window starts at its first pixel",
+			lcdc: 0xF1, setup: func(p *ppu) {
+				p.vram[0x0010], p.vram[0x0011] = 0xF0, 0xF0
+				p.vram[tileMapHigh] = 1
+				p.wy, p.wx, p.scx = 0, 7, 3
+			},
+			x: 3, y: 0, want: black,
+		},
+		{
+			name: "when WX is 7 and SCX is 3, fifth window pixel is fifth tile pixel",
+			lcdc: 0xF1, setup: func(p *ppu) {
+				p.vram[0x0010], p.vram[0x0011] = 0xF0, 0xF0
+				p.vram[tileMapHigh] = 1
+				p.wy, p.wx, p.scx = 0, 7, 3
+			},
+			x: 4, y: 0, want: white,
+		},
+		{
+			name: "when WX is 3, window starts 4 pixels inside its first tile",
+			lcdc: 0xF1, setup: func(p *ppu) {
+				p.vram[0x0010], p.vram[0x0011] = 0xF0, 0xF0
+				p.vram[tileMapHigh] = 1
+				p.wy, p.wx = 0, 3
+			},
+			x: 0, y: 0, want: white,
+		},
+		{
 			name: "when LCDC bit 5 is 0, window is not drawn",
 			lcdc: 0xD1, setup: func(p *ppu) { setSolidTile(p, 0x0010); p.vram[tileMapHigh] = 1; p.wy, p.wx = 0, 7 },
 			x: 0, y: 0, want: white,
@@ -150,6 +177,7 @@ func TestPPUBackground(t *testing.T) {
 }
 
 // TestPPUDrawLength は、モード 3 の長さ（ドット）を確かめる（docs/spec/gb/ppu.md の「フレームのタイミング」）。
+// スプライトで長くなるぶんは、スプライトを作るときに足す。
 func TestPPUDrawLength(t *testing.T) {
 	t.Parallel()
 
@@ -164,6 +192,7 @@ func TestPPUDrawLength(t *testing.T) {
 		{name: "when SCX is 3, mode 3 is 3 dots longer", lcdc: 0x91, scx: 3, wantN: 175},
 		{name: "when SCX is 7, mode 3 is 7 dots longer", lcdc: 0x91, scx: 7, wantN: 179},
 		{name: "when window starts in line, mode 3 is 6 dots longer", lcdc: 0xB1, wx: 87, wantN: 178},
+		{name: "when LCDC bit 0 is 0, window is not switched and mode 3 is not longer", lcdc: 0xB0, wx: 87, wantN: 172},
 	}
 
 	for _, tt := range tests {
@@ -239,21 +268,150 @@ func TestPPUStatus(t *testing.T) {
 func TestPPULCDOff(t *testing.T) {
 	t.Parallel()
 
-	p, _ := newTestPPU(0x91, nil)
-	for p.mode != modeDraw {
-		p.tick()
+	tests := []struct {
+		name       string
+		lcdOff     bool
+		wantLY     byte
+		wantMode   byte
+		wantAccess bool
+	}{
+		{name: "when PPU is in mode 3, CPU cannot use VRAM and OAM", wantLY: 10, wantMode: modeDraw},
+		{name: "when LCD is turned off in mode 3, LY is 0, mode is 0 and CPU can use VRAM and OAM", lcdOff: true, wantLY: 0, wantMode: modeHBlank, wantAccess: true},
 	}
-	if p.cpuCanAccessVRAM() || p.cpuCanAccessOAM() {
-		t.Error("wrong access in mode 3, want VRAM and OAM blocked")
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p, _ := newTestPPU(0x91, nil)
+			for p.line != 10 || p.mode != modeDraw {
+				p.tick()
+			}
+			if tt.lcdOff {
+				p.write(lcdcAddr, 0x11)
+			}
+			if got := p.read(lyAddr); got != tt.wantLY {
+				t.Errorf("wrong LY\nwant:%d\ngot :%d", tt.wantLY, got)
+			}
+			if got := p.read(statAddr) & 3; got != tt.wantMode {
+				t.Errorf("wrong mode\nwant:%d\ngot :%d", tt.wantMode, got)
+			}
+			if got := p.cpuCanAccessVRAM() && p.cpuCanAccessOAM(); got != tt.wantAccess {
+				t.Errorf("wrong CPU access to VRAM and OAM\nwant:%v\ngot :%v", tt.wantAccess, got)
+			}
+		})
 	}
-	p.write(lcdcAddr, 0x11)
-	if got := p.read(lyAddr); got != 0 {
-		t.Errorf("wrong LY after LCD off\nwant:0\ngot :%d", got)
+}
+
+// TestPPUWindowLine は、ウィンドウのライン番号がウィンドウを描いたラインでだけ増えることを確かめる。
+// ライン 0〜3 で描き、4〜7 で LCDC の bit 5 を切って隠し、8 から出し直す。ウィンドウのタイルマップは 1 行目が白、2 行目が黒。
+func TestPPUWindowLine(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		y    int
+		want color.RGBA
+	}{
+		{name: "when window is shown again at line 8, it continues from window line 4 (first row)", y: 8, want: shades[0]},
+		{name: "when window line reaches 8 at screen line 12, second row is drawn", y: 12, want: shades[3]},
 	}
-	if got := p.read(statAddr) & 3; got != modeHBlank {
-		t.Errorf("wrong mode after LCD off\nwant:0\ngot :%d", got)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p, _ := newTestPPU(0xF1, func(p *ppu) {
+				p.bgp = 0xE4
+				setSolidTile(p, 0x0010)
+				p.vram[tileMapHigh+tileMapWidth] = 1
+				p.wy, p.wx = 0, 7
+			})
+			for !p.frameReady {
+				p.tick()
+				if p.dot == 0 {
+					switch p.line {
+					case 4:
+						p.write(lcdcAddr, 0xD1)
+					case 8:
+						p.write(lcdcAddr, 0xF1)
+					}
+				}
+			}
+			if got := p.frame.RGBAAt(0, tt.y); got != tt.want {
+				t.Errorf("wrong color; y: %d\nwant:%#v\ngot :%#v", tt.y, tt.want, got)
+			}
+		})
 	}
-	if !p.cpuCanAccessVRAM() || !p.cpuCanAccessOAM() {
-		t.Error("wrong access after LCD off, want VRAM and OAM usable")
+}
+
+// TestPPUHideFrame は、LCD を入れた最初のフレームが画面に出ず、次のフレームから出ることを確かめる。
+func TestPPUHideFrame(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		frames int
+		want   color.RGBA
+	}{
+		{name: "when first frame after LCD on ends, screen is white", frames: 1, want: shades[0]},
+		{name: "when second frame ends, screen shows background", frames: 2, want: shades[3]},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p := newPPU(&interrupts{})
+			p.writeLCDC(0)
+			p.bgp = 0xE4
+			setSolidTile(p, 0x0010)
+			p.vram[tileMapLow] = 1
+			p.writeLCDC(0x91)
+			for range tt.frames {
+				runToVBlank(p)
+			}
+			if got := p.frame.RGBAAt(0, 0); got != tt.want {
+				t.Errorf("wrong color\nwant:%#v\ngot :%#v", tt.want, got)
+			}
+		})
+	}
+}
+
+// TestPPURegisterWrite は、STAT・LYC に書いたときの STAT 割り込みを確かめる。
+func TestPPURegisterWrite(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		mode   byte
+		addr   uint16
+		value  byte
+		stat   byte // 前もって選んでおく条件
+		wantIF byte
+	}{
+		{name: "when STAT is written in mode 0, DMG bug requests STAT interrupt", mode: modeHBlank, addr: statAddr, value: 0x00, wantIF: intSTAT},
+		{name: "when STAT is written in mode 3, no condition holds and nothing is requested", mode: modeDraw, addr: statAddr, value: 0x00},
+		{name: "when LYC is written to current LY with LYC selected, STAT interrupt is requested", mode: modeDraw, addr: lycAddr, value: 10, stat: statLYC, wantIF: intSTAT},
+		{name: "when LYC is written to other line, nothing is requested", mode: modeDraw, addr: lycAddr, value: 11, stat: statLYC},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p, intr := newTestPPU(0x91, func(p *ppu) {
+				p.stat = tt.stat
+				p.lyc = 0xFF
+			})
+			for p.line != 10 || p.mode != tt.mode {
+				p.tick()
+			}
+			intr.flag = 0
+			p.write(tt.addr, tt.value)
+			if intr.flag != tt.wantIF {
+				t.Errorf("wrong IF\nwant:%#02x\ngot :%#02x", tt.wantIF, intr.flag)
+			}
+		})
 	}
 }

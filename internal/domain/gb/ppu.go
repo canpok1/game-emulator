@@ -68,7 +68,9 @@ const (
 	line0OAMDelay = 4
 	// windowXOffset は WX と画面の X の差（WX − 7 が画面上の位置）。
 	windowXOffset = 7
-	// firstFetchDots は、モード 3 の初めに最初のタイルの取得をやり直すぶんのドット数（docs/spec/gb/ppu.md の「最初のタイルの取得 2 回」）。
+	// firstFetchDots は、モード 3 の初めにフェッチャを止めるドット数。最初のタイルは 2 回取る（1 回目は捨てる）ので、
+	// 1 回ぶん（6 ドット）待ってから取り始める。2 回ぶんの 12 ドットで、モード 3 は最短 172 ドットになる
+	// （docs/spec/gb/ppu.md の「フレームのタイミング」）。
 	firstFetchDots = 6
 	// tileMapLow・tileMapHigh は VRAM の中のタイルマップの位置（$9800・$9C00）。
 	tileMapLow  = 0x1800
@@ -77,7 +79,24 @@ const (
 	tileDataSigned = 0x1000
 	// bgFIFOSize は背景の FIFO の大きさ。
 	bgFIFOSize = 16
+	// tileWidth はタイルの幅（画素）。フェッチャは 1 回で 1 タイルの 1 行（8 画素）を FIFO へ入れる。
+	tileWidth = 8
+	// tileMapWidth はタイルマップの幅（タイル）。
+	tileMapWidth = 32
+	// tileBytes は 1 タイルのバイト数（1 行 2 バイト × 8 行）。
+	tileBytes = 16
 )
+
+// フェッチャの手順（fetcher.step）。
+const (
+	fetchTileNumber = iota // タイル番号を取る
+	fetchDataLow           // タイルデータの下位を取る
+	fetchDataHigh          // タイルデータの上位を取る
+	fetchPush              // 背景の FIFO が空なら 8 画素を入れる（空くまで毎ドット試す）
+)
+
+// fetchStepDots は、フェッチャの「タイル番号」「下位」「上位」の 1 手順のドット数。
+const fetchStepDots = 2
 
 // shades は階調 0〜3 の色。dmg-acid2・mealybug-tearoom-tests の参照画像と同じ RGB のグレー（$FF・$AA・$55・$00）。
 var shades = [4]color.RGBA{
@@ -90,7 +109,7 @@ var shades = [4]color.RGBA{
 // fetcher は背景とウィンドウのタイルを取りに行く仕組み（docs/spec/gb/ppu.md の「画素の作り方」）。
 // 「タイル番号」「下位」「上位」がそれぞれ 2 ドット、そのあと背景の FIFO が空になったら 8 画素を入れる。
 type fetcher struct {
-	step   int  // 0: タイル番号、1: タイルデータの下位、2: 上位、3: FIFO へ入れる
+	step   int  // 手順（fetchTileNumber など）
 	dots   int  // いまの手順で進めたドット数
 	tileX  int  // 何枚目のタイルか（背景ではスクロールを足す前、ウィンドウではウィンドウの中の位置）
 	window bool // ウィンドウのタイルを取る
@@ -116,7 +135,8 @@ type ppu struct {
 	lycEqual bool
 
 	// ウィンドウ
-	windowY      bool // フレームの中の Y 条件
+	// windowY はフレームの中の Y 条件。ラインの初め（LCD を入れたときも）に WY = LY なら真になり、VBlank で偽に戻る
+	windowY      bool
 	windowLine   int  // ウィンドウのライン番号（ウィンドウを描いたラインでだけ 1 増える）
 	windowActive bool // このラインでウィンドウに切り替えた
 
@@ -181,7 +201,7 @@ func (p *ppu) tick() {
 	}
 	switch {
 	case p.line < screenHeight-1 && p.dot == dotsPerLine-earlyOAMDots:
-		// ライン 1〜143 のモード 2 は、前のラインの終わりの earlyOAMDots ドット前から始まる
+		// 次のライン（1〜143）のモード 2 は、いまのライン（0〜142）の終わりの earlyOAMDots ドット前から始まる
 		p.mode = modeOAM
 	case p.line == 0 && p.dot == line0OAMDelay && !p.firstLine:
 		// ライン 0 のモード 2 は、ラインが始まって line0OAMDelay ドットあとから（それまでモード 1 のまま）
@@ -238,6 +258,7 @@ func (p *ppu) statCondition(sel byte) bool {
 	case sel&statMode2 != 0 && p.mode == modeOAM:
 		return true
 	case sel&statMode2 != 0 && p.line == screenHeight && p.dot == 0:
+		// DMG では、ライン 144 に入るとき（VBlank 割り込みと同じとき）にもモード 2 の条件が成り立つ
 		return true
 	}
 	return false
@@ -284,16 +305,25 @@ func (p *ppu) drawDot() {
 }
 
 // checkWindow は、ウィンドウに切り替える条件が成り立てば、背景の FIFO を空にしてウィンドウのタイルの取得から始め直す。
+// 条件は、Y 条件（windowY）・LCDC の bit 5 と bit 0（bit 0 が 0 なら背景もウィンドウも出さない）・WX が 166 以下。
+// WX = 166 のときの DMG の不具合（画面全体に広がり 1 ライン下にずれる）は入れていない。
 func (p *ppu) checkWindow() {
-	if p.windowActive || !p.windowY || p.lcdc&lcdcWindowEnable == 0 || int(p.wx) > screenWidth+windowXOffset-1 {
+	if p.windowActive || !p.windowY || p.lcdc&lcdcWindowEnable == 0 || p.lcdc&lcdcBGEnable == 0 ||
+		int(p.wx) >= screenWidth+windowXOffset {
 		return
 	}
 	p.windowActive = true
 	p.bgHead, p.bgLen = 0, 0
 	p.fetch = fetcher{window: true}
-	if p.wx < windowXOffset && p.wx > 0 {
+	switch {
+	case p.wx >= windowXOffset:
+		// 背景の SCX % 8 を捨て終えてから切り替わるので、ウィンドウの画素は捨てない
+		p.discard = 0
+	case p.wx > 0:
 		// 画面の左端より左から始まるウィンドウは、はみ出したぶんを捨てる
 		p.discard = windowXOffset - int(p.wx)
+	default:
+		// WX = 0 は SCX % 8 を捨てる前に切り替わるので、ウィンドウが SCX % 8 画素左にずれる（discard はそのまま）
 	}
 }
 
@@ -310,7 +340,8 @@ func (p *ppu) outputPixel() {
 		c = 0
 	}
 	if !p.hideFrame {
-		p.frame.SetRGBA(p.x, p.line, shades[p.bgp>>(c*2)&3])
+		// BGP は色番号 n の階調を bit 2n+1〜2n に持つ
+		p.frame.SetRGBA(p.x, p.line, shades[(p.bgp>>(c*2))&3])
 	}
 	p.x++
 }
@@ -322,37 +353,38 @@ func (p *ppu) fetchDot() {
 		return
 	}
 	f := &p.fetch
-	if f.step < 3 {
+	if f.step != fetchPush {
 		f.dots++
-		if f.dots < 2 {
+		if f.dots < fetchStepDots {
 			return
 		}
 		f.dots = 0
 		switch f.step {
-		case 0:
+		case fetchTileNumber:
 			p.fetchTile()
-		case 1:
+		case fetchDataLow:
 			f.lo = p.vram[p.tileDataAddr()]
-		case 2:
+		case fetchDataHigh:
 			f.hi = p.vram[p.tileDataAddr()+1]
 		}
 		f.step++
-		if f.step < 3 {
+		if f.step != fetchPush {
 			return
 		}
+		// 上位を取ったドットでも入れられる
 	}
-	// FIFO へ入れる。背景の FIFO が空のときだけ入れられる
 	if p.bgLen > 0 {
 		return
 	}
-	for i := range 8 {
-		bit := 7 - i
-		c := (f.hi>>bit&1)<<1 | f.lo>>bit&1
+	for i := range tileWidth {
+		// 左端の画素は bit 7。色番号は上位のビットが bit 1、下位のビットが bit 0
+		bit := tileWidth - 1 - i
+		c := ((f.hi>>bit)&1)<<1 | (f.lo>>bit)&1
 		p.bg[(p.bgHead+p.bgLen)%bgFIFOSize] = c
 		p.bgLen++
 	}
 	f.tileX++
-	f.step = 0
+	f.step = fetchTileNumber
 }
 
 // fetchTile はタイルマップからタイル番号を取り、タイルの中の行を決める。
@@ -364,27 +396,28 @@ func (p *ppu) fetchTile() {
 		if p.lcdc&lcdcWindowMap != 0 {
 			tileMap = tileMapHigh
 		}
-		x = f.tileX & 0x1F
-		y = p.windowLine & 0xFF
+		x = f.tileX % tileMapWidth
+		y = p.windowLine
 	} else {
 		tileMap = tileMapLow
 		if p.lcdc&lcdcBGTileMap != 0 {
 			tileMap = tileMapHigh
 		}
-		x = (int(p.scx)/8 + f.tileX) & 0x1F
-		y = (p.line + int(p.scy)) & 0xFF
+		// 256×256 の背景の右端・下端を超えたら折り返す
+		x = (int(p.scx)/tileWidth + f.tileX) % tileMapWidth
+		y = (p.line + int(p.scy)) % 256
 	}
-	f.tile = p.vram[tileMap+y/8*32+x]
-	f.row = y % 8
+	f.tile = p.vram[tileMap+y/tileWidth*tileMapWidth+x]
+	f.row = y % tileWidth
 }
 
 // tileDataAddr は、取得中のタイルのいまの行の下位バイトの VRAM の中の位置を返す（LCDC の bit 4 で $8000 方式か $8800 方式）。
 func (p *ppu) tileDataAddr() int {
 	f := &p.fetch
 	if p.lcdc&lcdcTileData != 0 {
-		return int(f.tile)*16 + f.row*2
+		return int(f.tile)*tileBytes + f.row*2
 	}
-	return tileDataSigned + int(int8(f.tile))*16 + f.row*2
+	return tileDataSigned + int(int8(f.tile))*tileBytes + f.row*2
 }
 
 // clearFrame は画面を白（階調 0 の色）で埋める。
@@ -404,7 +437,8 @@ func (p *ppu) read(addr uint16) byte {
 	case statAddr:
 		v := statUnused | p.stat | p.mode
 		if p.lcdc&lcdcEnable == 0 {
-			v &^= 3
+			// PPU が止まっているときのモードは 0
+			v &^= modeDraw
 		}
 		if p.lycEqual {
 			v |= statLYCFlag

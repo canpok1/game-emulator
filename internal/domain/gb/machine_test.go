@@ -80,23 +80,43 @@ func TestFactoryNew(t *testing.T) {
 func TestRunFrame(t *testing.T) {
 	t.Parallel()
 
-	m, err := Factory{}.New(buildROM(t, 0x8000, cartridgeROMOnly, 0x00, 0x00), machine.Options{SampleRate: 48000})
-	if err != nil {
-		t.Fatalf("failed to create GB: %v", err)
+	tests := []struct {
+		name   string
+		frames int
+	}{
+		{name: "when first frame runs, it ends just after entering VBlank", frames: 1},
+		{name: "when second frame runs, it also ends just after entering VBlank", frames: 2},
 	}
-	out := m.RunFrame(machine.Input{})
-	p := m.(*gb).bus.ppu
-	// VBlank に入ったら（ライン 144 の初めで）、その命令を終えて返す。命令は長くても 6 M サイクル = 24 ドット
-	if p.line != screenHeight || p.dot > 24 {
-		t.Errorf("wrong PPU position, want just after entering VBlank\nwant:line %d, dot <= 24\ngot :line %d, dot %d", screenHeight, p.line, p.dot)
-	}
-	if got := out.Frame.Bounds().Size(); got.X != screenWidth || got.Y != screenHeight {
-		t.Errorf("wrong frame size\nwant:%dx%d\ngot :%dx%d", screenWidth, screenHeight, got.X, got.Y)
-	}
-	for _, s := range out.Audio {
-		if s != (machine.StereoSample{}) {
-			t.Fatalf("wrong sample, want silence\ngot :%#v", s)
-		}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// $0100 で JR -2 を繰り返す
+			rom := buildROM(t, 0x8000, cartridgeROMOnly, 0x00, 0x00)
+			copy(rom[0x0100:], []byte{0x18, 0xFE})
+			m, err := Factory{}.New(rom, machine.Options{SampleRate: 48000})
+			if err != nil {
+				t.Fatalf("failed to create GB: %v", err)
+			}
+			var out machine.Output
+			for range tt.frames {
+				out = m.RunFrame(machine.Input{})
+			}
+			p := m.(*gb).bus.ppu
+			// VBlank に入ったら（ライン 144 の初めで）、その命令を終えて返す。命令は長くても 6 M サイクル = 24 ドット
+			if p.line != screenHeight || p.dot > 24 {
+				t.Errorf("wrong PPU position, want just after entering VBlank\nwant:line %d, dot <= 24\ngot :line %d, dot %d", screenHeight, p.line, p.dot)
+			}
+			if got := out.Frame.Bounds().Size(); got.X != screenWidth || got.Y != screenHeight {
+				t.Errorf("wrong frame size\nwant:%dx%d\ngot :%dx%d", screenWidth, screenHeight, got.X, got.Y)
+			}
+			for _, s := range out.Audio {
+				if s != (machine.StereoSample{}) {
+					t.Fatalf("wrong sample, want silence\ngot :%#v", s)
+				}
+			}
+		})
 	}
 }
 

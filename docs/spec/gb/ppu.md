@@ -31,7 +31,7 @@ Pan Docs に無い細かい位置は、mooneye-test-suite（白黒の GB の実�
 
 - ライン 153 で LY が 0 を返すのは 4 ドット目から
 - ライン 1〜143 のモード 2 は、前のラインの終わりの 4 ドット前から始まる（STAT のモードとモード 2 の STAT 割り込みも）。LY が変わるのはラインの初め（`acceptance/ppu/intr_2_0_timing`・`intr_2_mode0_timing`・`hblank_ly_scx_timing-GS`）
-- ライン 0 のモード 2 は、ラインが始まって 4 ドットあとから始まる。それまではモード 1 のまま（`acceptance/ppu/intr_1_2_timing-GS`）
+- ライン 0 のモード 2（と、その STAT 割り込み）は、ラインが始まって 4 ドットあとから始まる（`acceptance/ppu/intr_1_2_timing-GS`。このテストが確かめるのは割り込みの時刻だけで、その 4 ドットのあいだに STAT のモードが何を返すかは確かめていない。この要約ではモード 1 のままとする）
 - LCD を入れたときの最初のライン 0 は、モード 2 が無く、モード 0 から始まってモード 3 に進む（`acceptance/ppu/stat_lyc_onoff`・`lcdon_timing-GS` の説明）
 - 電源投入（起動 ROM のあと）の PPU は、STAT が `$85`（LY = 0 のモード 1）になるライン 153 の途中にいる。ラインの中の位置は分からないので、100 ドット目とする
 
