@@ -1,7 +1,7 @@
 # GoReleaser の設定（docs/development/contributing.md の「リリース」）
-# ebiten v2 は macOS・Windows 向けに cgo が要らない（purego）ため、ubuntu ランナー1台からクロスビルドする。
-# Linux 向けは ebiten v2 でも cgo（GL / X11）が要るので、ランナーと同じ amd64 だけを作る
-# （arm64 はクロスコンパイラと arm64 の GL / X11 ライブラリが要るため作っていない）。
+# ebiten は v2.10 からデスクトップ（macOS・Windows・Linux）で cgo が要らない（pure Go）ため、ubuntu ランナー1台からビルドする。
+# 出典: https://ebitengine.org/en/documents/install.html
+# Linux の arm64 はまだ求められていないので作っていない。要るようになったら linux の goarch に足す（C のクロスコンパイラは要らない）。
 version: 2
 
 project_name: game-emulator
@@ -45,7 +45,7 @@ builds:
     main: ./cmd/game-emulator
     binary: game-emulator
     env:
-      - CGO_ENABLED=1
+      - CGO_ENABLED=0
     goos:
       - linux
     goarch:

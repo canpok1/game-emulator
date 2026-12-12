@@ -1,6 +1,6 @@
 # オンボーディング: エミュレータの概要
 
-> このカリキュラムは `a1cc2dc`（2026-12-11）時点のコードから作った。それより後に構成が変わっていれば、ファイルや関数の名前が合わないことがある。合わないところはコードを正として読み、気づいたら [README.md](./README.md#古くなっていたら) の手順で作り直す。
+> このカリキュラムは、PR [#53](https://github.com/canpok1/game-emulator/pull/53) を main にマージした時点（2026-12-12）のコードから作った。そのコミットは `git log --oneline --grep='(#53)' origin/main` で引ける。各段階の終わりの「出典」に、その段階の説明が拠っているファイルと仕様・外部のページを挙げている。それより後に構成が変わっていれば、ファイルや関数の名前が合わないことがある。合わないところはコードを正として読み、気づいたら [README.md](./README.md#古くなっていたら) の手順で作り直す。
 
 ## コースと到達目標
 
@@ -43,14 +43,14 @@
 
 | 順 | ファイル・ドキュメント | 何を見るか |
 |---|---|---|
-| 1 | `docs/development/contributing.md` | 「前提条件」（Go の版、Linux で要るライブラリ）と「よく使うコマンド」 |
-| 2 | `Makefile` | `check`・`test`・`test-core` が何を呼ぶか |
+| 1 | `docs/development/contributing.md` | 「前提条件」（Go の版、Linux でウィンドウ版を動かすのに要るもの）と「よく使うコマンド」 |
+| 2 | `Makefile` | `check`・`test` が何を呼ぶか |
 | 3 | `docs/usage/headless.md` | フラグの一覧と例 |
 | 4 | `test/roms/accuracycoin/README.md` | 同梱 ROM（AccuracyCoin、MIT）の入手先とライセンス |
 
 ### 確認課題
 
-1. （目標 1）`make check` と `make test` を通す。Linux で C コンパイラや GL / X11 のライブラリが無いときは、まず `make test-core` を通し、何が足りないかを contributing.md で確かめる
+1. （目標 1）`make check` と `make test` を通す。C コンパイラや GL / X11 の開発ライブラリは要らない（contributing.md の「前提条件」）
 2. （目標 1）次を動かし、できた `frame000060.png` を開く
 
    ```bash
@@ -58,15 +58,20 @@
    go run ./cmd/game-emulator headless -stop-frame 60 -screenshot-frames 60 -screenshot-dir /tmp/ob test/roms/accuracycoin/AccuracyCoin.nes
    ```
 
-3. （目標 1）`make test` と `make test-core` の違いは何か。なぜ 2 つあるのか
+3. （目標 1）`make test` はなぜ `CGO_ENABLED=0` でテストするのか。それでウィンドウ（ebiten）を使うパッケージもテストできるのはなぜか
 
 <details><summary>答え合わせ</summary>
 
-1. どちらも失敗の行が出ずに終わる。`make check` は golangci-lint・govulncheck・`go mod tidy` の差分、`make test` は `make test-core` のあとに ebiten を使うパッケージもテストする（`Makefile`）
+1. どちらも失敗の行が出ずに終わる。`make check` は golangci-lint・govulncheck・`go mod tidy` の差分、`make test` はすべてのパッケージのテスト（`Makefile`）
 2. 標準エラーに `frame 60: /tmp/ob/frame000060.png` と `frame 60: done` が出て、PNG に AccuracyCoin のテスト項目の 1 ページ目（「CPU BEHAVIOR」「PAGE 1 / 22」）が写る
-3. `make test-core` は ebiten を使わないパッケージだけを cgo なしでテストする。ebiten は Linux で cgo（GL / X11）を要するので、それが無い環境でもハードやエミュレータの機能のテストを回せるようにしている（contributing.md の「前提条件」、architecture.md の「依存の向き」の注記）
+3. C コンパイラの無い環境でも同じように動かせ、すべてのパッケージが cgo 無しでビルドできることを確かめるため。ebiten は v2.10 からデスクトップのすべての OS で pure Go なので、ebiten を使うパッケージも cgo 無しでビルド・テストできる（ebiten が pure Go であることは contributing.md の「前提条件」が挙げる Ebitengine の公式のページ、ebiten を使うパッケージも含めて cgo 無しで通ることは `Makefile` の `test` を実際に動かした結果、architecture.md の「依存の向き」の注記）
 
 </details>
+
+### 出典
+
+- リポジトリ: `docs/development/contributing.md`（「前提条件」「よく使うコマンド」）、`Makefile`（`check`・`test`）、`docs/usage/headless.md`、`cmd/game-emulator/headless.go`（フラグ）、`internal/infra/headless/headless.go`（`Run`）、`test/roms/accuracycoin/README.md`
+- 仕様・外部: [Ebitengine のインストール](https://ebitengine.org/en/documents/install.html)（v2.10 からデスクトップは pure Go で、C コンパイラと開発ヘッダーが要らない）
 
 ## 段階 1. 全体像（目安 30 分）
 
@@ -104,6 +109,10 @@ flowchart LR
 2. NES（マッパー0 のみ）。次は GB（白黒）。ブラウザ版・スマートフォン版を作らないことは `docs/development/roadmap.md` の「進め方」の下の箇条書き
 
 </details>
+
+### 出典
+
+- リポジトリ: `README.md`、`docs/usage/`、`docs/development/roadmap.md`（「進め方」）、`cmd/game-emulator/main.go`（パッケージのコメント）
 
 ## 段階 2. 層と依存の向き（目安 45 分）
 
@@ -162,6 +171,10 @@ flowchart TD
 
 </details>
 
+### 出典
+
+- リポジトリ: `docs/development/architecture.md`（「層」「パッケージ」「依存の向き」）、`.golangci.yml`（`depguard`）、`internal/domain/emulator/storage.go`、`cmd/game-emulator/window.go`、図は `.claude/skills/onboarding/scripts/survey.sh` の「パッケージと内部の依存」
+
 ## 段階 3. ハードの境目（目安 30 分）
 
 **ねらい**: どのハードも同じ interface で扱う仕組みと、ROM からハードを選ぶ流れが分かる。
@@ -205,6 +218,10 @@ sequenceDiagram
 3. 見ない（`nes.Factory.Detect` は `isINES` で中身だけ見る）。`Extensions` はフォルダの中から ROM の候補を絞るのに使う（`Catalog.IsROMName`。`Detect` は中身を読まないと判定できないので、読む前に絞る）
 
 </details>
+
+### 出典
+
+- リポジトリ: `internal/domain/machine/machine.go`、`internal/domain/nes/machine.go`（`Factory`）、`internal/domain/emulator/catalog.go`（`Open`・`IsROMName`）、`cmd/game-emulator/main.go`（`newCatalog`・`openSession`）、`internal/infra/headless/headless.go`（`watchValues`）
 
 ## 段階 4. 1 フレームの流れ（目安 60 分）
 
@@ -264,6 +281,11 @@ sequenceDiagram
 
 </details>
 
+### 出典
+
+- リポジトリ: `cmd/game-emulator/window.go`（`runWindow`）、`internal/infra/desktop/desktop.go`（`game.Update`・`game.Draw`・`followROM`）、`internal/infra/desktop/audio.go`（`audioQueue`）、`internal/domain/emulator/pacer.go`（`Frames`・`Tick`・`audioLowFrames`・`audioHighFrames`・`maxFramesPerTick`）、`internal/domain/emulator/remote.go`（`App.Step`・`RunRemote`）、`internal/domain/emulator/session.go`（`Step`）、`internal/domain/nes/machine.go`（`RunFrame`）、`internal/infra/headless/headless.go`（`Run`）、`internal/domain/emulator/pacer_test.go`
+- 仕様・外部: [ebiten v2.10.7 のパッケージのドキュメント](https://pkg.go.dev/github.com/hajimehoshi/ebiten/v2@v2.10.7)（`Game.Update` は既定で 1/60 秒ごと）
+
 ## 段階 5. ハードの中身（名前とつながりだけ、目安 15 分）
 
 **ねらい**: NES の部品の名前とつながりを知る。中身は [ファミコンのコース](./nes.md) で読む。
@@ -281,6 +303,11 @@ flowchart LR
 ```
 
 部品はすべて `internal/domain/nes/` の 1 パッケージにあり、ファイルの頭の名前（`cpu*.go`・`ppu*.go`・`apu*.go`・`bus*.go`・`cartridge.go`・`controller.go`）で分かれている。仕様の要約は `docs/spec/nes/README.md` から読める。
+
+### 出典
+
+- リポジトリ: `internal/domain/nes/`（ファイルの分け方）、`internal/domain/nes/bus.go`（`sendNMI`・`sendIRQ`）、`docs/spec/nes/README.md`
+- 仕様・外部: [CPU memory map](https://www.nesdev.org/wiki/CPU_memory_map)、[NMI](https://www.nesdev.org/wiki/NMI)、[IRQ](https://www.nesdev.org/wiki/IRQ)
 
 ## 段階 6. エミュレータの機能（目安 45 分）
 
@@ -313,6 +340,10 @@ flowchart LR
 
 </details>
 
+### 出典
+
+- リポジトリ: `internal/domain/emulator/` の `app.go`・`menu.go`・`state.go`・`app_state.go`・`script.go`・`app_script.go`・`app_battery.go`・`remote.go`・`config.go`、`docs/development/architecture.md`（`internal/domain/emulator` の行）、`docs/development/state-format.md`、`docs/usage/autoplay-script.md`
+
 ## 段階 7. インフラ（目安 30 分）
 
 **ねらい**: 外部のライブラリや OS を包むパッケージと、それぞれが実装するポートが分かる。
@@ -334,10 +365,14 @@ flowchart LR
 
 <details><summary>答え合わせ</summary>
 
-1. ebiten は Linux で cgo を要し、ドメインを cgo なしでテストできなくなるうえ、depguard が止める（`.golangci.yml` の `ebiten` のルール）。音は `emulator.AudioOut`（`internal/domain/emulator/pacer.go`）を通し、`internal/infra/desktop/audio.go` の `audioQueue` が実装する
+1. ドメインが特定のライブラリ（ウィンドウ・入力・音）に縛られ、画面の無い実行やテストで偽物に差し替えられなくなるため。depguard が止める（`.golangci.yml` の `ebiten` のルール）。音は `emulator.AudioOut`（`internal/domain/emulator/pacer.go`）を通し、`internal/infra/desktop/audio.go` の `audioQueue` が実装する
 2. 操作の中身を `internal/domain/emulator/remote.go`（`Remote`）に足し、`internal/infra/mcp/mcp.go` の `NewServer` でツールとして登録する（`Controller` の interface にも足す）。使い方は `docs/usage/mcp.md` に書く
 
 </details>
+
+### 出典
+
+- リポジトリ: `internal/infra/desktop/desktop.go`・`audio.go`、`internal/infra/storage/storage.go`、`internal/infra/headless/`、`internal/infra/mcp/mcp.go`（`Controller`・`NewServer`）、`cmd/game-emulator/mcp.go`、`internal/domain/emulator/pacer.go`（`AudioOut`・`Clock`）、`.golangci.yml`（`depguard` の `ebiten`）、`docs/usage/mcp.md`
 
 ## 段階 8. テストと品質の仕組み（目安 45 分）
 
@@ -368,6 +403,10 @@ flowchart LR
 
 </details>
 
+### 出典
+
+- リポジトリ: `docs/development/testing.md`、`docs/development/contributing.md`（「開発ルールを強制するツール」「CI」「PR のタイトルとコミットの件名」）、`docs/development/review.md`（「ルール」）、`REVIEW.md`、`tools/ruleguard/rules.go`、`.golangci.yml`、`.github/workflows/`、`internal/domain/emulator/fake_test.go`、`test/it/accuracycoin_test.go`
+
 ## 段階 9. 最初の一歩（目安 30 分）
 
 **ねらい**: 小さな変更を 1 つ選び、どこを変えて何を確かめるかを書き出せる。
@@ -389,6 +428,10 @@ flowchart LR
 1. フラグを読むのは `cmd/game-emulator/headless.go`、値を使うのは `internal/infra/headless/headless.go`（`Options` に足し、`Run` の PNG のパスを作るところで使う）。テストは `internal/infra/headless/headless_test.go` と `cmd/game-emulator/main_test.go`（テーブル駆動でケースを足す）。ドキュメントは `docs/usage/headless.md` のフラグの表。フラグの名前は `docs/development/coding-rules.md` の「コマンドのオプション名」に従う。タイトルは「機能追加：画面なしの実行で PNG のファイル名の頭を選べるようにする」のような形
 
 </details>
+
+### 出典
+
+- リポジトリ: `docs/development/roadmap.md`、`docs/usage/headless.md`、`docs/development/coding-rules.md`（「コマンドのオプション名」）、`cmd/game-emulator/headless.go`、`internal/infra/headless/headless.go`・`headless_test.go`、`cmd/game-emulator/main_test.go`
 
 ## 到達目標のチェックリスト
 
