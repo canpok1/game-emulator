@@ -22,8 +22,10 @@
 
   ```bash
   # Linux（x86-64）。macOS・Windows は https://github.com/gbdev/rgbds/releases/tag/v1.0.0 の配布ファイルを使う
-  curl -fsSLO https://github.com/gbdev/rgbds/releases/download/v1.0.0/rgbds-linux-x86_64.tar.xz
-  mkdir -p ~/.local/rgbds && tar -xJf rgbds-linux-x86_64.tar.xz -C ~/.local/rgbds
+  # 配布ファイルの直下に rgbasm などがある。ハッシュは CI（.github/workflows/test.yml）と同じ
+  curl -fsSL -o /tmp/rgbds.tar.xz https://github.com/gbdev/rgbds/releases/download/v1.0.0/rgbds-linux-x86_64.tar.xz
+  echo "a958b0993234a7a8d9bbf3e37b1e0fb41078f4751726b3d70a6b2712c399fa0a  /tmp/rgbds.tar.xz" | sha256sum -c -
+  mkdir -p ~/.local/rgbds && tar -xJf /tmp/rgbds.tar.xz -C ~/.local/rgbds && rm /tmp/rgbds.tar.xz
   export PATH="$HOME/.local/rgbds:$PATH"
   ```
 
@@ -54,8 +56,8 @@ make check-tidy  # go mod tidy で差分が出たら失敗
 make test        # すべてのパッケージを cgo なしでテスト
 make roms        # 自作のテスト ROM（test/roms/mmc1-test）をソースから作り直す（cc65 が要る）
 make check-roms  # 作り直した結果がコミット済みの .nes と一致するか確かめる
-make gb-roms        # GB の自作のテスト ROM（test/roms/gb-cpu-test）をソースから作り直す（RGBDS が要る）
-make check-gb-roms  # 作り直した結果がコミット済みの .gb と一致するか確かめる
+make gb-roms       # GB の自作のテスト ROM（test/roms/gb-cpu-test）をソースから作り直す（RGBDS が要る）
+make check-gb-roms # 作り直した結果がコミット済みの .gb と一致するか確かめる
 ```
 
 - `check-tidy` は、整理した `go.mod` / `go.sum` を作業ツリーに残す。差分が出たら中身を確かめてコミットする

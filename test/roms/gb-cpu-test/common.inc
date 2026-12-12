@@ -4,15 +4,6 @@
 ;   不合格: B・C・D・E・H・L をすべて $42 にして LD B,B を実行する
 ; LD B,B のあとは同じ場所で止まる（JR で自分に飛び続ける）。
 
-; カートリッジのヘッダ（$0100〜$014F）。エントリポイントから Main へ飛ぶ。
-; ロゴ・タイトル・チェックサムなどは rgbfix が書き込む。
-MACRO header
-SECTION "header", ROM0[$0100]
-    nop
-    jp Main
-    ds $0150 - @, 0
-ENDM
-
 ; 合格を知らせて止まる
 MACRO test_pass
     ld b, 3
@@ -37,4 +28,21 @@ MACRO test_fail
     ld b, b
 .fail_loop\@
     jr .fail_loop\@
+ENDM
+
+; $0000〜$00FF（RST と割り込みの飛び先）と、カートリッジのヘッダ（$0100〜$014F）。
+; 使うソースは本体を SECTION "main", ROM0[$0150] に置く（飛び先の領域に本体が入らないようにする）。
+; $0000〜$00FF は $FF（RST $38）で埋め、$0038 に不合格を置く。CPU の誤りでここに飛ぶと、
+; $FF のところに入れば RST $38 で $0038 に飛び、不合格で止まる。
+; ヘッダはエントリポイントから Main へ飛ぶ。ロゴ・タイトル・チェックサムなどは rgbfix が書き込む。
+MACRO header
+SECTION "vectors", ROM0[$0000]
+    ds $0038 - @, $FF
+Unexpected:
+    test_fail
+    ds $0100 - @, $FF
+SECTION "header", ROM0[$0100]
+    nop
+    jp Main
+    ds $0150 - @, 0
 ENDM

@@ -11,7 +11,9 @@ INCLUDE "common.inc"
 DEF STACK_TOP EQU $E000             ; WRAM の終わりの次。スタックはここから下に積む
 
 SECTION "regs", WRAM0
-Regs:   ds 8                        ; NOP のあとの F・A・C・B・E・D・L・H（PUSH で書き出した順）
+; PUSH rr は SP を減らしながら上位・下位の順に書くので、SP を Regs + 8 にして HL・DE・BC・AF の順に積むと、
+; Regs には下のアドレスから F・A・C・B・E・D・L・H の順に並ぶ
+Regs:   ds 8                        ; NOP のあとの F・A・C・B・E・D・L・H
 RegsSP: ds 2                        ; NOP のあとの SP（下位・上位）
 
 ; AF に \1 を、BC・DE・HL に決まった値を入れて NOP を実行し、そのあとのレジスタを Regs・RegsSP に書き出す。
@@ -35,7 +37,7 @@ MACRO run_nop
     ld sp, STACK_TOP
 ENDM
 
-SECTION "main", ROM0
+SECTION "main", ROM0[$0150]
 Main:
     ld sp, STACK_TOP
 
@@ -67,7 +69,8 @@ CompareRegs:
 .fail
     test_fail
 
-; 期待値。並びは Regs・RegsSP と同じ（F・A・C・B・E・D・L・H・SP の下位・SP の上位）
+; 期待値。並びは Regs・RegsSP と同じ（F・A・C・B・E・D・L・H・SP の下位・SP の上位）。
+; A・F は run_nop の引数、B〜L は run_nop の中で入れる値と合わせる
 Expected1:
     db $F0, $12, $78, $56, $BC, $9A, $F0, $DE, LOW(STACK_TOP), HIGH(STACK_TOP)
 Expected2:

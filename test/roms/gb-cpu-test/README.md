@@ -10,7 +10,7 @@ GB の CPU の命令を 1 つずつ確かめるための自作 ROM。**1 命令�
 
 | ファイル | 中身 |
 |---|---|
-| `common.inc` | 共通のマクロ。ヘッダ（`header`）・合格（`test_pass`）・不合格（`test_fail`） |
+| `common.inc` | 共通のマクロ。RST・割り込みの飛び先とヘッダ（`header`。本体は `$0150` から置く）・合格（`test_pass`）・不合格（`test_fail`） |
 | `nop.asm`・`nop.gb` | NOP。フラグをすべて 1 にした場合と、すべて 0 にした場合に、A・F・B・C・D・E・H・L・SP が変わらないか |
 
 ## ビルド

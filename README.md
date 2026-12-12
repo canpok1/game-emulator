@@ -105,6 +105,7 @@ make test
 - NES の実装は [canpok1/nes-go](https://github.com/canpok1/nes-go) から移した
 - 仕様は [NESdev Wiki](https://www.nesdev.org/wiki/) と [Pan Docs](https://gbdev.io/pandocs/) を出典にしている
 - 精度の確認に [AccuracyCoin](https://github.com/100thCoin/AccuracyCoin)（MIT）を使っている
+- GB の確認に [mooneye-test-suite](https://github.com/Gekkio/mooneye-test-suite)（MIT）・[dmg-acid2](https://github.com/mattcurrie/dmg-acid2)（MIT）・[mealybug-tearoom-tests](https://github.com/mattcurrie/mealybug-tearoom-tests)（MIT）・[rtc3test](https://github.com/aaaaaa123456789/rtc3test)（Unlicense）・[SingleStepTests/sm83](https://github.com/SingleStepTests/sm83)（MIT）を使う
 - 画面・音・入力は [Ebitengine](https://ebitengine.org/)、メニューのフォントは M PLUS 1p（OFL）を使っている
 
 ## ライセンス

@@ -112,6 +112,16 @@ func TestCheckROMs(t *testing.T) {
 			want:  nil,
 		},
 		{
+			name:  "when ROM has LICENSE in an intermediate parent directory, report nothing",
+			files: []string{"test/roms/foo/sub/LICENSE", "test/roms/foo/sub/dir/foo.gb"},
+			want:  nil,
+		},
+		{
+			name:  "when LICENSE is only in a child directory of ROM, report it",
+			files: []string{"test/roms/foo/sub/LICENSE", "test/roms/foo/foo.gb"},
+			want:  []string{"ROM must have a LICENSE file in the same directory or a parent directory under test/roms/<name>/; file: test/roms/foo/foo.gb"},
+		},
+		{
 			name:  "when ROM has LICENSE only directly under test/roms, report it",
 			files: []string{"test/roms/LICENSE", "test/roms/foo/foo.gbc"},
 			want:  []string{"ROM must have a LICENSE file in the same directory or a parent directory under test/roms/<name>/; file: test/roms/foo/foo.gbc"},
