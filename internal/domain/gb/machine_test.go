@@ -81,10 +81,53 @@ func TestRunFrame(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		name   string
+		frames int
+	}{
+		{name: "when first frame runs, it ends just after entering VBlank", frames: 1},
+		{name: "when second frame runs, it also ends just after entering VBlank", frames: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// $0100 で JR -2 を繰り返す
+			rom := buildROM(t, 0x8000, cartridgeROMOnly, 0x00, 0x00)
+			copy(rom[0x0100:], []byte{0x18, 0xFE})
+			m, err := Factory{}.New(rom, machine.Options{SampleRate: 48000})
+			if err != nil {
+				t.Fatalf("failed to create GB: %v", err)
+			}
+			var out machine.Output
+			for range tt.frames {
+				out = m.RunFrame(machine.Input{})
+			}
+			p := m.(*gb).bus.ppu
+			// VBlank に入ったら（ライン 144 の初めで）、その命令を終えて返す。命令は長くても 6 M サイクル = 24 ドット
+			if p.line != screenHeight || p.dot > 24 {
+				t.Errorf("wrong PPU position, want just after entering VBlank\nwant:line %d, dot <= 24\ngot :line %d, dot %d", screenHeight, p.line, p.dot)
+			}
+			if got := out.Frame.Bounds().Size(); got.X != screenWidth || got.Y != screenHeight {
+				t.Errorf("wrong frame size\nwant:%dx%d\ngot :%dx%d", screenWidth, screenHeight, got.X, got.Y)
+			}
+			for _, s := range out.Audio {
+				if s != (machine.StereoSample{}) {
+					t.Fatalf("wrong sample, want silence\ngot :%#v", s)
+				}
+			}
+		})
+	}
+}
+
+func TestSilence(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
 		name       string
 		sampleRate int
 		frames     int
-		wantTotal  int // frames 回ぶんのサンプル数の合計
+		wantTotal  int // 1 フレーム（17556 M サイクル）ずつ frames 回呼んだサンプル数の合計
 	}{
 		{name: "when sample rate is 0, return no audio", sampleRate: 0, frames: 3, wantTotal: 0},
 		// 48000 × 70224 ÷ 4194304 = 803.6... なので、余りを繰り越して 5 フレームで 48000 × 70224 × 5 ÷ 4194304 = 4018 サンプル
@@ -95,33 +138,13 @@ func TestRunFrame(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			m, err := Factory{}.New(buildROM(t, 0x8000, cartridgeROMOnly, 0x00, 0x00), machine.Options{SampleRate: tt.sampleRate})
-			if err != nil {
-				t.Fatalf("failed to create GB: %v", err)
-			}
+			g := newGB(&fakeCartridge{}, 0, tt.sampleRate)
 			total := 0
-			var out machine.Output
 			for range tt.frames {
-				out = m.RunFrame(machine.Input{})
-				for _, s := range out.Audio {
-					if s != (machine.StereoSample{}) {
-						t.Fatalf("wrong sample, want silence\ngot :%#v", s)
-					}
-				}
-				total += len(out.Audio)
+				total += len(g.silence(mCyclesPerFrame))
 			}
 			if total != tt.wantTotal {
 				t.Errorf("wrong number of samples\nwant:%d\ngot :%d", tt.wantTotal, total)
-			}
-			if got := out.Frame.Bounds().Size(); got.X != screenWidth || got.Y != screenHeight {
-				t.Errorf("wrong frame size\nwant:%dx%d\ngot :%dx%d", screenWidth, screenHeight, got.X, got.Y)
-			}
-			for y := range screenHeight {
-				for x := range screenWidth {
-					if got := out.Frame.RGBAAt(x, y); got != shade0 {
-						t.Fatalf("wrong color; x: %d, y: %d\nwant:%#v\ngot :%#v", x, y, shade0, got)
-					}
-				}
 			}
 		})
 	}
@@ -193,45 +216,22 @@ func TestReadMemory(t *testing.T) {
 	}
 }
 
-func TestRunFrameRunsCPU(t *testing.T) {
+func TestRunFrameLCDOff(t *testing.T) {
 	t.Parallel()
 
 	// $0100 から、LD [$C000],SP（5 M サイクル）と JR で $0100 へ戻る（3 M サイクル）を繰り返す。1 周 8 M サイクル
-	loop := []byte{0x08, 0x00, 0xC0, 0x18, 0xFB}
-
-	tests := []struct {
-		name      string
-		frames    int
-		wantPC    uint16
-		wantCarry int // 次のフレームに繰り越した M サイクル数
-	}{
-		// 17556 = 8 × 2194 + 4 なので、2195 周目の LD（17552〜17557 M サイクル）の途中でフレームが終わる。LD を終えてから返し、1 M サイクルを繰り越す
-		{name: "when frame ends in the middle of instruction, finish it and carry the rest", frames: 1, wantPC: 0x0103, wantCarry: 1},
-		// 2 フレームで 35112 = 8 × 4389 なので、ちょうど周の切れ目で終わる
-		{name: "when carried cycles complete the loop, end at loop start", frames: 2, wantPC: 0x0100, wantCarry: 0},
+	rom := buildROM(t, 0x8000, cartridgeROMOnly, 0x00, 0x00)
+	copy(rom[0x0100:], []byte{0x08, 0x00, 0xC0, 0x18, 0xFB})
+	m, err := Factory{}.New(rom, machine.Options{})
+	if err != nil {
+		t.Fatalf("failed to create GB: %v", err)
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			rom := buildROM(t, 0x8000, cartridgeROMOnly, 0x00, 0x00)
-			copy(rom[0x0100:], loop)
-			m, err := Factory{}.New(rom, machine.Options{})
-			if err != nil {
-				t.Fatalf("failed to create GB: %v", err)
-			}
-			for range tt.frames {
-				m.RunFrame(machine.Input{})
-			}
-			g := m.(*gb)
-			if g.cpu.pc != tt.wantPC {
-				t.Errorf("wrong PC\nwant:%#04x\ngot :%#04x", tt.wantPC, g.cpu.pc)
-			}
-			if g.frameCycles != tt.wantCarry {
-				t.Errorf("wrong carried cycles\nwant:%d\ngot :%d", tt.wantCarry, g.frameCycles)
-			}
-		})
+	g := m.(*gb)
+	g.bus.ppu.writeLCDC(0x00)
+	m.RunFrame(machine.Input{})
+	// LCD を切っていると 17556 M サイクルで 1 フレーム。17556 = 8 × 2194 + 4 なので、2195 周目の LD の途中で越え、LD を終えて返す
+	if g.cpu.pc != 0x0103 {
+		t.Errorf("wrong PC\nwant:0x0103\ngot :%#04x", g.cpu.pc)
 	}
 }
 

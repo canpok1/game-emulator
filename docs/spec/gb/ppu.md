@@ -25,6 +25,18 @@ GB の画面は 160×144 ドットの 4 階調。PPU は上から下へ 1 ライ
 
 出典: [Rendering](https://gbdev.io/pandocs/Rendering.html)、[STAT](https://gbdev.io/pandocs/STAT.html#line-153)
 
+### ドット単位の細かい位置（mooneye-test-suite に合わせたもの）
+
+Pan Docs に無い細かい位置は、mooneye-test-suite（白黒の GB の実機で確かめてある）の結果に合わせる。
+
+- ライン 153 で LY が 0 を返すのは 4 ドット目から
+- ライン 1〜143 のモード 2 は、前のラインの終わりの 4 ドット前から始まる（STAT のモードとモード 2 の STAT 割り込みも）。LY が変わるのはラインの初め（`acceptance/ppu/intr_2_0_timing`・`intr_2_mode0_timing`・`hblank_ly_scx_timing-GS`）
+- ライン 0 のモード 2（と、その STAT 割り込み）は、ラインが始まって 4 ドットあとから始まる（`acceptance/ppu/intr_1_2_timing-GS`。このテストが確かめるのは割り込みの時刻だけで、その 4 ドットのあいだに STAT のモードが何を返すかは確かめていない。この要約ではモード 1 のままとする）
+- LCD を入れたときの最初のライン 0 は、モード 2 が無く、モード 0 から始まってモード 3 に進む（`acceptance/ppu/stat_lyc_onoff`・`lcdon_timing-GS` の説明）
+- 電源投入（起動 ROM のあと）の PPU は、STAT が `$85`（LY = 0 のモード 1）になるライン 153 の途中にいる。ラインの中の位置は分からないので、100 ドット目とする
+
+出典: [mooneye-test-suite](https://github.com/Gekkio/mooneye-test-suite)
+
 ## LCDC（`$FF40`）
 
 | bit | 内容 | 0 | 1 |
@@ -70,8 +82,10 @@ GB の画面は 160×144 ドットの 4 階調。PPU は上から下へ 1 ライ
 
 - 線がすでに 1 のときに別の条件が成り立っても、立ち上がりが無いので割り込みは起きない（STAT ブロッキング）。たとえばモード 0 とモード 1 の両方を選ぶと、モード 0 から続けてモード 1 に入るので、モード 1 の割り込みは起きない
 - VBlank 割り込み（IF の bit 0）は STAT 割り込みとは別で、LY が 144 になってモード 1 に入るときに立つ
+- DMG では、モード 2 を条件に選んでいると、ライン 144 に入るとき（VBlank 割り込みと同じとき）にも STAT 割り込みが立つ（mooneye-test-suite の `acceptance/ppu/vblank_stat_intr-GS`）
+- LYC = LY の比べ合わせは PPU が動いているときだけ行う。LCD を切っているあいだ、STAT の bit 2 と STAT 割り込みの線は切ったときのままで、LYC を書き換えても変わらない。LCD を入れると LY = 0 と比べ直す（mooneye-test-suite の `acceptance/ppu/stat_lyc_onoff`）
 
-出典: [Interrupt Sources](https://gbdev.io/pandocs/Interrupt_Sources.html#int-48--stat-interrupt)
+出典: [Interrupt Sources](https://gbdev.io/pandocs/Interrupt_Sources.html#int-48--stat-interrupt)、[mooneye-test-suite](https://github.com/Gekkio/mooneye-test-suite)
 
 ## VRAM
 
@@ -189,6 +203,9 @@ SCY・SCX は、256×256 の背景のうち、画面に出す 160×144 の左上
 - フェッチャは「タイル番号を取る」「タイルデータの下位を取る」「上位を取る」「待つ」がそれぞれ 2 ドット、「FIFO へ入れる」は入れられるまで毎ドット試す。背景の FIFO が空のときだけ入れる
 - VRAM を PPU が読めない時点で読むと `$FF` になる
 - スプライトを描くときやウィンドウに切り替えるときに、フェッチャが止まったりやり直したりして、モード 3 が長くなる
+- スプライトは、その左端の画素を出す直前に取り込む（画面の X = OAM の X − 8。左にはみ出すもの（OAM の X が 1〜7）と X = 0 のものは画面の X = 0 の直前）。同じ位置に複数あれば X の小さい順（同じなら OAM の順）に 1 つずつ取り込み、そのあいだ画素を出すのも背景の取得も止まる
+- 1 つのスプライトで止まるドット数は、取り込む 6 ドットに、背景（かウィンドウ）の取得の終わりを待つドットを足したもの。待つのは、スプライトの左端の画素があるタイルで、その画素より右にある画素の数から 2 を引いたもの（負なら 0）。同じタイルにかかる 2 つ目以降のスプライトは待たない（[OBJ penalty algorithm](https://gbdev.io/pandocs/Rendering.html#obj-penalty-algorithm)）。左にはみ出すスプライト（OAM の X が 1〜7）も、画面の外（X が負）にある左端の画素の位置で同じ計算をする。OAM の X が 0 のものだけは、SCX に関係なく 11 ドット
+- モード 2 のあいだに OAM DMA が動いていると、OAM を正しく読めないので、そのラインではスプライトを選ばない（描画中に DMA すると、数ラインのスプライトが出なくなる）（[OAM DMA Transfer](https://gbdev.io/pandocs/OAM_DMA_Transfer.html)）
 
 ラインの途中でレジスタ（SCX・BGP など）を書き換えて画面を変える効果（ラスター効果）が、どの画素から効くかは、この仕組みで決まる。細かい動きは出典を読む。
 

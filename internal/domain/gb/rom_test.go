@@ -1,6 +1,7 @@
 package gb
 
 import (
+	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -15,8 +16,8 @@ const (
 	cpuTestROMFrames = 5
 	// mooneyeDir は mooneye-test-suite のフォルダ。
 	mooneyeDir = "../../../test/roms/mooneye-test-suite"
-	// mooneyeFrames は mooneye-test-suite を動かすフレーム数。画面（PPU）がまだ無いので、テストの始めに画面を切る処理が
-	// LY を待って時間切れになるまでに 50 フレームほどかかる。それに余裕を見た数。
+	// mooneyeFrames は mooneye-test-suite を動かすフレーム数。いちばん長いもの（acceptance/timer/div_write）で 50 フレームほどかかる。
+	// それに余裕を見た数。
 	mooneyeFrames = 120
 )
 
@@ -24,27 +25,54 @@ const (
 var passRegisters = [6]byte{3, 5, 8, 13, 21, 34}
 
 // mooneyePassing は、合格することを確かめる mooneye-test-suite の ROM（mooneyeDir からのパス）。
-// 画面（PPU）・音（APU）・シリアル・MBC を使うものは、その部品を作るときに足す
-// （OAM DMA の始まりと始め直しの acceptance/oam_dma_start・oam_dma_restart も LY を使うので、PPU を作るときに足す）。
+// 音（APU）・シリアル・MBC・スプライトを使うものは、その部品を作るときに足す。
+// 通らずに残っているものは testing.md の「GB のテスト用 ROM」に書く。
 var mooneyePassing = []string{
+	"acceptance/add_sp_e_timing.gb",
 	"acceptance/bits/mem_oam.gb",
 	"acceptance/bits/reg_f.gb",
 	"acceptance/bits/unused_hwio-GS.gb",
 	"acceptance/boot_div-dmgABCmgb.gb",
 	"acceptance/boot_regs-dmgABC.gb",
+	"acceptance/call_cc_timing.gb",
+	"acceptance/call_cc_timing2.gb",
+	"acceptance/call_timing.gb",
+	"acceptance/call_timing2.gb",
 	"acceptance/div_timing.gb",
 	"acceptance/ei_sequence.gb",
 	"acceptance/ei_timing.gb",
+	"acceptance/halt_ime0_ei.gb",
+	"acceptance/halt_ime0_nointr_timing.gb",
 	"acceptance/halt_ime1_timing.gb",
 	"acceptance/if_ie_registers.gb",
 	"acceptance/instr/daa.gb",
 	"acceptance/interrupts/ie_push.gb",
 	"acceptance/intr_timing.gb",
+	"acceptance/jp_cc_timing.gb",
+	"acceptance/jp_timing.gb",
+	"acceptance/ld_hl_sp_e_timing.gb",
 	"acceptance/oam_dma/basic.gb",
 	"acceptance/oam_dma/reg_read.gb",
+	"acceptance/oam_dma_restart.gb",
+	"acceptance/oam_dma_start.gb",
+	"acceptance/oam_dma_timing.gb",
 	"acceptance/pop_timing.gb",
+	"acceptance/ppu/hblank_ly_scx_timing-GS.gb",
+	"acceptance/ppu/intr_1_2_timing-GS.gb",
+	"acceptance/ppu/intr_2_0_timing.gb",
+	"acceptance/ppu/intr_2_mode0_timing.gb",
+	"acceptance/ppu/intr_2_mode3_timing.gb",
+	"acceptance/ppu/intr_2_oam_ok_timing.gb",
+	"acceptance/ppu/stat_irq_blocking.gb",
+	"acceptance/ppu/stat_lyc_onoff.gb",
+	"acceptance/ppu/vblank_stat_intr-GS.gb",
+	"acceptance/push_timing.gb",
 	"acceptance/rapid_di_ei.gb",
+	"acceptance/ret_cc_timing.gb",
+	"acceptance/ret_timing.gb",
 	"acceptance/reti_intr_timing.gb",
+	"acceptance/reti_timing.gb",
+	"acceptance/rst_timing.gb",
 	"acceptance/timer/div_write.gb",
 	"acceptance/timer/rapid_toggle.gb",
 	"acceptance/timer/tim00.gb",
@@ -109,5 +137,55 @@ func runTestROM(t *testing.T, path string, frames int) {
 	c := m.(*gb).cpu
 	if got := [6]byte{c.b, c.c, c.d, c.e, c.h, c.l}; got != passRegisters {
 		t.Errorf("wrong registers, test ROM did not pass ($42 means fail)\nwant:%v\ngot :%v", passRegisters, got)
+	}
+}
+
+const (
+	// acid2Dir は dmg-acid2 のフォルダ。
+	acid2Dir = "../../../test/roms/dmg-acid2"
+	// acid2Frames は dmg-acid2 を動かすフレーム数。描き終えて LD B,B を実行するまで数フレーム。余裕を見た数。
+	acid2Frames = 30
+)
+
+// TestDMGAcid2 は dmg-acid2 を動かし、画面が参照画像と 1 ドットずつ同じかを確かめる（docs/development/testing.md）。
+func TestDMGAcid2(t *testing.T) {
+	t.Parallel()
+
+	rom, err := os.ReadFile(filepath.Join(acid2Dir, "dmg-acid2.gb"))
+	if err != nil {
+		t.Fatalf("failed to read ROM: %v", err)
+	}
+	f, err := os.Open(filepath.Join(acid2Dir, "reference-dmg.png"))
+	if err != nil {
+		t.Fatalf("failed to open reference image: %v", err)
+	}
+	defer f.Close()
+	want, err := png.Decode(f)
+	if err != nil {
+		t.Fatalf("failed to decode reference image: %v", err)
+	}
+	m, err := Factory{}.New(rom, machine.Options{})
+	if err != nil {
+		t.Fatalf("failed to create GB: %v", err)
+	}
+	var out machine.Output
+	for range acid2Frames {
+		out = m.RunFrame(machine.Input{})
+	}
+	diff := 0
+	for y := range screenHeight {
+		for x := range screenWidth {
+			r, g, b, _ := want.At(x, y).RGBA()
+			got := out.Frame.RGBAAt(x, y)
+			if uint32(got.R)<<8|uint32(got.R) != r || uint32(got.G)<<8|uint32(got.G) != g || uint32(got.B)<<8|uint32(got.B) != b {
+				if diff < 5 {
+					t.Errorf("wrong pixel; x: %d, y: %d\nwant:%02x\ngot :%02x", x, y, r>>8, got.R)
+				}
+				diff++
+			}
+		}
+	}
+	if diff > 0 {
+		t.Errorf("wrong screen, %d pixels differ from reference image", diff)
 	}
 }

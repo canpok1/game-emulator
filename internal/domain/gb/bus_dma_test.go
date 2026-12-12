@@ -23,6 +23,7 @@ func TestDMA(t *testing.T) {
 		{name: "when CPU reads WRAM at last M cycle 161, it reads open bus", cycle: 161, addr: 0xC000, want: openBus},
 		{name: "when CPU reads WRAM at M cycle 162, transfer has ended", cycle: 162, addr: 0xC000, want: 0x01},
 		{name: "when CPU reads HRAM during transfer, it reads value", cycle: 50, addr: 0xFF80, want: 0x77},
+		{name: "when transfer is from WRAM, CPU can read VRAM on other bus", cycle: 50, addr: 0x8000, want: 0x00},
 		{name: "when CPU reads DMA register during transfer, it reads written value", cycle: 50, addr: dmaAddr, want: 0xC0},
 		{name: "when CPU writes WRAM during transfer, write is ignored", cycle: 50, addr: 0xC100, write: true, want: 0x01},
 		{name: "when CPU writes HRAM during transfer, write takes effect", cycle: 50, addr: 0xFF81, write: true, want: 0x99},
@@ -79,7 +80,7 @@ func TestDMACopy(t *testing.T) {
 			}
 			for i := range dmaLength {
 				want := g.bus.read(tt.wantSrc + uint16(i))
-				if got := g.bus.oam[i]; got != want {
+				if got := g.bus.ppu.oam[i]; got != want {
 					t.Fatalf("wrong OAM; index: %d\nwant:%#02x\ngot :%#02x", i, want, got)
 				}
 			}
@@ -90,6 +91,8 @@ func TestDMACopy(t *testing.T) {
 // newDMATestGB は、WRAM の $C000〜$C1FF に 1, 2, 3, … を、HRAM の先頭に $77 を入れた GB を作る。
 func newDMATestGB() *gb {
 	g := newGB(&fakeCartridge{}, 0, 0)
+	// PPU に VRAM・OAM を塞がれないように LCD を切る（DMA で塞がれるかだけを見る）
+	g.bus.ppu.writeLCDC(0)
 	for i := range 0x200 {
 		g.bus.wram[i] = byte(i + 1)
 	}
