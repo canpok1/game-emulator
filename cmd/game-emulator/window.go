@@ -10,6 +10,7 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 	"github.com/canpok1/game-emulator/internal/infra/desktop"
+	"github.com/canpok1/game-emulator/internal/infra/ffmpeg"
 	"github.com/canpok1/game-emulator/internal/infra/storage"
 )
 
@@ -30,7 +31,7 @@ func runWindow(st emulator.Storage, path string, wo windowOptions, logger *slog.
 	if wo.disableSound {
 		mo.SampleRate = 0
 	}
-	ao := emulator.AppOptions{Machine: mo, Controls: desktop.Controls(), Clock: desktop.SystemClock{}}
+	ao := emulator.AppOptions{Machine: mo, Controls: desktop.Controls(), Clock: desktop.SystemClock{}, Video: ffmpeg.Encoder{}}
 	// 設定のフォルダやホームが分からなくても遊べるように、ログに出して続ける
 	if configPath, err := storage.ConfigPath(); err != nil {
 		logger.Warn("failed to get config path, recent roms and rom folder are not remembered", slog.Any("error", err))

@@ -16,6 +16,9 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
+// VideoSampleRate は動画に入れる音のサンプルレート（Hz）。-video-file のときにハードを作る machine.Options.SampleRate に渡す。
+const VideoSampleRate = 48000
+
 // Options は Run の動かし方。
 type Options struct {
 	Frames int // Step を呼ぶ回数。0 なら動かさずに状態だけを保存する
@@ -36,11 +39,11 @@ type Options struct {
 	TraceStartFrame int
 	TraceStopFrame  int
 
-	// VideoPath が空でなければ、動かしたフレームすべての画面と音を MP4 で保存する。ffmpeg が要る。
+	// VideoPath が空でなければ、動かしたフレームすべての画面と音を Video で MP4 に保存する。
 	// 音を入れるには、ハードを machine.Options.SampleRate に VideoSampleRate を渡して作っておく
 	VideoPath  string
-	VideoScale int    // 動画の画面を何倍に拡大するか（1 以上）
-	FFmpegPath string // 使う ffmpeg。空なら PATH から探す
+	VideoScale int                   // 動画の画面を何倍に拡大するか（1 以上）
+	Video      emulator.VideoEncoder // 動画を書くもの（internal/infra/ffmpeg）。VideoPath を指定するときに要る
 
 	Log io.Writer // 保存したファイルと Watch の値を 1 行ずつ書く
 }
@@ -68,6 +71,8 @@ func (o Options) Validate() error {
 		return fmt.Errorf("failed to validate options, trace frames are out of frames; start: %v, stop: %v, frames: %v: %w", o.TraceStartFrame, o.TraceStopFrame, o.Frames, errOptions)
 	case o.VideoPath != "" && o.Frames == 0:
 		return fmt.Errorf("failed to validate options, video needs frames to run; video path: %v: %w", o.VideoPath, errOptions)
+	case o.VideoPath != "" && o.Video == nil:
+		return fmt.Errorf("failed to validate options, video needs encoder; video path: %v: %w", o.VideoPath, errOptions)
 	case o.VideoPath != "" && o.VideoScale < 1:
 		return fmt.Errorf("failed to validate options, video scale must be 1 or more; video scale: %v: %w", o.VideoScale, errOptions)
 	case o.ShotEvery < 0:
@@ -111,14 +116,14 @@ func Run(s *emulator.Session, opts Options) error {
 	defer func() { _ = trace.close() }()
 
 	// ffmpeg が無いことを動かす前に知らせるため、ここで作る
-	var video *videoWriter
+	var video emulator.VideoSink
 	if opts.VideoPath != "" {
-		video, err = newVideoWriter(opts.FFmpegPath, opts.VideoPath, opts.VideoScale, s.Machine().Info().FPS, VideoSampleRate)
+		video, err = opts.Video.Start(opts.VideoPath, emulator.VideoOptions{Scale: opts.VideoScale, FPS: s.Machine().Info().FPS, SampleRate: VideoSampleRate})
 		if err != nil {
-			return err
+			return fmt.Errorf("failed to start video: %w", err)
 		}
-		// 途中で失敗したときは、書きかけの動画で VideoPath を上書きせずに片付ける（正常に終わったときは下で close 済みなので何もしない）
-		defer video.abort()
+		// 途中で失敗したときは、書きかけの動画で VideoPath を上書きせずに片付ける（正常に終わったときは下で Close 済みなので何もしない）
+		defer video.Abort()
 	}
 
 	for range opts.Frames {
@@ -126,8 +131,8 @@ func Run(s *emulator.Session, opts Options) error {
 		out := s.Step(0)
 		frame := s.Frames()
 		if video != nil {
-			if err := video.writeFrame(out); err != nil {
-				return err
+			if err := video.WriteFrame(out.Frame, out.Audio); err != nil {
+				return fmt.Errorf("failed to write video; frame: %v: %w", frame, err)
 			}
 		}
 		if opts.ShotFrames[frame] || (opts.ShotEvery > 0 && frame%opts.ShotEvery == 0) {
@@ -152,8 +157,8 @@ func Run(s *emulator.Session, opts Options) error {
 		return err
 	}
 	if video != nil {
-		if err := video.close(); err != nil {
-			return err
+		if err := video.Close(); err != nil {
+			return fmt.Errorf("failed to save video; path: %v: %w", opts.VideoPath, err)
 		}
 		if err := logf(opts.Log, "frame %v: video saved: %v\n", s.Frames(), opts.VideoPath); err != nil {
 			return err

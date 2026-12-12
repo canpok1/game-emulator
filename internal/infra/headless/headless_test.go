@@ -78,7 +78,8 @@ func TestRun(t *testing.T) {
 		{name: "when trace file cannot be created, fail", opts: Options{Frames: 2, TracePath: "missing/t.log", Trace: traceInstructions}, tracer: true, wantErr: fs.ErrNotExist},
 		{name: "when machine cannot trace, fail", opts: Options{Frames: 2, TracePath: "t.log", Trace: traceInstructions}, wantErr: errTraceUnsupported},
 		{name: "when video path is given with frames 0, fail", opts: Options{Frames: 0, SaveStatePath: "s.state", VideoPath: "v.mp4", VideoScale: 1}, wantErr: errOptions},
-		{name: "when video scale is 0, fail", opts: Options{Frames: 2, VideoPath: "v.mp4"}, wantErr: errOptions},
+		{name: "when video scale is 0, fail", opts: Options{Frames: 2, VideoPath: "v.mp4", Video: &fakeEncoder{}}, wantErr: errOptions},
+		{name: "when video path is given without encoder, fail", opts: Options{Frames: 2, VideoPath: "v.mp4", VideoScale: 1}, wantErr: errOptions},
 		{name: "when out dir does not exist, fail", opts: Options{Frames: 2, ShotEvery: 1}, outDir: "missing", wantErr: errOptions},
 	}
 
