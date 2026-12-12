@@ -112,15 +112,15 @@ func TestRunFrame(t *testing.T) {
 				t.Errorf("wrong frame size\nwant:%dx%d\ngot :%dx%d", screenWidth, screenHeight, got.X, got.Y)
 			}
 			for _, s := range out.Audio {
-				if s != (machine.StereoSample{}) {
-					t.Fatalf("wrong sample, want silence\ngot :%#v", s)
+				if s.L < -1 || s.L > 1 || s.R < -1 || s.R > 1 {
+					t.Fatalf("wrong sample, want -1.0 to 1.0\ngot :%#v", s)
 				}
 			}
 		})
 	}
 }
 
-func TestSilence(t *testing.T) {
+func TestAudioSampleCount(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -138,10 +138,15 @@ func TestSilence(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			g := newGB(&fakeCartridge{}, 0, tt.sampleRate)
+			a := newAPU(tt.sampleRate)
 			total := 0
 			for range tt.frames {
-				total += len(g.silence(mCyclesPerFrame))
+				for range mCyclesPerFrame {
+					a.tick(true)
+				}
+				if a.sampler != nil {
+					total += len(a.sampler.take())
+				}
 			}
 			if total != tt.wantTotal {
 				t.Errorf("wrong number of samples\nwant:%d\ngot :%d", tt.wantTotal, total)
