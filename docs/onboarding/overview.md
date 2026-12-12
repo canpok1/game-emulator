@@ -354,7 +354,7 @@ flowchart LR
 |---|---|---|
 | 1 | `internal/infra/desktop/desktop.go`・`audio.go` | ebiten を包む。`audioQueue` が `emulator.AudioOut`、`SystemClock` が `emulator.Clock` を実装する |
 | 2 | `internal/infra/storage/storage.go` | `OS` が `emulator.Storage` を実装する。書き込みは一時ファイルに書いてから置き換える |
-| 3 | `internal/infra/headless/headless.go`・`video.go`・`trace.go` | PNG・MP4（ffmpeg を外部のコマンドとして動かす）・実行ログ |
+| 3 | `internal/infra/headless/headless.go`・`trace.go`、`internal/infra/ffmpeg/ffmpeg.go` | PNG・MP4（ffmpeg を外部のコマンドとして動かす。`emulator.VideoEncoder` の実装で、ウィンドウ版の録画も使う）・実行ログ |
 | 4 | `internal/infra/mcp/mcp.go` | MCP の SDK を包む。ツールは `Controller`（`emulator.Remote` が満たす）の操作を呼ぶだけ |
 | 5 | `cmd/game-emulator/mcp.go` | HTTP で待ち受けるのは `cmd/` |
 
@@ -448,6 +448,6 @@ flowchart LR
 作った時点の直近の変更のうち、読んだ内容に関わるもの。このあたりは資料が古くなりやすい。
 
 - AI が MCP でウィンドウを操作する機能（`-mcp-listen-addr`、[#47](https://github.com/canpok1/game-emulator/pull/47)）。段階 6 の `Remote`、段階 7 の `internal/infra/mcp`
-- 画面なしで画面と音を MP4 に保存する（`-video-file`、[#46](https://github.com/canpok1/game-emulator/pull/46)）。段階 7 の `internal/infra/headless/video.go`
+- 画面なしで画面と音を MP4 に保存する（`-video-file`、[#46](https://github.com/canpok1/game-emulator/pull/46)）。段階 7 の `internal/infra/ffmpeg/ffmpeg.go`（ウィンドウ版の録画も同じものを使う）
 - 実行ログに、指定の範囲のアドレスの読み書きを書く（`-trace-memory-access`、[#40](https://github.com/canpok1/game-emulator/pull/40)）。ファミコンのコースの段階 0
 - 自己レビューに、前提を知らない読み手の役のレビュー（`readability-reviewer`）が加わった（[#51](https://github.com/canpok1/game-emulator/pull/51)）。段階 8

@@ -57,6 +57,10 @@ func Run(app *emulator.App, opts Options) error {
 		aiPanel: opts.AIPanel,
 	}
 	g.setMaxWindowScale()
+	if opts.AIPanel {
+		// AI の様子を出す帯も動画に入れる
+		app.SetVideoComposer(g.composeVideoFrame)
+	}
 	d := app.Display()
 	g.display = d
 	ebiten.SetWindowTitle(opts.Title)
@@ -105,6 +109,11 @@ type game struct {
 	aiPanel      bool
 	thoughtLines thoughtLines // 帯に出す考えを折り返した行
 
+	video videoCompositor // 録画に書く画面（AI の様子を出す帯を足したもの）を作る
+
+	notice     string // 画面の下に出している知らせ（録画を保存したなど）
+	noticeLeft int    // notice を出しておく残りのティック数
+
 	screenW, screenH float64 // 描く画面の大きさ（LayoutF が決めた実際の画素数）
 
 	menuInput menuInput // メニューを動かす入力
@@ -123,6 +132,9 @@ func (g *game) Update() error {
 	if inpututil.IsKeyJustPressed(ebiten.KeyF11) {
 		g.app.ToggleFullscreen()
 	}
+	if inpututil.IsKeyJustPressed(ebiten.KeyF9) {
+		g.app.ToggleRecording()
+	}
 	g.menuInput.update(g.app, &g.gamepads, g.menuLayout())
 	// AI（MCP）から頼まれた操作は、人のメニューの操作のあと、ゲームを進める前に行う
 	g.app.RunRemote()
@@ -136,6 +148,7 @@ func (g *game) Update() error {
 	}
 	g.logError()
 	g.followROM()
+	g.takeNotice()
 	if !g.app.Running() {
 		return nil
 	}
@@ -151,6 +164,10 @@ func (g *game) Update() error {
 	}
 
 	g.hintLeft = max(0, g.hintLeft-1)
+	if _, ok := g.app.Recording(); ok && g.aiPanel {
+		// このティックで進めるフレームの動画には、いまの帯を入れる
+		g.renderVideoPanel()
+	}
 	// キーボード・ゲームパッドのボタンと AI が押しているボタンは、App.Step が合わせて（左右・上下の同時押しを除いて）1P に入れる
 	if frame := g.pacer.Tick(func() machine.Output { return g.app.Step(hand) }); frame != nil {
 		// 画面が来なかったときは前の画面を出し続ける
@@ -165,6 +182,17 @@ func (g *game) Update() error {
 		ebiten.SetWindowSize(g.windowSize(g.display.Scale))
 	}
 	return nil
+}
+
+// noticeFrames は知らせ（録画を保存したなど）を画面の下に出しておくティック数（約 4 秒）。
+const noticeFrames = 240
+
+// takeNotice は App の知らせがあれば、noticeFrames のあいだ画面の下に出すようにする。出している時間を 1 ティック減らす。
+func (g *game) takeNotice() {
+	g.noticeLeft = max(0, g.noticeLeft-1)
+	if n := g.app.TakeNotice(); n != "" {
+		g.notice, g.noticeLeft = n, noticeFrames
+	}
 }
 
 // followROM は App が開いている ROM が変わったら、速さ合わせを作り直し、ウィンドウのタイトルを変える。
@@ -202,20 +230,28 @@ func (g *game) Draw(screen *ebiten.Image) {
 	}
 	if g.aiPanel {
 		// メニューは帯の上までに描くので、メニューを開いていても AI の様子は見える（AI がメニューを開いたことも分かるように）
-		g.drawAIPanel(screen, panelArea)
+		g.drawAIPanel(screen, panelArea, &g.thoughtLines)
 	}
 	s := g.app.Session()
 	switch {
 	case g.app.MenuVisible():
 		g.drawMenu(screen)
 	case s == nil:
+	case g.noticeLeft > 0:
+		g.drawHint(screen, g.notice)
 	case s.Playing():
 		g.drawHint(screen, playingText)
 	case g.hintLeft > 0:
 		g.drawHint(screen, hintText)
 	}
-	if g.display.ShowFPS && !g.app.MenuVisible() {
-		g.drawFPS(screen)
+	if !g.app.MenuVisible() {
+		y := 0.0
+		if g.display.ShowFPS {
+			y = g.drawFPS(screen)
+		}
+		if t, ok := g.app.Recording(); ok {
+			g.drawRecording(screen, t, y)
+		}
 	}
 }
 

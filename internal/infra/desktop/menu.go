@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"image/color"
+	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
@@ -29,6 +30,7 @@ func Controls() []string {
 		"START: Space　SELECT: Shift",
 		"メニュー: Esc（決定 Enter・戻る Esc）",
 		"フルスクリーン: F11（macOS は fn+F11）",
+		"録画: F9（もう一度押すと止めて保存。macOS は fn+F9）",
 		"■ ゲームパッド",
 		"十字: 十字ボタン・左スティック",
 		"A・B・X・Y: 右・下・上・左のボタン",
@@ -207,15 +209,36 @@ func (g *game) drawHint(screen *ebiten.Image, hint string) {
 	g.drawText(screen, truncateRight(hint, float64(sw)-l.margin, g.face), l.margin/2, float64(sh-h)+(float64(h)-g.face.Size)/2, menuTextColor)
 }
 
-// drawFPS は画面の右上に、1 秒あたりの描画回数（ebiten.ActualFPS）を描く。メニューを開いているあいだは見出しと重なるので呼ばない。
-func (g *game) drawFPS(screen *ebiten.Image) {
+// drawFPS は画面の右上に、1 秒あたりの描画回数（ebiten.ActualFPS）を描き、描いた行の下端を返す。
+// メニューを開いているあいだは見出しと重なるので呼ばない。
+func (g *game) drawFPS(screen *ebiten.Image) float64 {
+	return g.drawTopRight(screen, fmt.Sprintf("FPS %.1f", ebiten.ActualFPS()), 0, menuTextColor)
+}
+
+// recordingColor は録画中の印の色。
+var recordingColor = color.RGBA{R: 0xff, G: 0x40, B: 0x40, A: 0xff}
+
+// drawRecording は画面の右上の y の高さに、録画していることと録画した長さを描く。この印は動画には入らない。
+func (g *game) drawRecording(screen *ebiten.Image, t time.Duration, y float64) {
+	g.drawTopRight(screen, recordingLabel(t), y, recordingColor)
+}
+
+// recordingLabel は録画中の印の文（「● 録画中 1:23」）。
+func recordingLabel(t time.Duration) string {
+	sec := int(t / time.Second)
+	return fmt.Sprintf("● 録画中 %d:%02d", sec/60, sec%60)
+}
+
+// drawTopRight は画面の右端の y の高さに、下地を付けて s を 1 行描き、描いた行の下端を返す。
+func (g *game) drawTopRight(screen *ebiten.Image, s string, y float64, c color.Color) float64 {
 	l := g.menuLayout()
 	g.face.Size = l.fontSize * 0.8
-	s := fmt.Sprintf("FPS %.1f", ebiten.ActualFPS())
 	w := textWidth(s, g.face) + l.margin
 	x := float64(screen.Bounds().Dx()) - w
-	vector.FillRect(screen, float32(x), 0, float32(w), float32(l.line*0.8), menuBackColor, false)
-	g.drawText(screen, s, x+l.margin/2, (l.line*0.8-g.face.Size)/2, menuTextColor)
+	h := l.line * 0.8
+	vector.FillRect(screen, float32(x), float32(y), float32(w), float32(h), menuBackColor, false)
+	g.drawText(screen, s, x+l.margin/2, y+(h-g.face.Size)/2, c)
+	return y + h
 }
 
 // remoteSymbols は「AI 操作中」の横に出すボタンの名前のうち、記号にするもの。
@@ -274,7 +297,8 @@ func aiPanelHeight(h int) int {
 
 // drawAIPanel は a に、AI の様子（操作しているか・押している入力・考えていること）を描く。
 // 1 行目は、AI が使われていれば色を付けて「AI 操作中」と押している入力を、使われていなければ「AI 待機中」を出す。2 行目からは考えていることを折り返して出す。
-func (g *game) drawAIPanel(screen *ebiten.Image, a area) {
+// lines は考えを折り返した行を覚えておくもの（ウィンドウと録画で大きさが違うので、別々に持つ）。
+func (g *game) drawAIPanel(screen *ebiten.Image, a area, lines *thoughtLines) {
 	if a.h <= 0 {
 		return
 	}
@@ -293,7 +317,7 @@ func (g *game) drawAIPanel(screen *ebiten.Image, a area) {
 	}
 	vector.FillRect(screen, float32(a.x), float32(a.y), float32(a.w), float32(line), remoteBackColor, false)
 	g.drawText(screen, truncateRight(remoteLabel(r.Buttons()), width, g.face), a.x+margin, textY(0), menuTextColor)
-	for i, s := range g.thoughtLines.get(r.Thought(), width, g.face) {
+	for i, s := range lines.get(r.Thought(), width, g.face) {
 		g.drawText(screen, s, a.x+margin, textY(i+1), menuTextColor)
 	}
 }

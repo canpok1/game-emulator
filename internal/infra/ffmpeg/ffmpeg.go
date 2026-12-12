@@ -1,4 +1,6 @@
-package headless
+// Package ffmpeg は ffmpeg を外部のコマンドとして動かし、画面と音を MP4（H.264・AAC）に書く（docs/development/architecture.md）。
+// emulator.VideoEncoder の実装。ウィンドウ版の録画と、画面なし（headless）の -video-file が使う。
+package ffmpeg
 
 import (
 	"bufio"
@@ -6,6 +8,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"math"
 	"os"
@@ -14,15 +17,30 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/canpok1/game-emulator/internal/domain/emulator"
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
-// VideoSampleRate は動画に入れる音のサンプルレート（Hz）。-video-file のときにハードを作る machine.Options.SampleRate に渡す。
-const VideoSampleRate = 48000
+// videoFileMode は保存する動画のファイルの権限。
+const videoFileMode = 0o644
+
+// Encoder は ffmpeg で動画を書く（emulator.VideoEncoder の実装）。
+type Encoder struct {
+	// Path は使う ffmpeg。空なら PATH から探す。
+	Path string
+}
+
+// Start は path に書く動画を始める。動かす前に ffmpeg が無いと分かるよう、ここで探す（フレームが来るまで ffmpeg は起動しない）。
+func (e Encoder) Start(path string, opts emulator.VideoOptions) (emulator.VideoSink, error) {
+	if opts.Scale < 1 {
+		return nil, fmt.Errorf("failed to start video, scale must be 1 or more; scale: %v", opts.Scale)
+	}
+	return newVideoWriter(e.Path, path, opts.Scale, opts.FPS, opts.SampleRate)
+}
 
 // videoWriter は画面と音を ffmpeg で MP4（H.264・AAC）に書く。
 // 画面はフレームごとに ffmpeg の標準入力へ流して映像だけの一時ファイルにし、音は生のサンプル（32 ビット浮動小数・ステレオ）を一時ファイルに溜めて、
-// close で両方を 1 つの MP4 にまとめる。画面の大きさは最初のフレームで決める。
+// Close で両方を 1 つの MP4 にまとめる。画面の大きさは最初のフレームで決める。
 type videoWriter struct {
 	path       string
 	ffmpeg     string
@@ -63,17 +81,14 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
-// errFFmpegNotFound は ffmpeg が見つからないときのエラー。
-var errFFmpegNotFound = errors.New("ffmpeg is not found")
-
-// newVideoWriter は path に書く videoWriter を作る。ffmpeg が空なら PATH から探す。動かす前に ffmpeg が無いと分かるよう、ここで探す。
+// newVideoWriter は path に書く videoWriter を作る。ffmpeg が空なら PATH から探す。
 func newVideoWriter(ffmpeg, path string, scale int, fps float64, sampleRate int) (*videoWriter, error) {
 	if ffmpeg == "" {
 		ffmpeg = "ffmpeg"
 	}
 	found, err := exec.LookPath(ffmpeg)
 	if err != nil {
-		return nil, fmt.Errorf("failed to start video, install ffmpeg (macOS: brew install ffmpeg, Ubuntu: sudo apt install ffmpeg); command: %v: %w: %w", ffmpeg, errFFmpegNotFound, err)
+		return nil, fmt.Errorf("failed to start video, install ffmpeg (macOS: brew install ffmpeg, Ubuntu: sudo apt install ffmpeg); command: %v: %w: %w", ffmpeg, emulator.ErrVideoEncoderNotFound, err)
 	}
 	tmpDir, err := os.MkdirTemp("", "game-emulator-video-")
 	if err != nil {
@@ -106,7 +121,7 @@ func (v *videoWriter) start(w, h int) error {
 		_ = stdin.Close()
 		return fmt.Errorf("failed to start ffmpeg; command: %v: %w", v.ffmpeg, err)
 	}
-	// 起動できてから覚える（wait と abort は、v.cmd があれば標準入力もあるものとして扱う）
+	// 起動できてから覚える（wait と Abort は、v.cmd があれば標準入力もあるものとして扱う）
 	v.cmd, v.stdin = cmd, stdin
 	return nil
 }
@@ -135,15 +150,15 @@ func (v *videoWriter) muxArgs(out string) []string {
 	return append(args, "-c:v", "copy", "-movflags", "+faststart", "-f", "mp4", out)
 }
 
-// writeFrame は 1 フレームの画面を ffmpeg へ流し、音を一時ファイルに足す。
-func (v *videoWriter) writeFrame(out machine.Output) error {
+// WriteFrame は 1 フレームの画面を ffmpeg へ流し、音を一時ファイルに足す。
+func (v *videoWriter) WriteFrame(frame *image.RGBA, audio []machine.StereoSample) error {
 	if v.finished || v.waited {
 		return errors.New("failed to write video frame, video is already finished")
 	}
-	if out.Frame == nil {
-		return errors.New("failed to write video frame, machine returned no frame")
+	if frame == nil {
+		return errors.New("failed to write video frame, frame is nil")
 	}
-	b := out.Frame.Bounds()
+	b := frame.Bounds()
 	w, h := b.Dx(), b.Dy()
 	if v.frameBytes == nil {
 		if err := v.start(w, h); err != nil {
@@ -154,8 +169,8 @@ func (v *videoWriter) writeFrame(out machine.Output) error {
 		return fmt.Errorf("failed to write video frame, frame size changed; first: %vx%v, now: %vx%v", v.bounds[0], v.bounds[1], w, h)
 	}
 	for y := range h {
-		i := out.Frame.PixOffset(b.Min.X, b.Min.Y+y)
-		copy(v.frameBytes[y*w*4:(y+1)*w*4], out.Frame.Pix[i:i+w*4])
+		i := frame.PixOffset(b.Min.X, b.Min.Y+y)
+		copy(v.frameBytes[y*w*4:(y+1)*w*4], frame.Pix[i:i+w*4])
 	}
 	if _, err := v.stdin.Write(v.frameBytes); err != nil {
 		// ffmpeg が先に終わっている。終わるのを待ってから、ffmpeg が出したメッセージを添える
@@ -165,14 +180,14 @@ func (v *videoWriter) writeFrame(out machine.Output) error {
 	v.frames++
 
 	var buf [8]byte
-	for _, s := range out.Audio {
+	for _, s := range audio {
 		binary.LittleEndian.PutUint32(buf[0:4], math.Float32bits(s.L))
 		binary.LittleEndian.PutUint32(buf[4:8], math.Float32bits(s.R))
 		if _, err := v.audio.Write(buf[:]); err != nil {
 			return fmt.Errorf("failed to write audio for video: %w", err)
 		}
 	}
-	v.samples += len(out.Audio)
+	v.samples += len(audio)
 	return nil
 }
 
@@ -190,8 +205,8 @@ func (v *videoWriter) wait() error {
 	return v.waitErr
 }
 
-// close は映像の ffmpeg を終わらせ、音とまとめて path に書く。一時ファイルは消す。2 回目からは何もしない。
-func (v *videoWriter) close() (err error) {
+// Close は映像の ffmpeg を終わらせ、音とまとめて path に書く。一時ファイルは消す。2 回目からは何もしない。
+func (v *videoWriter) Close() (err error) {
 	if v.finished {
 		return nil
 	}
@@ -218,6 +233,12 @@ func (v *videoWriter) mux() error {
 		return fmt.Errorf("failed to create temp file for video; path: %v: %w", v.path, err)
 	}
 	tmp := f.Name()
+	// CreateTemp は持ち主だけが読める権限で作るので、ふつうのファイルと同じ権限にする
+	if err := f.Chmod(videoFileMode); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return fmt.Errorf("failed to set mode of temp file for video; path: %v: %w", tmp, err)
+	}
 	if err := f.Close(); err != nil {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("failed to close temp file for video; path: %v: %w", tmp, err)
@@ -236,8 +257,8 @@ func (v *videoWriter) mux() error {
 	return nil
 }
 
-// abort は path に書かずに終わる。ffmpeg を止めて一時ファイルを消す。途中で失敗したときの片付けに使う。close の後は何もしない。
-func (v *videoWriter) abort() {
+// Abort は path に書かずに終わる。ffmpeg を止めて一時ファイルを消す。途中で失敗したときの片付けに使う。Close の後は何もしない。
+func (v *videoWriter) Abort() {
 	if v.finished {
 		return
 	}
