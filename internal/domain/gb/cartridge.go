@@ -53,7 +53,7 @@ type cartridgeHeader struct {
 	cgbFlag       byte // $0143
 	cartridgeType byte // $0147
 	romSizeCode   byte // $0148
-	ramSizeCode   byte // $0149（外部 RAM の大きさ。外部 RAM を持つ MBC を足す PR で使う）
+	ramSizeCode   byte // $0149（外部 RAM の大きさ）
 }
 
 // cartridge はカートリッジ。CPU から見た $0000〜$7FFF（ROM と MBC のレジスタ）と $A000〜$BFFF（外部 RAM）を受け持つ。
@@ -62,7 +62,22 @@ type cartridge interface {
 	read(addr uint16) byte
 	// write は addr（$0000〜$7FFF か $A000〜$BFFF）に書く。$0000〜$7FFF への書き込みは MBC のレジスタへの書き込み。
 	write(addr uint16, data byte)
+	// battery は電池付きの外部 RAM（.sav に読み書きするもの）を返す。電池が無ければ nil。
+	battery() *extRAM
 }
+
+// カートリッジの種類（$0147）。
+const (
+	cartridgeMBC1                 = 0x01
+	cartridgeMBC1RAM              = 0x02
+	cartridgeMBC1RAMBattery       = 0x03
+	cartridgeMBC5                 = 0x19
+	cartridgeMBC5RAM              = 0x1A
+	cartridgeMBC5RAMBattery       = 0x1B
+	cartridgeMBC5Rumble           = 0x1C
+	cartridgeMBC5RumbleRAM        = 0x1D
+	cartridgeMBC5RumbleRAMBattery = 0x1E
+)
 
 // newCartridge は ROM のヘッダを読み、カートリッジの種類に合ったカートリッジを作る。
 func newCartridge(rom []byte) (cartridge, error) {
@@ -70,12 +85,37 @@ func newCartridge(rom []byte) (cartridge, error) {
 	if err != nil {
 		return nil, err
 	}
-	switch h.cartridgeType {
+	// MBC はバンク番号を ROM のバンク数（2 のべき乗）で切り捨てるので、ヘッダの大きさに合わせる
+	rom = rom[:h.romSize()]
+	t := h.cartridgeType
+	switch t {
 	case cartridgeROMOnly:
 		return newROMOnly(rom), nil
+	case cartridgeMBC1, cartridgeMBC1RAM, cartridgeMBC1RAMBattery:
+		ram, err := newExtRAM(h.ramSizeCode, t != cartridgeMBC1, t == cartridgeMBC1RAMBattery)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create MBC1 cartridge; type: %#02x: %w", t, err)
+		}
+		return newMBC1(rom, ram), nil
+	case cartridgeMBC5, cartridgeMBC5RAM, cartridgeMBC5RAMBattery, cartridgeMBC5Rumble, cartridgeMBC5RumbleRAM, cartridgeMBC5RumbleRAMBattery:
+		hasRAM := t != cartridgeMBC5 && t != cartridgeMBC5Rumble
+		ram, err := newExtRAM(h.ramSizeCode, hasRAM, t == cartridgeMBC5RAMBattery || t == cartridgeMBC5RumbleRAMBattery)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create MBC5 cartridge; type: %#02x: %w", t, err)
+		}
+		rumble := t == cartridgeMBC5Rumble || t == cartridgeMBC5RumbleRAM || t == cartridgeMBC5RumbleRAMBattery
+		return newMBC5(rom, ram, rumble), nil
 	default:
-		return nil, fmt.Errorf("failed to create cartridge, type is not supported; type: %#02x: %w", h.cartridgeType, errUnsupportedCartridge)
+		return nil, fmt.Errorf("failed to create cartridge, type is not supported; type: %#02x: %w", t, errUnsupportedCartridge)
 	}
+}
+
+// batteryOf は、ram が電池で保たれるなら ram を、そうでなければ nil を返す。
+func batteryOf(ram *extRAM) *extRAM {
+	if ram.battery {
+		return ram
+	}
+	return nil
 }
 
 // parseHeader は ROM のヘッダを読み、白黒の GB で動かせる ROM かを確かめる。
@@ -139,3 +179,8 @@ func (c *romOnly) read(addr uint16) byte {
 
 // write は何もしない（MBC も外部 RAM も無い）。
 func (*romOnly) write(uint16, byte) {}
+
+// battery は nil を返す（外部 RAM が無い）。
+func (*romOnly) battery() *extRAM {
+	return nil
+}

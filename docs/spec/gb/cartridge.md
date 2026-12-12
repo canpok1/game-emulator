@@ -141,5 +141,7 @@ ROM は最大 8MB（512 バンク）、RAM は最大 128KB（16 バンク）。
 | `$4000`〜`$5FFF` | RAM のバンク番号（`$00`〜`$0F`）。振動付きのカートリッジでは bit 3 が振動のモーター |
 
 - `$0000`〜`$3FFF` は ROM のバンク 0 に固定
+- `$6000`〜`$7FFF` にはレジスタが無い
+- 電源投入時の ROM のバンク番号は Pan Docs に書かれていない（この要約では MBC1 と同じく `$4000` にバンク 1 が出ているものとする。mooneye-test-suite の `emulator-only/mbc5` はこれで通る）
 
 出典: [MBC5](https://gbdev.io/pandocs/MBC5.html)

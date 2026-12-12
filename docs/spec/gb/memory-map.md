@@ -62,6 +62,8 @@ DMG にあるもの。
 
 `$FF46` に `$XX` を書くと、`$XX00`〜`$XX9F` の 160 バイトを OAM（`$FE00`〜`$FE9F`）へ写す。`$XX` は `$00`〜`$DF`。
 
+- `$XX` が `$E0`〜`$FF` のとき、DMG は `$2000` 引いたアドレス（WRAM の `$C000`〜`$DF9F`）から写す。`$FE`・`$FF` も OAM・I/O ではなく `$DE00`・`$DF00` から（Pan Docs に記述が無く、mooneye-test-suite の `acceptance/oam_dma/sources-GS` の確かめた結果。GBC は違う）
+
 - 転送は 160 M サイクル（640 ドット）かかる
 - DMG では、転送中に CPU が使えないのは OAM と、転送元と同じバスにあるアドレス（書いても無視、読むと `$FF`）。バスは 2 本あり、VRAM（`$8000`〜`$9FFF`）のバスと、それ以外の `$FE00` より下（カートリッジ・WRAM）の外部バス。ゲームは DMA を始めて待つ短い処理を HRAM に写して実行する
   - Pan Docs は「使えるのは HRAM（`$FF80`〜`$FFFE`）だけ」と書くが、この要約は mooneye-test-suite に合わせて、I/O レジスタ（`$FF00`〜`$FF7F`）・IE（`$FFFF`）と、転送元と別のバスも使えるとする。`acceptance/oam_dma/reg_read` は転送中に `$FF46` を読んで書いた値が返ることを、`acceptance/call_timing` などの命令のタイミングのテストは、VRAM から転送しているあいだに WRAM（エコー RAM）の命令を実行できることを前提にしている

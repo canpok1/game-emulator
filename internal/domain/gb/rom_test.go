@@ -16,16 +16,16 @@ const (
 	cpuTestROMFrames = 5
 	// mooneyeDir は mooneye-test-suite のフォルダ。
 	mooneyeDir = "../../../test/roms/mooneye-test-suite"
-	// mooneyeFrames は mooneye-test-suite を動かすフレーム数。いちばん長いもの（acceptance/timer/div_write）で 50 フレームほどかかる。
+	// mooneyeFrames は mooneye-test-suite を動かすフレーム数。いちばん長いもの（emulator-only/mbc1/bits_ramg）で 350 フレームほどかかる。
 	// それに余裕を見た数。
-	mooneyeFrames = 120
+	mooneyeFrames = 420
 )
 
 // passRegisters は、テスト ROM が合格を知らせるときの B・C・D・E・H・L（mooneye-test-suite と同じ）。
 var passRegisters = [6]byte{3, 5, 8, 13, 21, 34}
 
 // mooneyePassing は、合格することを確かめる mooneye-test-suite の ROM（mooneyeDir からのパス）。
-// 音（APU）・シリアル・MBC・スプライトを使うものは、その部品を作るときに足す。
+// 音（APU）・シリアル・MBC3 を使うものは、その部品を作るときに足す。
 // 通らずに残っているものは testing.md の「GB のテスト用 ROM」に書く。
 var mooneyePassing = []string{
 	"acceptance/add_sp_e_timing.gb",
@@ -53,6 +53,7 @@ var mooneyePassing = []string{
 	"acceptance/ld_hl_sp_e_timing.gb",
 	"acceptance/oam_dma/basic.gb",
 	"acceptance/oam_dma/reg_read.gb",
+	"acceptance/oam_dma/sources-GS.gb",
 	"acceptance/oam_dma_restart.gb",
 	"acceptance/oam_dma_start.gb",
 	"acceptance/oam_dma_timing.gb",
@@ -86,6 +87,26 @@ var mooneyePassing = []string{
 	"acceptance/timer/tima_reload.gb",
 	"acceptance/timer/tima_write_reloading.gb",
 	"acceptance/timer/tma_write_reloading.gb",
+	"emulator-only/mbc1/bits_bank1.gb",
+	"emulator-only/mbc1/bits_bank2.gb",
+	"emulator-only/mbc1/bits_mode.gb",
+	"emulator-only/mbc1/bits_ramg.gb",
+	"emulator-only/mbc1/ram_256kb.gb",
+	"emulator-only/mbc1/ram_64kb.gb",
+	"emulator-only/mbc1/rom_16Mb.gb",
+	"emulator-only/mbc1/rom_1Mb.gb",
+	"emulator-only/mbc1/rom_2Mb.gb",
+	"emulator-only/mbc1/rom_4Mb.gb",
+	"emulator-only/mbc1/rom_512kb.gb",
+	"emulator-only/mbc1/rom_8Mb.gb",
+	"emulator-only/mbc5/rom_16Mb.gb",
+	"emulator-only/mbc5/rom_1Mb.gb",
+	"emulator-only/mbc5/rom_2Mb.gb",
+	"emulator-only/mbc5/rom_32Mb.gb",
+	"emulator-only/mbc5/rom_4Mb.gb",
+	"emulator-only/mbc5/rom_512kb.gb",
+	"emulator-only/mbc5/rom_64Mb.gb",
+	"emulator-only/mbc5/rom_8Mb.gb",
 }
 
 // TestCPUTestROMs は自作の CPU のテスト ROM を動かし、合格を知らせたかを確かめる。
@@ -116,10 +137,10 @@ func TestMooneyeROMs(t *testing.T) {
 	}
 }
 
-// runTestROM はテスト ROM path を frames フレーム動かし、合格を知らせたかを確かめる。
+// runTestROM はテスト ROM path を最大 frames フレーム動かし、合格を知らせたかを確かめる。
 //
 // テスト ROM は合格（か不合格）を B〜L に入れて LD B,B を実行したあと、同じ場所で回り続ける（レジスタは変わらない）。
-// そこで LD B,B を見張らずに、決まったフレーム数だけ動かしてから CPU のレジスタを見る（docs/development/testing.md）。
+// そこで LD B,B を見張らずに、1 フレームごとに CPU のレジスタを見て、合格の値になるか frames フレームで止める（docs/development/testing.md）。
 func runTestROM(t *testing.T, path string, frames int) {
 	t.Helper()
 
@@ -131,11 +152,13 @@ func runTestROM(t *testing.T, path string, frames int) {
 	if err != nil {
 		t.Fatalf("failed to create GB: %v", err)
 	}
-	for range frames {
+	c := m.(*gb).cpu
+	registers := func() [6]byte { return [6]byte{c.b, c.c, c.d, c.e, c.h, c.l} }
+	// 合格の値は偶然にはそろわないので、そろった時点で止める（多くの ROM は 50 フレームほどで終わる）
+	for i := 0; i < frames && registers() != passRegisters; i++ {
 		m.RunFrame(machine.Input{})
 	}
-	c := m.(*gb).cpu
-	if got := [6]byte{c.b, c.c, c.d, c.e, c.h, c.l}; got != passRegisters {
+	if got := registers(); got != passRegisters {
 		t.Errorf("wrong registers, test ROM did not pass ($42 means fail)\nwant:%v\ngot :%v", passRegisters, got)
 	}
 }
