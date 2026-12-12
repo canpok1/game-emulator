@@ -6,7 +6,7 @@ ROM を全速で動かし、指定のフレームの画面を PNG に、動か�
 |---|---|
 | `-stop-frame N` | N フレーム目まで動かして止める。省略すると自動操作スクリプトの長さ + 1。自動操作スクリプトが無く `-save-state` があれば、動かさずに保存する |
 | `-autoplay FILE` | [自動操作スクリプト](autoplay-script.md)でボタンを自動で押す |
-| `-load-battery-sav FILE` | 電池付き RAM を `.sav` から読む（読むだけで書かない）。省略すると `.sav` を読まない。電池付き RAM の無い ROM ではエラー。`-load-state` もあると、電池付き RAM はステートの中身になる |
+| `-load-battery-sav FILE` | 電池付き RAM を `.sav` から読む（読むだけで書かない）。省略すると `.sav` を読まない。電池付き RAM の無い ROM ではエラー（GB の MBC3 で時計だけのカートリッジは読める）。GB の MBC3 の時計は `.sav` の後ろから戻し、過ぎた時間は進めない。`-load-state` もあると、電池付き RAM はステートの中身になる |
 | `-load-state FILE` | 電源を入れる代わりに、状態のファイル（`.state`）から始める |
 | `-save-state FILE`・`-save-state-frame N` | N フレーム目（省略すると最後）のあとに状態を保存する |
 | `-screenshot-frames N,N,...`・`-screenshot-every N`・`-screenshot-dir DIR` | 指定のフレームの画面を `DIR/frame000123.png` に保存する（`DIR` は既にあるもの） |

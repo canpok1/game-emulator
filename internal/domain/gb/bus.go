@@ -63,6 +63,7 @@ func (b *bus) tick() {
 	} else {
 		b.timer.tick()
 	}
+	b.cart.tick()                  // カートリッジの時計（MBC3）。STOP のあいだも進む（別の水晶で動くため）
 	b.ppu.dmaActive = b.dma.active // PPU を進める前に入れる（モード 2 で OAM を読めるかの判定に使う）
 	if !b.stopped {
 		for range dotsPerMCycle {

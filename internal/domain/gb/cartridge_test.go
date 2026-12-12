@@ -54,14 +54,16 @@ func TestNewCartridge(t *testing.T) {
 		{name: "when file is smaller than header says, return error", rom: buildROM(t, 0x8000, cartridgeROMOnly, 0x01, 0x00), wantErr: errROMSize},
 		{name: "when file is only as long as header, return error", rom: buildROM(t, headerEnd, cartridgeROMOnly, 0x00, 0x00), wantErr: errROMSize},
 		{name: "when file is larger than header says, ignore the rest", rom: buildROM(t, 0x10000, cartridgeROMOnly, 0x00, 0x00)},
-		{name: "when cartridge has MBC1, return error", rom: buildROM(t, 0x8000, 0x01, 0x00, 0x00), wantErr: errUnsupportedCartridge},
+		{name: "when cartridge has MBC1, create cartridge", rom: buildROM(t, 0x8000, cartridgeMBC1, 0x00, 0x00)},
+		{name: "when cartridge has MBC5, create cartridge", rom: buildROM(t, 0x8000, cartridgeMBC5, 0x00, 0x00)},
+		{name: "when cartridge has MBC2, return error", rom: buildROM(t, 0x8000, 0x05, 0x00, 0x00), wantErr: errUnsupportedCartridge},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := newCartridge(tt.rom)
+			_, err := newCartridge(tt.rom, nil)
 			if !errors.Is(err, tt.wantErr) {
 				t.Errorf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
 			}
@@ -96,7 +98,7 @@ func TestROMOnly(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cart, err := newCartridge(rom)
+			cart, err := newCartridge(rom, nil)
 			if err != nil {
 				t.Fatalf("failed to create cartridge: %v", err)
 			}

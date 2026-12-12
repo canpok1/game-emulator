@@ -56,13 +56,16 @@ func TestDMACopy(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
+		name   string
+		source byte // $FF46 に書く値（0 なら $C0）
 		// restartAt が 1 以上なら、その M サイクルに $FF46 に $C1 を書き直す
 		restartAt int
 		wantSrc   uint16
 	}{
 		{name: "when transfer from $C000 ends, OAM has $C000-$C09F", wantSrc: 0xC000},
 		{name: "when DMA register is rewritten during transfer, transfer restarts from new source", restartAt: 50, wantSrc: 0xC100},
+		{name: "when source is $E0, transfer is from $C000 in WRAM", source: 0xE0, wantSrc: 0xC000},
+		{name: "when source is $E1, transfer is from $C100 in WRAM", source: 0xE1, wantSrc: 0xC100},
 	}
 
 	for _, tt := range tests {
@@ -70,7 +73,11 @@ func TestDMACopy(t *testing.T) {
 			t.Parallel()
 
 			g := newDMATestGB()
-			g.write(dmaAddr, 0xC0)
+			source := tt.source
+			if source == 0 {
+				source = 0xC0
+			}
+			g.write(dmaAddr, source)
 			for i := 1; i < 400; i++ {
 				if i == tt.restartAt {
 					g.write(dmaAddr, 0xC1)

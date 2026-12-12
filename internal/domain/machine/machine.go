@@ -9,6 +9,7 @@ import (
 	"errors"
 	"image"
 	"io"
+	"time"
 )
 
 // System はハードの種類を表す名前。ステートのファイルの system にも使う。
@@ -58,6 +59,9 @@ type Factory interface {
 type Options struct {
 	// SampleRate は Output.Audio のサンプルレート（Hz）。
 	SampleRate int
+	// Now はいまの時刻を返す。カートリッジの時計（GB の MBC3）が、電池付き RAM を戻すときに電源を切っていたあいだを進めるのに使う。
+	// nil なら進めない（headless で毎回同じ結果にするため）。
+	Now func() time.Time
 }
 
 // Info はハードの情報。
@@ -160,7 +164,7 @@ type MemoryReader interface {
 type Battery interface {
 	// HasBattery は ROM が電池付き RAM を持つかを返す。
 	HasBattery() bool
-	// BatteryRAM は電池付き RAM の中身の写しを返す。
+	// BatteryRAM は電池付き RAM の中身の写しを返し、書き換わった印（BatteryDirty）を消す。
 	BatteryRAM() []byte
 	// LoadBatteryRAM は電池付き RAM の中身を戻す。大きさが合わなければエラーを返す。
 	LoadBatteryRAM(data []byte) error
