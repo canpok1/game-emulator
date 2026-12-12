@@ -8,7 +8,7 @@ import (
 
 // 仕様: docs/spec/nes/cartridge.md
 //
-// マッパーごとのバンク切り替えは cartridge_<基板名>.go に置く。
+// マッパーごとのバンク切り替えは cartridge_<マッパー名>.go（cartridge_nrom.go など）に置く。
 
 // inesMagic は iNES ファイルの先頭 4 バイト。
 var inesMagic = []byte{'N', 'E', 'S', 0x1A}
@@ -23,8 +23,8 @@ const (
 	chrROMUnit     = 0x2000
 	chrRAMSize     = 0x2000
 	prgRAMSize     = 0x2000
-	prgBankSize    = 0x4000 // バンクの配置の単位（$8000〜$BFFF と $C000〜$FFFF）
-	chrBankSize    = 0x1000 // バンクの配置の単位（$0000〜$0FFF と $1000〜$1FFF）
+	prgBankSize    = 0x4000 // CPU から見た PRG-ROM の窓の大きさ（$8000〜$BFFF と $C000〜$FFFF の 2 つ）。iNES の単位 prgROMUnit とは意味が別で、値はたまたま同じ
+	chrBankSize    = 0x1000 // PPU から見た CHR の窓の大きさ（$0000〜$0FFF と $1000〜$1FFF の 2 つ）。8KB の CHR を 4KB ずつ切り替えるマッパーがあるため
 )
 
 // mirroring はネームテーブルのミラーリング。
@@ -41,12 +41,12 @@ const (
 
 // inesHeader は iNES ヘッダのうち使うもの。
 type inesHeader struct {
-	prgROMSize uint8 // 4: PRG-ROM の大きさ（16KB 単位）
-	chrROMSize uint8 // 5: CHR-ROM の大きさ（8KB 単位。0 なら CHR-RAM）
-	mirroring  mirroring
-	mapper     uint8 // 6 の上位4ビット（下位）と 7 の上位4ビット（上位）
-	hasTrainer bool  // 6: bit 2（ヘッダと PRG-ROM の間に 512 バイトのトレーナーがある）
-	hasBattery bool  // 6: bit 1（$6000〜$7FFF の RAM が電池で保たれる）
+	prgROMSize uint8     // 4: PRG-ROM の大きさ（16KB 単位）
+	chrROMSize uint8     // 5: CHR-ROM の大きさ（8KB 単位。0 なら CHR-RAM）
+	mirroring  mirroring // 6: bit 0・bit 3。ミラーリングを固定するマッパーが使う（実際に使うのは cartridge.banks.mirroring）
+	mapper     uint8     // 6 の上位4ビット（下位）と 7 の上位4ビット（上位）
+	hasTrainer bool      // 6: bit 2（ヘッダと PRG-ROM の間に 512 バイトのトレーナーがある）
+	hasBattery bool      // 6: bit 1（$6000〜$7FFF の RAM が電池で保たれる）
 }
 
 // mapper はカートリッジのバンク切り替えの回路。マッパー番号ごとに作る（cartridge_<基板名>.go）。
@@ -55,17 +55,19 @@ type mapper interface {
 	writeRegister(addr uint16, data byte)
 	// layout は今のバンクの配置を返す。
 	layout() bankLayout
+	// powerOnCopy は同じ ROM 向けの、電源を入れた直後の状態の回路を新しく作る。
+	powerOnCopy() mapper
 }
 
 // bankLayout は、CPU と PPU から見えるアドレスが PRG-ROM・CHR の何バイト目から始まるかと、ネームテーブルのミラーリング。
-// マッパーのレジスタが変わったときだけ作り直し、読み書きのたびにはマッパーを呼ばない。
+// マッパーのレジスタに書いたときと状態を戻したときだけ写し直し、ふだんの読み書きではマッパーを呼ばない（PPU は 1 ドットごとに CHR を読むため）。
 type bankLayout struct {
 	prg       [2]int // $8000〜$BFFF・$C000〜$FFFF の先頭が PRG-ROM の何バイト目か
 	chr       [2]int // $0000〜$0FFF・$1000〜$1FFF の先頭が CHR の何バイト目か
 	mirroring mirroring
 }
 
-// cartridge はカートリッジ。ROM・RAM を持ち、バンクの配置はマッパーに任せる。
+// cartridge はカートリッジ。ROM・RAM を持ち、CPU・PPU のアドレスが ROM・RAM のどこにあたるか（バンクの配置）とミラーリングはマッパーが決める。
 type cartridge struct {
 	header      inesHeader
 	prgROM      []byte
@@ -118,7 +120,8 @@ func newCartridge(rom []byte) (*cartridge, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to load cartridge: %w", err)
 	}
-	if err := validateMapper(h); err != nil {
+	m, err := newMapper(h)
+	if err != nil {
 		return nil, fmt.Errorf("failed to load cartridge: %w", err)
 	}
 
@@ -135,6 +138,8 @@ func newCartridge(rom []byte) (*cartridge, error) {
 
 	c := &cartridge{
 		header: h,
+		mapper: m,
+		banks:  m.layout(),
 		prgROM: bytes.Clone(rom[begin:prgEnd]),
 		chr:    bytes.Clone(rom[prgEnd:chrEnd]),
 	}
@@ -143,24 +148,16 @@ func newCartridge(rom []byte) (*cartridge, error) {
 		c.chr = make([]byte, chrRAMSize)
 		c.chrWritable = true
 	}
-	c.powerOnMapper()
 	return c, nil
 }
 
-// validateMapper はヘッダのマッパー番号と ROM の大きさに対応しているかを確かめる。
-func validateMapper(h inesHeader) error {
+// newMapper はヘッダのマッパー番号の回路を、電源を入れた直後の状態で作る。対応していない番号や ROM の大きさならエラーを返す。
+// マッパーを足すときはここに足す。
+func newMapper(h inesHeader) (mapper, error) {
 	if h.mapper == 0 {
-		return validateNROM(h)
+		return newNROM(h)
 	}
-	return fmt.Errorf("failed to validate mapper; mapper: %d: %w", h.mapper, errUnsupportedMapper)
-}
-
-// powerOnMapper はヘッダのマッパー番号の回路を、電源を入れた直後の状態で差す。validateMapper を通ったヘッダで呼ぶ。
-func (c *cartridge) powerOnMapper() {
-	if c.header.mapper == 0 {
-		c.mapper = newNROM(c.header)
-	}
-	c.banks = c.mapper.layout()
+	return nil, fmt.Errorf("failed to create mapper, mapper is not supported; mapper: %d: %w", h.mapper, errUnsupportedMapper)
 }
 
 // readPRG は CPU のアドレス $6000〜$FFFF を読む。
@@ -219,6 +216,7 @@ func (c *cartridge) powerOnCopy() *cartridge {
 	if c.chrWritable {
 		cp.chr = make([]byte, len(c.chr))
 	}
-	cp.powerOnMapper()
+	cp.mapper = c.mapper.powerOnCopy()
+	cp.banks = cp.mapper.layout()
 	return cp
 }
