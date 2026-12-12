@@ -39,7 +39,7 @@ type timer struct {
 	reloading bool
 
 	intr *interrupts
-	// divAPU は DIV の bit 4 が 1 から 0 になったときに呼ぶ（音の DIV-APU を進める。docs/spec/gb/timer.md の「DIV と音」）。nil なら呼ばない
+	// divAPU は DIV の bit 4 が 1 から 0 になったときに呼ぶ（数えて変わったときも、DIV に書いて 0 にしたときも。音の DIV-APU を進める。docs/spec/gb/timer.md の「DIV と音」）。nil なら呼ばない
 	divAPU func()
 }
 

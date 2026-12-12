@@ -25,7 +25,7 @@ GB の音は 4 チャンネル。CPU・PPU と同じマスタークロックで�
 
 - NR52 の bit 7 を 0 にすると、APU のレジスタがすべて 0 になり、bit 7 を 1 に戻すまで NR52 以外は書けなくなる。波形 RAM と DIV-APU のカウンタには影響しない。DMG では長さのタイマー（NR11・NR21・NR31・NR41 の長さ）は書ける
 - NR52 の bit 3〜0 はチャンネルが鳴っているかを表す。書いてもチャンネルは止まらない
-- 読めないビット（書くだけのビットと使われていないビット）は 1 で読める。読んだときに 1 になるビットは次のとおり（Pan Docs の各レジスタの Read/Write の説明と同じ。値は mooneye-test-suite の boot_hwio の表に合わせた）。`$FF27`〜`$FF2F` は `$FF`
+- 読めないビット（書くだけのビットと使われていないビット）は 1 で読める。読んだときに 1 になるビットは次のとおり（Pan Docs の各レジスタの Read/Write の説明から決まる。mooneye-test-suite の boot_hwio が電源投入時に確かめる値とも一致する）。`$FF27`〜`$FF2F` は `$FF`
 
 | レジスタ | 1 になるビット | レジスタ | 1 になるビット | レジスタ | 1 になるビット |
 |---|---|---|---|---|---|
@@ -49,8 +49,8 @@ DIV の bit 4 が 1 から 0 になるたびに 1 進むカウンタ（512 Hz、
 | CH1 の周波数のスイープ | 4 | 128 Hz |
 | エンベロープ | 8 | 64 Hz |
 
-- 何回目で進めるかは Pan Docs に無い。この実装は [SameBoy](https://github.com/LIJI32/SameBoy)（MIT）の `Core/apu.c` に合わせ、カウンタを 1 進めたあと、奇数なら長さ、4 で割った余りが 3 ならスイープ、8 で割った余りが 7 ならエンベロープを進める
-- APU の電源を切っているあいだも DIV-APU のカウンタは進む（変わらない）が、長さ・スイープ・エンベロープは進めない
+- 何回目で進めるかは Pan Docs に無い。[SameBoy](https://github.com/LIJI32/SameBoy)（MIT）の `Core/apu.c` では、カウンタを 1 進めたあと、奇数なら長さ、4 で割った余りが 3 ならスイープ、8 で割った余りが 7 ならエンベロープを進める
+- APU の電源の入り切りでは、DIV-APU のカウンタは 0 に戻らない（Pan Docs の NR52 の節）。電源を切っているあいだ、長さ・スイープ・エンベロープは進まない。SameBoy は電源を入れるとカウンタを 0 に戻す
 
 出典: [Audio Details](https://gbdev.io/pandocs/Audio_details.html#div-apu)
 
@@ -175,9 +175,3 @@ VVVV DPPP   V: 初めの音量、D: 方向（0 = 下げる、1 = 上げる）、
 
 出典: [Audio Details](https://gbdev.io/pandocs/Audio_details.html#dacs)、[Audio Details](https://gbdev.io/pandocs/Audio_details.html#mixer)、[Audio Details](https://gbdev.io/pandocs/Audio_details.html#obscure-behavior)
 
-## この実装で真似ていないもの
-
-- DMG で、CH3 が波形 RAM を読む瞬間にトリガーし直すと波形 RAM の先頭が書き換わる動き
-- 鳴っているあいだに NRx2 を書いて音量を変える動き（"Zombie" mode。DMG は機種ごとに違う）
-- DAC を切ったときにアナログの 0 へゆっくり近づく動き（すぐに 0 にする）
-- サンプルは、1 サンプルぶんの M サイクルの出力を平均し、そのあとサンプルごとにハイパスフィルタを通す（係数は上の `0.999958^(4194304 / rate)`）。出力は −1〜1 に収めるため 32（4 チャンネル × 8 倍）で割る

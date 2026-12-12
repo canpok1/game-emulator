@@ -31,8 +31,10 @@ type apuPulse struct {
 	envelope apuEnvelope
 	period   uint16 // 周期の値（NRx3・NRx4）
 	timer    uint16 // 次に波形を 1 歩進めるまでの M サイクル数
-	step     byte   // 波形のどの歩か（0〜7）。APU の電源を切ったときだけ 0 に戻る
-	// silent は、APU の電源を入れてから波形をまだ 1 歩も進めていないこと（そのあいだは 0 を出す。Audio Details の Obscure Behavior）
+	step     byte   // 波形のどの歩か（0〜7）。トリガーでは戻らず、APU の電源の入り切りで 0 に戻る
+	// clocking は、APU の電源を入れてから一度トリガーしたこと。それまで波形の歩は進まない。止まったあとも歩は進み続ける（Audio Details の Obscure Behavior）
+	clocking bool
+	// silent は、APU の電源を入れてから波形をまだ 1 歩も進めていないこと（そのあいだは 0 を出す。同じく Obscure Behavior）
 	silent bool
 }
 
@@ -65,22 +67,28 @@ func (p *apuPulse) writePeriodHigh(v byte) {
 	p.period = p.period&0xFF | uint16(v&apuPeriodHighMask)<<8
 }
 
-// trigger はチャンネルをトリガーする（長さ・エンベロープの扱いは apu.trigger）。波形の歩は戻さない。
+// trigger はチャンネルをトリガーする（長さは apu.writeControl、エンベロープは apuEnvelope.trigger が扱う）。波形の歩は戻さない。
 func (p *apuPulse) trigger() {
-	p.timer = apuPeriodMax + 1 - p.period
+	p.timer = periodTimer(p.period)
 	p.active = p.envelope.dacOn()
+	p.clocking = true
+}
+
+// periodTimer は、周期の値 period のときに、周期のカウンタがあふれるまでの回数（2048 − 周期の値）。
+func periodTimer(period uint16) uint16 {
+	return apuPeriodMax + 1 - period
 }
 
 // tick は 1 M サイクル進める。
 func (p *apuPulse) tick() {
-	if !p.active {
+	if !p.clocking {
 		return
 	}
 	p.timer--
 	if p.timer > 0 {
 		return
 	}
-	p.timer = apuPeriodMax + 1 - p.period
+	p.timer = periodTimer(p.period)
 	p.step = (p.step + 1) & 7
 	p.silent = false
 }
@@ -114,7 +122,7 @@ const (
 func (s *apuSweep) pace() byte { return s.reg >> sweepPaceShift & sweepPaceMask }
 func (s *apuSweep) step() byte { return s.reg & sweepStepMask }
 
-// next は新しい周期（影の周期 ± 影の周期 >> 変化の量）を返す。
+// next は新しい周期（影の周期 ± 影の周期 >> 変化の量）を返す。減らす向きで計算したら negated を立てる。
 func (s *apuSweep) next() uint16 {
 	delta := s.shadow >> s.step()
 	if s.reg&sweepDown != 0 {

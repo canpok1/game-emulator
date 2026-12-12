@@ -26,6 +26,7 @@ type apuSampler struct {
 	sumL   float64
 	sumR   float64
 	count  int
+	anyDAC bool    // このサンプルの M サイクルのどこかで DAC が入っていた
 	charge float64 // サンプルごとのコンデンサの係数（apuHighPassCharge の 4194304 ÷ sampleRate 乗）
 	capL   float64
 	capR   float64
@@ -45,6 +46,7 @@ func newAPUSampler(sampleRate int) *apuSampler {
 func (s *apuSampler) add(left, right float64, anyDAC bool) {
 	s.sumL += left
 	s.sumR += right
+	s.anyDAC = s.anyDAC || anyDAC
 	s.count++
 	s.phase += dotsPerMCycle * s.rate
 	if s.phase < clockHz {
@@ -53,10 +55,11 @@ func (s *apuSampler) add(left, right float64, anyDAC bool) {
 	s.phase -= clockHz
 	l := s.sumL / float64(s.count)
 	r := s.sumR / float64(s.count)
-	s.sumL, s.sumR, s.count = 0, 0, 0
+	dac := s.anyDAC
+	s.sumL, s.sumR, s.count, s.anyDAC = 0, 0, 0, false
 	// DAC が 1 つも入っていなければ出力は 0（コンデンサもそのまま）
 	var out machine.StereoSample
-	if anyDAC {
+	if dac {
 		out.L = s.highPass(l, &s.capL)
 		out.R = s.highPass(r, &s.capR)
 	}

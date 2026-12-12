@@ -378,16 +378,17 @@ func TestAPUSampler(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
-		writes  []apuWrite
-		frames  int
-		wantMax float64 // 最後のフレームのサンプルの絶対値の最大
-		wantMin float64 // 同じく、最大がこれ以上
+		name   string
+		writes []apuWrite
+		frames int
+		// 最後のフレームのサンプルの絶対値の最大（ピーク）が wantPeakMin〜wantPeakMax か
+		wantPeakMin float64
+		wantPeakMax float64
 	}{
 		// 電源投入時は CH1 の DAC が入っていて音量 0（直流）なので、ハイパスフィルタで 0 に近づく
-		{name: "when only DC, high-pass filter pulls it to 0", frames: 60, wantMax: 0.001},
-		{name: "when all DACs are off, output 0", writes: []apuWrite{{nr12Addr, 0x00}}, frames: 1, wantMax: 0},
-		{name: "when a tone is playing, output is not silent", writes: []apuWrite{{nr21Addr, 0x80}, {nr22Addr, 0xF0}, {nr23Addr, 0x00}, {nr24Addr, 0x87}}, frames: 2, wantMax: 1, wantMin: 0.1},
+		{name: "when only DC, high-pass filter pulls it to 0", frames: 60, wantPeakMax: 0.001},
+		{name: "when all DACs are off, output 0", writes: []apuWrite{{nr12Addr, 0x00}}, frames: 1, wantPeakMax: 0},
+		{name: "when a tone is playing, output is not silent", writes: []apuWrite{{nr21Addr, 0x80}, {nr22Addr, 0xF0}, {nr23Addr, 0x00}, {nr24Addr, 0x87}}, frames: 2, wantPeakMin: 0.1, wantPeakMax: 1},
 	}
 
 	for _, tt := range tests {
@@ -408,8 +409,8 @@ func TestAPUSampler(t *testing.T) {
 					peak = max(peak, math.Abs(float64(s.L)), math.Abs(float64(s.R)))
 				}
 			}
-			if peak > tt.wantMax || peak < tt.wantMin {
-				t.Errorf("wrong peak\nwant:%v to %v\ngot :%v", tt.wantMin, tt.wantMax, peak)
+			if peak > tt.wantPeakMax || peak < tt.wantPeakMin {
+				t.Errorf("wrong peak\nwant:%v to %v\ngot :%v", tt.wantPeakMin, tt.wantPeakMax, peak)
 			}
 		})
 	}
@@ -453,6 +454,182 @@ func TestAPUToneFrequency(t *testing.T) {
 			}
 			if d := crossings - tt.want; d < -2 || d > 2 {
 				t.Errorf("wrong frequency\nwant:%d Hz (±2)\ngot :%d Hz", tt.want, crossings)
+			}
+		})
+	}
+}
+
+func TestAPUMix(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		writes    []apuWrite
+		wantLeft  float64
+		wantRight float64
+		wantDAC   bool
+	}{
+		// CH1（DAC だけ入って止まっている）は 0 を出し、DAC で +1 になる。NR50 は 0（左右とも 1 倍）
+		{name: "when CH1 goes left only, add it to left", writes: []apuWrite{{nr51Addr, 0x10}, {nr50Addr, 0x00}}, wantLeft: 1, wantRight: 0, wantDAC: true},
+		{name: "when CH1 goes right only, add it to right", writes: []apuWrite{{nr51Addr, 0x01}, {nr50Addr, 0x00}}, wantLeft: 0, wantRight: 1, wantDAC: true},
+		{name: "when NR50 is left 7 and right 3, multiply by 8 and 4", writes: []apuWrite{{nr51Addr, 0x11}, {nr50Addr, 0x73}}, wantLeft: 8, wantRight: 4, wantDAC: true},
+		// CH2 を音量 15 で鳴らし、波形の 1 の歩（デジタル 15）を出すと −1
+		{name: "when CH2 outputs 15, DAC gives -1", writes: []apuWrite{{nr12Addr, 0x00}, {nr51Addr, 0x22}, {nr50Addr, 0x00}, {nr21Addr, 0xC0}, {nr22Addr, 0xF0}, {nr24Addr, 0x80}}, wantLeft: -1, wantRight: -1, wantDAC: true},
+		{name: "when all DACs are off, output 0 and no DAC", writes: []apuWrite{{nr12Addr, 0x00}}, wantLeft: 0, wantRight: 0, wantDAC: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := newTestAPU(t, tt.writes)
+			if tt.writes[len(tt.writes)-1].addr == nr24Addr {
+				// 電源を入れて最初の 0 歩目は 0 を出すので、75% の 1 の歩（1 歩目）まで進める
+				a.ch2.step, a.ch2.silent = 1, false
+			}
+			left, right, dac := a.mix()
+			if left != tt.wantLeft || right != tt.wantRight || dac != tt.wantDAC {
+				t.Errorf("wrong mix\nwant:L %v, R %v, DAC %v\ngot :L %v, R %v, DAC %v", tt.wantLeft, tt.wantRight, tt.wantDAC, left, right, dac)
+			}
+		})
+	}
+}
+
+func TestAPULengthWhilePoweredOff(t *testing.T) {
+	t.Parallel()
+
+	a := newTestAPU(t, []apuWrite{{nr52Addr, 0x00}, {nr21Addr, 0xC0 | 60}, {nr52Addr, 0x80}})
+	want := apuLength{max: 64, remain: 4}
+	if a.ch2.length != want || a.ch2.duty != 0 {
+		t.Errorf("wrong CH2 after writing length while powered off\nwant:%#v, duty 0\ngot :%#v, duty %d", want, a.ch2.length, a.ch2.duty)
+	}
+}
+
+func TestAPUEnvelopeTriggerExtra(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		divAPU    byte
+		wantTimer byte
+	}{
+		{name: "when next step clocks envelope, timer is one more", divAPU: 6, wantTimer: 4},
+		{name: "when next step does not clock envelope, timer is the pace", divAPU: 5, wantTimer: 3},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := newTestAPU(t, nil)
+			a.divAPU = tt.divAPU
+			a.write(nr22Addr, 0xF3)
+			a.write(nr24Addr, 0x80)
+			if a.ch2.envelope.timer != tt.wantTimer {
+				t.Errorf("wrong envelope timer\nwant:%d\ngot :%d", tt.wantTimer, a.ch2.envelope.timer)
+			}
+		})
+	}
+}
+
+func TestAPUWaveControl(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		writes     []apuWrite
+		wantActive bool
+		wantRAM0   byte
+	}{
+		{name: "when NR30 turns DAC off, CH3 stops", writes: []apuWrite{{nr30Addr, 0x80}, {nr34Addr, 0x80}, {nr30Addr, 0x00}}, wantActive: false},
+		{name: "when CH3 is not playing, CPU writes wave RAM", writes: []apuWrite{{0xFF30, 0xAB}}, wantActive: false, wantRAM0: 0xAB},
+		{name: "when CH3 is playing and did not read this cycle, CPU write is ignored", writes: []apuWrite{{nr30Addr, 0x80}, {nr33Addr, 0x00}, {nr34Addr, 0x80}, {0xFF30, 0xAB}}, wantActive: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := newTestAPU(t, tt.writes)
+			if a.ch3.active != tt.wantActive || a.ch3.ram[0] != tt.wantRAM0 {
+				t.Errorf("wrong CH3\nwant:active %v, RAM[0] $%02X\ngot :active %v, RAM[0] $%02X", tt.wantActive, tt.wantRAM0, a.ch3.active, a.ch3.ram[0])
+			}
+		})
+	}
+}
+
+func TestBusAPU(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		writes []apuWrite
+		ticks  int
+		addr   uint16
+		peek   bool // MemoryReader と同じ peek で読む
+		want   byte
+	}{
+		{name: "when reading NR52 through bus, return power-on value", addr: nr52Addr, want: 0xF1},
+		{name: "when writing NR50 through bus, read it back", writes: []apuWrite{{nr50Addr, 0x35}}, addr: nr50Addr, want: 0x35},
+		{name: "when reading unused $FF15 through bus, return 0xFF", addr: 0xFF15, want: 0xFF},
+		{name: "when CH3 is playing, CPU reads 0xFF from wave RAM", writes: []apuWrite{{0xFF30, 0x12}, {nr30Addr, 0x80}, {nr34Addr, 0x80}}, ticks: 1, addr: 0xFF30, want: 0xFF},
+		{name: "when CH3 is playing, peek returns wave RAM contents", writes: []apuWrite{{0xFF30, 0x12}, {nr30Addr, 0x80}, {nr34Addr, 0x80}}, ticks: 1, addr: 0xFF30, peek: true, want: 0x12},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := newBus(&fakeCartridge{}, 0)
+			for _, w := range tt.writes {
+				b.write(w.addr, w.v)
+			}
+			for range tt.ticks {
+				b.tick()
+			}
+			got := b.read(tt.addr)
+			if tt.peek {
+				got = b.peek(tt.addr)
+			}
+			if got != tt.want {
+				t.Errorf("wrong value of $%04X\nwant:$%02X\ngot :$%02X", tt.addr, tt.want, got)
+			}
+		})
+	}
+}
+
+func TestAPUWhileStopped(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		stopped     bool
+		wantSamples int  // 1 秒と 1 M サイクルで 48000 サンプル
+		wantMoved   bool // CH2 の周期のカウンタが進んだか
+	}{
+		{name: "when running, channels move and samples are made", stopped: false, wantSamples: 48000, wantMoved: true},
+		{name: "when stopped, channels stay but samples are still made", stopped: true, wantSamples: 48000, wantMoved: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := newBus(&fakeCartridge{}, 48000)
+			for _, w := range []apuWrite{{nr22Addr, 0xF0}, {nr23Addr, 0x00}, {nr24Addr, 0x80}} {
+				b.write(w.addr, w.v)
+			}
+			b.stopped = tt.stopped
+			timer := b.apu.ch2.timer
+			// 1 秒（周期の値 0 では波形がちょうど 64 周してカウンタが戻る）より 1 M サイクル多く進める
+			for range clockHz/dotsPerMCycle + 1 {
+				b.tick()
+			}
+			if got := len(b.apu.sampler.take()); got != tt.wantSamples {
+				t.Errorf("wrong number of samples\nwant:%d\ngot :%d", tt.wantSamples, got)
+			}
+			if moved := b.apu.ch2.timer != timer || b.apu.ch2.step != 0; moved != tt.wantMoved {
+				t.Errorf("wrong CH2 movement\nwant:%v\ngot :%v", tt.wantMoved, moved)
 			}
 		})
 	}

@@ -88,15 +88,14 @@ func newAPU(sampleRate int) *apu {
 	a.write(nr12Addr, powerOnNR12)
 	a.write(nr50Addr, powerOnNR50)
 	a.write(nr51Addr, powerOnNR51)
-	a.ch1.trigger() // 音量は 0 のまま（エンベロープは取り込まない）
+	// 起動 ROM が鳴らした CH1 を鳴っているままにする（NR12 で DAC が入っている）。音量は 0 のまま（エンベロープは取り込まない）
+	a.ch1.trigger()
 	return a
 }
 
-// powerOn は APU の電源を入れる。レジスタは電源を切ったときに 0 にしてあるので、波形の歩とバッファを 0 に戻すだけ。
+// powerOn は APU の電源を入れる。レジスタは電源を切ったときに 0 にしてあるので、CH3 のバッファを 0 に戻すだけ。
 func (a *apu) powerOn() {
 	a.power = true
-	a.ch1 = keepLength(newAPUPulse(), a.ch1.length)
-	a.ch2 = keepLength(newAPUPulse(), a.ch2.length)
 	a.ch3.sample = 0
 }
 
@@ -212,7 +211,7 @@ func (a *apu) write(addr uint16, v byte) {
 			a.powerOff()
 		}
 	case a.power:
-		a.writeRegister(addr, v)
+		a.writeRegister(addr, v) // NRx4 は、周期の上位ビットを書いてからトリガーする（トリガーは新しい周期を使う）
 	default:
 		a.writeLengthOnly(addr, v)
 	}
@@ -299,7 +298,7 @@ func (a *apu) writeWaveNoise(addr uint16, v byte) {
 	}
 }
 
-// lengthClocksNext は、次の DIV-APU が長さのタイマーを進める回か。
+// lengthClocksNext は、次の DIV-APU が長さのタイマーを進める回か（divEvent はカウンタを 1 進めてから奇数なら進める）。
 func (a *apu) lengthClocksNext() bool {
 	return a.divAPU&1 == 0
 }
@@ -319,8 +318,8 @@ func (a *apu) envelopeExtra() byte {
 //   - 長さを使うトリガーで、切れていた長さを最大に戻すときは、最大 − 1 にする
 func (a *apu) writeControl(active *bool, l *apuLength, v byte, trigger func()) {
 	enable := v&apuLengthEnable != 0
-	extra := !a.lengthClocksNext()
-	if extra && enable && !l.enabled && l.remain > 0 {
+	skipsLength := !a.lengthClocksNext()
+	if skipsLength && enable && !l.enabled && l.remain > 0 {
 		l.remain--
 		if l.remain == 0 && v&apuTrigger == 0 {
 			*active = false
@@ -332,7 +331,7 @@ func (a *apu) writeControl(active *bool, l *apuLength, v byte, trigger func()) {
 	}
 	if l.remain == 0 {
 		l.remain = l.max
-		if extra && enable {
+		if skipsLength && enable {
 			l.remain--
 		}
 	}

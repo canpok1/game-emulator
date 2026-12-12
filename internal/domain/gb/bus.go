@@ -128,6 +128,8 @@ func (b *bus) read(addr uint16) byte {
 		if addr >= unusableStart {
 			return 0x00
 		}
+	case addr >= waveRAMStart && addr < apuEnd:
+		return b.apu.read(addr) // CH3 が鳴っているあいだは読めないことがある
 	}
 	return b.peek(addr)
 }
@@ -149,6 +151,8 @@ func (b *bus) peek(addr uint16) byte {
 		return b.ppu.oam[addr-oamStart]
 	case addr < ioStart:
 		return 0x00
+	case addr >= waveRAMStart && addr < apuEnd:
+		return b.apu.ch3.ram[addr-waveRAMStart] // CH3 が鳴っているあいだも中身を返す
 	case addr < hramStart:
 		return b.readIO(addr)
 	case addr < ieAddr:

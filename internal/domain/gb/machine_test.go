@@ -83,9 +83,11 @@ func TestRunFrame(t *testing.T) {
 	tests := []struct {
 		name   string
 		frames int
+		// 最後のフレームの音のサンプル数の範囲（48000 Hz で 1 フレームは約 803.6 サンプル。最初のフレームは電源投入時の画面の位置から）
+		minAudio, maxAudio int
 	}{
-		{name: "when first frame runs, it ends just after entering VBlank", frames: 1},
-		{name: "when second frame runs, it also ends just after entering VBlank", frames: 2},
+		{name: "when first frame runs, it ends just after entering VBlank", frames: 1, minAudio: 1, maxAudio: 805},
+		{name: "when second frame runs, it also ends just after entering VBlank", frames: 2, minAudio: 803, maxAudio: 805},
 	}
 
 	for _, tt := range tests {
@@ -110,6 +112,9 @@ func TestRunFrame(t *testing.T) {
 			}
 			if got := out.Frame.Bounds().Size(); got.X != screenWidth || got.Y != screenHeight {
 				t.Errorf("wrong frame size\nwant:%dx%d\ngot :%dx%d", screenWidth, screenHeight, got.X, got.Y)
+			}
+			if n := len(out.Audio); n < tt.minAudio || n > tt.maxAudio {
+				t.Errorf("wrong number of samples\nwant:%d to %d\ngot :%d", tt.minAudio, tt.maxAudio, n)
 			}
 			for _, s := range out.Audio {
 				if s.L < -1 || s.L > 1 || s.R < -1 || s.R > 1 {
@@ -138,14 +143,14 @@ func TestAudioSampleCount(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			a := newAPU(tt.sampleRate)
+			b := newBus(&fakeCartridge{}, tt.sampleRate)
 			total := 0
 			for range tt.frames {
 				for range mCyclesPerFrame {
-					a.tick(true)
+					b.tick()
 				}
-				if a.sampler != nil {
-					total += len(a.sampler.take())
+				if b.apu.sampler != nil {
+					total += len(b.apu.sampler.take())
 				}
 			}
 			if total != tt.wantTotal {

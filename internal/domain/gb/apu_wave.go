@@ -50,7 +50,7 @@ func (w *apuWave) writeDAC(v byte) {
 // trigger はチャンネルをトリガーする。サンプルの番号を 0 に戻すが、バッファは読み直さない（次に読むのはサンプル 1）。
 // 鳴っているあいだにトリガーすると波形 RAM の先頭が書き換わる DMG の動き（Audio Details の Obscure Behavior）は真似ない。
 func (w *apuWave) trigger() {
-	w.timer = apuPeriodMax + 1 - w.period
+	w.timer = periodTimer(w.period)
 	w.index = 0
 	w.active = w.dacOn
 }
@@ -66,7 +66,7 @@ func (w *apuWave) tick() {
 		if w.timer > 0 {
 			continue
 		}
-		w.timer = apuPeriodMax + 1 - w.period
+		w.timer = periodTimer(w.period)
 		w.index = (w.index + 1) & 31
 		b := w.ram[w.index/2]
 		if w.index%2 == 0 {
