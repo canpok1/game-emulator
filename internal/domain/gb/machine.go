@@ -71,7 +71,7 @@ func (Factory) New(rom []byte, opts machine.Options) (machine.Machine, error) {
 	return newGB(cart, rom[headerChecksum], opts.SampleRate), nil
 }
 
-// gb は電源が入った GB。CPU を 1 命令ずつ進める。PPU・APU・タイマーは部品ごとに足す。
+// gb は電源が入った GB。CPU を 1 命令ずつ進める。PPU・APU は部品ごとに足す。
 //
 // CPU のバスの読み書き（cpuBus）は gb が受け、1 回ごとに 1 M サイクル進める（tick）。
 type gb struct {
@@ -102,17 +102,43 @@ func newGB(cart cartridge, checksum byte, sampleRate int) *gb {
 	return g
 }
 
-// read は CPU の読み出し（cpuBus）。メモリマップ（g.bus）を読み、1 M サイクル進める。
+// read は CPU の読み出し（cpuBus）。1 M サイクル進めてから、メモリマップ（g.bus）を読む。
+// OAM DMA の転送中は $FF00〜$FFFF（I/O レジスタ・HRAM・IE）しか読めず、ほかは openBus を返す。
+//
+// 塞がれるかは、進める前の状態で決める。$FF46 に書いた次の M サイクルはまだ使え、その次から 160 M サイクル（転送する M サイクル）が塞がれる。
 func (g *gb) read(addr uint16) byte {
-	v := g.bus.read(addr)
+	blocked := g.dmaBlocks(addr)
 	g.tick()
-	return v
+	if blocked {
+		return openBus
+	}
+	return g.bus.read(addr)
 }
 
-// write は CPU の書き込み（cpuBus）。1 M サイクル進める。
+// write は CPU の書き込み（cpuBus）。1 M サイクル進めてから書く。OAM DMA の転送中は $FF00〜$FFFF にしか書けず、ほかは無視する。
 func (g *gb) write(addr uint16, data byte) {
-	g.bus.write(addr, data)
+	blocked := g.dmaBlocks(addr)
 	g.tick()
+	if blocked {
+		return
+	}
+	g.bus.write(addr, data)
+}
+
+// dmaBlocks は、OAM DMA の転送中で CPU が addr を使えないとき true を返す。
+// 白黒の GB は $FF00 より下（カートリッジ・VRAM・WRAM・OAM）を使えない（docs/spec/gb/memory-map.md の「OAM DMA」）。
+func (g *gb) dmaBlocks(addr uint16) bool {
+	return g.bus.dma.active && addr < ioStart
+}
+
+// pendingInterrupts は、許可されていて要求の出ている割り込み（cpuBus）。
+func (g *gb) pendingInterrupts() byte {
+	return g.bus.intr.pending()
+}
+
+// acknowledgeInterrupt は割り込み kind の要求を消す（cpuBus）。
+func (g *gb) acknowledgeInterrupt(kind byte) {
+	g.bus.intr.flag &^= kind
 }
 
 // idle は CPU がバスを使わない 1 M サイクル（cpuBus）。
@@ -120,9 +146,10 @@ func (g *gb) idle() {
 	g.tick()
 }
 
-// tick は 1 M サイクル進める。PPU（1 M サイクル = dotsPerMCycle ドット）・タイマーなどはここで一緒に進める（部品ごとに足す）。
+// tick は 1 M サイクル進める。タイマー・OAM DMA を一緒に進める。PPU（1 M サイクル = dotsPerMCycle ドット）などは部品ごとに足す。
 func (g *gb) tick() {
 	g.frameCycles++
+	g.bus.tick()
 }
 
 // RunFrame は 1 フレームぶん（mCyclesPerFrame M サイクル）CPU を進める。命令の途中でフレームの終わりを越えたら、

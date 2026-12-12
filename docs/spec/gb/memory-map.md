@@ -63,10 +63,13 @@ DMG にあるもの。
 `$FF46` に `$XX` を書くと、`$XX00`〜`$XX9F` の 160 バイトを OAM（`$FE00`〜`$FE9F`）へ写す。`$XX` は `$00`〜`$DF`。
 
 - 転送は 160 M サイクル（640 ドット）かかる
-- DMG では、転送中に CPU が読み書きできるのは HRAM（`$FF80`〜`$FFFE`）だけ。このためゲームは、DMA を始めて待つ短い処理を HRAM に写して実行する
+- DMG では、転送中に CPU は `$FF00` より下（カートリッジ・VRAM・WRAM・OAM）を使えない（書いても無視、読むと `$FF`）。このためゲームは、DMA を始めて待つ短い処理を HRAM に写して実行する
+  - Pan Docs は「使えるのは HRAM（`$FF80`〜`$FFFE`）だけ」と書くが、この要約では I/O レジスタ（`$FF00`〜`$FF7F`）と IE（`$FFFF`）も使えるとする。mooneye-test-suite の `acceptance/oam_dma/reg_read` が、転送中に `$FF46` を読んで書いた値が返ることを確かめている（確かめているのは `$FF46` だけで、ほかの I/O レジスタと IE は同じ内部のバスにあるとみなした）
+- `$FF46` に書いた M サイクルを 0 とすると、M サイクル 1 は何も起きず、CPU もまだ使える。M サイクル 2〜161 で 1 バイトずつ写し、そのあいだ CPU は上のとおり使えない（mooneye-test-suite の `acceptance/oam_dma_start` の説明）
+- 転送中に `$FF46` に書き直すと、いまの転送は上の M サイクル 1 のあいだ続き、M サイクル 2 から新しい転送で始め直す（mooneye-test-suite の `acceptance/oam_dma_restart`）
 - 転送中は PPU も OAM を正しく読めない。モード 2 で転送中だと、ほとんどの PPU のリビジョンでは、そのラインのスプライトをすべて画面外として扱う
 
-出典: [OAM DMA Transfer](https://gbdev.io/pandocs/OAM_DMA_Transfer.html)
+出典: [OAM DMA Transfer](https://gbdev.io/pandocs/OAM_DMA_Transfer.html)、[mooneye-test-suite](https://github.com/Gekkio/mooneye-test-suite)
 
 ## VRAM と OAM を読み書きできる時間
 

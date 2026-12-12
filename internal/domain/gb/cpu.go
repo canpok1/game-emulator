@@ -1,5 +1,7 @@
 package gb
 
+import "math/bits"
+
 // 仕様: docs/spec/gb/cpu.md
 //
 // 命令の本体は種類ごとに cpu_op_<種類>.go に置く（load・alu・bit・flow）。
@@ -21,6 +23,10 @@ type cpuBus interface {
 	write(addr uint16, data byte)
 	// idle はバスを使わない 1 M サイクル。
 	idle()
+	// pendingInterrupts は、許可されていて要求の出ている割り込み（IE & IF の bit 0〜4）を返す。M サイクルは進めない。
+	pendingInterrupts() byte
+	// acknowledgeInterrupt は割り込み kind（intVBlank など）の要求（IF のビット）を消す。M サイクルは進めない。
+	acknowledgeInterrupt(kind byte)
 }
 
 // cpu は SM83。1 命令ずつ進める。
@@ -33,6 +39,8 @@ type cpu struct {
 	// 0 になったら IME を 1 にする（EI 自身の終わりで 1、次の命令の終わりで 0）。0 なら予定は無い
 	eiDelay int
 	halted  bool // HALT で止まっている
+	// haltBug は、IME = 0 で割り込みの要求があるときに HALT を実行したこと（HALT のバグ）。次の取り出しで PC を進めない
+	haltBug bool
 	stopped bool // STOP で止まっている
 	locked  bool // 無効な命令を実行して止まった（電源を切るまで戻らない）
 
@@ -56,15 +64,30 @@ func newCPU(bus cpuBus, checksum byte) *cpu {
 	}
 }
 
-// step は 1 命令を実行する。止まっている（HALT・STOP・無効な命令）ときは何もしない 1 M サイクルを進める。
+// step は 1 命令を実行するか、割り込みを 1 つ受け付ける。止まっている（HALT・STOP・無効な命令）ときは何もしない 1 M サイクルを進める。
 //
-// 割り込みの受け付けと、HALT・STOP から起きる処理は、割り込みを作るときに足す。
+// HALT は割り込みの要求が来ると起きる。STOP から起きる処理は、ジョイパッドを作るときに足す。
 func (c *cpu) step() {
+	if c.halted && c.bus.pendingInterrupts() != 0 {
+		c.halted = false
+	}
 	if c.locked || c.halted || c.stopped {
 		c.bus.idle()
 		return
 	}
-	c.execute(c.fetch())
+	// 割り込みを受け付けるかは、命令を取り出す M サイクルで決める（その M サイクルに立った要求も間に合う。docs/spec/gb/cpu.md の「受け付けの流れ」）
+	op := c.bus.read(c.pc)
+	if c.ime && c.bus.pendingInterrupts() != 0 {
+		c.dispatch()
+		return
+	}
+	// HALT のバグのあとの 1 回だけは PC を進めない（同じバイトがもう一度読まれる）
+	if c.haltBug {
+		c.haltBug = false
+	} else {
+		c.pc++
+	}
+	c.execute(op)
 	if c.eiDelay > 0 {
 		c.eiDelay--
 		if c.eiDelay == 0 {
@@ -73,11 +96,42 @@ func (c *cpu) step() {
 	}
 }
 
-// fetch は PC の 1 バイトを読み、PC を進める（1 M サイクル）。命令の取り出しとオペランドの読み出しに使う。
+// fetch は PC の 1 バイトを読み、PC を進める（1 M サイクル）。オペランドの読み出しに使う（命令の取り出しは step）。
 func (c *cpu) fetch() byte {
 	v := c.bus.read(c.pc)
 	c.pc++
 	return v
+}
+
+// dispatch は割り込みを 1 つ受け付ける（5 M サイクル）。step が取り出した命令のバイトは捨てる（それが 1 M サイクル目）。
+// IME を 0 にし、1 M サイクル何もせず、PC を積んで（2 M サイクル）、割り込みの飛び先へ飛ぶ（1 M サイクル）。
+//
+// どの割り込みを受け付けるか（優先度のいちばん高い、bit の小さいもの）は、PC の上位バイトを積んだあとで決め、その要求（IF のビット）を消す。
+// 上位バイトを積む先が IE（$FFFF）で、書いたことで受け付ける割り込みが無くなったときは、PC を $0000 にする（docs/spec/gb/cpu.md の「受け付けの流れ」）。
+//
+// HALT のバグが起きたまま（haltBug）割り込みを受け付けるのは、EI の直後の HALT のとき（HALT を終えたところで IME が 1 になる）。
+// このときは戻り先を HALT 自身にする（戻ったあと HALT をもう一度実行する）。
+func (c *cpu) dispatch() {
+	c.ime = false
+	c.eiDelay = 0
+	ret := c.pc
+	if c.haltBug {
+		c.haltBug = false
+		ret--
+	}
+	c.bus.idle()
+	c.sp--
+	c.bus.write(c.sp, byte(ret>>8))
+	pending := c.bus.pendingInterrupts()
+	kind := pending & -pending // いちばん下の立っているビット（優先度のいちばん高い割り込み）
+	c.sp--
+	c.bus.write(c.sp, byte(ret))
+	c.pc = 0x0000
+	if kind != 0 {
+		c.bus.acknowledgeInterrupt(kind)
+		c.pc = intVectorBase + intVectorStep*uint16(bits.TrailingZeros8(kind))
+	}
+	c.bus.idle()
 }
 
 // fetch16 は PC から 16 ビット（下位バイトが先）を読む（2 M サイクル）。
