@@ -1,0 +1,326 @@
+package gb
+
+// 仕様: docs/spec/gb/cpu.md
+//
+// 命令の本体は種類ごとに cpu_op_<種類>.go に置く（load・alu・bit・flow）。
+
+// フラグ（F の上位 4 ビット）。下位 4 ビットはいつも 0。
+const (
+	flagZ byte = 0x80 // 結果が 0
+	flagN byte = 0x40 // 引き算だった
+	flagH byte = 0x20 // 下位 4 ビットからの桁上がり（引き算では借り）
+	flagC byte = 0x10 // 桁上がり（引き算では借り）、ローテート・シフトで外へ出たビット
+)
+
+// cpuBus は CPU から見たバス。read・write・idle の 1 回が 1 M サイクル。
+// CPU は M サイクルごとに必ずどれか 1 つを呼ぶので、呼ぶ側はそのたびに PPU・タイマーなどを 1 M サイクル進められる。
+type cpuBus interface {
+	// read は addr を読む（1 M サイクル）。
+	read(addr uint16) byte
+	// write は addr に書く（1 M サイクル）。
+	write(addr uint16, data byte)
+	// idle はバスを使わない 1 M サイクル。
+	idle()
+}
+
+// cpu は SM83。1 命令ずつ進める。
+type cpu struct {
+	a, f, b, c, d, e, h, l byte
+	sp, pc                 uint16
+
+	ime     bool // 割り込みのマスター許可
+	eiDelay int  // EI のあと IME を 1 にするまでの残りの命令の数（EI の効果は 1 命令遅れる）。0 なら何もしない
+	halted  bool // HALT で止まっている
+	stopped bool // STOP で止まっている
+	locked  bool // 無効な命令を実行して止まった（電源を切るまで戻らない）
+
+	bus cpuBus
+}
+
+// newCPU は起動 ROM が終わった直後（DMG、PC = $0100）の状態の CPU を作る。
+// F の H・C は、ヘッダのチェックサム（$014D）が $00 なら 0、それ以外なら 1（docs/spec/gb/cpu.md の「電源投入」）。
+func newCPU(bus cpuBus, headerChecksum byte) *cpu {
+	f := flagZ
+	if headerChecksum != 0 {
+		f |= flagH | flagC
+	}
+	return &cpu{
+		a: 0x01, f: f,
+		b: 0x00, c: 0x13,
+		d: 0x00, e: 0xD8,
+		h: 0x01, l: 0x4D,
+		sp: 0xFFFE, pc: 0x0100,
+		bus: bus,
+	}
+}
+
+// step は 1 命令を実行する。止まっている（HALT・STOP・無効な命令）ときは何もしない 1 M サイクルを進める。
+//
+// 割り込みの受け付けと、HALT・STOP から起きる処理は、割り込みを作るときに足す。
+func (c *cpu) step() {
+	if c.locked || c.halted || c.stopped {
+		c.bus.idle()
+		return
+	}
+	c.execute(c.fetch())
+	if c.eiDelay > 0 {
+		c.eiDelay--
+		if c.eiDelay == 0 {
+			c.ime = true
+		}
+	}
+}
+
+// fetch は PC の 1 バイトを読み、PC を進める（1 M サイクル）。命令の取り出しとオペランドの読み出しに使う。
+func (c *cpu) fetch() byte {
+	v := c.bus.read(c.pc)
+	c.pc++
+	return v
+}
+
+// fetch16 は PC から 16 ビット（下位バイトが先）を読む（2 M サイクル）。
+func (c *cpu) fetch16() uint16 {
+	lo := c.fetch()
+	hi := c.fetch()
+	return uint16(hi)<<8 | uint16(lo)
+}
+
+// push は v をスタックに積む（上位バイトを先に、2 M サイクル）。
+func (c *cpu) push(v uint16) {
+	c.sp--
+	c.bus.write(c.sp, byte(v>>8))
+	c.sp--
+	c.bus.write(c.sp, byte(v))
+}
+
+// pop はスタックから 16 ビットを取り出す（下位バイトが先、2 M サイクル）。
+func (c *cpu) pop() uint16 {
+	lo := c.bus.read(c.sp)
+	c.sp++
+	hi := c.bus.read(c.sp)
+	c.sp++
+	return uint16(hi)<<8 | uint16(lo)
+}
+
+// r8 はオペランドの番号 i（0〜7 が B・C・D・E・H・L・[HL]・A）の値を返す。[HL] はメモリを読む（1 M サイクル）。
+func (c *cpu) r8(i byte) byte {
+	switch i & 7 {
+	case 0:
+		return c.b
+	case 1:
+		return c.c
+	case 2:
+		return c.d
+	case 3:
+		return c.e
+	case 4:
+		return c.h
+	case 5:
+		return c.l
+	case 6:
+		return c.bus.read(c.hl())
+	default:
+		return c.a
+	}
+}
+
+// setR8 はオペランドの番号 i に v を入れる。[HL] はメモリに書く（1 M サイクル）。
+func (c *cpu) setR8(i, v byte) {
+	switch i & 7 {
+	case 0:
+		c.b = v
+	case 1:
+		c.c = v
+	case 2:
+		c.d = v
+	case 3:
+		c.e = v
+	case 4:
+		c.h = v
+	case 5:
+		c.l = v
+	case 6:
+		c.bus.write(c.hl(), v)
+	default:
+		c.a = v
+	}
+}
+
+// r16 は 16 ビットのオペランドの番号 i（0〜3 が BC・DE・HL・SP）の値を返す。
+func (c *cpu) r16(i byte) uint16 {
+	switch i & 3 {
+	case 0:
+		return c.bc()
+	case 1:
+		return c.de()
+	case 2:
+		return c.hl()
+	default:
+		return c.sp
+	}
+}
+
+// setR16 は 16 ビットのオペランドの番号 i（0〜3 が BC・DE・HL・SP）に v を入れる。
+func (c *cpu) setR16(i byte, v uint16) {
+	switch i & 3 {
+	case 0:
+		c.b, c.c = byte(v>>8), byte(v)
+	case 1:
+		c.d, c.e = byte(v>>8), byte(v)
+	case 2:
+		c.setHL(v)
+	default:
+		c.sp = v
+	}
+}
+
+func (c *cpu) bc() uint16 { return uint16(c.b)<<8 | uint16(c.c) }
+func (c *cpu) de() uint16 { return uint16(c.d)<<8 | uint16(c.e) }
+func (c *cpu) hl() uint16 { return uint16(c.h)<<8 | uint16(c.l) }
+func (c *cpu) af() uint16 { return uint16(c.a)<<8 | uint16(c.f) }
+
+func (c *cpu) setHL(v uint16) { c.h, c.l = byte(v>>8), byte(v) }
+
+// setAF は AF に v を入れる。F の下位 4 ビットは 0 のまま（POP AF）。
+func (c *cpu) setAF(v uint16) { c.a, c.f = byte(v>>8), byte(v)&0xF0 }
+
+// flag はフラグ m が立っているかを返す。
+func (c *cpu) flag(m byte) bool { return c.f&m != 0 }
+
+// setFlags はフラグを z・n・h・cy の値にする。
+func (c *cpu) setFlags(z, n, h, cy bool) {
+	c.f = 0
+	if z {
+		c.f |= flagZ
+	}
+	if n {
+		c.f |= flagN
+	}
+	if h {
+		c.f |= flagH
+	}
+	if cy {
+		c.f |= flagC
+	}
+}
+
+// cond は条件の番号 i（0〜3 が NZ・Z・NC・C）が成り立つかを返す。
+func (c *cpu) cond(i byte) bool {
+	switch i & 3 {
+	case 0:
+		return !c.flag(flagZ)
+	case 1:
+		return c.flag(flagZ)
+	case 2:
+		return !c.flag(flagC)
+	default:
+		return c.flag(flagC)
+	}
+}
+
+// execute は取り出したオペコード op の命令を実行する。オペコードの上位 2 ビットのブロックで振り分ける。
+func (c *cpu) execute(op byte) {
+	switch op >> 6 {
+	case 0:
+		c.executeBlock0(op)
+	case 1:
+		if op == 0x76 {
+			c.halt()
+			return
+		}
+		c.ldR8R8(op)
+	case 2:
+		c.alu(op>>3&7, c.r8(op))
+	default:
+		c.executeBlock3(op)
+	}
+}
+
+// executeBlock0 はブロック 0（00xxxxxx）の命令を実行する。
+func (c *cpu) executeBlock0(op byte) {
+	y := op >> 3 & 7 // bit 5〜3
+	p := op >> 4 & 3 // bit 5〜4（16 ビットのオペランド）
+	switch op & 7 {
+	case 0:
+		switch op {
+		case 0x00: // NOP
+		case 0x08:
+			c.ldA16SP()
+		case 0x10:
+			c.stop()
+		case 0x18:
+			c.jr(true)
+		default: // JR cc,e8（$20・$28・$30・$38）
+			c.jr(c.cond(y - 4))
+		}
+	case 1:
+		if op&0x08 == 0 {
+			c.setR16(p, c.fetch16()) // LD r16,n16
+		} else {
+			c.addHL(c.r16(p)) // ADD HL,r16
+		}
+	case 2:
+		c.ldIndirectA(op)
+	case 3:
+		c.incDecR16(op)
+	case 4:
+		c.setR8(y, c.inc8(c.r8(y)))
+	case 5:
+		c.setR8(y, c.dec8(c.r8(y)))
+	case 6:
+		c.setR8(y, c.fetch()) // LD r8,n8
+	default:
+		c.accumulatorOp(y)
+	}
+}
+
+// executeBlock3 はブロック 3（11xxxxxx）の命令を実行する。
+func (c *cpu) executeBlock3(op byte) {
+	y := op >> 3 & 7
+	switch op {
+	case 0xC9:
+		c.ret()
+	case 0xD9:
+		c.reti()
+	case 0xC3:
+		c.jp(true)
+	case 0xE9:
+		c.pc = c.hl() // JP HL
+	case 0xCD:
+		c.call(true)
+	case 0xCB:
+		c.executeCB(c.fetch())
+	case 0xE0, 0xF0, 0xE2, 0xF2, 0xEA, 0xFA:
+		c.ldHigh(op)
+	case 0xE8:
+		c.addSPE8()
+	case 0xF8:
+		c.ldHLSPE8()
+	case 0xF9:
+		c.bus.idle()
+		c.sp = c.hl() // LD SP,HL
+	case 0xF3:
+		c.di()
+	case 0xFB:
+		c.ei()
+	case 0xD3, 0xDB, 0xDD, 0xE3, 0xE4, 0xEB, 0xEC, 0xED, 0xF4, 0xFC, 0xFD:
+		c.locked = true // 無効な命令
+	default:
+		switch op & 7 {
+		case 0:
+			c.retCond(c.cond(y))
+		case 1:
+			c.popR16(op >> 4 & 3)
+		case 2:
+			c.jp(c.cond(y))
+		case 4:
+			c.call(c.cond(y))
+		case 5:
+			c.pushR16(op >> 4 & 3)
+		case 6:
+			c.alu(y, c.fetch()) // A と即値の演算
+		default:
+			c.rst(uint16(y) * 8)
+		}
+	}
+}

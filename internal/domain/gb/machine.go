@@ -22,6 +22,10 @@ const (
 	clockHz = 4194304
 	// dotsPerFrame は 1 フレームのドット数（456 ドット × 154 ライン）。
 	dotsPerFrame = 70224
+	// dotsPerMCycle は CPU の 1 M サイクルのドット数。
+	dotsPerMCycle = 4
+	// mCyclesPerFrame は 1 フレームの M サイクル数（17556）。
+	mCyclesPerFrame = dotsPerFrame / dotsPerMCycle
 	// fps は 1 秒あたりのフレーム数（約 59.73）。
 	fps = float64(clockHz) / dotsPerFrame
 )
@@ -64,13 +68,19 @@ func (Factory) New(rom []byte, opts machine.Options) (machine.Machine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to create GB: %w", err)
 	}
-	return newGB(cart, opts.SampleRate), nil
+	return newGB(cart, rom[headerChecksum], opts.SampleRate), nil
 }
 
-// gb は電源が入った GB。いまはバスと画面だけで、CPU・PPU・APU は部品ごとに足す。
+// gb は電源が入った GB。CPU を 1 命令ずつ進める。PPU・APU・タイマーは部品ごとに足す。
+//
+// CPU のバスの読み書き（cpuBus）は gb が受け、1 回ごとに 1 M サイクル進める（tick）。
 type gb struct {
 	bus   *bus
+	cpu   *cpu
 	frame *image.RGBA
+
+	// frameCycles は、いまのフレームで進めた M サイクル数。mCyclesPerFrame を超えたぶんは次のフレームに繰り越す
+	frameCycles int
 
 	sampleRate int
 	// audioRemainder は、1 フレームぶんのサンプル数を (dotsPerFrame × sampleRate) ÷ clockHz で求めたときの割り算の余り。次のフレームに足して繰り越す
@@ -78,22 +88,53 @@ type gb struct {
 	audio          []machine.StereoSample
 }
 
-// newGB は cart を差して電源を入れた GB を作る。sampleRate が 0 以下なら音のサンプルを作らない。
-func newGB(cart cartridge, sampleRate int) *gb {
+// newGB は cart を差して電源を入れた GB を作る。headerChecksum はヘッダのチェックサム（$014D。電源投入時の F が変わる）。
+// sampleRate が 0 以下なら音のサンプルを作らない。
+func newGB(cart cartridge, headerChecksum byte, sampleRate int) *gb {
 	frame := image.NewRGBA(image.Rect(0, 0, screenWidth, screenHeight))
 	for y := range screenHeight {
 		for x := range screenWidth {
 			frame.SetRGBA(x, y, shade0)
 		}
 	}
-	return &gb{bus: newBus(cart), frame: frame, sampleRate: sampleRate}
+	g := &gb{bus: newBus(cart), frame: frame, sampleRate: sampleRate}
+	g.cpu = newCPU(g, headerChecksum)
+	return g
 }
 
-// RunFrame は 1 フレームぶん進める。
+// read は CPU の読み出し（cpuBus）。1 M サイクル進める。
+func (g *gb) read(addr uint16) byte {
+	v := g.bus.read(addr)
+	g.tick()
+	return v
+}
+
+// write は CPU の書き込み（cpuBus）。1 M サイクル進める。
+func (g *gb) write(addr uint16, data byte) {
+	g.bus.write(addr, data)
+	g.tick()
+}
+
+// idle は CPU がバスを使わない 1 M サイクル（cpuBus）。
+func (g *gb) idle() {
+	g.tick()
+}
+
+// tick は 1 M サイクル進める。PPU・タイマーなどはここで一緒に進める（部品ごとに足す）。
+func (g *gb) tick() {
+	g.frameCycles++
+}
+
+// RunFrame は 1 フレームぶん（mCyclesPerFrame M サイクル）CPU を進める。命令の途中でフレームの終わりを越えたら、
+// その命令を終えてから返し、越えたぶんは次のフレームに繰り越す。
 //
-// CPU・PPU・APU はまだ無いので、何も進めずに白い画面と無音を返す。無音でも 1 フレームぶんのサンプルを返すのは、
+// PPU・APU はまだ無いので、画面は白いまま、音は無音を返す。無音でも 1 フレームぶんのサンプルを返すのは、
 // 出力側が音のたまり具合で速さを合わせるため（emulator.Pacer）。
 func (g *gb) RunFrame(machine.Input) machine.Output {
+	for g.frameCycles < mCyclesPerFrame {
+		g.cpu.step()
+	}
+	g.frameCycles -= mCyclesPerFrame
 	return machine.Output{Frame: g.frame, Audio: g.silence()}
 }
 

@@ -192,3 +192,45 @@ func TestReadMemory(t *testing.T) {
 		})
 	}
 }
+
+func TestRunFrameRunsCPU(t *testing.T) {
+	t.Parallel()
+
+	// $0100 から、LD [$C000],SP（5 M サイクル）と JR で $0100 へ戻る（3 M サイクル）を繰り返す。1 周 8 M サイクル
+	loop := []byte{0x08, 0x00, 0xC0, 0x18, 0xFB}
+
+	tests := []struct {
+		name      string
+		frames    int
+		wantPC    uint16
+		wantCarry int // 次のフレームに繰り越した M サイクル数
+	}{
+		// 17556 = 8 × 2194 + 4 なので、2195 周目の LD（17552〜17557 M サイクル）の途中でフレームが終わる。LD を終えてから返し、1 M サイクルを繰り越す
+		{name: "when frame ends in the middle of instruction, finish it and carry the rest", frames: 1, wantPC: 0x0103, wantCarry: 1},
+		// 2 フレームで 35112 = 8 × 4389 なので、ちょうど周の切れ目で終わる
+		{name: "when carried cycles complete the loop, end at loop start", frames: 2, wantPC: 0x0100, wantCarry: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rom := buildROM(t, 0x8000, cartridgeROMOnly, 0x00, 0x00)
+			copy(rom[0x0100:], loop)
+			m, err := Factory{}.New(rom, machine.Options{})
+			if err != nil {
+				t.Fatalf("failed to create GB: %v", err)
+			}
+			for range tt.frames {
+				m.RunFrame(machine.Input{})
+			}
+			g := m.(*gb)
+			if g.cpu.pc != tt.wantPC {
+				t.Errorf("wrong PC\nwant:%#04x\ngot :%#04x", tt.wantPC, g.cpu.pc)
+			}
+			if g.frameCycles != tt.wantCarry {
+				t.Errorf("wrong carried cycles\nwant:%d\ngot :%d", tt.wantCarry, g.frameCycles)
+			}
+		})
+	}
+}
