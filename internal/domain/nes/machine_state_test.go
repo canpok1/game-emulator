@@ -40,6 +40,7 @@ var stateSkipFields = map[string]string{
 	"nes.bus.cart.header":           "ROM の中身",
 	"nes.bus.cart.prgROM":           "ROM の中身",
 	"nes.bus.cart.chrWritable":      "ROM の中身",
+	"nes.bus.cart.banks":            "マッパーの状態から求め直す",
 	"nes.bus.pads[0].pressed":       "読み込んだ次の RunFrame で入れ直す",
 	"nes.bus.pads[1].pressed":       "読み込んだ次の RunFrame で入れ直す",
 }
