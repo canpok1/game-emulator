@@ -143,7 +143,7 @@ type ppu struct {
 	// モード 3
 	x       int // 次に出す画素の画面上の X
 	discard int // ラインの初めに捨てる画素の数（SCX % 8）
-	stall   int // 取得を止めるドット数
+	stall   int // 画素を出すのもタイルの取得も止めるドット数（ラインの初めの取得・スプライトの取り込み）
 	bg      [bgFIFOSize]byte
 	bgHead  int
 	bgLen   int
@@ -156,8 +156,10 @@ type ppu struct {
 	objTile       int
 	objTileWindow bool
 	objTileUsed   bool
-	// dmaActive は OAM DMA の転送中（モード 2 で OAM を読めない）。バスが毎 M サイクル入れる
+	// dmaActive は OAM DMA の転送中。バスが PPU を進める前に毎 M サイクル入れる
 	dmaActive bool
+	// oamBlocked は、このラインのモード 2 のあいだに OAM DMA が動いていた（OAM を正しく読めないので、スプライトを選ばない）
+	oamBlocked bool
 
 	frame *image.RGBA
 	// hideFrame は、LCD を入れた最初のフレームを画面に出さないこと
@@ -197,6 +199,9 @@ func newPPU(intr *interrupts) *ppu {
 func (p *ppu) tick() {
 	if p.lcdc&lcdcEnable == 0 {
 		return
+	}
+	if p.mode == modeOAM && p.dmaActive {
+		p.oamBlocked = true
 	}
 	if p.mode == modeDraw {
 		p.drawDot()
@@ -298,6 +303,7 @@ func (p *ppu) startDraw() {
 	p.objFIFO = [tileWidth]objPixel{}
 	p.objTileUsed = false
 	p.scanOAM()
+	p.oamBlocked = false
 	if p.wx < windowXOffset {
 		p.checkWindow()
 	}
@@ -360,13 +366,11 @@ func (p *ppu) outputPixel() {
 	}
 	obj := p.popObj()
 	if !p.hideFrame {
-		// BGP・OBP は色番号 n の階調を bit 2n+1〜2n に持つ。LCDC の bit 0 が 0 なら、背景もウィンドウも白（色番号 0 として扱う）
-		if p.lcdc&lcdcBGEnable == 0 {
-			c = 0
-		}
+		// BGP・OBP は色番号 n の階調を bit 2n+1〜2n に持つ。
+		// LCDC の bit 0 が 0 なら、背景もウィンドウも BGP に関係なく白。スプライトとの優先では色番号 0 として扱う
 		shade := (p.bgp >> (c * 2)) & 3
 		if p.lcdc&lcdcBGEnable == 0 {
-			shade = 0
+			c, shade = 0, 0
 		}
 		if obj.color != 0 && p.lcdc&lcdcOBJEnable != 0 && (!obj.priority || c == 0) {
 			shade = (obj.palette >> (obj.color * 2)) & 3

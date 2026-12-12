@@ -104,6 +104,21 @@ func TestPPUSprite(t *testing.T) {
 			x: 4, y: 0, want: black,
 		},
 		{
+			name: "when LCDC bit 0 is 0, sprite is still drawn",
+			lcdc: 0x92, setup: func(p *ppu) { setSolidTile(p, 0x0010); setObj(p, 0, 16, 8, 1, 0) },
+			x: 0, y: 0, want: black,
+		},
+		{
+			name: "when LCDC bit 0 is 0 and priority bit is set, sprite is in front of BG",
+			lcdc: 0x92, setup: func(p *ppu) {
+				setSolidTile(p, 0x0010)
+				p.vram[tileMapLow] = 1
+				setSolidTile(p, 0x0020)
+				setObj(p, 0, 16, 8, 2, objAttrPriority)
+			},
+			x: 0, y: 0, want: black,
+		},
+		{
 			name: "when sprites overlap, smaller X is in front",
 			lcdc: 0x93, setup: func(p *ppu) {
 				setLeftHalfTile(p, 0x0010)
@@ -138,7 +153,7 @@ func TestPPUSprite(t *testing.T) {
 			lcdc: 0x93, setup: func(p *ppu) {
 				setSolidTile(p, 0x0010)
 				for i := range 10 {
-					setObj(p, i, 16, 168, 1, 0) // 画面の外（X=160）
+					setObj(p, i, 16, 168, 1, 0) // OAM の X が 168 なら画面の X は 160（画面の外）
 				}
 				setObj(p, 10, 16, 8, 1, 0)
 			},
@@ -167,30 +182,40 @@ func TestPPUSpriteDrawLength(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name  string
-		scx   byte
-		xs    []byte // OAM の X（Y はライン 10 に重なる値）
-		wantN int
+		name     string
+		lcdc     byte
+		scx      byte
+		wx       byte
+		xs       []byte // OAM の X（Y はライン 10 に重なる値）
+		wantDots int    // モード 3 のドット数
 	}{
-		{name: "when no sprite is on line, mode 3 is 172 dots", wantN: 172},
-		{name: "when sprite is at X 8, it waits 5 dots and fetches 6", xs: []byte{8}, wantN: 183},
-		{name: "when sprite is at X 12, it waits 1 dot and fetches 6", xs: []byte{12}, wantN: 179},
-		{name: "when sprite is at X 0, it takes 11 dots", xs: []byte{0}, wantN: 183},
-		{name: "when sprite is at X 0 and SCX is 3, it still takes 11 dots", scx: 3, xs: []byte{0}, wantN: 186},
-		{name: "when sprite is at X 1, its left edge is at screen X -7 and it waits 4 dots", xs: []byte{1}, wantN: 182},
-		{name: "when sprite is at X 7, its left edge is at screen X -1 and it does not wait", xs: []byte{7}, wantN: 178},
-		{name: "when sprite is at X 160, it is fetched at right edge", xs: []byte{160}, wantN: 183},
-		{name: "when sprite is at X 168, it is not fetched", xs: []byte{168}, wantN: 172},
-		{name: "when 2 sprites share a tile, second does not wait", xs: []byte{8, 10}, wantN: 189},
-		{name: "when SCX is 3, sprite at X 8 is 4 pixels from tile end and waits 2 dots", scx: 3, xs: []byte{8}, wantN: 183},
+		{name: "when no sprite is on line, mode 3 is 172 dots", wantDots: 172},
+		{name: "when sprite is at X 8, it waits 5 dots and fetches 6", xs: []byte{8}, wantDots: 183},
+		{name: "when sprite is at X 12, it waits 1 dot and fetches 6", xs: []byte{12}, wantDots: 179},
+		{name: "when sprite is at X 0, it takes 11 dots", xs: []byte{0}, wantDots: 183},
+		{name: "when sprite is at X 0 and SCX is 3, it still takes 11 dots", scx: 3, xs: []byte{0}, wantDots: 186},
+		{name: "when sprite is at X 1, its left edge is at screen X -7 and it waits 4 dots", xs: []byte{1}, wantDots: 182},
+		{name: "when sprite is at X 7, its left edge is at screen X -1 and it does not wait", xs: []byte{7}, wantDots: 178},
+		{name: "when sprite is at X 160, it is fetched at right edge", xs: []byte{160}, wantDots: 183},
+		{name: "when sprite is at X 168, it is not fetched", xs: []byte{168}, wantDots: 172},
+		{name: "when 2 sprites share a tile, second does not wait", xs: []byte{8, 10}, wantDots: 189},
+		{name: "when SCX is 3, sprite at X 8 is 4 pixels from tile end and waits 2 dots", scx: 3, xs: []byte{8}, wantDots: 183},
+		{name: "when 2 sprites have same X, second does not wait", xs: []byte{8, 8}, wantDots: 189},
+		{name: "when 11 sprites are on line, only 10 are fetched", xs: []byte{8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8}, wantDots: 172 + 5 + 6*10},
+		{name: "when LCDC bit 1 is 0, sprites do not make mode 3 longer", lcdc: 0x91, xs: []byte{8}, wantDots: 172},
+		{name: "when sprite is on window, wait follows window tile", lcdc: 0xB3, wx: 7 + 4, xs: []byte{8 + 4}, wantDots: 172 + 6 + 5 + 6},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			p, _ := newTestPPU(0x93, func(p *ppu) {
-				p.scx = tt.scx
+			lcdc := tt.lcdc
+			if lcdc == 0 {
+				lcdc = 0x93
+			}
+			p, _ := newTestPPU(lcdc, func(p *ppu) {
+				p.scx, p.wx = tt.scx, tt.wx
 				for i, x := range tt.xs {
 					setObj(p, i, 10+objYOffset, x, 0, 0)
 				}
@@ -203,21 +228,48 @@ func TestPPUSpriteDrawLength(t *testing.T) {
 				p.tick()
 				n++
 			}
-			if n != tt.wantN {
-				t.Errorf("wrong mode 3 length\nwant:%d\ngot :%d", tt.wantN, n)
+			if n != tt.wantDots {
+				t.Errorf("wrong mode 3 length\nwant:%d\ngot :%d", tt.wantDots, n)
 			}
 		})
 	}
 }
 
-// TestPPUOAMScanDuringDMA は、OAM DMA の転送中はモード 2 でスプライトを選ばないことを確かめる。
+// TestPPUOAMScanDuringDMA は、モード 2 のあいだに OAM DMA が動いていたラインではスプライトを選ばないことを、
+// バスから DMA を始めて確かめる。DMA の転送元にも同じスプライトを置き、転送で OAM が変わっても選ばれる中身は同じにする。
 func TestPPUOAMScanDuringDMA(t *testing.T) {
 	t.Parallel()
 
-	p, _ := newTestPPU(0x93, func(p *ppu) { setSolidTile(p, 0x0010); setObj(p, 0, 16, 8, 1, 0) })
-	p.dmaActive = true
-	runToVBlank(p)
-	if got := p.frame.RGBAAt(0, 0); got != shades[0] {
-		t.Errorf("wrong pixel at (0, 0)\nwant:%v\ngot :%v", shades[0], got)
+	tests := []struct {
+		name     string
+		startDMA bool
+		wantObjs int
+	}{
+		{name: "when OAM DMA runs during mode 2, no sprite is selected", startDMA: true, wantObjs: 0},
+		{name: "when OAM DMA does not run, sprite is selected", startDMA: false, wantObjs: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := newBus(&fakeCartridge{})
+			b.ppu.writeLCDC(0)
+			setObj(b.ppu, 0, 10+objYOffset, 8, 0, 0)
+			copy(b.wram[:], b.ppu.oam[:objBytes])
+			b.ppu.writeLCDC(0x93)
+			for b.ppu.line != 10 || b.ppu.mode != modeOAM {
+				b.tick()
+			}
+			if tt.startDMA {
+				b.write(0xFF46, 0xC0) // $C000（WRAM）から
+			}
+			for b.ppu.mode != modeDraw {
+				b.tick()
+			}
+			if got := len(b.ppu.objs); got != tt.wantObjs {
+				t.Errorf("wrong number of selected sprites\nwant:%d\ngot :%d", tt.wantObjs, got)
+			}
+		})
 	}
 }

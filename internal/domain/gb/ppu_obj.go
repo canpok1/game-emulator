@@ -1,6 +1,6 @@
 package gb
 
-// 仕様: docs/spec/gb/ppu.md の「OAM」「1 ラインに出すスプライトの選び方」「重なったときの優先」「フレームのタイミング」
+// 仕様: docs/spec/gb/ppu.md の「OAM」「1 ラインに出すスプライトの選び方」「重なったときの優先」「画素の作り方（Pixel FIFO）」
 
 const (
 	// lcdcOBJEnable・lcdcOBJSize は LCDC のスプライトのビット（出す・8×16 にする）。
@@ -15,12 +15,14 @@ const (
 	// objYOffset・objXOffset は、OAM の Y・X と画面の座標の差。
 	objYOffset = 16
 	objXOffset = 8
-	// objFetchDots はスプライトのタイルを取る 6 ドット（docs/spec/gb/ppu.md の Rendering の OBJ penalty algorithm）。
+	// objFetchDots はスプライトのタイルを取る 6 ドット（docs/spec/gb/ppu.md の「画素の作り方（Pixel FIFO）」）。
 	objFetchDots = 6
-	// objBGWaitAllowance は、背景の取得の終わりを待つドット数の計算で引く 2。
-	objBGWaitAllowance = 2
-	// objX0Dots は、OAM の X が 0 のスプライト（左に全部はみ出す）にかかるドット数。SCX に関係なく決まっている。
+	// objBGWaitSubtract は、背景の取得の終わりを待つドット数の計算（タイルで右にある画素の数 − 2）で引く 2。
+	objBGWaitSubtract = 2
+	// objX0Dots は、OAM の X が 0 のスプライト（左に全部はみ出す）で止まるドット数。背景の取得を待つぶんを含めて 11 で、SCX によらない。
 	objX0Dots = 11
+	// bgSizeDots は背景の幅（256 ドット）。
+	bgSizeDots = tileMapWidth * tileWidth
 )
 
 // スプライトの属性（OAM のバイト 3）。
@@ -31,7 +33,7 @@ const (
 	objAttrPriority = 0x80 // 1 なら背景とウィンドウの色番号 1〜3 が手前
 )
 
-// lineObj は、モード 2 で選んだ、いまのラインに重なるスプライト。
+// lineObj は、OAM から選んだ、いまのラインに重なるスプライト。
 type lineObj struct {
 	x, y, tile, attr byte
 	fetched          bool // 画素を取り込んだ（モード 3 で 1 回だけ）
@@ -45,10 +47,11 @@ type objPixel struct {
 }
 
 // scanOAM は、いまのラインに Y が重なるスプライトを OAM の先頭から最大 objsPerLine 個選ぶ（X は見ない）。
-// OAM DMA の転送中は OAM を正しく読めないので、どれも選ばない。
+// 実機はモード 2 のあいだに OAM を読むが、モード 3 の初めにまとめて選ぶ（モード 2 のあいだ OAM は CPU から書けないので結果は同じ）。
+// モード 2 のあいだに OAM DMA が動いていたら、OAM を正しく読めないので、どれも選ばない。
 func (p *ppu) scanOAM() {
 	p.objs = p.objs[:0]
-	if p.dmaActive {
+	if p.oamBlocked {
 		return
 	}
 	height := p.objHeight()
@@ -73,8 +76,10 @@ func (p *ppu) objHeight() int {
 	return tileWidth
 }
 
-// fetchObjs は、画面の X が p.x の画素を出す前に、そこから始まるスプライトを取り込む。取り込んだら、かかるドット数を返す。
-// スプライトは X の小さい順（同じなら OAM の順）に 1 つずつ取り込む。かかるドット数は docs/spec/gb/ppu.md の「画素の作り方」。OAM の X が 8 より小さいもの（左端にはみ出すもの）は p.x が 0 のときに取り込む。
+// fetchObjs は、画面の X が p.x の画素を出す前に、そこから始まるスプライトを 1 つ取り込み、止まるドット数を返す（無ければ 0）。
+// 同じ位置に複数あれば、X の小さい順（同じなら OAM の順）に、呼ばれるたびに 1 つずつ取り込む。
+// OAM の X が 8 より小さいもの（左にはみ出すもの）は、p.x が 0 のときに取り込む。
+// 止まるドット数は docs/spec/gb/ppu.md の「画素の作り方（Pixel FIFO）」。
 func (p *ppu) fetchObjs() int {
 	if p.lcdc&lcdcOBJEnable == 0 {
 		return 0
@@ -104,22 +109,24 @@ func (p *ppu) fetchObjs() int {
 // bgWaitDots は、スプライトの左端の画素（画面の X が px。左にはみ出すスプライトでは負）があるタイル（背景かウィンドウ）の取得の終わりを待つドット数を返す。
 // そのタイルでその画素より右にある画素の数から 2 を引いたもの（負なら 0）。同じタイルで 2 つ目以降のスプライトは待たない。
 func (p *ppu) bgWaitDots(px int) int {
+	// pos は、その画素の、背景（SCX を足した 256 ドットの背景の中）かウィンドウの中での X。負になりうるので背景の幅を足して割る
 	var pos int
 	if p.windowActive {
 		pos = px - (int(p.wx) - windowXOffset)
 	} else {
 		pos = px + int(p.scx)
 	}
-	tile := (pos + 256) / tileWidth
+	tile := (pos + bgSizeDots) / tileWidth
 	if p.objTileUsed && tile == p.objTile && p.objTileWindow == p.windowActive {
 		return 0
 	}
 	p.objTile, p.objTileUsed, p.objTileWindow = tile, true, p.windowActive
-	right := tileWidth - 1 - (pos+256)%tileWidth
-	return max(right-objBGWaitAllowance, 0)
+	rightPixels := tileWidth - 1 - (pos+bgSizeDots)%tileWidth
+	return max(rightPixels-objBGWaitSubtract, 0)
 }
 
-// mixObj はスプライト o のいまのラインの 8 画素をスプライト用の FIFO に重ねる。FIFO にすでに不透明な画素があるところは、
+// mixObj はスプライト o のいまのラインの 8 画素をスプライト用の FIFO に重ねる。objFIFO[0] は画面の X が p.x の画素
+// （fetchObjs は p.x がスプライトの左端のときに呼ぶ）。FIFO にすでに不透明な画素があるところは、
 // 先に取り込んだ（X の小さい・OAM で先の）スプライトが手前なので残す。左端にはみ出す画素は捨てる。
 func (p *ppu) mixObj(o *lineObj) {
 	row := p.line - (int(o.y) - objYOffset)
