@@ -37,6 +37,10 @@ const (
 	mirroringVertical
 	// mirroringFourScreen は4画面（カートリッジが VRAM を足して4面を独立に持つ）。
 	mirroringFourScreen
+	// mirroringSingleA は1画面（4面とも本体の VRAM の前半 1KB）。マッパーが切り替える。
+	mirroringSingleA
+	// mirroringSingleB は1画面（4面とも本体の VRAM の後半 1KB）。マッパーが切り替える。
+	mirroringSingleB
 )
 
 // inesHeader は iNES ヘッダのうち使うもの。
@@ -49,14 +53,25 @@ type inesHeader struct {
 	hasBattery bool      // 6: bit 1（$6000〜$7FFF の RAM が電池で保たれる）
 }
 
-// mapper はカートリッジのバンク切り替えの回路。マッパー番号ごとに作る（cartridge_<基板名>.go）。
+// mapper はカートリッジのバンク切り替えの回路。マッパー番号ごとに作る（cartridge_<マッパー名>.go）。
 type mapper interface {
-	// writeRegister は CPU のアドレス $8000〜$FFFF への書き込みを受け取る。
-	writeRegister(addr uint16, data byte)
+	// writeRegister は CPU のアドレス $8000〜$FFFF への書き込みを受け取る。cycle は書き込んだ CPU サイクルの番号（続けたサイクルの書き込みを見分けるため）。
+	writeRegister(addr uint16, data byte, cycle uint64)
 	// layout は今のバンクの配置を返す。
 	layout() bankLayout
 	// powerOnCopy は同じ ROM 向けの、電源を入れた直後の状態の回路を新しく作る。
 	powerOnCopy() mapper
+	// state は状態（ステート）を返す。
+	state() mapperState
+	// validateState は s がこの回路の状態として読み込めるかを確かめる。
+	validateState(s mapperState) error
+	// setState は validateState を通った状態を戻す。
+	setState(s mapperState)
+}
+
+// mapperState はマッパーの状態（ステートの mapper キー）。マッパーごとのキーを 1 つだけ持つ。状態の無いマッパーは何も持たない。
+type mapperState struct {
+	MMC1 *mmc1State `json:"mmc1,omitempty"`
 }
 
 // bankLayout は、CPU と PPU から見えるアドレスが PRG-ROM・CHR の何バイト目から始まるかと、ネームテーブルのミラーリング。
@@ -65,6 +80,8 @@ type bankLayout struct {
 	prg       [2]int // $8000〜$BFFF・$C000〜$FFFF の先頭が PRG-ROM の何バイト目か
 	chr       [2]int // $0000〜$0FFF・$1000〜$1FFF の先頭が CHR の何バイト目か
 	mirroring mirroring
+	// prgRAMDisabled は $6000〜$7FFF の PRG-RAM を切り離しているか（読むとオープンバス、書いても変わらない）
+	prgRAMDisabled bool
 }
 
 // cartridge はカートリッジ。ROM・RAM を持ち、CPU・PPU のアドレスが ROM・RAM のどこにあたるか（バンクの配置）とミラーリングはマッパーが決める。
@@ -154,28 +171,38 @@ func newCartridge(rom []byte) (*cartridge, error) {
 // newMapper はヘッダのマッパー番号の回路を、電源を入れた直後の状態で作る。対応していない番号や ROM の大きさならエラーを返す。
 // マッパーを足すときはここに足す。
 func newMapper(h inesHeader) (mapper, error) {
-	if h.mapper == 0 {
+	switch h.mapper {
+	case 0:
 		return newNROM(h)
+	case 1:
+		return newMMC1(h)
 	}
 	return nil, fmt.Errorf("failed to create mapper, mapper is not supported; mapper: %d: %w", h.mapper, errUnsupportedMapper)
 }
 
-// readPRG は CPU のアドレス $6000〜$FFFF を読む。
-func (c *cartridge) readPRG(addr uint16) byte {
+// readPRG は CPU のアドレス $6000〜$FFFF を読む。ok が false なら何もつながっていない（PRG-RAM を切り離している）ので、読む側はオープンバスにする。
+func (c *cartridge) readPRG(addr uint16) (data byte, ok bool) {
 	if addr < 0x8000 {
-		return c.prgRAM[addr&(prgRAMSize-1)]
+		if c.banks.prgRAMDisabled {
+			return 0, false
+		}
+		return c.prgRAM[addr&(prgRAMSize-1)], true
 	}
-	return c.prgROM[c.banks.prg[(addr>>14)&0x01]+int(addr&(prgBankSize-1))]
+	return c.prgROM[c.banks.prg[(addr>>14)&0x01]+int(addr&(prgBankSize-1))], true
 }
 
 // writePRG は CPU のアドレス $6000〜$FFFF に書く。$8000〜$FFFF への書き込みは ROM を変えず、マッパーのレジスタに届く。
-func (c *cartridge) writePRG(addr uint16, data byte) {
+// cycle は書き込んだ CPU サイクルの番号。
+func (c *cartridge) writePRG(addr uint16, data byte, cycle uint64) {
 	if addr < 0x8000 {
+		if c.banks.prgRAMDisabled {
+			return
+		}
 		c.prgRAM[addr&(prgRAMSize-1)] = data
 		c.prgRAMDirty = true
 		return
 	}
-	c.mapper.writeRegister(addr, data)
+	c.mapper.writeRegister(addr, data, cycle)
 	c.banks = c.mapper.layout()
 }
 
@@ -206,6 +233,10 @@ func (c *cartridge) nametable(addr uint16) (table int, offset int) {
 	case mirroringVertical:
 		t &= 0x01 // $2000=$2800、$2400=$2C00
 	case mirroringFourScreen:
+	case mirroringSingleA:
+		t = 0
+	case mirroringSingleB:
+		t = 1
 	}
 	return int(t), int(off & 0x03FF)
 }

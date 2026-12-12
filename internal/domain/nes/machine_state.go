@@ -12,7 +12,7 @@ import (
 
 // ステート（状態の保存と読み込み）。形式は docs/development/state-format.md に書く。
 //
-//   - JSON で、部品の種類（nes・cpu・ppu・apu・bus）をキーにして部品ごとの状態を置く。キーは英語の snake_case
+//   - JSON で、部品の種類（nes・cpu・ppu・apu・bus・mapper）をキーにして部品ごとの状態を置く。キーは英語の snake_case
 //   - 読み込むときは、電源を入れた直後の値を初期値にして、JSON にあるキーだけ上書きする。知らないキーは無視する
 //   - 形式の版（stateVersion）は、キーの意味が変わって古い JSON を正しく読めなくなるときだけ上げる
 //   - 外側の version・system・rom_sha256 はエミュレータの機能がこの JSON を包んで付けるので、ここには含めない。
@@ -36,6 +36,7 @@ type nesState struct {
 	PPU     ppuState     `json:"ppu"`
 	APU     apuState     `json:"apu"`
 	Bus     busState     `json:"bus"`
+	Mapper  mapperState  `json:"mapper"`
 }
 
 // machineState は命令とフレームの区切りのどこにいるか。
@@ -53,10 +54,11 @@ func (n *nes) state() nesState {
 			FrameEnded:     n.frameEnded,
 			Cycles:         n.cycles,
 		},
-		CPU: n.cpu.state(),
-		PPU: n.ppu.state(),
-		APU: n.apu.state(),
-		Bus: n.bus.state(),
+		CPU:    n.cpu.state(),
+		PPU:    n.ppu.state(),
+		APU:    n.apu.state(),
+		Bus:    n.bus.state(),
+		Mapper: n.bus.cart.mapper.state(),
 	}
 }
 
@@ -93,7 +95,7 @@ func (n *nes) LoadState(data []byte) error {
 	if err := json.Unmarshal(data, &s); err != nil {
 		return fmt.Errorf("failed to load NES state: %w: %w", errStateFormat, err)
 	}
-	if err := s.validate(n.bus.cart.chrWritable); err != nil {
+	if err := errors.Join(s.validate(n.bus.cart.chrWritable), n.bus.cart.mapper.validateState(s.Mapper)); err != nil {
 		return fmt.Errorf("failed to load NES state: %w: %w", errStateFormat, err)
 	}
 
@@ -104,7 +106,8 @@ func (n *nes) LoadState(data []byte) error {
 	n.cpu.setState(s.CPU)
 	n.ppu.setState(s.PPU)
 	n.apu.setState(s.APU)
-	n.bus.setState(s.Bus)
+	n.bus.cart.mapper.setState(s.Mapper)
+	n.bus.setState(s.Bus) // マッパーの状態を戻してから（バンクの配置を写し直すため）
 	return nil
 }
 

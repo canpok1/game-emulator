@@ -26,7 +26,7 @@ func newNROM(h inesHeader) (*nrom, error) {
 }
 
 // writeRegister は書き込みを無視する（NROM にレジスタは無い）。
-func (m *nrom) writeRegister(_ uint16, _ byte) {}
+func (m *nrom) writeRegister(_ uint16, _ byte, _ uint64) {}
 
 // layout は固定のバンクの配置を返す。
 func (m *nrom) layout() bankLayout {
@@ -37,3 +37,19 @@ func (m *nrom) layout() bankLayout {
 func (m *nrom) powerOnCopy() mapper {
 	return m
 }
+
+// state は空の状態を返す（NROM には変わる状態が無い）。
+func (m *nrom) state() mapperState {
+	return mapperState{}
+}
+
+// validateState は、ほかのマッパーの状態が入っていたら断る。
+func (m *nrom) validateState(s mapperState) error {
+	if s.MMC1 != nil {
+		return fmt.Errorf("failed to validate NES state, state is for another mapper; key: mapper.mmc1")
+	}
+	return nil
+}
+
+// setState は何もしない。
+func (m *nrom) setState(mapperState) {}

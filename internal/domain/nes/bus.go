@@ -144,9 +144,11 @@ func (b *bus) readMemory(addr uint16) byte {
 	case addr <= 0x1FFF:
 		return b.ram[addr&0x07FF]
 	case addr >= 0x6000:
-		return b.cart.readPRG(addr)
+		if data, ok := b.cart.readPRG(addr); ok {
+			return data
+		}
 	}
-	// $4000〜$4014・$4018〜$5FFF の読み出しは何もつながっていないので、オープンバス（データバスに最後に載った値）
+	// $4000〜$4014・$4018〜$5FFF と、切り離した PRG-RAM の読み出しは何もつながっていないので、オープンバス（データバスに最後に載った値）
 	return b.openBus
 }
 
@@ -196,7 +198,7 @@ func (b *bus) writeNoTick(addr uint16, data byte) {
 			b.apu.writeRegister(addr, data)
 		}
 	case addr >= 0x6000:
-		b.cart.writePRG(addr, data)
+		b.cart.writePRG(addr, data, b.apu.cpuCycles())
 	}
 	// $4020〜$5FFF は拡張 ROM。マッパー0 には何もつながっていないので無視する
 }
