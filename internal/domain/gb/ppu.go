@@ -149,6 +149,16 @@ type ppu struct {
 	bgLen   int
 	fetch   fetcher
 
+	// スプライト
+	objs    []lineObj           // モード 2 で選んだ、いまのラインのスプライト
+	objFIFO [tileWidth]objPixel // スプライト用の FIFO。[0] が次に出す画素
+	// objTile・objTileWindow・objTileUsed は、スプライトが背景の取得の終わりを待ったタイル（同じタイルでは 2 回待たない）
+	objTile       int
+	objTileWindow bool
+	objTileUsed   bool
+	// dmaActive は OAM DMA の転送中（モード 2 で OAM を読めない）。バスが毎 M サイクル入れる
+	dmaActive bool
+
 	frame *image.RGBA
 	// hideFrame は、LCD を入れた最初のフレームを画面に出さないこと
 	hideFrame  bool
@@ -285,6 +295,9 @@ func (p *ppu) startDraw() {
 	p.stall = firstFetchDots
 	p.bgHead, p.bgLen = 0, 0
 	p.fetch = fetcher{}
+	p.objFIFO = [tileWidth]objPixel{}
+	p.objTileUsed = false
+	p.scanOAM()
 	if p.wx < windowXOffset {
 		p.checkWindow()
 	}
@@ -295,6 +308,14 @@ func (p *ppu) drawDot() {
 	// WX が 7 以上なら、背景の SCX % 8 を捨て終えたあと、画面の X が WX − 7 の画素を出す前に切り替える
 	if p.wx >= windowXOffset && p.discard == 0 && p.x+windowXOffset == int(p.wx) {
 		p.checkWindow()
+	}
+	if p.stall == 0 && p.discard == 0 && p.bgLen > 0 {
+		// スプライトを取り込むあいだ、画素を出すのも背景の取得も止まる
+		p.stall = p.fetchObjs()
+	}
+	if p.stall > 0 {
+		p.stall--
+		return
 	}
 	if p.bgLen > 0 {
 		p.outputPixel()
@@ -337,11 +358,18 @@ func (p *ppu) outputPixel() {
 		p.discard--
 		return
 	}
+	obj := p.popObj()
 	if !p.hideFrame {
-		// BGP は色番号 n の階調を bit 2n+1〜2n に持つ。LCDC の bit 0 が 0 なら、背景もウィンドウも白
+		// BGP・OBP は色番号 n の階調を bit 2n+1〜2n に持つ。LCDC の bit 0 が 0 なら、背景もウィンドウも白（色番号 0 として扱う）
+		if p.lcdc&lcdcBGEnable == 0 {
+			c = 0
+		}
 		shade := (p.bgp >> (c * 2)) & 3
 		if p.lcdc&lcdcBGEnable == 0 {
 			shade = 0
+		}
+		if obj.color != 0 && p.lcdc&lcdcOBJEnable != 0 && (!obj.priority || c == 0) {
+			shade = (obj.palette >> (obj.color * 2)) & 3
 		}
 		p.frame.SetRGBA(p.x, p.line, shades[shade])
 	}
@@ -350,10 +378,6 @@ func (p *ppu) outputPixel() {
 
 // fetchDot はタイルの取得を 1 ドット進める。
 func (p *ppu) fetchDot() {
-	if p.stall > 0 {
-		p.stall--
-		return
-	}
 	f := &p.fetch
 	if f.step != fetchPush {
 		f.dots++

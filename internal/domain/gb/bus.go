@@ -49,6 +49,7 @@ func newBus(cart cartridge) *bus {
 // tick は I/O の部品（タイマー・画面・OAM DMA）を 1 M サイクル進める。画面は 1 M サイクル = dotsPerMCycle ドット。
 func (b *bus) tick() {
 	b.timer.tick()
+	b.ppu.dmaActive = b.dma.active
 	for range dotsPerMCycle {
 		b.ppu.tick()
 	}

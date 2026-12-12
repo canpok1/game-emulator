@@ -74,9 +74,10 @@ GB のテスト用 ROM として、ライセンスを確かめて（各リポジ
 
 - `LD B,B` とレジスタの値で合否を知らせる ROM（mooneye・自作）は、`LD B,B` を見張る仕組みを足さずに確かめる。どちらも合否をレジスタに入れて `LD B,B` を実行したあと、同じ場所で回り続けてレジスタを変えないので、決まったフレーム数だけ動かしてから CPU のレジスタを見る。CPU のレジスタはハードの外から見えないので、このテストは `internal/domain/gb` の中（`package gb`）に置き、`gb.Factory` から動かす（`internal/domain/gb/rom_test.go`）
 - mooneye は、合格することを確かめる ROM を `rom_test.go` の `mooneyePassing` に並べる。部品を作る PR で、その部品で通るようになったものを足す（通らないものは並べない）。mooneye の終わりの処理は、LY が 160 以上なら画面が無いとみなして画面を待たない（上流の `common/lib/quit.s`。画面を作る前の部品の PR で mooneye を動かせたのはこのため）
-- mooneye の `acceptance/` で、白黒の GB 向けなのにまだ通らないもの（直すときの手がかりに残す）: `boot_hwio-dmgABCmgb`（音のレジスタの電源投入時の値。音の PR で）、`serial/boot_sclk_align-dmgABCmgb`（シリアル転送は作っていない）、`ppu/intr_2_mode0_timing_sprites`（スプライトの PR で）、`ppu/lcdon_timing-GS`・`ppu/lcdon_write_timing-GS`（LCD を入れた直後のライン 0 のドット単位の位置）、`di_timing-GS`・`halt_ime1_timing2-GS`（HALT から起きるときの細かいタイミング）
+- mooneye の `acceptance/` で、白黒の GB 向けなのにまだ通らないもの（直すときの手がかりに残す）: `boot_hwio-dmgABCmgb`（音のレジスタの電源投入時の値。音の PR で）、`serial/boot_sclk_align-dmgABCmgb`（シリアル転送は作っていない）、`ppu/intr_2_mode0_timing_sprites`（スプライトでモード 3 が長くなるドット数。Pan Docs の計算どおりにしたが、テストの最初の項目（X = 0 のスプライト 1 つ）で 1 M サイクルずれる）、`ppu/lcdon_timing-GS`・`ppu/lcdon_write_timing-GS`（LCD を入れた直後のライン 0 のドット単位の位置）、`di_timing-GS`・`halt_ime1_timing2-GS`（HALT から起きるときの細かいタイミング）
 - mooneye は名前の末尾で対象の機種を分けている（`-dmgABC`・`-dmg0`・`-mgb`・`-S`・`-C` など）。白黒の DMG（`dmgABC`）向けと、機種を問わないものだけを動かす
 - AccuracyCoin と同じく、不合格の項目も含めて今の結果を期待値のファイルに固定し、結果が変わったら PR に差分を書く。実装の途中で不合格が多いうちも、この形で進める
+- dmg-acid2 は `rom_test.go` の `TestDMGAcid2` が 30 フレーム動かしてから、画面を参照画像と 1 ドットずつ比べる
 - dmg-acid2・mealybug-tearoom-tests の画面と比べるときは、DMG の階調 0〜3 を RGB のグレー `$FF`・`$AA`・`$55`・`$00` で出す（両方の README）
 
 - ライセンスが明記されていない ROM は同梱しない。GB では blargg のテスト ROM（cpu_instrs など）がこれにあたる（配布元にライセンスの表示が無い）。NES の nestest と同じく、手元で確かめて結果を PR に書くのには使ってよい
