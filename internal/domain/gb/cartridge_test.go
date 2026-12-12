@@ -54,7 +54,9 @@ func TestNewCartridge(t *testing.T) {
 		{name: "when file is smaller than header says, return error", rom: buildROM(t, 0x8000, cartridgeROMOnly, 0x01, 0x00), wantErr: errROMSize},
 		{name: "when file is only as long as header, return error", rom: buildROM(t, headerEnd, cartridgeROMOnly, 0x00, 0x00), wantErr: errROMSize},
 		{name: "when file is larger than header says, ignore the rest", rom: buildROM(t, 0x10000, cartridgeROMOnly, 0x00, 0x00)},
-		{name: "when cartridge has MBC1, return error", rom: buildROM(t, 0x8000, 0x01, 0x00, 0x00), wantErr: errUnsupportedCartridge},
+		{name: "when cartridge has MBC1, create cartridge", rom: buildROM(t, 0x8000, cartridgeMBC1, 0x00, 0x00)},
+		{name: "when cartridge has MBC5, create cartridge", rom: buildROM(t, 0x8000, cartridgeMBC5, 0x00, 0x00)},
+		{name: "when cartridge has MBC2, return error", rom: buildROM(t, 0x8000, 0x05, 0x00, 0x00), wantErr: errUnsupportedCartridge},
 	}
 
 	for _, tt := range tests {
