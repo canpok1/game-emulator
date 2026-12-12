@@ -159,7 +159,7 @@ func (s *busState) validate() error {
 		checkStateRange("bus.timer.counter", int(s.Timer.Counter), systemCounterMask),
 		checkStateRange("bus.serial.count", s.Serial.Count, serialBits-1),
 		checkStateRange("bus.dma.starting", s.DMA.Starting, dmaStartingMax),
-		checkStateRange("bus.dma.index", s.DMA.Index, dmaLength-1),
+		checkStateRange("bus.dma.index", s.DMA.Index, dmaLength), // 転送を終えると dmaLength のまま
 	)
 }
 

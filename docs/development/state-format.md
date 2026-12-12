@@ -17,7 +17,7 @@
 
 ## いつ保存するか
 
-`RunFrame` の合間に保存・読み込みする。`RunFrame` はフレームを描き終えたところで返るので、読み込んだあとの次の `RunFrame` の入力から続きが再生できる。同じ状態から同じ入力を与えれば、同じフレームが同じ順で出る（`internal/domain/nes/machine_state_test.go`）。
+`RunFrame` の合間に保存・読み込みする。`RunFrame` はフレームを描き終えたところで返るので、読み込んだあとの次の `RunFrame` の入力から続きが再生できる。同じ状態から同じ入力を与えれば、同じフレームが同じ順で出る（`internal/domain/nes/machine_state_test.go`・`internal/domain/gb/machine_state_test.go`）。
 
 ## 外側（ステートのファイル全体）
 
@@ -186,7 +186,7 @@
 | `joypad_select` | JOYP の bit 4・5。押しているボタンは入れない（読み込んだ次の `RunFrame` で入れ直す） |
 | `timer` | `counter`（14 ビットのシステムカウンタ。DIV はその上位 8 ビット）・`tima`・`tma`・`tac`・`overflowed`（TIMA があふれた次の M サイクルで TMA を入れる）・`reloading`（TMA を入れた M サイクル） |
 | `serial` | `sb`・`sc`・`clock_high`（内部クロックの高低）・`count`（この転送で送ったビット数、0〜7） |
-| `dma` | OAM DMA。`register`（$FF46 に書いた値）・`starting`（始めるまでの残り M サイクル、0〜1）・`pending_src`・`active`・`src`・`index`（次に写すバイト、0〜159） |
+| `dma` | OAM DMA。`register`（$FF46 に書いた値）・`starting`（始めるまでの残り M サイクル、0〜1）・`pending_src`・`active`・`src`・`index`（次に写すバイト、0〜160。160 は写し終えたあと） |
 
 ### `ppu`
 
@@ -227,7 +227,7 @@
 | キー | 値 |
 |---|---|
 | `mbc1` | `bank1`（5 ビット）・`bank2`（2 ビット）・`mode`（0〜1） |
-| `mbc3` | `rom_bank`（0〜127）・`select`（$4000〜$5FFF に書いた値）・`clock`（時計付きのときだけ。`registers`・`latched`（S・M・H・DL・DH の 5 バイト）・`sub`（いまの秒の中で進んだ M サイクル数）・`latch_armed`） |
+| `mbc3` | `rom_bank`（1〜127）・`select`（$4000〜$5FFF に書いた値）・`clock`（時計付きのときだけ。`registers`・`latched`（S・M・H・DL・DH の 5 バイト）・`sub`（いまの秒の中で進んだ M サイクル数）・`latch_armed`） |
 | `mbc5` | `rom_bank`（0〜511）・`ram_bank`（0〜15） |
 
 時計は保存したときの値のまま戻し、保存してから過ぎた時間は進めない（`.sav` から戻すときは進める）。

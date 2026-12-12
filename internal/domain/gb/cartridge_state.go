@@ -55,12 +55,20 @@ func (r *extRAM) cartState() cartridgeState {
 }
 
 // validateRAM は s の外部 RAM の大きさを確かめ、key の MBC 以外のキーがあれば断る。
+// key の MBC のキーが null なら形式の誤りとして断る（key が空なら MBC のキーはどれも持たない）。
 func (r *extRAM) validateRAM(s cartridgeState, key string) error {
-	others := map[string]bool{"mbc1": s.MBC1 != nil, "mbc3": s.MBC3 != nil, "mbc5": s.MBC5 != nil}
+	mbcs := []struct {
+		key string
+		has bool
+	}{{"mbc1", s.MBC1 != nil}, {"mbc3", s.MBC3 != nil}, {"mbc5", s.MBC5 != nil}}
 	errs := []error{checkStateSize("cartridge.ram", len(s.RAM), len(r.data))}
-	for k, has := range others {
-		if has && k != key {
-			errs = append(errs, fmt.Errorf("failed to validate GB state, state is for another cartridge; key: cartridge.%v: %w", k, errCartridgeState))
+	for _, m := range mbcs {
+		switch {
+		case m.has && m.key != key:
+			errs = append(errs, fmt.Errorf("failed to validate GB state, state is for another cartridge; key: cartridge.%v: %w", m.key, errCartridgeState))
+		case !m.has && m.key == key:
+			// 電源を入れた直後の値を初期値にするので、無いのは JSON で null と書いたときだけ
+			errs = append(errs, fmt.Errorf("failed to validate GB state, MBC registers are null; key: cartridge.%v: %w", m.key, errStateFormat))
 		}
 	}
 	return errors.Join(errs...)
@@ -78,6 +86,7 @@ func (r *extRAM) copyRAM() *extRAM {
 	return &extRAM{data: make([]byte, len(r.data)), battery: r.battery}
 }
 
+// powerOnCopy は自分を返す。MBC の無いカートリッジは状態を持たないので、写す必要が無い。
 func (c *romOnly) powerOnCopy() cartridge { return c }
 
 func (*romOnly) state() cartridgeState { return cartridgeState{RAM: hexBytes{}} }
@@ -138,10 +147,16 @@ func (c *mbc3) validateState(s cartridgeState) error {
 	if m == nil {
 		return errors.Join(errs...)
 	}
+	if m.ROMBank == 0 {
+		// 0 を書くと 1 になるので、0 のままにはならない
+		errs = append(errs, errors.New("failed to validate GB state, value is out of range; key: cartridge.mbc3.rom_bank, value: 0, min: 1"))
+	}
 	errs = append(errs, checkStateRange("cartridge.mbc3.rom_bank", m.ROMBank, mbc3ROMBankMask))
 	switch {
 	case m.Clock != nil && c.clock == nil:
 		errs = append(errs, fmt.Errorf("failed to validate GB state, cartridge has no clock; key: cartridge.mbc3.clock: %w", errCartridgeState))
+	case m.Clock == nil && c.clock != nil:
+		errs = append(errs, fmt.Errorf("failed to validate GB state, clock is null; key: cartridge.mbc3.clock: %w", errStateFormat))
 	case m.Clock != nil:
 		errs = append(errs,
 			checkStateSize("cartridge.mbc3.clock.registers", len(m.Clock.Registers), rtcRegisters),
@@ -167,7 +182,8 @@ func (c *mbc3) setState(s cartridgeState) {
 		}
 		c.clock.sub, c.clock.latchArmed = m.Clock.Sub, m.Clock.LatchArmed
 	}
-	c.clockDirty = c.clock != nil
+	// MBC3 は外部 RAM の battery を使わない（hasBattery でまとめて持つ）ので、RAM と時計の両方をここで .sav に書き戻す印にする
+	c.clockDirty = c.hasBattery
 }
 
 func (c *mbc5) powerOnCopy() cartridge { return newMBC5(c.rom, c.ram.copyRAM(), c.rumble) }

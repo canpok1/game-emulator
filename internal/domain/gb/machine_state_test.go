@@ -1,9 +1,11 @@
 package gb
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"unsafe"
@@ -182,7 +184,7 @@ func TestGBStateAllFields(t *testing.T) {
 	}
 }
 
-// stateTestProgram は、画面・音・タイマー・外部 RAM を動かしながら回り続けるプログラム（$0150 から）。
+// stateTestProgram は、画面・音・タイマー・外部 RAM・OAM DMA を動かしながら回り続けるプログラム（$0150 から）。
 var stateTestProgram = []byte{
 	0x3E, 0x0A, 0xEA, 0x00, 0x00, // LD A,$0A; LD [$0000],A（外部 RAM を使えるように）
 	0x3E, 0x80, 0xE0, 0x26, // LD A,$80; LDH [NR52],A
@@ -195,7 +197,8 @@ var stateTestProgram = []byte{
 	0xE0, 0x42, // LDH [SCY],A
 	0xF0, 0x00, // LDH A,[JOYP]
 	0xEA, 0x01, 0xC0, // LD [$C001],A
-	0x18, 0xF4, // JR loop
+	0x3E, 0x80, 0xE0, 0x46, // LD A,$80; LDH [DMA],A（VRAM から写すので、ROM を読むのとぶつからない）
+	0x18, 0xF0, // JR loop
 }
 
 func TestGBStateContinue(t *testing.T) {
@@ -261,21 +264,38 @@ func TestGBLoadStatePartial(t *testing.T) {
 	tests := []struct {
 		name string
 		data string
-		want func(g *gb) // 電源を入れた直後の GB を、読み込んだあとに期待する状態にする
+		want func(t *testing.T, g *gb) // 電源を入れた直後の GB を、読み込んだあとに期待する状態にする
 	}{
-		{name: "when only version is given, become power-on state", data: `{"version":1}`, want: func(*gb) {}},
+		{name: "when only version is given, become power-on state", data: `{"version":1}`, want: func(*testing.T, *gb) {}},
+		{
+			// 外部 RAM も電源を入れた直後（0）になり、読み込む前に書いた値は残らない
+			name: "when cartridge RAM is omitted, it becomes zero",
+			data: `{"version":1,"cartridge":{"ram_enabled":true}}`,
+			want: func(t *testing.T, g *gb) {
+				t.Helper()
+				c, ok := g.bus.cart.(*mbc5)
+				if !ok {
+					t.Fatalf("wrong cartridge type: %T", g.bus.cart)
+				}
+				c.ram.enabled = true
+			},
+		},
 		{
 			name: "when unknown keys are given, ignore them",
 			data: `{"version":1,"unknown":1,"cpu":{"unknown":2,"registers":{"a":5}}}`,
-			want: func(g *gb) { g.cpu.a = 5 },
+			want: func(_ *testing.T, g *gb) { g.cpu.a = 5 },
 		},
 		{
 			name: "when part of keys are given, others become power-on values",
 			data: `{"version":1,"ppu":{"scx":10},"apu":{"nr50":3},"cartridge":{"mbc5":{"rom_bank":4}}}`,
-			want: func(g *gb) {
+			want: func(t *testing.T, g *gb) {
+				t.Helper()
 				g.bus.ppu.scx = 10
 				g.bus.apu.nr50 = 3
-				c, _ := g.bus.cart.(*mbc5)
+				c, ok := g.bus.cart.(*mbc5)
+				if !ok {
+					t.Fatalf("wrong cartridge type: %T", g.bus.cart)
+				}
 				c.romBank = 4
 			},
 		},
@@ -288,11 +308,13 @@ func TestGBLoadStatePartial(t *testing.T) {
 			rom := stateTestROM(t, cartridgeMBC5RAMBattery, 0x02)
 			g := newStateTestGB(t, rom, 0)
 			g.RunFrame(machine.Input{})
+			g.bus.write(0x0000, 0x0A) // 外部 RAM に書いておき、読み込んだあとに残らないことを確かめる
+			g.bus.write(0xA000, 0x55)
 			if err := g.LoadState([]byte(tt.data)); err != nil {
 				t.Fatalf("failed to load state: %v", err)
 			}
 			want := newStateTestGB(t, rom, 0)
-			tt.want(want)
+			tt.want(t, want)
 			wantState, _ := want.SaveState()
 			gotState, _ := g.SaveState()
 			if string(wantState) != string(gotState) {
@@ -306,34 +328,48 @@ func TestGBLoadStateError(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
-		data    string
-		wantErr error
-		wantMsg string // エラーの文言に含まれる、どのキーかの手がかり
+		name     string
+		cartType byte
+		data     string
+		wantErr  error
+		wantMsg  string // エラーの文言に含まれる、どのキーかの手がかり
 	}{
-		{name: "when JSON is broken, fail", data: `{`, wantErr: errStateFormat},
-		{name: "when version is missing, fail", data: `{}`, wantErr: errStateFormat},
-		{name: "when version is newer, fail", data: `{"version":2}`, wantErr: errStateVersion},
-		{name: "when WRAM size is wrong, fail", data: `{"version":1,"bus":{"wram":"00"}}`, wantErr: errStateFormat, wantMsg: "bus.wram"},
-		{name: "when PPU line is out of range, fail", data: `{"version":1,"ppu":{"line":154}}`, wantErr: errStateFormat, wantMsg: "ppu.line"},
-		{name: "when too many sprites, fail", data: `{"version":1,"ppu":{"objs":[{},{},{},{},{},{},{},{},{},{},{}]}}`, wantErr: errStateFormat, wantMsg: "ppu.objs"},
-		{name: "when duty is out of range, fail", data: `{"version":1,"apu":{"ch1":{"duty":4}}}`, wantErr: errStateFormat, wantMsg: "apu.ch1.duty"},
-		{name: "when wave RAM size is wrong, fail", data: `{"version":1,"apu":{"ch3":{"ram":"00"}}}`, wantErr: errStateFormat, wantMsg: "apu.ch3.ram"},
-		{name: "when cartridge RAM size is wrong, fail", data: `{"version":1,"cartridge":{"ram":"00"}}`, wantErr: errStateFormat, wantMsg: "cartridge.ram"},
-		{name: "when state is for another MBC, fail", data: `{"version":1,"cartridge":{"mbc1":{}}}`, wantErr: errCartridgeState},
-		{name: "when MBC5 ROM bank is out of range, fail", data: `{"version":1,"cartridge":{"mbc5":{"rom_bank":512}}}`, wantErr: errStateFormat, wantMsg: "cartridge.mbc5.rom_bank"},
+		{name: "when JSON is broken, fail", cartType: cartridgeMBC5RAMBattery, data: `{`, wantErr: errStateFormat},
+		{name: "when version is missing, fail", cartType: cartridgeMBC5RAMBattery, data: `{}`, wantErr: errStateFormat},
+		{name: "when version is 0, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":0}`, wantErr: errStateFormat},
+		{name: "when version is newer, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":2}`, wantErr: errStateVersion},
+		{name: "when hex string is broken, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"bus":{"hram":"zz"}}`, wantErr: errStateFormat},
+		{name: "when EI delay is out of range, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"cpu":{"ei_delay":3}}`, wantErr: errStateFormat, wantMsg: "cpu.ei_delay"},
+		{name: "when WRAM size is wrong, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"bus":{"wram":"00"}}`, wantErr: errStateFormat, wantMsg: "bus.wram"},
+		{name: "when DMA index is past the end, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"bus":{"dma":{"index":161}}}`, wantErr: errStateFormat, wantMsg: "bus.dma.index"},
+		{name: "when PPU line is out of range, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"ppu":{"line":154}}`, wantErr: errStateFormat, wantMsg: "ppu.line"},
+		{name: "when too many sprites, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"ppu":{"objs":[{},{},{},{},{},{},{},{},{},{},{}]}}`, wantErr: errStateFormat, wantMsg: "ppu.objs"},
+		{name: "when duty is out of range, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"apu":{"ch1":{"duty":4}}}`, wantErr: errStateFormat, wantMsg: "apu.ch1.duty"},
+		{name: "when wave RAM size is wrong, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"apu":{"ch3":{"ram":"00"}}}`, wantErr: errStateFormat, wantMsg: "apu.ch3.ram"},
+		{name: "when cartridge RAM size is wrong, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"cartridge":{"ram":"00"}}`, wantErr: errStateFormat, wantMsg: "cartridge.ram"},
+		{name: "when state is for another MBC, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"cartridge":{"mbc1":{}}}`, wantErr: errCartridgeState, wantMsg: "cartridge.mbc1"},
+		{name: "when MBC registers are null, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"cartridge":{"mbc5":null}}`, wantErr: errStateFormat, wantMsg: "cartridge.mbc5"},
+		{name: "when MBC5 ROM bank is out of range, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"cartridge":{"mbc5":{"rom_bank":512}}}`, wantErr: errStateFormat, wantMsg: "cartridge.mbc5.rom_bank"},
+		{name: "when MBC1 bank1 is out of range, fail", cartType: cartridgeMBC1, data: `{"version":1,"cartridge":{"mbc1":{"bank1":32}}}`, wantErr: errStateFormat, wantMsg: "cartridge.mbc1.bank1"},
+		{name: "when MBC3 ROM bank is 0, fail", cartType: cartridgeMBC3TimerBattery, data: `{"version":1,"cartridge":{"mbc3":{"rom_bank":0}}}`, wantErr: errStateFormat, wantMsg: "cartridge.mbc3.rom_bank"},
+		{name: "when MBC3 clock is null though cartridge has clock, fail", cartType: cartridgeMBC3TimerBattery, data: `{"version":1,"cartridge":{"mbc3":{"clock":null}}}`, wantErr: errStateFormat, wantMsg: "cartridge.mbc3.clock"},
+		{name: "when MBC3 state has clock though cartridge has none, fail", cartType: cartridgeMBC3, data: `{"version":1,"cartridge":{"mbc3":{"rom_bank":1,"clock":{}}}}`, wantErr: errCartridgeState, wantMsg: "cartridge.mbc3.clock"},
+		{name: "when ROM-only cartridge gets MBC state, fail", cartType: cartridgeROMOnly, data: `{"version":1,"cartridge":{"mbc5":{}}}`, wantErr: errCartridgeState, wantMsg: "cartridge.mbc5"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			g := newStateTestGB(t, stateTestROM(t, cartridgeMBC5RAMBattery, 0x02), 0)
+			g := newStateTestGB(t, stateTestROM(t, tt.cartType, ramCodeOf(tt.cartType)), 0)
 			g.RunFrame(machine.Input{})
 			before, _ := g.SaveState()
 			err := g.LoadState([]byte(tt.data))
-			if !errors.Is(err, tt.wantErr) || !strings.Contains(fmt.Sprint(err), tt.wantMsg) {
-				t.Errorf("wrong error\nwant:%v (%v)\ngot :%v", tt.wantErr, tt.wantMsg, err)
+			if !errors.Is(err, tt.wantErr) {
+				t.Errorf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
+			}
+			if !strings.Contains(fmt.Sprint(err), tt.wantMsg) {
+				t.Errorf("wrong error message, want it to contain %q\ngot:%v", tt.wantMsg, err)
 			}
 			// 失敗したときは状態を変えない
 			if after, _ := g.SaveState(); string(before) != string(after) {
@@ -341,6 +377,14 @@ func TestGBLoadStateError(t *testing.T) {
 			}
 		})
 	}
+}
+
+// ramCodeOf は TestGBLoadStateError で使う外部 RAM の大きさ（$0149）を返す。MBC5+RAM+電池だけ 8KB、ほかは RAM なし。
+func ramCodeOf(cartType byte) byte {
+	if cartType == cartridgeMBC5RAMBattery {
+		return 0x02
+	}
+	return 0x00
 }
 
 func TestGBStateBatteryDirty(t *testing.T) {
@@ -353,6 +397,9 @@ func TestGBStateBatteryDirty(t *testing.T) {
 	}{
 		{name: "when MBC1 with battery is loaded, RAM is to be written to .sav", cartType: cartridgeMBC1RAMBattery, ramCode: 0x02},
 		{name: "when MBC3 with clock is loaded, RAM and clock are to be written to .sav", cartType: cartridgeMBC3TimerRAMBattery, ramCode: 0x02},
+		{name: "when MBC3 with RAM and battery but no clock is loaded, RAM is to be written to .sav", cartType: cartridgeMBC3RAMBattery, ramCode: 0x02},
+		{name: "when MBC3 with clock but no RAM is loaded, clock is to be written to .sav", cartType: cartridgeMBC3TimerBattery, ramCode: 0x00},
+		{name: "when MBC5 with battery is loaded, RAM is to be written to .sav", cartType: cartridgeMBC5RAMBattery, ramCode: 0x02},
 	}
 
 	for _, tt := range tests {
@@ -373,5 +420,30 @@ func TestGBStateBatteryDirty(t *testing.T) {
 				t.Error("wrong battery changed, want true after loading state")
 			}
 		})
+	}
+}
+
+func TestGBSaveStateFormat(t *testing.T) {
+	t.Parallel()
+
+	g := newStateTestGB(t, stateTestROM(t, cartridgeMBC5RAMBattery, 0x02), 0)
+	data, err := g.SaveState()
+	if err != nil {
+		t.Fatalf("failed to save state: %v", err)
+	}
+	var got map[string]json.RawMessage
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatalf("failed to parse state: %v", err)
+	}
+	keys := make([]string, 0, len(got))
+	for k := range got {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	if want := []string{"apu", "bus", "cartridge", "cpu", "ppu", "version"}; !slices.Equal(keys, want) {
+		t.Errorf("wrong top-level keys\nwant:%v\ngot :%v", want, keys)
+	}
+	if string(got["version"]) != "1" {
+		t.Errorf("wrong version, want: 1, got: %s", got["version"])
 	}
 }

@@ -172,4 +172,8 @@ func (p *ppu) setState(s ppuState) {
 	p.dmaActive, p.oamBlocked = s.DMAActive, s.OAMBlocked
 	p.hideFrame, p.firstLine = s.HideFrame, s.FirstLine
 	p.frameReady = false
+	// LCD を切っているあいだと、入れた最初のフレームは画面を描かないので、読み込む前の画面が残らないように消す
+	if p.lcdc&lcdcEnable == 0 || p.hideFrame {
+		p.clearFrame()
+	}
 }
