@@ -7,6 +7,7 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -32,6 +33,8 @@ type Controller interface {
 	ListROMs(ctx context.Context) (emulator.ROMList, error)
 	PowerCycle(ctx context.Context) error
 	PlayScript(ctx context.Context, path string, fromPowerOn bool) error
+	PlayScriptText(ctx context.Context, text string, fromPowerOn bool) error
+	WaitScript(ctx context.Context) error
 	StopScript(ctx context.Context) error
 	SaveState(ctx context.Context) (string, error)
 	ListStates(ctx context.Context) ([]string, error)
@@ -70,8 +73,10 @@ type pathInput struct {
 
 // scriptInput は play_script の引数。
 type scriptInput struct {
-	Path        string `json:"path" jsonschema:"path of the autoplay script (.txt) on this computer"`
+	Path        string `json:"path,omitempty" jsonschema:"path of the autoplay script (.txt) on this computer. give either path or script"`
+	Script      string `json:"script,omitempty" jsonschema:"the autoplay script itself, in the same format as the file: one line per step, 'FRAMES BUTTON...' or 'FRAMES -' for no button (for example the lines '2 A', '20 -', '2 DOWN' separated by newlines). at most 1000 lines including comments, 100 KB and 600 seconds. give either path or script"`
 	FromPowerOn bool   `json:"from_power_on,omitempty" jsonschema:"true to turn the ROM off and on and play from power-on, false to play from the current game"`
+	Wait        bool   `json:"wait,omitempty" jsonschema:"true to wait until the script ends or is stopped (at most about 10 minutes) and return the screen after it, false to return right after it starts"`
 }
 
 // loadStateInput は load_state の引数。
@@ -91,7 +96,7 @@ func NewServer(c Controller, version string) *sdk.Server {
 	})
 	h := &handlers{c: c}
 	sdk.AddTool(s, &sdk.Tool{Name: "screenshot", Description: "Look at the window: the current game screen (PNG) and what the window shows (ROM, paused or not, menu items, message, autoplay script progress)."}, h.screenshot)
-	sdk.AddTool(s, &sdk.Tool{Name: "press_buttons", Description: "Press controller buttons together for a while, then release them. Optionally shows what you are thinking (thought) before pressing. Returns the screen after releasing. Fails while the game is paused or an autoplay script is playing."}, h.press)
+	sdk.AddTool(s, &sdk.Tool{Name: "press_buttons", Description: "Press controller buttons together for a while, then release them. The duration is converted to frames of the console (about 16.7 ms per frame on NES; at least 1 frame) and the buttons are pressed for exactly that many frames. Optionally shows what you are thinking (thought) before pressing. Returns the screen after releasing. Fails while the game is paused or an autoplay script is playing."}, h.press)
 	sdk.AddTool(s, &sdk.Tool{Name: "hold_buttons", Description: "Keep controller buttons pressed until the next hold_buttons or press_buttons. An empty list releases all buttons. Optionally shows what you are thinking (thought)."}, h.hold)
 	sdk.AddTool(s, &sdk.Tool{Name: "show_thought", Description: "Show what you are thinking to the person watching, below the game screen, without pressing buttons. It stays until the next thought. press_buttons and hold_buttons can also show a thought."}, h.showThought)
 	sdk.AddTool(s, &sdk.Tool{Name: "pause", Description: "Open the menu and pause the game (same as pressing Esc while the menu is closed)."}, h.pause)
@@ -99,7 +104,7 @@ func NewServer(c Controller, version string) *sdk.Server {
 	sdk.AddTool(s, &sdk.Tool{Name: "open_rom", Description: "Open a ROM file and run it from power-on, or open a folder of ROMs (same as dropping it on the window)."}, h.openROM)
 	sdk.AddTool(s, &sdk.Tool{Name: "list_roms", Description: "List the recently used ROMs and the ROMs in the ROM folder, as the menu shows them."}, h.listROMs)
 	sdk.AddTool(s, &sdk.Tool{Name: "power_cycle", Description: "Turn the running ROM off and on again."}, h.powerCycle)
-	sdk.AddTool(s, &sdk.Tool{Name: "play_script", Description: "Play an autoplay script file. After it ends, the controller goes back to manual input."}, h.playScript)
+	sdk.AddTool(s, &sdk.Tool{Name: "play_script", Description: "Play an autoplay script from a file (path) or given as text (script), for a series of inputs such as menu selections in one call. After it ends, the controller goes back to manual input."}, h.playScript)
 	sdk.AddTool(s, &sdk.Tool{Name: "stop_script", Description: "Stop playing the autoplay script."}, h.stopScript)
 	sdk.AddTool(s, &sdk.Tool{Name: "save_state", Description: "Save the game state to a file next to the ROM. Returns the path."}, h.saveState)
 	sdk.AddTool(s, &sdk.Tool{Name: "list_states", Description: "List the state files of the running ROM, newest first."}, h.listStates)
@@ -275,11 +280,33 @@ func (h *handlers) powerCycle(ctx context.Context, _ *sdk.CallToolRequest, _ noI
 	return textResult("power cycled"), nil, nil
 }
 
+// errScriptSource は play_script に path と script の両方を渡したか、どちらも渡さなかったときのエラー。
+var errScriptSource = errors.New("give either path or script")
+
 func (h *handlers) playScript(ctx context.Context, _ *sdk.CallToolRequest, in scriptInput) (*sdk.CallToolResult, any, error) {
-	if err := h.c.PlayScript(ctx, in.Path, in.FromPowerOn); err != nil {
+	if (in.Path == "") == (in.Script == "") {
+		return nil, nil, fmt.Errorf("failed to run tool; tool: play_script: %w", errScriptSource)
+	}
+	var err error
+	if in.Script != "" {
+		err = h.c.PlayScriptText(ctx, in.Script, in.FromPowerOn)
+	} else {
+		err = h.c.PlayScript(ctx, in.Path, in.FromPowerOn)
+	}
+	if err != nil {
 		return nil, nil, fmt.Errorf("failed to run tool; tool: play_script: %w", err)
 	}
-	return textResult("playing: %v", in.Path), nil, nil
+	if !in.Wait {
+		if in.Script != "" {
+			return textResult("playing the script"), nil, nil
+		}
+		return textResult("playing: %v", in.Path), nil, nil
+	}
+	if err := h.c.WaitScript(ctx); err != nil {
+		return nil, nil, fmt.Errorf("failed to run tool; tool: play_script: %w", err)
+	}
+	res, err := h.screenResult(ctx)
+	return res, nil, err
 }
 
 func (h *handlers) stopScript(ctx context.Context, _ *sdk.CallToolRequest, _ noInput) (*sdk.CallToolResult, any, error) {
