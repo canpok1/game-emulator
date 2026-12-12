@@ -4,7 +4,7 @@
 [![Go](https://img.shields.io/github/go-mod/go-version/canpok1/game-emulator)](https://github.com/canpok1/game-emulator/blob/main/go.mod)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Go で書く、複数のゲーム機に対応したエミュレータ。いまは NES（ファミコン）が動き、次に GB（ゲームボーイ、白黒）を足す。ウィンドウで遊ぶほかに、画面を出さずに動かして画面や動画を保存したり、AI（Claude など）に MCP で操作させたりできる。
+Go で書く、複数のゲーム機に対応したエミュレータ。いまは NES（ファミコン）と GB（ゲームボーイ、白黒）が動く。ウィンドウで遊ぶほかに、画面を出さずに動かして画面や動画を保存したり、AI（Claude など）に MCP で操作させたりできる。
 
 ![NES の精度テスト ROM（AccuracyCoin）の結果画面。147 項目中 128 項目が合格](docs/images/accuracycoin.png)
 
@@ -22,7 +22,7 @@ Go で書く、複数のゲーム機に対応したエミュレータ。いま�
 | ハード | 状況 | 備考 |
 |---|---|---|
 | NES（ファミコン） | 動く | マッパー0（NROM）とマッパー1（MMC1、PRG-ROM 512KB の SUROM を含む）。NES の精度を確かめるテスト ROM の AccuracyCoin は 147 項目中 128 項目が合格（上の画像）。実機とのずれは[既知の課題](docs/development/roadmap.md#既知の課題) |
-| GB（ゲームボーイ、白黒） | 作っている途中 | `.gb` を開くと GB と判定して動き、画面が出てボタンで操作でき、MBC1・MBC3（時計も）・MBC5 のカートリッジと電池付き RAM（`.sav`）に対応し、音も出る（ステートはまだ）。部品ごとに足している（[進め方](docs/development/roadmap.md)）。カラーは将来 |
+| GB（ゲームボーイ、白黒） | 動く | `.gb` を開くと GB と判定する。MBC1・MBC3（時計も）・MBC5 のカートリッジと電池付き RAM（`.sav`）、音、ステートに対応。シリアル転送は相手のいない形だけ。精度を確かめるテスト ROM の mooneye-test-suite で通らない項目と、実機とのずれは [testing.md](docs/development/testing.md#gb-のテスト用-rom) と[既知の課題](docs/development/roadmap.md#gb-の既知の課題)。カラーは将来 |
 
 | OS | 配っているもの |
 |---|---|
