@@ -59,7 +59,7 @@ func (f Factory) Detect(name string, rom []byte) bool {
 
 // New は ROM の中身から電源を入れた直後の GB を作る。
 func (Factory) New(rom []byte, opts machine.Options) (machine.Machine, error) {
-	cart, err := newCartridge(rom)
+	cart, err := newCartridge(rom, opts.Now)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create GB: %w", err)
 	}

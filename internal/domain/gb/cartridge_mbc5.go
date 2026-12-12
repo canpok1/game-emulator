@@ -60,6 +60,9 @@ func (c *mbc5) write(addr uint16, data byte) {
 }
 
 // battery は電池付きの外部 RAM を返す。電池が無ければ nil。
-func (c *mbc5) battery() *extRAM {
+func (c *mbc5) battery() batteryStore {
 	return batteryOf(c.ram)
 }
+
+// tick は何もしない（時計が無い）。
+func (*mbc5) tick() {}

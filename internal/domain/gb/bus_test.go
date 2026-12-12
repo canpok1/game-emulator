@@ -11,7 +11,9 @@ func (c *fakeCartridge) read(addr uint16) byte { return c.mem[addr] }
 
 func (c *fakeCartridge) write(addr uint16, data byte) { c.mem[addr] = data }
 
-func (*fakeCartridge) battery() *extRAM { return nil }
+func (*fakeCartridge) battery() batteryStore { return nil }
+
+func (*fakeCartridge) tick() {}
 
 func TestBus(t *testing.T) {
 	t.Parallel()

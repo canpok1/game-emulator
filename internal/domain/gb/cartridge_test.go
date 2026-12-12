@@ -63,7 +63,7 @@ func TestNewCartridge(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := newCartridge(tt.rom)
+			_, err := newCartridge(tt.rom, nil)
 			if !errors.Is(err, tt.wantErr) {
 				t.Errorf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
 			}
@@ -98,7 +98,7 @@ func TestROMOnly(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cart, err := newCartridge(rom)
+			cart, err := newCartridge(rom, nil)
 			if err != nil {
 				t.Fatalf("failed to create cartridge: %v", err)
 			}
