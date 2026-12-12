@@ -37,7 +37,7 @@ func TestMenuLayoutRow(t *testing.T) {
 	}
 }
 
-func TestMenuInputMouseMoved(t *testing.T) {
+func TestMenuInputFollowMouse(t *testing.T) {
 	t.Parallel()
 
 	type step struct {
@@ -71,8 +71,8 @@ func TestMenuInputMouseMoved(t *testing.T) {
 
 			var in menuInput
 			for i, s := range tt.steps {
-				if got := in.mouseMoved(s.x, s.y, s.focused); got != s.want {
-					t.Errorf("wrong moved at step %d\nwant:%v\ngot :%v", i, s.want, got)
+				if got := in.followMouse(s.x, s.y, s.focused); got != s.want {
+					t.Errorf("wrong follow at step %d\nwant:%v\ngot :%v", i, s.want, got)
 				}
 			}
 		})
