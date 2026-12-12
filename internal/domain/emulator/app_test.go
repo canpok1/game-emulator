@@ -309,7 +309,7 @@ func TestMenuPageView(t *testing.T) {
 	}
 }
 
-// keysToPowerCycle はゲーム中のメニュー（時計あり・録画なし）で「電源を入れ直す」を選ぶキー。
+// keysToPowerCycle はゲーム中のメニュー（時計あり・Video 未設定で録画の項目が無い）で「電源を入れ直す」を選ぶキー。
 // ゲームに戻る・ステートを保存する・ステートを読み込む...・自動操作スクリプトを再生... の次にある。
 var keysToPowerCycle = []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter}
 
