@@ -1,7 +1,6 @@
 package gb
 
 import (
-	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -27,9 +26,6 @@ const (
 	// fps は 1 秒あたりのフレーム数（約 59.73）。
 	fps = float64(clockHz) / dotsPerFrame
 )
-
-// errStateNotSupported は、GB のステートにまだ対応していないときのエラー。
-var errStateNotSupported = errors.New("GB state is not supported yet")
 
 // Factory は GB を作る。machine.Factory を満たす。
 type Factory struct{}
@@ -74,12 +70,14 @@ type gb struct {
 	cpu *cpu
 	// frameCycles は、いまのフレームで進めた M サイクル数（LCD を切っているときのフレームの区切りに使う）
 	frameCycles int
+	// checksum はヘッダのチェックサム（電源投入時の F を決める。ステートを読み込むときに電源を入れた直後の状態を作るのに使う）
+	checksum byte
 }
 
 // newGB は cart を差して電源を入れた GB を作る。checksum はヘッダのチェックサム（$014D の値。電源投入時の F が変わる）。
 // sampleRate が 0 以下なら音のサンプルを作らない。
 func newGB(cart cartridge, checksum byte, sampleRate int) *gb {
-	g := &gb{bus: newBus(cart, sampleRate)}
+	g := &gb{bus: newBus(cart, sampleRate), checksum: checksum}
 	g.cpu = newCPU(g, checksum)
 	return g
 }
@@ -177,16 +175,6 @@ func (g *gb) RunFrame(in machine.Input) machine.Output {
 // Info は GB の情報を返す。
 func (*gb) Info() machine.Info {
 	return machine.Info{System: machine.SystemGB, FPS: fps}
-}
-
-// SaveState は、まだ GB のステートに対応していないのでエラーを返す。
-func (*gb) SaveState() ([]byte, error) {
-	return nil, fmt.Errorf("failed to save GB state: %w", errStateNotSupported)
-}
-
-// LoadState は、まだ GB のステートに対応していないのでエラーを返す。
-func (*gb) LoadState([]byte) error {
-	return fmt.Errorf("failed to load GB state: %w", errStateNotSupported)
 }
 
 // ReadMemory は CPU のアドレス addr の値を返す。16 ビットを超えるアドレスは openBus。

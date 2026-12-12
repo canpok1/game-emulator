@@ -17,7 +17,7 @@
 
 ## いつ保存するか
 
-`RunFrame` の合間に保存・読み込みする。`RunFrame` はフレームを描き終えたところで返るので、読み込んだあとの次の `RunFrame` の入力から続きが再生できる。同じ状態から同じ入力を与えれば、同じフレームが同じ順で出る（`internal/domain/nes/machine_state_test.go`）。
+`RunFrame` の合間に保存・読み込みする。`RunFrame` はフレームを描き終えたところで返るので、読み込んだあとの次の `RunFrame` の入力から続きが再生できる。同じ状態から同じ入力を与えれば、同じフレームが同じ順で出る（`internal/domain/nes/machine_state_test.go`・`internal/domain/gb/machine_state_test.go`）。
 
 ## 外側（ステートのファイル全体）
 
@@ -145,12 +145,99 @@
 |---|---|
 | `mmc1` | マッパー1。`shift`（送りかけのビット）・`shift_count`（送ったビットの数、0〜4）・`control`・`chr_bank0`・`chr_bank1`・`prg_bank`（5 ビットのレジスタ、0〜31）・`last_write_cycle`・`has_last_write`（最後にレジスタへ書いた CPU サイクル。続けたサイクルの書き込みを無視するのに使う） |
 
+## GB
+
+`machine` の中身。NES と同じく、部品の中の状態を省かずにそのままの形で書く。
+
+```json
+{
+  "version": 1,
+  "cpu": { ... },
+  "bus": { ... },
+  "ppu": { ... },
+  "apu": { ... },
+  "cartridge": { ... }
+}
+```
+
+| キー | 値 |
+|---|---|
+| `version` | GB の状態の形式の版（整数、いまは 1）。これより新しければ断る。無いか 1 未満なら、壊れたものとして断る |
+| `cpu`・`bus`・`ppu`・`apu`・`cartridge` | 部品ごとの状態（下記）。無ければその部品は電源を入れた直後の状態になる |
+
+数値とバイト列の書き方は NES と同じ。
+
+### `cpu`
+
+| キー | 値 |
+|---|---|
+| `registers` | `a`・`f`（下位 4 ビットは 0 にして読む）・`b`・`c`・`d`・`e`・`h`・`l`・`sp`・`pc` |
+| `ime` | 割り込みのマスター許可 |
+| `ei_delay` | EI の効果が出るまでの残りの命令の数（0〜2） |
+| `halted`・`halt_bug`・`stopped`・`locked` | HALT で止まっている・HALT のバグで次の取り出しで PC を進めない・STOP で止まっている・無効な命令で止まった |
+
+### `bus`
+
+| キー | 値 |
+|---|---|
+| `wram`・`hram` | WRAM（8KB）・HRAM（127 バイト） |
+| `interrupt_flag`・`interrupt_enable` | IF（bit 0〜4）・IE |
+| `stopped` | STOP でシステムカウンタと画面を止めている |
+| `joypad_select` | JOYP の bit 4・5。押しているボタンは入れない（読み込んだ次の `RunFrame` で入れ直す） |
+| `timer` | `counter`（14 ビットのシステムカウンタ。DIV はその上位 8 ビット）・`tima`・`tma`・`tac`・`overflowed`（TIMA があふれた次の M サイクルで TMA を入れる）・`reloading`（TMA を入れた M サイクル） |
+| `serial` | `sb`・`sc`・`clock_high`（内部クロックの高低）・`count`（この転送で送ったビット数、0〜7） |
+| `dma` | OAM DMA。`register`（$FF46 に書いた値）・`starting`（始めるまでの残り M サイクル、0〜1）・`pending_src`・`active`・`src`・`index`（次に写すバイト、0〜160。160 は写し終えたあと） |
+
+### `ppu`
+
+| キー | 値 |
+|---|---|
+| `vram`・`oam` | VRAM（8KB）・OAM（160 バイト） |
+| `lcdc`・`stat`・`scy`・`scx`・`lyc`・`bgp`・`obp0`・`obp1`・`wy`・`wx` | レジスタ。`stat` は割り込みの条件のビット（bit 3〜6）だけ |
+| `line`・`dot`・`ly`・`mode` | いまのライン（0〜153）・ラインの中のドット（0〜455）・LY で見える値・モード（0〜3） |
+| `stat_line`・`lyc_equal` | STAT 割り込みの線・LYC = LY の比べた結果 |
+| `window_y`・`window_line`・`window_active` | ウィンドウの Y 条件・ウィンドウのライン番号・このラインでウィンドウに切り替えたか |
+| `x`・`discard`・`stall` | モード 3 の、次に出す画素の X・ラインの初めに捨てる画素の数・止まるドット数 |
+| `bg_fifo`・`bg_head`・`bg_len` | 背景の FIFO（16 画素の色番号）・先頭の位置・入っている数 |
+| `fetcher` | タイルの取得。`step`（0〜3）・`dots`・`tile_x`・`window`・`tile`・`row`（0〜7）・`low`・`high` |
+| `objs` | モード 2 で選んだスプライト（10 個まで）。それぞれ `x`・`y`・`tile`・`attr`・`fetched` |
+| `obj_fifo` | スプライト用の FIFO（8 画素）。それぞれ `color`・`palette`・`priority` |
+| `obj_tile`・`obj_tile_window`・`obj_tile_used` | スプライトが背景の取得の終わりを待ったタイル |
+| `dma_active`・`oam_blocked` | OAM DMA の転送中か・このラインのモード 2 で OAM を読めなかったか |
+| `hide_frame`・`first_line` | LCD を入れた最初のフレームを出さないか・LCD を入れた直後のライン 0 か |
+
+描いている途中の画面は入れない（`RunFrame` は VBlank に入ったところで返るので、次のフレームで描き直される）。
+
+### `apu`
+
+| キー | 値 |
+|---|---|
+| `power`・`nr50`・`nr51`・`div_apu` | APU の電源・NR50・NR51・DIV-APU のカウンタ |
+| `ch1`・`ch2` | 矩形波。`active`・`duty`（0〜3）・`length`・`envelope`・`period`・`timer`（周期のカウンタ）・`step`（波形の歩、0〜7）・`clocking`（電源を入れてからトリガーしたか）・`silent`（電源を入れてから歩を進めていないか） |
+| `sweep` | CH1 のスイープ。`register`（NR10）・`shadow`（影の周期）・`enabled`・`timer`・`negated`（減らす向きで計算したか） |
+| `ch3` | 波形。`active`・`dac_on`・`length`・`level`（0〜3）・`period`・`timer`・`index`（0〜31）・`sample`（バッファ）・`ram`（波形 RAM、16 バイト）・`read_now` |
+| `ch4` | ノイズ。`active`・`length`・`envelope`・`poly`（NR43）・`timer`・`lfsr`・`out`（最後に押し出したビット） |
+
+`length` は `remain`（止まるまでの残り）・`enabled`、`envelope` は `register`（NRx2）・`volume`（0〜15）・`up`・`pace`・`timer`。音を間引く途中経過は入れない。
+
+### `cartridge`
+
+外部 RAM は MBC によらず `ram`（中身。外部 RAM の無いカートリッジでは空）・`ram_enabled` に置く。MBC のレジスタは MBC ごとのキーを 1 つだけ持ち、MBC の無いカートリッジは持たない。いま差しているカートリッジと違う MBC のキーがあれば断る。電池付きのカートリッジでは、読み込むと `.sav` に書き戻す印を付ける。
+
+| キー | 値 |
+|---|---|
+| `mbc1` | `bank1`（5 ビット）・`bank2`（2 ビット）・`mode`（0〜1） |
+| `mbc3` | `rom_bank`（1〜127）・`select`（$4000〜$5FFF に書いた値）・`clock`（時計付きのときだけ。`registers`・`latched`（S・M・H・DL・DH の 5 バイト）・`sub`（いまの秒の中で進んだ M サイクル数）・`latch_armed`） |
+| `mbc5` | `rom_bank`（0〜511）・`ram_bank`（0〜15） |
+
+時計は保存したときの値のまま戻し、保存してから過ぎた時間は進めない（`.sav` から戻すときは進める）。
+
 ## 状態を足すとき
 
 部品に状態（フィールド）を足したら、次をそろえる。足し忘れると、読み込んだあとの振る舞いが保存しなかったときとずれる。
 
-1. `internal/domain/nes/*_state.go` の状態の構造体と `state`・`setState`（範囲のある値は `validate` も）にキーを足す（キー名は英語の snake_case）
+1. `internal/domain/nes/*_state.go`・`internal/domain/gb/*_state.go` の状態の構造体と `state`・`setState`（範囲のある値は `validate` も）にキーを足す（キー名は英語の snake_case）
 2. このドキュメントの表に足す
-3. キーの意味を変えるときだけ `stateVersion` を上げる
+3. キーの意味を変えるときだけ、そのハードの `stateVersion` を上げる
 
-`TestNESStateAllFields` は、部品のフィールド（マッパーの中身を含む。マッパーごとにカートリッジを替えて確かめる）をすべて埋めて保存・読み込みし、同じ値に戻るかを確かめる。足し忘れるとここで失敗する（状態に入れないフィールドは、テストの `stateSkipFields` に理由と一緒に書く）。
+`TestNESStateAllFields`・`TestGBStateAllFields` は、部品のフィールド（マッパーの中身を含む。マッパーごとにカートリッジを替えて確かめる）をすべて埋めて保存・読み込みし、同じ値に戻るかを確かめる。足し忘れるとここで失敗する（状態に入れないフィールドは、テストの `stateSkipFields` に理由と一緒に書く）。

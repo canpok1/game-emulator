@@ -160,37 +160,6 @@ func TestAudioSampleCount(t *testing.T) {
 	}
 }
 
-func TestState(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		run  func(m machine.Machine) error
-	}{
-		{name: "when saving state, return not supported", run: func(m machine.Machine) error {
-			_, err := m.SaveState()
-			return err
-		}},
-		{name: "when loading state, return not supported", run: func(m machine.Machine) error {
-			return m.LoadState([]byte("{}"))
-		}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			m, err := Factory{}.New(buildROM(t, 0x8000, cartridgeROMOnly, 0x00, 0x00), machine.Options{})
-			if err != nil {
-				t.Fatalf("failed to create GB: %v", err)
-			}
-			if err := tt.run(m); !errors.Is(err, errStateNotSupported) {
-				t.Errorf("wrong error\nwant:%v\ngot :%v", errStateNotSupported, err)
-			}
-		})
-	}
-}
-
 func TestReadMemory(t *testing.T) {
 	t.Parallel()
 

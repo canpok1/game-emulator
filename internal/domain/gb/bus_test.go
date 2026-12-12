@@ -15,6 +15,14 @@ func (*fakeCartridge) battery() batteryStore { return nil }
 
 func (*fakeCartridge) tick() {}
 
+func (*fakeCartridge) powerOnCopy() cartridge { return &fakeCartridge{} }
+
+func (*fakeCartridge) state() cartridgeState { return cartridgeState{} }
+
+func (*fakeCartridge) validateState(cartridgeState) error { return nil }
+
+func (*fakeCartridge) setState(cartridgeState) {}
+
 func TestBus(t *testing.T) {
 	t.Parallel()
 

@@ -67,6 +67,14 @@ type cartridge interface {
 	battery() batteryStore
 	// tick は 1 M サイクル進める（MBC3 の時計）。
 	tick()
+	// powerOnCopy は、同じ ROM を差した同じ種類のカートリッジの、電源を入れた直後のもの（RAM の中身は 0）を返す（ステートを読み込むときの初期値）。
+	powerOnCopy() cartridge
+	// state はステートに入れるカートリッジの状態を返す。
+	state() cartridgeState
+	// validateState は s がこのカートリッジの状態として読み込めるかを確かめる。
+	validateState(s cartridgeState) error
+	// setState は validateState を通った状態を戻す。
+	setState(s cartridgeState)
 }
 
 // batteryStore は電池で保たれるもの（外部 RAM と MBC3 の時計）。.sav の中身に写し、.sav から戻す。
