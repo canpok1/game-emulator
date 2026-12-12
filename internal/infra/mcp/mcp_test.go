@@ -309,6 +309,11 @@ func TestFormatStatus(t *testing.T) {
 			want: "ROM: /r/a.nes\ngame: paused (menu is open)\nmenu: メニュー - a.nes\n  - ゲームに戻る\n  - 終了する\nmessage: 保存しました",
 		},
 		{
+			name:   "when person opened menu, tell to wait",
+			status: emulator.WindowStatus{Running: true, ROM: "/r/a.nes", Paused: true, PausedByPerson: true, MenuVisible: true, MenuTitle: "メニュー - a.nes"},
+			want:   "ROM: /r/a.nes\ngame: paused (the person watching opened the menu; wait until they close it, you cannot close it)\nmenu: メニュー - a.nes",
+		},
+		{
 			name:   "when autoplay script is playing, show progress",
 			status: emulator.WindowStatus{Running: true, ROM: "/r/a.nes", Script: true, ScriptFrame: 10, ScriptTotal: 100},
 			want:   "ROM: /r/a.nes\ngame: running\nautoplay script: playing (10/100 frames)",

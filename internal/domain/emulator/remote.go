@@ -35,6 +35,7 @@ var (
 	errRemoteClosed       = errors.New("window is closed")
 	errRemoteNotRunning   = errors.New("no rom is running")
 	errRemotePaused       = errors.New("game is paused (menu is open), resume first")
+	errRemotePersonMenu   = errors.New("the person watching opened the menu, wait until they close it (you cannot close it)")
 	errRemoteScript       = errors.New("autoplay script is playing, stop the script first")
 	errRemoteNoButton     = errors.New("no button is given")
 	errRemoteDuration     = errors.New("duration is out of range")
@@ -78,6 +79,8 @@ type WindowStatus struct {
 	ROM string
 	// Paused はゲームを止めているか（ROM を開いていて、メニューを開いている）。
 	Paused bool
+	// PausedByPerson は、ゲームを止めているメニューを人が開いたか（AI はそのメニューを閉じられない）。
+	PausedByPerson bool
 	// MenuVisible はメニューを開いているか。
 	MenuVisible bool
 	// MenuTitle はメニューのいまのページの見出し。
@@ -115,9 +118,11 @@ type Remote struct {
 	buttons  atomic.Uint32 // 外から押しているボタン（machine.Buttons）
 	lastCall atomic.Int64  // 最後に頼まれた時刻（UnixNano）。0 なら一度も頼まれていない
 	running  atomic.Bool   // ゲームを進めているか（App.Running）。RunRemote のたびに更新する
-	closed   atomic.Bool   // ウィンドウを閉じたか
-	closedCh chan struct{} // ウィンドウを閉じたら閉じる（待っている依頼を断るため）
-	capture  atomic.Bool   // 画面を写すか（Enable）。外から操作しないときに、毎フレーム写さないため
+	// personMenu は人が開いたメニューでゲームを止めているか（App.personMenuOpen）。RunRemote のたびに更新する
+	personMenu atomic.Bool
+	closed     atomic.Bool   // ウィンドウを閉じたか
+	closedCh   chan struct{} // ウィンドウを閉じたら閉じる（待っている依頼を断るため）
+	capture    atomic.Bool   // 画面を写すか（Enable）。外から操作しないときに、毎フレーム写さないため
 
 	mu        sync.Mutex
 	frames    uint64      // 描いたフレームの数（mu で守る）
@@ -153,12 +158,18 @@ func (a *App) RunRemote() {
 		case fn := <-r.reqs:
 			fn(false)
 			// 同じティックで続けて頼まれたこと（resume のすぐあとの press_buttons など）が、いまの状態を見られるように、1 つごとに更新する
-			r.running.Store(a.Running())
+			r.updateState()
 		default:
-			r.running.Store(a.Running())
+			r.updateState()
 			return
 		}
 	}
+}
+
+// updateState は、ゲームループの外から見るゲームの状態（running・personMenu）を App に合わせる。
+func (r *Remote) updateState() {
+	r.running.Store(r.app.Running())
+	r.personMenu.Store(r.app.personMenuOpen())
 }
 
 // Step は開いている ROM を 1 フレーム進める。1P には、手の入力 hand と外から押しているボタンの両方を入れる（どちらかが押していれば押す。
@@ -410,6 +421,9 @@ func (r *Remote) waitFrames(ctx context.Context, n uint64) error {
 			return fmt.Errorf("failed to keep pressing buttons: %w", errRemoteClosed)
 		}
 		if !r.running.Load() {
+			if r.personMenu.Load() {
+				return fmt.Errorf("failed to keep pressing buttons: %w", errRemotePersonMenu)
+			}
 			return fmt.Errorf("failed to keep pressing buttons: %w", errRemotePaused)
 		}
 		select {
@@ -470,6 +484,7 @@ func (r *Remote) Status(ctx context.Context) (WindowStatus, error) {
 func (a *App) windowStatus() WindowStatus {
 	st := WindowStatus{Running: a.session != nil, ROM: a.romPath, MenuVisible: a.menu.visible()}
 	st.Paused = st.Running && st.MenuVisible
+	st.PausedByPerson = a.personMenuOpen()
 	if st.MenuVisible {
 		st.MenuTitle, st.MenuItems = a.menu.contents()
 		st.Message = a.message
@@ -480,11 +495,30 @@ func (a *App) windowStatus() WindowStatus {
 	return st
 }
 
+// personMenuOpen は、ROM を開いていて、人が開いたメニューでゲームを止めているかを返す。
+// ROM を開いていないときのメニュー（ROM を選ぶ画面）は、ゲームを止めているのではないので含めない。
+func (a *App) personMenuOpen() bool {
+	return a.session != nil && a.menu.visible() && a.menuByPerson
+}
+
+// checkNotPersonMenu は、人が開いたメニューでゲームを止めていないかを確かめる。AI がそのメニューを閉じる操作
+// （ゲームに戻る・ROM を開く・電源を入れ直す・自動操作スクリプトの再生・ステートの読み込み）の前に呼ぶ。
+// 人がメニューで何かしているあいだに、AI が勝手にゲームへ戻さないため。
+func (a *App) checkNotPersonMenu() error {
+	if a.personMenuOpen() {
+		return errRemotePersonMenu
+	}
+	return nil
+}
+
 // checkPlaying はボタンがゲームに届くか（ROM を開いていて、メニューを閉じていて、自動操作スクリプトを再生していない）を確かめる。
 func (a *App) checkPlaying() error {
 	switch {
 	case a.session == nil:
 		return errRemoteNotRunning
+	case a.personMenuOpen():
+		// 人のメニューかを先に見る（AI には resume ではなく、人が閉じるのを待つよう伝える）
+		return errRemotePersonMenu
 	case a.menu.visible():
 		return errRemotePaused
 	case a.session.Playing():
@@ -493,13 +527,17 @@ func (a *App) checkPlaying() error {
 	return nil
 }
 
-// Pause はメニューを開いてゲームを止める（Esc を押したのと同じ）。
+// Pause はメニューを開いてゲームを止める（閉じているときに Esc を押したのと同じ）。開いていれば何もしない。
 func (r *Remote) Pause(ctx context.Context) error {
 	return r.do(ctx, func(a *App) error {
 		if a.session == nil {
 			return fmt.Errorf("failed to pause: %w", errRemoteNotRunning)
 		}
-		a.OpenMenu()
+		// 人がもう開いているメニューは、人のメニューのままにする（AI のものにして閉じられるようにしない）
+		if !a.menu.visible() {
+			a.OpenMenu()
+			a.menuByPerson = false
+		}
 		return nil
 	})
 }
@@ -510,6 +548,9 @@ func (r *Remote) Resume(ctx context.Context) error {
 		if a.session == nil {
 			return fmt.Errorf("failed to resume: %w", errRemoteNotRunning)
 		}
+		if err := a.checkNotPersonMenu(); err != nil {
+			return fmt.Errorf("failed to resume: %w", err)
+		}
 		a.message = ""
 		a.menu.close()
 		return nil
@@ -519,8 +560,16 @@ func (r *Remote) Resume(ctx context.Context) error {
 // OpenPath は ROM のファイルを開くか、フォルダで起動する（ウィンドウへドラッグ&ドロップしたのと同じ）。
 func (r *Remote) OpenPath(ctx context.Context, path string) error {
 	return r.do(ctx, func(a *App) error {
+		if err := a.checkNotPersonMenu(); err != nil {
+			return fmt.Errorf("failed to open path from remote: %w", err)
+		}
 		if err := a.OpenPath(path); err != nil {
 			return fmt.Errorf("failed to open path from remote: %w", err)
+		}
+		// フォルダを開いてメニューに ROM の一覧を出したときは、AI が開いたメニューとして、続けて ROM を開けるようにする
+		// （ここまで来たときは、人のメニューは開いていない）
+		if a.menu.visible() {
+			a.menuByPerson = false
 		}
 		return nil
 	})
@@ -558,6 +607,9 @@ func (r *Remote) PowerCycle(ctx context.Context) error {
 		if a.session == nil {
 			return fmt.Errorf("failed to power cycle: %w", errRemoteNotRunning)
 		}
+		if err := a.checkNotPersonMenu(); err != nil {
+			return fmt.Errorf("failed to power cycle: %w", err)
+		}
 		if err := a.PowerCycle(); err != nil {
 			return fmt.Errorf("failed to power cycle from remote: %w", err)
 		}
@@ -570,6 +622,9 @@ func (r *Remote) PlayScript(ctx context.Context, path string, fromPowerOn bool) 
 	return r.do(ctx, func(a *App) error {
 		if a.session == nil {
 			return fmt.Errorf("failed to play autoplay script: %w", errRemoteNotRunning)
+		}
+		if err := a.checkNotPersonMenu(); err != nil {
+			return fmt.Errorf("failed to play autoplay script: %w", err)
 		}
 		if err := a.PlayScript(path, fromPowerOn); err != nil {
 			return fmt.Errorf("failed to play autoplay script from remote: %w", err)
@@ -635,6 +690,9 @@ func (r *Remote) LoadState(ctx context.Context, path, scriptPath string) error {
 	return r.do(ctx, func(a *App) error {
 		if a.session == nil {
 			return fmt.Errorf("failed to load state: %w", errRemoteNotRunning)
+		}
+		if err := a.checkNotPersonMenu(); err != nil {
+			return fmt.Errorf("failed to load state: %w", err)
 		}
 		var script *Script
 		if scriptPath != "" {
