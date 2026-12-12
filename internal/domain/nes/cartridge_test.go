@@ -148,7 +148,7 @@ func TestCartridgeReadPRG(t *testing.T) {
 			if err != nil {
 				t.Fatalf("failed to create cartridge: %v", err)
 			}
-			if got := c.readPRG(tt.addr); got != tt.want {
+			if got, _ := c.readPRG(tt.addr); got != tt.want {
 				t.Errorf("wrong value\nwant:%#v\ngot :%#v", tt.want, got)
 			}
 		})
@@ -176,8 +176,8 @@ func TestCartridgeWritePRG(t *testing.T) {
 			if err != nil {
 				t.Fatalf("failed to create cartridge: %v", err)
 			}
-			c.writePRG(tt.addr, 0xAB)
-			if got := c.readPRG(tt.addr); got != tt.want {
+			c.writePRG(tt.addr, 0xAB, 0)
+			if got, _ := c.readPRG(tt.addr); got != tt.want {
 				t.Errorf("wrong value\nwant:%#v\ngot :%#v", tt.want, got)
 			}
 		})
@@ -260,7 +260,7 @@ func TestNewCartridgeCopiesROM(t *testing.T) {
 		{
 			name:  "when prg-rom of the source is changed, cartridge keeps the old value",
 			index: inesHeaderSize + 0x05,
-			read:  func(c *cartridge) byte { return c.readPRG(0x8005) },
+			read:  func(c *cartridge) byte { v, _ := c.readPRG(0x8005); return v },
 			want:  0x05,
 		},
 		{

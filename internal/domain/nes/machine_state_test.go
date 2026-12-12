@@ -41,11 +41,14 @@ var stateSkipFields = map[string]string{
 	"nes.bus.cart.prgROM":           "ROM の中身",
 	"nes.bus.cart.chrWritable":      "ROM の中身",
 	"nes.bus.cart.banks":            "マッパーの layout() の写し。状態を戻したあとに写し直す",
+	"nes.bus.cart.mapper.banks":     "ROM の中身（NROM のバンクの配置は固定）",
+	"nes.bus.cart.mapper.prgBanks":  "ROM の中身",
+	"nes.bus.cart.mapper.chrBanks":  "ROM の中身",
 	"nes.bus.pads[0].pressed":       "読み込んだ次の RunFrame で入れ直す",
 	"nes.bus.pads[1].pressed":       "読み込んだ次の RunFrame で入れ直す",
 }
 
-// walkState は v の中の値を、stateSkipFields とバス・interface を除いて 1 つずつ visit に渡す。
+// walkState は v の中の値を、stateSkipFields とバス・interface（カートリッジのマッパーは除く）を除いて 1 つずつ visit に渡す。
 // ポインタはたどる。バイトのスライスと配列は 1 つの値として渡す。
 func walkState(t *testing.T, v reflect.Value, path string, visit func(path string, v reflect.Value)) {
 	t.Helper()
@@ -70,7 +73,12 @@ func walkState(t *testing.T, v reflect.Value, path string, visit func(path strin
 		for i := range v.Len() {
 			walkState(t, v.Index(i), fmt.Sprintf("%v[%v]", path, i), visit)
 		}
-	case reflect.Interface, reflect.Func, reflect.Map, reflect.Chan:
+	case reflect.Interface:
+		// マッパーは中身をたどる。ほかは部品どうしのつながり
+		if path == "nes.bus.cart.mapper" && !v.IsNil() {
+			walkState(t, v.Elem(), path, visit)
+		}
+	case reflect.Func, reflect.Map, reflect.Chan:
 		// 部品どうしのつながり
 	default:
 		visit(path, v)
@@ -126,26 +134,49 @@ func newStateTestNES(t *testing.T) *nes {
 func TestNESStateAllFields(t *testing.T) {
 	t.Parallel()
 
-	// 部品にフィールドを足して状態に入れ忘れると、読み込んだあとにその値が戻らずここで失敗する。
-	// 状態に入れないフィールドは stateSkipFields に理由と一緒に書く
-	src := newStateTestNES(t)
-	fillState(t, src, 1)
-	data, err := src.SaveState()
-	if err != nil {
-		t.Fatalf("failed to save state: %v", err)
-	}
-	// 読み込む側は別の値で埋めておき、電源を入れた直後の値がたまたま 1 のフィールドも入れ忘れを見つけられるようにする
-	dst := newStateTestNES(t)
-	fillState(t, dst, 2)
-	if err := dst.LoadState(data); err != nil {
-		t.Fatalf("failed to load state: %v", err)
+	tests := []struct {
+		name string
+		rom  func(t *testing.T) []byte
+	}{
+		{name: "when mapper is 0 (NROM), restore all fields", rom: func(t *testing.T) []byte { t.Helper(); return buildROM(t, 2, 0, 0, 0) }},
+		{name: "when mapper is 1 (MMC1), restore all fields including mapper registers", rom: func(t *testing.T) []byte { t.Helper(); return buildMMC1ROM(t, 32, 0, 0) }},
 	}
 
-	want, got := collectState(t, src), collectState(t, dst)
-	for path, w := range want {
-		if got[path] != w {
-			t.Errorf("wrong value after load; path: %v\nwant:%v\ngot :%v", path, w, got[path])
-		}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			newTestNES := func() *nes {
+				cart, err := newCartridge(tt.rom(t))
+				if err != nil {
+					t.Fatalf("failed to create cartridge: %v", err)
+				}
+				return newNES(cart, 0)
+			}
+			// 部品にフィールドを足して状態に入れ忘れると、読み込んだあとにその値が戻らずここで失敗する。
+			// 状態に入れないフィールドは stateSkipFields に理由と一緒に書く
+			src := newTestNES()
+			fillState(t, src, 1)
+			data, err := src.SaveState()
+			if err != nil {
+				t.Fatalf("failed to save state: %v", err)
+			}
+			// 読み込む側は別の値で埋めておき、電源を入れた直後の値がたまたま 1 のフィールドも入れ忘れを見つけられるようにする
+			dst := newTestNES()
+			fillState(t, dst, 2)
+			if err := dst.LoadState(data); err != nil {
+				t.Fatalf("failed to load state: %v", err)
+			}
+
+			want, got := collectState(t, src), collectState(t, dst)
+			for path, w := range want {
+				if got[path] != w {
+					t.Errorf("wrong value after load; path: %v\nwant:%v\ngot :%v", path, w, got[path])
+				}
+			}
+			// バンクの配置も、戻したマッパーの状態から写し直されている
+			checkEqual(t, "banks", fmt.Sprint(src.bus.cart.mapper.layout()), fmt.Sprint(dst.bus.cart.banks))
+		})
 	}
 }
 
@@ -347,6 +378,7 @@ func TestNESLoadStateError(t *testing.T) {
 		name    string
 		data    string
 		chrRAM  bool // CHR-RAM のカートリッジで読み込むか
+		mmc1    bool // マッパー1（MMC1）のカートリッジで読み込むか
 		wantErr error
 		wantMsg string // エラーの文言に含まれるキー
 	}{
@@ -397,6 +429,11 @@ func TestNESLoadStateError(t *testing.T) {
 		{name: "when name table has wrong size, fail", data: `{"version":2,"bus":{"name_tables":["","","",""]}}`, wantErr: errStateFormat, wantMsg: "name_tables[0]"},
 		{name: "when palette has wrong size, fail", data: `{"version":2,"bus":{"palettes":"00"}}`, wantErr: errStateFormat, wantMsg: "bus.palettes"},
 		{name: "when CHR-RAM has wrong size, fail", data: `{"version":2,"bus":{"chr_ram":"00"}}`, chrRAM: true, wantErr: errStateFormat, wantMsg: "bus.chr_ram"},
+		{name: "when NROM cartridge gets MMC1 state, fail", data: `{"version":2,"mapper":{"mmc1":{}}}`, wantErr: errStateFormat, wantMsg: "mapper.mmc1"},
+		{name: "when MMC1 state is null, fail", data: `{"version":2,"mapper":{"mmc1":null}}`, mmc1: true, wantErr: errStateFormat, wantMsg: "mapper.mmc1"},
+		{name: "when MMC1 prg bank is over 5 bits, fail", data: `{"version":2,"mapper":{"mmc1":{"prg_bank":32}}}`, mmc1: true, wantErr: errStateFormat, wantMsg: "mapper.mmc1.prg_bank"},
+		{name: "when MMC1 control is over 5 bits, fail", data: `{"version":2,"mapper":{"mmc1":{"control":32}}}`, mmc1: true, wantErr: errStateFormat, wantMsg: "mapper.mmc1.control"},
+		{name: "when MMC1 shift count is 5, fail", data: `{"version":2,"mapper":{"mmc1":{"shift_count":5}}}`, mmc1: true, wantErr: errStateFormat, wantMsg: "mapper.mmc1.shift_count"},
 	}
 
 	for _, tt := range tests {
@@ -406,6 +443,13 @@ func TestNESLoadStateError(t *testing.T) {
 			n := newTestNESInternal(t)
 			if tt.chrRAM {
 				n = newStateTestNES(t)
+			}
+			if tt.mmc1 {
+				cart, err := newCartridge(buildMMC1ROM(t, 32, 0, 0))
+				if err != nil {
+					t.Fatalf("failed to create cartridge: %v", err)
+				}
+				n = newNES(cart, 0)
 			}
 			n.RunFrame(machine.Input{})
 			before := stateJSON(t, n)
@@ -439,7 +483,7 @@ func TestNESSaveStateFormat(t *testing.T) {
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
-	checkEqual(t, "keys", "[apu bus cpu nes ppu version]", fmt.Sprint(keys))
+	checkEqual(t, "keys", "[apu bus cpu mapper nes ppu version]", fmt.Sprint(keys))
 	// 外側の format・rom_sha256 はエミュレータの機能が付ける。
 	// 部品の中のキーがすべて読み書きされることは TestNESStateAllFields、形はここで一部を確かめる
 	tests := []struct {
