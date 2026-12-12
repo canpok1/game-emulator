@@ -18,7 +18,7 @@ GB（白黒のゲームボーイ、DMG）を実装・レビューするときに
 
 本体（`machine*.go`）は CPU・PPU・APU・タイマーを M サイクル単位で同期させ、割り込みと入力を配線する。開くと cpu.md・ppu.md・apu.md・timer.md・joypad.md・memory-map.md の関係する節を読むよう指示される（`.claude/rules/spec-gb-machine.md`）。
 
-`.claude/rules/spec-gb-*.md` の `paths` は、GB の実装を置く予定のファイル名（`internal/domain/gb/<部品>*.go`）に合わせてある。
+`.claude/rules/spec-gb-*.md` の `paths` は、GB の実装のファイル名（`internal/domain/gb/<部品>*.go`。まだ無い部品は、置く予定の名前）に合わせてある。
 
 バスはアドレスごとに複数の要約にまたがる。`bus*.go` を開いたときは memory-map.md を読むよう指示され、そこから触るアドレスに応じた要約へ案内する（`.claude/rules/spec-gb-memory-map.md`）。
 
