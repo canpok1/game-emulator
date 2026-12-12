@@ -26,7 +26,6 @@ const (
 var passRegisters = [6]byte{3, 5, 8, 13, 21, 34}
 
 // mooneyePassing は、合格することを確かめる mooneye-test-suite の ROM（mooneyeDir からのパス）。
-// 音（APU）・シリアルを使うものは、その部品を作るときに足す。
 // 通らずに残っているものは testing.md の「GB のテスト用 ROM」に書く。
 var mooneyePassing = []string{
 	"acceptance/add_sp_e_timing.gb",
@@ -75,6 +74,7 @@ var mooneyePassing = []string{
 	"acceptance/reti_intr_timing.gb",
 	"acceptance/reti_timing.gb",
 	"acceptance/rst_timing.gb",
+	"acceptance/serial/boot_sclk_align-dmgABCmgb.gb",
 	"acceptance/timer/div_write.gb",
 	"acceptance/timer/rapid_toggle.gb",
 	"acceptance/timer/tim00.gb",

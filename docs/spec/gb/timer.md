@@ -56,3 +56,7 @@ TIMA が `$FF` から増えてあふれると、**その M サイクル（A）�
 DIV の bit 4 が 1 から 0 に変わるたびに、APU の中のカウンタ（DIV-APU）が 1 進む（512 Hz）。DIV に書いて bit 4 が 1 から 0 になったときも進む。長さ・エンベロープ・スイープはこれで進む（[apu.md](./apu.md#div-apu)）。
 
 出典: [Audio Details](https://gbdev.io/pandocs/Audio_details.html#div-apu)
+
+## システムカウンタとシリアル転送
+
+シリアル転送の内部クロック（8192 Hz）もシステムカウンタから作る。ドットで数えて bit 7（M サイクルで数えるシステムカウンタの bit 5）が 1 から 0 に変わるたびに入れ替わる。DIV に書いてそのビットが 1 から 0 になったときも入れ替わる（[memory-map.md](./memory-map.md#シリアル転送)）。

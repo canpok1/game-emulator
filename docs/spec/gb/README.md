@@ -13,7 +13,7 @@ GB（白黒のゲームボーイ、DMG）を実装・レビューするときに
 | [apu.md](./apu.md) | 音：全体のレジスタ、DIV-APU、トリガー・長さ・エンベロープ・周期、CH1〜CH4、DAC とミキサー | `internal/domain/gb/apu*.go` |
 | [timer.md](./timer.md) | タイマー：システムカウンタと DIV、TIMA・TMA・TAC、あふれたときの遅れ | `internal/domain/gb/timer*.go` |
 | [joypad.md](./joypad.md) | ジョイパッド：JOYP、ジョイパッド割り込み | `internal/domain/gb/joypad*.go` |
-| [memory-map.md](./memory-map.md) | アドレス空間、I/O レジスタ、シリアル転送、OAM DMA、VRAM・OAM を読み書きできる時間、電源投入時の I/O レジスタ | `internal/domain/gb/bus*.go` |
+| [memory-map.md](./memory-map.md) | アドレス空間、I/O レジスタ、シリアル転送、OAM DMA、VRAM・OAM を読み書きできる時間、電源投入時の I/O レジスタ | `internal/domain/gb/bus*.go`・`serial*.go` |
 | [cartridge.md](./cartridge.md) | ヘッダ、GBC 専用の見分け方、ROM だけ・MBC1・MBC3（時計）・MBC5 | `internal/domain/gb/cartridge*.go` |
 
 本体（`machine*.go`）は CPU・PPU・APU・タイマーを M サイクル単位で同期させ、割り込みと入力を配線する。開くと cpu.md・ppu.md・apu.md・timer.md・joypad.md・memory-map.md の関係する節を読むよう指示される（`.claude/rules/spec-gb-machine.md`）。

@@ -10,3 +10,4 @@ paths:
 **作業を始める前に、Read ツールで [docs/spec/gb/timer.md](../../docs/spec/gb/timer.md) を読む。** 一度読んでいれば読み直さなくてよい。
 
 - DIV が音を進める DIV-APU は [docs/spec/gb/apu.md](../../docs/spec/gb/apu.md#div-apu) にある
+- システムカウンタが作るシリアル転送のクロックは [docs/spec/gb/memory-map.md](../../docs/spec/gb/memory-map.md#シリアル転送) にある
