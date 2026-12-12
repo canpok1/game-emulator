@@ -60,7 +60,8 @@ func runWindow(st emulator.Storage, path string, wo windowOptions, logger *slog.
 		defer stop()
 	}
 
-	opts := desktop.Options{Title: "game-emulator", DisableSound: wo.disableSound}
+	// MCP のサーバーを立てるときは、AI の様子（操作しているか・押している入力・考えていること）を画面の下の帯に出す
+	opts := desktop.Options{Title: "game-emulator", DisableSound: wo.disableSound, AIPanel: wo.mcpAddr != ""}
 	if err := desktop.Run(app, opts); err != nil {
 		return fmt.Errorf("failed to run window: %w", err)
 	}

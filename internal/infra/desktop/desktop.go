@@ -33,6 +33,9 @@ type Options struct {
 	// DisableSound が true なら音を鳴らさず、オーディオデバイスも開かない。速さは経過時間で合わせる。
 	// オーディオデバイスが無い環境では、ebiten がゲームループをエラーで止めるので、これで避ける。
 	DisableSound bool
+	// AIPanel が true なら、ゲームの画面の下に、AI（MCP）が操作しているか・押している入力・考えていることを出す帯を足す
+	// （ウィンドウがそのぶん縦に伸びる）。MCP のサーバーを立てるときに使う。
+	AIPanel bool
 }
 
 // Run はウィンドウを開いて app を回し、ウィンドウが閉じられるか、メニューで「終了する」を選ぶまで戻らない。
@@ -45,22 +48,23 @@ func Run(app *emulator.App, opts Options) error {
 	if err != nil {
 		return err
 	}
-	setMaxWindowScale(app, defaultScreenWidth, defaultScreenHeight)
+	g := &game{
+		app:     app,
+		title:   opts.Title,
+		width:   defaultScreenWidth,
+		height:  defaultScreenHeight,
+		face:    face,
+		aiPanel: opts.AIPanel,
+	}
+	g.setMaxWindowScale()
 	d := app.Display()
+	g.display = d
 	ebiten.SetWindowTitle(opts.Title)
-	ebiten.SetWindowSize(defaultScreenWidth*d.Scale, defaultScreenHeight*d.Scale)
+	ebiten.SetWindowSize(g.windowSize(d.Scale))
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 	ebiten.SetFullscreen(d.Fullscreen)
 	// ウィンドウを閉じるときに、Update で .sav を書いてから終わる
 	ebiten.SetWindowClosingHandled(true)
-	g := &game{
-		app:     app,
-		title:   opts.Title,
-		display: d,
-		width:   defaultScreenWidth,
-		height:  defaultScreenHeight,
-		face:    face,
-	}
 	if !opts.DisableSound {
 		g.audio = newAudioQueue(audioQueueCapacity)
 		player, err := startAudio(g.audio)
@@ -97,6 +101,9 @@ type game struct {
 	screen *ebiten.Image // frame を写す画像。大きさが変わったら作り直す
 	width  int           // ハードの画面の大きさ
 	height int
+	// aiPanel は、ハードの画面の下に AI の様子を出す帯を足すか（Options.AIPanel）
+	aiPanel      bool
+	thoughtLines thoughtLines // 帯に出す考えを折り返した行
 
 	screenW, screenH float64 // 描く画面の大きさ（LayoutF が決めた実際の画素数）
 
@@ -155,7 +162,7 @@ func (g *game) Update() error {
 	if w, h := g.frame.Rect.Dx(), g.frame.Rect.Dy(); w != g.width || h != g.height {
 		// ハードの画面の大きさが変わったら（ROM を開き直したときなど）、ウィンドウの大きさも合わせ直す
 		g.width, g.height = w, h
-		ebiten.SetWindowSize(w*g.display.Scale, h*g.display.Scale)
+		ebiten.SetWindowSize(g.windowSize(g.display.Scale))
 	}
 	return nil
 }
@@ -189,8 +196,13 @@ func (g *game) followROM() {
 }
 
 func (g *game) Draw(screen *ebiten.Image) {
+	gameArea, panelArea := g.areas()
 	if g.frame != nil {
-		g.drawFrame(screen)
+		g.drawFrame(screen, gameArea)
+	}
+	if g.aiPanel {
+		// メニューは帯の上までに描くので、メニューを開いていても AI の様子は見える（AI がメニューを開いたことも分かるように）
+		g.drawAIPanel(screen, panelArea)
 	}
 	s := g.app.Session()
 	switch {
@@ -202,17 +214,49 @@ func (g *game) Draw(screen *ebiten.Image) {
 	case g.hintLeft > 0:
 		g.drawHint(screen, hintText)
 	}
-	showFPS := g.display.ShowFPS && !g.app.MenuVisible()
-	if showFPS {
+	if g.display.ShowFPS && !g.app.MenuVisible() {
 		g.drawFPS(screen)
-	}
-	if r := g.app.Remote(); r.Active() {
-		g.drawRemote(screen, remoteLabel(r.Buttons()), showFPS)
 	}
 }
 
-// drawFrame はハードの画面を、縦横の比を保ったままウィンドウいっぱいに拡大して真ん中に描く。
-func (g *game) drawFrame(screen *ebiten.Image) {
+// area は画面の中の長方形（LayoutF の画面の座標）。
+type area struct {
+	x, y, w, h float64
+}
+
+// areas はハードの画面を描く場所と、AI の様子を出す帯の場所を返す。帯を足さないときは帯の大きさは 0。
+func (g *game) areas() (gameArea, panelArea area) {
+	panelH := 0
+	if g.aiPanel {
+		panelH = aiPanelHeight(g.height)
+	}
+	return splitScreen(g.width, g.height, panelH, int(g.screenW), int(g.screenH))
+}
+
+// splitScreen は、w×h のハードの画面と、その下に足す高さ panelH の帯を合わせたものを、縦横の比を保って outW×outH に収まる
+// 最大の大きさで真ん中に置いたときの、ハードの画面の場所と帯の場所を返す。
+func splitScreen(w, h, panelH, outW, outH int) (gameArea, panelArea area) {
+	scale, x, y := fitRect(w, h+panelH, outW, outH)
+	gameArea = area{x: x, y: y, w: float64(w) * scale, h: float64(h) * scale}
+	panelArea = area{x: x, y: y + gameArea.h, w: gameArea.w, h: float64(panelH) * scale}
+	return gameArea, panelArea
+}
+
+// windowSize は倍率 scale のときのウィンドウの大きさを返す。AI の様子を出す帯を足すときは、そのぶん縦に伸ばす。
+func (g *game) windowSize(scale int) (int, int) {
+	return g.width * scale, g.windowHeight() * scale
+}
+
+// windowHeight は倍率 1 のときのウィンドウの高さ（ハードの画面と、AI の様子を出す帯を合わせた高さ。ハードの画素の数）を返す。
+func (g *game) windowHeight() int {
+	if g.aiPanel {
+		return g.height + aiPanelHeight(g.height)
+	}
+	return g.height
+}
+
+// drawFrame はハードの画面を、gameArea（areas が縦横の比を保って真ん中に置いた場所）いっぱいに拡大して描く。
+func (g *game) drawFrame(screen *ebiten.Image, gameArea area) {
 	if g.screen == nil || g.screen.Bounds().Dx() != g.width || g.screen.Bounds().Dy() != g.height {
 		if g.screen != nil {
 			g.screen.Deallocate()
@@ -220,11 +264,10 @@ func (g *game) drawFrame(screen *ebiten.Image) {
 		g.screen = ebiten.NewImage(g.width, g.height)
 	}
 	g.screen.WritePixels(packedPixels(g.frame))
-	sw, sh := screen.Bounds().Dx(), screen.Bounds().Dy()
-	scale, x, y := fitRect(g.width, g.height, sw, sh)
 	op := &ebiten.DrawImageOptions{}
+	scale := gameArea.w / float64(g.width)
 	op.GeoM.Scale(scale, scale)
-	op.GeoM.Translate(x, y)
+	op.GeoM.Translate(gameArea.x, gameArea.y)
 	screen.DrawImage(g.screen, op)
 }
 
@@ -252,10 +295,10 @@ func (g *game) logError() {
 // applyDisplay は App の表示の設定が変わっていたら、ウィンドウに映す。
 func (g *game) applyDisplay() {
 	// ウィンドウを別のモニタへ移したときのために、毎ティック上限を決め直す
-	setMaxWindowScale(g.app, g.width, g.height)
+	g.setMaxWindowScale()
 	d := g.app.Display()
 	if d.Scale != g.display.Scale {
-		ebiten.SetWindowSize(g.width*d.Scale, g.height*d.Scale)
+		ebiten.SetWindowSize(g.windowSize(d.Scale))
 	}
 	if d.Fullscreen != g.display.Fullscreen {
 		ebiten.SetFullscreen(d.Fullscreen)
@@ -264,10 +307,10 @@ func (g *game) applyDisplay() {
 }
 
 // setMaxWindowScale は、いまのモニタに収まる倍率の上限を app に知らせる。モニタが分からない（nil）ときは何もしない。
-func setMaxWindowScale(app *emulator.App, w, h int) {
+func (g *game) setMaxWindowScale() {
 	if m := ebiten.Monitor(); m != nil {
 		mw, mh := m.Size()
-		app.SetMaxWindowScale(maxWindowScale(mw, mh, w, h))
+		g.app.SetMaxWindowScale(maxWindowScale(mw, mh, g.width, g.windowHeight()))
 	}
 }
 
