@@ -16,6 +16,9 @@ import (
 // testROM は通しで動かすのに使う、同梱の AccuracyCoin（MIT）。
 const testROM = "../../test/roms/accuracycoin/AccuracyCoin.nes"
 
+// gbTestROM は GB の判定と起動を確かめる ROM（自作の CPU テスト ROM。$0101 は JP のオペコード $C3）。
+const gbTestROM = "../../test/roms/gb-cpu-test/nop.gb"
+
 // ウィンドウを開く場合（引数なし・ROM を開けたとき）は画面が要るので、ここでは確かめない。ウィンドウを開く前に失敗する場合だけを確かめる。
 func TestRun(t *testing.T) {
 	t.Parallel()
@@ -33,6 +36,12 @@ func TestRun(t *testing.T) {
 			args:       []string{"headless", "-stop-frame", "3", "-print-memory", "0x0001,37", testROM},
 			wantCode:   0,
 			wantStdout: "frame 3: done 0001=04 0037=00\n",
+		},
+		{
+			name:       "when headless runs GB ROM, detect GB and print watch values",
+			args:       []string{"headless", "-stop-frame", "2", "-print-memory", "0x0101", gbTestROM},
+			wantCode:   0,
+			wantStdout: "frame 2: done 0101=C3\n",
 		},
 		{
 			name:       "when headless has no ROM, fail",
