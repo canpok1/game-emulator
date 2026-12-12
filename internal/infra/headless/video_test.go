@@ -3,11 +3,9 @@ package headless
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"image"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
+	"reflect"
 	"testing"
 
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
@@ -21,126 +19,103 @@ func (soundMachine) RunFrame(machine.Input) machine.Output {
 	return machine.Output{Frame: image.NewRGBA(image.Rect(0, 0, 2, 2)), Audio: make([]machine.StereoSample, 800)}
 }
 
-// sizeChangingMachine は 2 フレーム目から画面の大きさが変わるハード。
-type sizeChangingMachine struct {
-	fakeMachine
-	frames int
+// fakeEncoder は動画を書いたことにして、渡されたものを覚える。startErr・writeErr・closeErr があれば返す。
+type fakeEncoder struct {
+	startErr, writeErr, closeErr error
+
+	path    string
+	opts    emulator.VideoOptions
+	frames  int
+	samples int
+	closed  bool
+	aborted bool
 }
 
-func (m *sizeChangingMachine) RunFrame(machine.Input) machine.Output {
-	m.frames++
-	return machine.Output{Frame: image.NewRGBA(image.Rect(0, 0, 2*m.frames, 2))}
+func (e *fakeEncoder) Start(path string, opts emulator.VideoOptions) (emulator.VideoSink, error) {
+	if e.startErr != nil {
+		return nil, e.startErr
+	}
+	e.path, e.opts = path, opts
+	return e, nil
+}
+
+func (e *fakeEncoder) WriteFrame(_ *image.RGBA, audio []machine.StereoSample) error {
+	if e.writeErr != nil {
+		return e.writeErr
+	}
+	e.frames++
+	e.samples += len(audio)
+	return nil
+}
+
+func (e *fakeEncoder) Close() error {
+	if e.closed || e.aborted {
+		return nil
+	}
+	e.closed = true
+	return e.closeErr
+}
+
+func (e *fakeEncoder) Abort() {
+	if !e.closed {
+		e.aborted = true
+	}
 }
 
 func TestRunVideo(t *testing.T) {
 	t.Parallel()
 
-	ffmpeg, _ := exec.LookPath("ffmpeg")
-	falseCmd, _ := exec.LookPath("false")
-
+	errFake := errors.New("fake error")
 	tests := []struct {
-		name       string
-		machine    machine.Machine
-		ffmpeg     string // 空なら、その環境で飛ばす
-		wantLog    string // <path> は動画のパス
-		wantStream string // ffprobe で見たストリーム（ffprobe が無ければ見ない）
-		wantErr    error  // nil でなければ失敗し、前からあるファイルを変えない
+		name    string
+		enc     *fakeEncoder
+		wantLog string
+		wantErr error
+		want    fakeEncoder // 動かしたあとの enc（エラーは見ない）
 	}{
 		{
-			name: "when machine makes sound, save video with sound", machine: soundMachine{}, ffmpeg: ffmpeg,
-			wantLog:    "frame 3: video saved: <path>\nframe 3: done\n",
-			wantStream: "codec_type=video,width=4,height=4,nb_read_frames=3;codec_type=audio,sample_rate=48000,channels=2;",
+			name:    "when video is written, pass frames and sound and save",
+			enc:     &fakeEncoder{},
+			wantLog: "frame 3: video saved: out.mp4\nframe 3: done\n",
+			want:    fakeEncoder{path: "out.mp4", opts: emulator.VideoOptions{Scale: 2, FPS: 60, SampleRate: VideoSampleRate}, frames: 3, samples: 2400, closed: true},
 		},
 		{
-			name: "when machine makes no sound, save video without sound", machine: fakeMachine{}, ffmpeg: ffmpeg,
-			wantLog:    "frame 3: video saved: <path>\nframe 3: done\n",
-			wantStream: "codec_type=video,width=4,height=4,nb_read_frames=3;",
+			name:    "when encoder cannot start, fail before running",
+			enc:     &fakeEncoder{startErr: fmt.Errorf("no ffmpeg: %w", emulator.ErrVideoEncoderNotFound)},
+			wantErr: emulator.ErrVideoEncoderNotFound,
 		},
-		{name: "when ffmpeg is not found, fail before running", machine: fakeMachine{}, ffmpeg: filepath.Join(t.TempDir(), "missing-ffmpeg"), wantErr: errFFmpegNotFound},
-		{name: "when ffmpeg fails, fail", machine: fakeMachine{}, ffmpeg: falseCmd, wantErr: errAny},
-		{name: "when frame size changes, fail", machine: &sizeChangingMachine{}, ffmpeg: ffmpeg, wantErr: errAny},
+		{
+			name:    "when frame cannot be written, abort",
+			enc:     &fakeEncoder{writeErr: errFake},
+			wantErr: errFake,
+			want:    fakeEncoder{path: "out.mp4", opts: emulator.VideoOptions{Scale: 2, FPS: 60, SampleRate: VideoSampleRate}, aborted: true},
+		},
+		{
+			name:    "when video cannot be saved, fail",
+			enc:     &fakeEncoder{closeErr: errFake},
+			wantErr: errFake,
+			want:    fakeEncoder{path: "out.mp4", opts: emulator.VideoOptions{Scale: 2, FPS: 60, SampleRate: VideoSampleRate}, frames: 3, samples: 2400, closed: true},
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if tt.ffmpeg == "" {
-				t.Skip("ffmpeg or false is not in PATH")
-			}
 
-			path := filepath.Join(t.TempDir(), "out.mp4")
-			old := []byte("old video")
-			if err := os.WriteFile(path, old, 0o644); err != nil {
-				t.Fatalf("failed to write old video: %v", err)
-			}
 			var log bytes.Buffer
-			opts := Options{Frames: 3, VideoPath: path, VideoScale: 2, FFmpegPath: tt.ffmpeg, Log: &log}
-			err := Run(emulator.NewSession(tt.machine, []byte("rom")), opts)
-			if tt.wantErr != nil {
-				if err == nil || (!errors.Is(tt.wantErr, errAny) && !errors.Is(err, tt.wantErr)) {
-					t.Fatalf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
-				}
-				if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, old) {
-					t.Errorf("wrong video after failure\nwant:%q\ngot :%q (%v)", old, got, err)
-				}
-				assertNoTempFiles(t, filepath.Dir(path))
-				return
+			opts := Options{Frames: 3, VideoPath: "out.mp4", VideoScale: 2, Video: tt.enc, Log: &log}
+			err := Run(emulator.NewSession(soundMachine{}, []byte("rom")), opts)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
 			}
-			if err != nil {
-				t.Fatalf("failed to run: %v", err)
+			if tt.wantErr == nil && log.String() != tt.wantLog {
+				t.Errorf("wrong log\nwant:%q\ngot :%q", tt.wantLog, log.String())
 			}
-			if want := bytes.ReplaceAll([]byte(tt.wantLog), []byte("<path>"), []byte(path)); !bytes.Equal(want, log.Bytes()) {
-				t.Errorf("wrong log\nwant:%q\ngot :%q", want, log.String())
-			}
-			assertNoTempFiles(t, filepath.Dir(path))
-			if got := probeStreams(t, path); got != "" && got != tt.wantStream {
-				t.Errorf("wrong streams\nwant:%v\ngot :%v", tt.wantStream, got)
+			got := *tt.enc
+			got.startErr, got.writeErr, got.closeErr = nil, nil, nil
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("wrong encoder\nwant:%#v\ngot :%#v", tt.want, got)
 			}
 		})
 	}
 }
-
-// assertNoTempFiles は、動画の一時ファイルが dir に残っていないことを確かめる。
-func assertNoTempFiles(t *testing.T, dir string) {
-	t.Helper()
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatalf("failed to read dir: %v", err)
-	}
-	if len(entries) != 1 {
-		t.Errorf("wrong files in dir\nwant:only out.mp4\ngot :%v", entries)
-	}
-}
-
-// probeStreams は ffprobe で動画のストリームを「codec_type=video,width=4,...;」の形で返す。ffprobe が無ければ空。
-// MP4 として読めなければテストを失敗させる。
-func probeStreams(t *testing.T, path string) string {
-	t.Helper()
-	ffprobe, err := exec.LookPath("ffprobe")
-	if err != nil {
-		return ""
-	}
-	out, err := exec.Command(ffprobe, "-v", "error", "-count_frames", "-f", "mp4",
-		"-show_entries", "stream=codec_type,width,height,nb_read_frames,sample_rate,channels",
-		"-of", "compact=p=0:nk=0", path).Output()
-	if err != nil {
-		t.Fatalf("failed to probe video: %v", err)
-	}
-	var b strings.Builder
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		var fields []string
-		for _, f := range strings.Split(line, "|") {
-			// 音のストリームに無い項目（width など）や、映像に無い項目は空や N/A になるので除く。音の nb_read_frames は AAC の都合の数なので見ない
-			k, v, _ := strings.Cut(f, "=")
-			audioFrames := k == "nb_read_frames" && strings.Contains(line, "codec_type=audio")
-			if v != "" && v != "N/A" && !audioFrames {
-				fields = append(fields, f)
-			}
-		}
-		b.WriteString(strings.Join(fields, ",") + ";")
-	}
-	return b.String()
-}
-
-// errAny は「何かのエラーで失敗する」ことだけを確かめるときの印。
-var errAny = errors.New("any error")

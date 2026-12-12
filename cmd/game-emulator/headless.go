@@ -11,6 +11,7 @@ import (
 
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
 	"github.com/canpok1/game-emulator/internal/domain/machine"
+	"github.com/canpok1/game-emulator/internal/infra/ffmpeg"
 	"github.com/canpok1/game-emulator/internal/infra/headless"
 )
 
@@ -63,6 +64,7 @@ func runHeadless(st emulator.Storage, args []string, stdout, stderr io.Writer) e
 		TraceStopFrame:  *traceStop,
 		VideoPath:       *videoFile,
 		VideoScale:      *videoScale,
+		Video:           ffmpeg.Encoder{},
 	}
 	opts.Trace.Instructions = *traceInstructions
 	var err error

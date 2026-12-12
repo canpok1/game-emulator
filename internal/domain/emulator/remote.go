@@ -174,13 +174,14 @@ func (r *Remote) updateState() {
 
 // Step は開いている ROM を 1 フレーム進める。1P には、手の入力 hand と外から押しているボタンの両方を入れる（どちらかが押していれば押す。
 // 左右・上下が両方押されたら両方とも離す）。
-// ROM を開いていなければ何もしない。
+// 録画していれば、そのフレームの画面と音を動画に書く。ROM を開いていなければ何もしない。
 func (a *App) Step(hand machine.Buttons) machine.Output {
 	if a.session == nil {
 		return machine.Output{}
 	}
 	out := a.session.Step(withoutOpposites(hand | a.remote.Buttons()))
 	a.remote.frame(out.Frame)
+	a.recordFrame(out)
 	return out
 }
 

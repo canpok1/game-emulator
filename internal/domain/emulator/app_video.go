@@ -1,0 +1,222 @@
+package emulator
+
+import (
+	"errors"
+	"fmt"
+	"image"
+	"path/filepath"
+	"time"
+
+	"github.com/canpok1/game-emulator/internal/domain/machine"
+)
+
+// 録画の流れ:
+//   - 始める: F9（ToggleRecording）かメニューの「録画を始める」（recordAction）。ROM と同じフォルダの「ROM名-日時.mp4」に書く
+//   - 書く: Step が進めたフレームごとに recordFrame が書く（メニューを開いて止めているあいだは書かない）
+//   - 止める: F9・メニューの「録画を止めて保存する」・別の ROM を開く（switchSession）・終了（Close）。電源の入れ直しとステートの読み込みでは止めない
+//   - 保存: 書き終えるのに時間がかかる（音の AAC への変換など）ので、ゲームを止めないよう別の goroutine で行い、
+//     終わったら CollectRecordings で結果を知らせる。Close は保存が終わるまで待つ
+
+// VideoScale は録画の画面を、ハードの画面の何倍にするか（画面なしの -video-scale の既定と同じ）。
+const VideoScale = 3
+
+// videoExt は録画のファイルの拡張子。
+const videoExt = ".mp4"
+
+// recording は録画している途中の動画。
+type recording struct {
+	sink   VideoSink
+	path   string
+	frames int     // 書いたフレームの数
+	fps    float64 // ハードの 1 秒あたりのフレーム数
+}
+
+// savingVideo は止めたあと、別の goroutine で保存している動画。
+type savingVideo struct {
+	path string
+	done chan error // 保存が終わると結果が 1 つ届く
+}
+
+// VideoComposer は録画に書く画面を作る。ハードの画面 frame を受け取り、VideoScale 倍に拡大したうえで足すもの（AI の様子を出す帯など）を足した
+// 画面を返す。拡大も VideoComposer がするので、VideoComposer を使うときは VideoEncoder には拡大させない（VideoOptions.Scale を 1 にする）。
+// 返した画面は、次に呼ぶまで書き換えない。
+type VideoComposer func(frame *image.RGBA) *image.RGBA
+
+// SetVideoComposer は録画に書く画面を作るものを決める。nil ならハードの画面を、VideoEncoder が VideoScale 倍にして書く。
+// インフラ層（internal/infra/desktop）が、ウィンドウに出しているもの（AI の様子を出す帯）を動画にも入れるのに使う。録画を始める前に呼ぶ。
+func (a *App) SetVideoComposer(c VideoComposer) {
+	a.composer = c
+}
+
+// CanRecord は録画できるか（AppOptions の Video と、ファイル名の日時を取る Clock があり、ROM を開いている）を返す。
+func (a *App) CanRecord() bool {
+	return a.opts.Video != nil && a.opts.Clock != nil && a.session != nil
+}
+
+// Recording は、録画した長さ（書いたフレームの数をハードの FPS で割ったもの）と、録画しているか（2 つ目）を返す。
+func (a *App) Recording() (time.Duration, bool) {
+	if a.rec == nil {
+		return 0, false
+	}
+	if a.rec.fps <= 0 {
+		return 0, true
+	}
+	return time.Duration(float64(a.rec.frames) / a.rec.fps * float64(time.Second)), true
+}
+
+// ToggleRecording は録画していなければ始め、していれば止めて保存する（ホットキー）。録画できなければ何もしない。
+// 結果（始めた・保存したファイル名・失敗の理由）は、ゲームの画面の知らせ（TakeNotice）と、メニューを開いていればメニューの下に出す。
+func (a *App) ToggleRecording() {
+	if !a.CanRecord() {
+		return
+	}
+	if a.rec != nil {
+		a.stopRecording()
+	} else if err := a.startRecording(); err != nil {
+		a.tell(recordErrorMessage(err))
+	}
+	if a.menu.visible() {
+		// メニューを開いたまま切り替えたときも、項目（録画を始める・止める）をいまの状態に合わせる
+		a.menu.top().rebuild()
+	}
+}
+
+// TakeNotice は、ゲームの画面に出す知らせ（録画を始めた・保存したなど）があれば返して忘れる。無ければ空。
+// インフラ層が毎ティック呼び、しばらく画面の下に出す。
+func (a *App) TakeNotice() string {
+	n := a.notice
+	a.notice = ""
+	return n
+}
+
+// tell は知らせ s を、ゲームの画面（TakeNotice）と、メニューを開いていればメニューの下（MenuView の Message）の両方に出す。
+// F9 はメニューを開いていても閉じていても押せるので、どちらで押しても見えるようにする。
+func (a *App) tell(s string) {
+	a.notice = s
+	if a.menu.visible() {
+		a.message = s
+	}
+}
+
+// startRecording は ROM と同じフォルダの「ROM名-日時.mp4」に書く録画を始め、「録画を始めました」と知らせる。録画中なら何もしない。
+// 失敗したときは知らせず、エラーを返す（出し方は呼ぶ側が決める）。
+func (a *App) startRecording() error {
+	if a.rec != nil {
+		return nil
+	}
+	path, err := a.newDatedPath(videoExt)
+	if err != nil {
+		err = fmt.Errorf("failed to start recording, file cannot be named: %w", err)
+		a.addErr(err)
+		return err
+	}
+	scale := VideoScale
+	if a.composer != nil {
+		// 拡大は composer がする
+		scale = 1
+	}
+	fps := a.session.Machine().Info().FPS
+	sink, err := a.opts.Video.Start(path, VideoOptions{Scale: scale, FPS: fps, SampleRate: a.opts.Machine.SampleRate})
+	if err != nil {
+		err = fmt.Errorf("failed to start recording; path: %v: %w", path, err)
+		a.addErr(err)
+		return err
+	}
+	a.rec = &recording{sink: sink, path: path, fps: fps}
+	a.tell("録画を始めました")
+	return nil
+}
+
+// stopRecording は録画を止め、別の goroutine で保存を始める（結果は CollectRecordings で知らせる）。録画していなければ何もしない。
+// フレームを 1 つも書いていなければ（メニューを開いたまま止めたなど）、保存せずに片付ける。
+func (a *App) stopRecording() {
+	r := a.rec
+	if r == nil {
+		return
+	}
+	a.rec = nil
+	if r.frames == 0 {
+		r.sink.Abort()
+		a.tell("録画を止めました（何も映っていないので保存していません）")
+		return
+	}
+	s := &savingVideo{path: r.path, done: make(chan error, 1)}
+	go func() { s.done <- r.sink.Close() }()
+	a.saving = append(a.saving, s)
+	a.tell("動画を保存しています...")
+}
+
+// CollectRecordings は、保存し終えた動画があれば、その結果（保存したファイル名か失敗）を知らせる。インフラ層が毎ティック呼ぶ。
+func (a *App) CollectRecordings() {
+	rest := a.saving[:0]
+	for _, s := range a.saving {
+		select {
+		case err := <-s.done:
+			a.finishSaving(s, err)
+		default:
+			rest = append(rest, s)
+		}
+	}
+	clear(a.saving[len(rest):])
+	a.saving = rest
+}
+
+// waitRecordings は保存している動画がすべて終わるまで待ち、結果を知らせる（終了するとき）。
+func (a *App) waitRecordings() {
+	for _, s := range a.saving {
+		a.finishSaving(s, <-s.done)
+	}
+	a.saving = nil
+}
+
+// finishSaving は保存し終えた動画 s の結果 err を知らせる。
+func (a *App) finishSaving(s *savingVideo, err error) {
+	if err != nil {
+		a.addErr(fmt.Errorf("failed to save recording; path: %v: %w", s.path, err))
+		a.tell("動画を保存できません: " + filepath.Base(s.path))
+		return
+	}
+	a.tell("動画を保存しました: " + filepath.Base(s.path))
+}
+
+// recordFrame は録画していれば、1 フレームの画面と音を書く。書けなければ録画を止め（途中までのものは保存しない）、知らせる。
+func (a *App) recordFrame(out machine.Output) {
+	if a.rec == nil {
+		return
+	}
+	frame := out.Frame
+	if a.composer != nil && frame != nil {
+		frame = a.composer(frame)
+	}
+	if err := a.rec.sink.WriteFrame(frame, out.Audio); err != nil {
+		a.rec.sink.Abort()
+		a.addErr(fmt.Errorf("failed to record frame, recording is stopped; path: %v: %w", a.rec.path, err))
+		a.rec = nil
+		a.tell("録画に失敗したので止めました")
+		return
+	}
+	a.rec.frames++
+}
+
+// recordAction はメニューの録画の項目の動作。録画していなければ始めてメニューを閉じ（すぐ遊ぶところを撮れるように）、
+// 始められなければメニューを開いたまま理由を出す。録画していれば止めて保存し、メニューは開いたままにする。
+// 項目の文言は開いたときの状態で決まるので、選んだときの状態で動く（F9 で切り替えたあとでも食い違わない）。
+func (a *App) recordAction() {
+	if a.rec != nil {
+		a.stopRecording()
+		return
+	}
+	if err := a.startRecording(); err != nil {
+		a.message = recordErrorMessage(err)
+		return
+	}
+	a.menu.close()
+}
+
+// recordErrorMessage は録画を始められなかった理由を、画面に出す文にする。
+func recordErrorMessage(err error) string {
+	if errors.Is(err, ErrVideoEncoderNotFound) {
+		return "録画できません: ffmpeg が見つかりません（macOS は brew install ffmpeg で入ります）"
+	}
+	return "録画できません: " + fileErrorReason(err)
+}

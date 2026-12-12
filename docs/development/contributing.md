@@ -6,7 +6,7 @@
 - C コンパイラと、GL / X11 の開発ライブラリ（ヘッダー）は要らない。ebiten は v2.10 からデスクトップ（Windows・macOS・Linux・FreeBSD）では pure Go で、cgo を使わない（[Ebitengine のインストールのページ](https://ebitengine.org/en/documents/install.html)）。ビルドもテストも `CGO_ENABLED=0` でできる
 - Linux でウィンドウ版を動かすには、X サーバー（Wayland なら XWayland）とグラフィックスのドライバ、実行時のライブラリ（`libX11`・`libGL`。音は PulseAudio 互換のサーバーか、ALSA の `libasound.so.2`）が要る。パッケージの入れ方はディストリビューションごとに上のページにある
 
-- `game-emulator headless -video-file` は ffmpeg（PATH にあるもの）で MP4 を作る。テストも ffmpeg があれば実際に動画を作って確かめる（無ければその項目を飛ばす。CI には入れてある）
+- ウィンドウ版の録画と `game-emulator headless -video-file` は ffmpeg（PATH にあるもの）で MP4 を作る（`internal/infra/ffmpeg`）。テストも ffmpeg があれば実際に動画を作って確かめる（無ければその項目を飛ばす。CI には入れてある）
 
   ```bash
   sudo apt-get install -y ffmpeg  # macOS: brew install ffmpeg
