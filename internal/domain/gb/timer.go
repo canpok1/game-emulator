@@ -21,7 +21,8 @@ const (
 	tacUnused = 0xF8
 )
 
-// tacCounterBit は、TAC の bit 1〜0 ごとに TIMA が見るシステムカウンタのビット。
+// tacCounterBit は、TAC の bit 1〜0 ごとに TIMA が見るシステムカウンタのビット（docs/spec/gb/timer.md の表）。
+// システムカウンタは M サイクルで数えるので、ドット（T サイクル）で数えたときのビット（9・3・5・7）より 2 小さい。
 var tacCounterBit = [4]uint{7, 1, 3, 5}
 
 // timer は DIV・TIMA・TMA・TAC。M サイクルごとに tick で進める。
@@ -84,8 +85,10 @@ func (t *timer) read(addr uint16) byte {
 		return t.tima
 	case tmaAddr:
 		return t.tma
-	default:
+	case tacAddr:
 		return t.tac | tacUnused
+	default:
+		return openBus
 	}
 }
 
@@ -107,7 +110,7 @@ func (t *timer) write(addr uint16, v byte) {
 		if t.reloading {
 			t.tima = v
 		}
-	default:
+	case tacAddr:
 		before := t.signal()
 		t.tac = v &^ tacUnused
 		t.fallingEdge(before)

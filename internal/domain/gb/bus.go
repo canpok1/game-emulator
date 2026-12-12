@@ -13,8 +13,6 @@ const (
 	ioStart       = 0xFF00 // I/O レジスタ
 	hramStart     = 0xFF80 // HRAM（127 バイト）
 	ieAddr        = 0xFFFF // IE（割り込みの許可）
-
-	ifAddr = 0xFF0F // IF（割り込みの要求）
 )
 
 // bus は CPU から見た 16 ビットのアドレス空間。アドレスごとに読み書きの行き先を振り分ける。

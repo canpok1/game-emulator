@@ -16,9 +16,12 @@ const (
 	intMask = 0x1F
 	// ifUnused は IF の使われていない bit 5〜7。読むと 1。
 	ifUnused = 0xE0
-	// intVectorBase・intVectorStep は割り込みの飛び先。bit n の割り込みは intVectorBase + n × intVectorStep。
+	// intVectorBase・intVectorStep は割り込みの飛び先。bit n（0 始まり）の割り込みは intVectorBase + n × intVectorStep。
 	intVectorBase = 0x0040
 	intVectorStep = 8
+
+	// ifAddr は IF（割り込みの要求）のアドレス。IE は ieAddr（bus.go）。
+	ifAddr = 0xFF0F
 )
 
 // interrupts は IF（$FF0F、要求）と IE（$FFFF、許可）。部品が request で要求を立て、CPU が受け付ける。

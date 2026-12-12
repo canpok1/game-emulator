@@ -165,6 +165,9 @@ func TestCPUInterrupt(t *testing.T) {
 			if got := len(bus.cycles); got != tt.wantCycles {
 				t.Errorf("wrong number of M cycles\nwant:%d\ngot :%d", tt.wantCycles, got)
 			}
+			if !tt.wantPushed && c.sp != 0xC000 {
+				t.Errorf("wrong SP, want nothing pushed\nwant:0xc000\ngot :%#04x", c.sp)
+			}
 			if tt.wantPushed {
 				if c.ime {
 					t.Error("wrong IME, want 0 after interrupt")

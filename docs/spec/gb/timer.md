@@ -12,7 +12,7 @@
 - 電源投入（起動 ROM のあと）では DIV は `$AB`（[memory-map.md](./memory-map.md#電源投入時の-io-レジスタ)）。下位 6 ビットは Pan Docs に無く、mooneye-test-suite の `acceptance/boot_div-dmgABCmgb` に合わせて、システムカウンタは `$2AF2` から始める
 - DIV に何を書いても、システムカウンタ全体が 0 になる。STOP を実行したときも 0 になり、STOP を抜けるまで止まる
 
-出典: [Timer and Divider Registers](https://gbdev.io/pandocs/Timer_and_Divider_Registers.html#ff04--div-divider-register)、[Timer Obscure Behaviour](https://gbdev.io/pandocs/Timer_Obscure_Behaviour.html)
+出典: [Timer and Divider Registers](https://gbdev.io/pandocs/Timer_and_Divider_Registers.html#ff04--div-divider-register)、[Timer Obscure Behaviour](https://gbdev.io/pandocs/Timer_Obscure_Behaviour.html)、[mooneye-test-suite](https://github.com/Gekkio/mooneye-test-suite)（電源投入時の下位ビット）
 
 ## TIMA・TMA・TAC
 

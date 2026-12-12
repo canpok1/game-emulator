@@ -104,9 +104,12 @@ func newGB(cart cartridge, checksum byte, sampleRate int) *gb {
 
 // read は CPU の読み出し（cpuBus）。1 M サイクル進めてから、メモリマップ（g.bus）を読む。
 // OAM DMA の転送中は $FF00〜$FFFF（I/O レジスタ・HRAM・IE）しか読めず、ほかは openBus を返す。
+//
+// 塞がれるかは、進める前の状態で決める。$FF46 に書いた次の M サイクルはまだ使え、その次から 160 M サイクル（転送する M サイクル）が塞がれる。
 func (g *gb) read(addr uint16) byte {
+	blocked := g.dmaBlocks(addr)
 	g.tick()
-	if g.dmaBlocks(addr) {
+	if blocked {
 		return openBus
 	}
 	return g.bus.read(addr)
@@ -114,8 +117,9 @@ func (g *gb) read(addr uint16) byte {
 
 // write は CPU の書き込み（cpuBus）。1 M サイクル進めてから書く。OAM DMA の転送中は $FF00〜$FFFF にしか書けず、ほかは無視する。
 func (g *gb) write(addr uint16, data byte) {
+	blocked := g.dmaBlocks(addr)
 	g.tick()
-	if g.dmaBlocks(addr) {
+	if blocked {
 		return
 	}
 	g.bus.write(addr, data)

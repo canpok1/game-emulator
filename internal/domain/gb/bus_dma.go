@@ -15,10 +15,11 @@ type dma struct {
 
 	// starting は、書き込みから転送を始めるまでの残りの M サイクル数（0 なら予定は無い）
 	starting int
-	// next は、starting が 0 になったときに始める転送の元のアドレス
-	next uint16
+	// pendingSrc は、starting が 0 になったときに始める転送の元のアドレス。転送中に書き直したときは、
+	// いまの転送（src）を starting のあいだ続けてから、こちらで始め直す
+	pendingSrc uint16
 
-	active bool   // 転送中（CPU は HRAM しか使えない）
+	active bool   // 転送中（CPU は $FF00 より下を使えない）
 	src    uint16 // 転送中の元のアドレスの先頭
 	index  int    // 次に写すバイトの番号
 }
@@ -26,11 +27,12 @@ type dma struct {
 // write は $FF46 への書き込み。次の M サイクルから転送を始める（転送中に書くと、新しい転送で始め直す）。
 func (d *dma) write(v byte) {
 	d.reg = v
-	d.next = uint16(v) << 8
+	d.pendingSrc = uint16(v) << 8
 	d.starting = 1
 }
 
 // tick は 1 M サイクル進める。転送中なら read で元を 1 バイト読み、oam に書く。
+// read は CPU の読み出し（gb.read）ではなくメモリマップそのもの（bus.read）を渡す。DMA 自身は塞がれないため。
 func (d *dma) tick(read func(uint16) byte, oam *[dmaLength]byte) {
 	if d.active {
 		oam[d.index] = read(d.src + uint16(d.index))
@@ -43,7 +45,7 @@ func (d *dma) tick(read func(uint16) byte, oam *[dmaLength]byte) {
 		d.starting--
 		if d.starting == 0 {
 			d.active = true
-			d.src = d.next
+			d.src = d.pendingSrc
 			d.index = 0
 		}
 	}

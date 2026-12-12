@@ -109,7 +109,8 @@ func (c *cpu) fetch() byte {
 // どの割り込みを受け付けるか（優先度のいちばん高い、bit の小さいもの）は、PC の上位バイトを積んだあとで決め、その要求（IF のビット）を消す。
 // 上位バイトを積む先が IE（$FFFF）で、書いたことで受け付ける割り込みが無くなったときは、PC を $0000 にする（docs/spec/gb/cpu.md の「受け付けの流れ」）。
 //
-// EI の直後の HALT で HALT のバグが起きていたときは、戻り先を HALT 自身にする（戻ったあと HALT をもう一度実行する）。
+// HALT のバグが起きたまま（haltBug）割り込みを受け付けるのは、EI の直後の HALT のとき（HALT を終えたところで IME が 1 になる）。
+// このときは戻り先を HALT 自身にする（戻ったあと HALT をもう一度実行する）。
 func (c *cpu) dispatch() {
 	c.ime = false
 	c.eiDelay = 0
@@ -122,7 +123,7 @@ func (c *cpu) dispatch() {
 	c.sp--
 	c.bus.write(c.sp, byte(ret>>8))
 	pending := c.bus.pendingInterrupts()
-	kind := pending & -pending
+	kind := pending & -pending // いちばん下の立っているビット（優先度のいちばん高い割り込み）
 	c.sp--
 	c.bus.write(c.sp, byte(ret))
 	c.pc = 0x0000

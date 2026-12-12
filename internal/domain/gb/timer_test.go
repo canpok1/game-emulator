@@ -30,6 +30,30 @@ func TestTimer(t *testing.T) {
 			wantTIMA: 1,
 		},
 		{
+			name: "when bit 7 of counter falls with TAC $04, TIMA increments",
+			tac:  0x04, counter: 0x00FF,
+			ops:      []timerOp{tickOp},
+			wantTIMA: 1,
+		},
+		{
+			name: "when bit 3 of counter falls with TAC $06, TIMA increments",
+			tac:  0x06, counter: 0x000F,
+			ops:      []timerOp{tickOp},
+			wantTIMA: 1,
+		},
+		{
+			name: "when bit 5 of counter falls with TAC $07, TIMA increments",
+			tac:  0x07, counter: 0x003F,
+			ops:      []timerOp{tickOp},
+			wantTIMA: 1,
+		},
+		{
+			name: "when bit 1 falls but TAC selects bit 3, TIMA does not increment",
+			tac:  0x06, counter: 0x0003,
+			ops:      []timerOp{tickOp},
+			wantTIMA: 0,
+		},
+		{
 			name: "when timer is disabled, TIMA does not increment",
 			tac:  0x01, counter: 0x0003,
 			ops:      []timerOp{tickOp},
