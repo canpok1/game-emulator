@@ -19,7 +19,8 @@ type mbc5 struct {
 	ramBank int
 }
 
-// newMBC5 は rom（parseHeader で確かめた大きさのもの）と外部 RAM を差した MBC5 を作る。ROM のバンクは 1 で始まる。
+// newMBC5 は rom（parseHeader で確かめた大きさのもの）と外部 RAM を差した MBC5 を作る。
+// 電源投入時の ROM のバンク番号は Pan Docs に無いので、MBC1 と同じく 1 で始める（docs/spec/gb/cartridge.md の MBC5）。
 func newMBC5(rom []byte, ram *extRAM, rumble bool) *mbc5 {
 	return &mbc5{rom: rom, romMask: len(rom)/romBankSize - 1, ram: ram, rumble: rumble, romBank: 1}
 }
@@ -52,6 +53,7 @@ func (c *mbc5) write(addr uint16, data byte) {
 		}
 		c.ramBank = int(data & mask)
 	case addr < romOnlySize:
+		// $6000〜$7FFF にはレジスタが無い
 	default:
 		c.ram.write(c.ramBank, addr, data)
 	}

@@ -51,7 +51,7 @@ func TestMBC1ROMBank(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ram, _ := newExtRAM(0, false, false)
+			ram := &extRAM{} // 外部 RAM の無いカートリッジ
 			c := newMBC1(bankedROM(tt.banks), ram)
 			for _, w := range tt.writes {
 				c.write(w.addr, w.data)
@@ -140,7 +140,7 @@ func TestMBC5ROMBank(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ram, _ := newExtRAM(0, false, false)
+			ram := &extRAM{} // 外部 RAM の無いカートリッジ
 			c := newMBC5(bankedROM(tt.banks), ram, false)
 			for _, w := range tt.writes {
 				c.write(w.addr, w.data)
@@ -169,6 +169,7 @@ func TestMBC5RAMBank(t *testing.T) {
 		{name: "when other bank is read, value is not there", writeBank: 3, readBank: 2, want: 0x00},
 		{name: "when cartridge has no rumble, bit 3 selects bank", writeBank: 8, readBank: 0, want: 0x00},
 		{name: "when cartridge has rumble, bit 3 is motor and not bank", rumble: true, writeBank: 8, readBank: 0, want: 0x5A},
+		{name: "when bits 4-7 are written, they are ignored", writeBank: 0x13, readBank: 0x03, want: 0x5A},
 	}
 
 	for _, tt := range tests {
@@ -191,6 +192,36 @@ func TestMBC5RAMBank(t *testing.T) {
 	}
 }
 
+// TestNewCartridgeRumble は、MBC5 の振動付きの種類だけで、RAM のバンクの bit 3 を振動のモーターに使うことを確かめる。
+func TestNewCartridgeRumble(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		cartType   byte
+		wantRumble bool
+	}{
+		{name: "when type is MBC5+RAM+battery, it has no rumble", cartType: cartridgeMBC5RAMBattery, wantRumble: false},
+		{name: "when type is MBC5+rumble, it has rumble", cartType: cartridgeMBC5Rumble, wantRumble: true},
+		{name: "when type is MBC5+rumble+RAM, it has rumble", cartType: cartridgeMBC5RumbleRAM, wantRumble: true},
+		{name: "when type is MBC5+rumble+RAM+battery, it has rumble", cartType: cartridgeMBC5RumbleRAMBattery, wantRumble: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c, err := newCartridge(buildROM(t, 0x8000, tt.cartType, 0x00, 0x00))
+			if err != nil {
+				t.Fatalf("failed to create cartridge: %v", err)
+			}
+			if got := c.(*mbc5).rumble; got != tt.wantRumble {
+				t.Errorf("wrong rumble\nwant:%v\ngot :%v", tt.wantRumble, got)
+			}
+		})
+	}
+}
+
 func TestNewCartridgeRAM(t *testing.T) {
 	t.Parallel()
 
@@ -206,8 +237,11 @@ func TestNewCartridgeRAM(t *testing.T) {
 		{name: "when MBC1+RAM without battery, there is no battery RAM", cartType: cartridgeMBC1RAM, ramCode: 0x02},
 		{name: "when MBC1+RAM+battery but RAM size is 0, there is no battery RAM", cartType: cartridgeMBC1RAMBattery, ramCode: 0x00},
 		{name: "when MBC5+RAM+battery with 128KB, battery RAM is 128KB", cartType: cartridgeMBC5RAMBattery, ramCode: 0x04, wantBattery: true, wantSize: 0x20000},
-		{name: "when MBC5+rumble+RAM+battery with 32KB, battery RAM is 32KB", cartType: cartridgeMBC5RumbleRAMBat, ramCode: 0x03, wantBattery: true, wantSize: 0x8000},
+		{name: "when MBC5+rumble+RAM+battery with 32KB, battery RAM is 32KB", cartType: cartridgeMBC5RumbleRAMBattery, ramCode: 0x03, wantBattery: true, wantSize: 0x8000},
 		{name: "when RAM size code is $06, return error", cartType: cartridgeMBC1RAMBattery, ramCode: 0x06, wantErr: errRAMSize},
+		{name: "when RAM size code is $01 (unused), there is no battery RAM", cartType: cartridgeMBC1RAMBattery, ramCode: 0x01},
+		{name: "when RAM size code is $05, battery RAM is 64KB", cartType: cartridgeMBC5RAMBattery, ramCode: 0x05, wantBattery: true, wantSize: 0x10000},
+		{name: "when type has no RAM, RAM size code is not used", cartType: cartridgeMBC1, ramCode: 0x06},
 	}
 
 	for _, tt := range tests {

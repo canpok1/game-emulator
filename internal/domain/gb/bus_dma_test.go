@@ -64,6 +64,7 @@ func TestDMACopy(t *testing.T) {
 	}{
 		{name: "when transfer from $C000 ends, OAM has $C000-$C09F", wantSrc: 0xC000},
 		{name: "when DMA register is rewritten during transfer, transfer restarts from new source", restartAt: 50, wantSrc: 0xC100},
+		{name: "when source is $E0, transfer is from $C000 in WRAM", source: 0xE0, wantSrc: 0xC000},
 		{name: "when source is $E1, transfer is from $C100 in WRAM", source: 0xE1, wantSrc: 0xC100},
 	}
 

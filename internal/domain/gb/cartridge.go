@@ -62,21 +62,21 @@ type cartridge interface {
 	read(addr uint16) byte
 	// write は addr（$0000〜$7FFF か $A000〜$BFFF）に書く。$0000〜$7FFF への書き込みは MBC のレジスタへの書き込み。
 	write(addr uint16, data byte)
-	// battery は電池付きの外部 RAM を返す。電池が無ければ nil。
+	// battery は電池付きの外部 RAM（.sav に読み書きするもの）を返す。電池が無ければ nil。
 	battery() *extRAM
 }
 
 // カートリッジの種類（$0147）。
 const (
-	cartridgeMBC1             = 0x01
-	cartridgeMBC1RAM          = 0x02
-	cartridgeMBC1RAMBattery   = 0x03
-	cartridgeMBC5             = 0x19
-	cartridgeMBC5RAM          = 0x1A
-	cartridgeMBC5RAMBattery   = 0x1B
-	cartridgeMBC5Rumble       = 0x1C
-	cartridgeMBC5RumbleRAM    = 0x1D
-	cartridgeMBC5RumbleRAMBat = 0x1E
+	cartridgeMBC1                 = 0x01
+	cartridgeMBC1RAM              = 0x02
+	cartridgeMBC1RAMBattery       = 0x03
+	cartridgeMBC5                 = 0x19
+	cartridgeMBC5RAM              = 0x1A
+	cartridgeMBC5RAMBattery       = 0x1B
+	cartridgeMBC5Rumble           = 0x1C
+	cartridgeMBC5RumbleRAM        = 0x1D
+	cartridgeMBC5RumbleRAMBattery = 0x1E
 )
 
 // newCartridge は ROM のヘッダを読み、カートリッジの種類に合ったカートリッジを作る。
@@ -85,6 +85,7 @@ func newCartridge(rom []byte) (cartridge, error) {
 	if err != nil {
 		return nil, err
 	}
+	// MBC はバンク番号を ROM のバンク数（2 のべき乗）で切り捨てるので、ヘッダの大きさに合わせる
 	rom = rom[:h.romSize()]
 	t := h.cartridgeType
 	switch t {
@@ -93,16 +94,17 @@ func newCartridge(rom []byte) (cartridge, error) {
 	case cartridgeMBC1, cartridgeMBC1RAM, cartridgeMBC1RAMBattery:
 		ram, err := newExtRAM(h.ramSizeCode, t != cartridgeMBC1, t == cartridgeMBC1RAMBattery)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create MBC1 cartridge: %w", err)
+			return nil, fmt.Errorf("failed to create MBC1 cartridge; type: %#02x: %w", t, err)
 		}
 		return newMBC1(rom, ram), nil
-	case cartridgeMBC5, cartridgeMBC5RAM, cartridgeMBC5RAMBattery, cartridgeMBC5Rumble, cartridgeMBC5RumbleRAM, cartridgeMBC5RumbleRAMBat:
+	case cartridgeMBC5, cartridgeMBC5RAM, cartridgeMBC5RAMBattery, cartridgeMBC5Rumble, cartridgeMBC5RumbleRAM, cartridgeMBC5RumbleRAMBattery:
 		hasRAM := t != cartridgeMBC5 && t != cartridgeMBC5Rumble
-		ram, err := newExtRAM(h.ramSizeCode, hasRAM, t == cartridgeMBC5RAMBattery || t == cartridgeMBC5RumbleRAMBat)
+		ram, err := newExtRAM(h.ramSizeCode, hasRAM, t == cartridgeMBC5RAMBattery || t == cartridgeMBC5RumbleRAMBattery)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create MBC5 cartridge: %w", err)
+			return nil, fmt.Errorf("failed to create MBC5 cartridge; type: %#02x: %w", t, err)
 		}
-		return newMBC5(rom, ram, t >= cartridgeMBC5Rumble), nil
+		rumble := t == cartridgeMBC5Rumble || t == cartridgeMBC5RumbleRAM || t == cartridgeMBC5RumbleRAMBattery
+		return newMBC5(rom, ram, rumble), nil
 	default:
 		return nil, fmt.Errorf("failed to create cartridge, type is not supported; type: %#02x: %w", t, errUnsupportedCartridge)
 	}

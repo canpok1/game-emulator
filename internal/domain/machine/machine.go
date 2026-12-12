@@ -160,7 +160,7 @@ type MemoryReader interface {
 type Battery interface {
 	// HasBattery は ROM が電池付き RAM を持つかを返す。
 	HasBattery() bool
-	// BatteryRAM は電池付き RAM の中身の写しを返す。
+	// BatteryRAM は電池付き RAM の中身の写しを返し、書き換わった印（BatteryDirty）を消す。
 	BatteryRAM() []byte
 	// LoadBatteryRAM は電池付き RAM の中身を戻す。大きさが合わなければエラーを返す。
 	LoadBatteryRAM(data []byte) error

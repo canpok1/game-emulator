@@ -33,7 +33,7 @@ func (g *gb) LoadBatteryRAM(data []byte) error {
 		return fmt.Errorf("failed to load battery RAM: %w", errNoBattery)
 	}
 	if err := ram.restore(data); err != nil {
-		return fmt.Errorf("failed to load GB battery RAM: %w", err)
+		return fmt.Errorf("failed to load battery RAM: %w", err)
 	}
 	return nil
 }

@@ -60,10 +60,11 @@ func (c *mbc1) lowBank() int {
 	if c.mode == 0 {
 		return 0
 	}
-	return int(c.bank2) << mbc1Bank2Shift & c.romMask
+	return (int(c.bank2) << mbc1Bank2Shift) & c.romMask
 }
 
-// highBank は $4000〜$7FFF に出す ROM のバンク。5 ビットのレジスタが 0 なら 1 として扱う（切り捨てる前に判定する）。
+// highBank は $4000〜$7FFF に出す ROM のバンク。5 ビットのレジスタが 0 なら 1 として扱う。
+// 実機はこの読み替えを 5 ビットのレジスタの値だけで行うので、ROM の大きさで切り捨てる前に判定する（docs/spec/gb/cartridge.md の MBC1）。
 func (c *mbc1) highBank() int {
 	b1 := c.bank1
 	if b1 == 0 {

@@ -14,7 +14,7 @@ const (
 	ramEnableValue = 0x0A
 )
 
-// ramSizes は $0149 の値ごとの外部 RAM の大きさ。$01 は使われていない値で、RAM が無いものとして扱う。
+// ramSizes は $0149 の値ごとの外部 RAM の大きさ（$00 から順に）。$01 は Pan Docs で「使われていない」とされる値で、RAM が無いものとして扱う。
 var ramSizes = [...]int{0, 0, 0x2000, 0x8000, 0x20000, 0x10000}
 
 var (
@@ -28,19 +28,20 @@ var (
 type extRAM struct {
 	data    []byte
 	enabled bool // $0000〜$1FFF に $xA を書いて使えるようにした
-	battery bool // 電池で保たれる（.sav に書く）
+	battery bool // 電池で保たれる（.sav に書く。大きさが 0 なら false）
 	dirty   bool // 最後に写すか戻してから書き換わった
 }
 
-// newExtRAM はヘッダの RAM の大きさの値 code の外部 RAM を作る。hasRAM が false（種類の名前に RAM が無い）なら大きさは 0。
+// newExtRAM はヘッダの RAM の大きさの値 code の外部 RAM を作る。hasRAM が false（種類の名前に RAM が無い）なら、
+// code を見ずに大きさ 0 にする（実機は使わない値なので）。battery は種類の名前に電池があるか。
 func newExtRAM(code byte, hasRAM, battery bool) (*extRAM, error) {
+	if !hasRAM {
+		return &extRAM{}, nil
+	}
 	if int(code) >= len(ramSizes) {
 		return nil, fmt.Errorf("failed to create external RAM; ram size code: %#02x: %w", code, errRAMSize)
 	}
-	size := 0
-	if hasRAM {
-		size = ramSizes[code]
-	}
+	size := ramSizes[code]
 	return &extRAM{data: make([]byte, size), battery: battery && size > 0}, nil
 }
 
@@ -80,7 +81,7 @@ func (r *extRAM) snapshot() []byte {
 // restore は中身を data にする。大きさが違えば変えずにエラーを返す。
 func (r *extRAM) restore(data []byte) error {
 	if len(data) != len(r.data) {
-		return fmt.Errorf("failed to load battery RAM; size: %d, want: %d: %w", len(data), len(r.data), errBatterySize)
+		return fmt.Errorf("failed to restore external RAM; got: %d, want: %d: %w", len(data), len(r.data), errBatterySize)
 	}
 	copy(r.data, data)
 	r.dirty = false
