@@ -66,6 +66,9 @@ type Info struct {
 	System System
 	// FPS は実機の1秒あたりのフレーム数。
 	FPS float64
+	// Visible は、Output.Frame のうちウィンドウに出す（残す）範囲。座標は Frame と同じ。空なら Frame の全体を出す。
+	// テレビで映らないことが多く、ゲームが隠すこともある端を出さないために使う（NES は左右 8 ドットずつを出さない）。
+	Visible image.Rectangle
 }
 
 // Input は1フレームぶんの入力。フレームの頭で1回受け取る。

@@ -20,9 +20,10 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
-// 最初のフレームを描くまでのハードの画面の大きさ（NES の画面）。最初のフレームからはハードの画面の大きさに合わせる。
+// 最初のフレームを描くまでの画面の大きさ（NES のウィンドウに出す、左右 8 ドットずつを切った画面）。最初のフレームからは App.Step が返す画面の大きさに合わせる。
+// NES の ROM を開いたときにウィンドウの大きさが変わらないよう、NES に合わせておく。
 const (
-	defaultScreenWidth  = 256
+	defaultScreenWidth  = 240
 	defaultScreenHeight = 240
 )
 
@@ -103,7 +104,8 @@ type game struct {
 
 	frame  *image.RGBA   // 最後に Step で受け取った画面。次の Step で中身が変わる
 	screen *ebiten.Image // frame を写す画像。大きさが変わったら作り直す
-	width  int           // ハードの画面の大きさ
+	pixels []byte        // frame が SubImage のとき、画素を詰め直す先（packedPixels）。毎フレーム作らないよう使い回す
+	width  int           // 出す画面（App.Step が返す、Info.Visible で切ったあとの画面）の大きさ
 	height int
 	// aiPanel は、ハードの画面の下に AI の様子を出す帯を足すか（Options.AIPanel）
 	aiPanel      bool
@@ -298,7 +300,7 @@ func (g *game) drawFrame(screen *ebiten.Image, gameArea area) {
 		}
 		g.screen = ebiten.NewImage(g.width, g.height)
 	}
-	g.screen.WritePixels(packedPixels(g.frame))
+	g.screen.WritePixels(packedPixels(g.frame, &g.pixels))
 	op := &ebiten.DrawImageOptions{}
 	scale := gameArea.w / float64(g.width)
 	op.GeoM.Scale(scale, scale)
@@ -375,16 +377,18 @@ func (SystemClock) Now() time.Time { return time.Now() }
 
 // packedPixels は、img の画素を行の間に隙間なく並べたバイト列を返す（WritePixels が求める形）。
 // NewRGBA で作った (0,0) から始まる画像なら Pix をそのまま返し、SubImage などで行の間に隙間があれば詰め直す。
-func packedPixels(img *image.RGBA) []byte {
+// 詰め直すときは *buf の領域に書き（足りなければ append で広げる）、詰め直したものを *buf に残して次の呼び出しで使い回す。
+func packedPixels(img *image.RGBA, buf *[]byte) []byte {
 	w, h := img.Rect.Dx(), img.Rect.Dy()
 	if img.Stride == 4*w && len(img.Pix) == 4*w*h {
 		return img.Pix
 	}
-	out := make([]byte, 0, 4*w*h)
+	out := (*buf)[:0]
 	for y := img.Rect.Min.Y; y < img.Rect.Max.Y; y++ {
 		i := img.PixOffset(img.Rect.Min.X, y)
 		out = append(out, img.Pix[i:i+4*w]...)
 	}
+	*buf = out
 	return out
 }
 
