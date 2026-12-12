@@ -1,6 +1,7 @@
 package gb
 
 import (
+	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -136,5 +137,55 @@ func runTestROM(t *testing.T, path string, frames int) {
 	c := m.(*gb).cpu
 	if got := [6]byte{c.b, c.c, c.d, c.e, c.h, c.l}; got != passRegisters {
 		t.Errorf("wrong registers, test ROM did not pass ($42 means fail)\nwant:%v\ngot :%v", passRegisters, got)
+	}
+}
+
+const (
+	// acid2Dir は dmg-acid2 のフォルダ。
+	acid2Dir = "../../../test/roms/dmg-acid2"
+	// acid2Frames は dmg-acid2 を動かすフレーム数。描き終えて LD B,B を実行するまで数フレーム。余裕を見た数。
+	acid2Frames = 30
+)
+
+// TestDMGAcid2 は dmg-acid2 を動かし、画面が参照画像と 1 ドットずつ同じかを確かめる（docs/development/testing.md）。
+func TestDMGAcid2(t *testing.T) {
+	t.Parallel()
+
+	rom, err := os.ReadFile(filepath.Join(acid2Dir, "dmg-acid2.gb"))
+	if err != nil {
+		t.Fatalf("failed to read ROM: %v", err)
+	}
+	f, err := os.Open(filepath.Join(acid2Dir, "reference-dmg.png"))
+	if err != nil {
+		t.Fatalf("failed to open reference image: %v", err)
+	}
+	defer f.Close()
+	want, err := png.Decode(f)
+	if err != nil {
+		t.Fatalf("failed to decode reference image: %v", err)
+	}
+	m, err := Factory{}.New(rom, machine.Options{})
+	if err != nil {
+		t.Fatalf("failed to create GB: %v", err)
+	}
+	var out machine.Output
+	for range acid2Frames {
+		out = m.RunFrame(machine.Input{})
+	}
+	diff := 0
+	for y := range screenHeight {
+		for x := range screenWidth {
+			r, g, b, _ := want.At(x, y).RGBA()
+			got := out.Frame.RGBAAt(x, y)
+			if uint32(got.R)<<8|uint32(got.R) != r || uint32(got.G)<<8|uint32(got.G) != g || uint32(got.B)<<8|uint32(got.B) != b {
+				if diff < 5 {
+					t.Errorf("wrong pixel; x: %d, y: %d\nwant:%02x\ngot :%02x", x, y, r>>8, got.R)
+				}
+				diff++
+			}
+		}
+	}
+	if diff > 0 {
+		t.Errorf("wrong screen, %d pixels differ from reference image", diff)
 	}
 }
