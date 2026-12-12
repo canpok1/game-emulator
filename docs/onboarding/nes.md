@@ -323,21 +323,21 @@ flowchart LR
 
 | 順 | ファイル・ドキュメント | 何を見るか |
 |---|---|---|
-| 1 | `docs/spec/nes/cartridge.md` | iNES 形式、マッパー0（NROM）、ミラーリング |
-| 2 | `internal/domain/nes/cartridge.go` | `parseINESHeader`・`newCartridge`（マッパー0 以外は断る）、`readPRG`・`readCHR`、`nametable`（ミラーリング） |
+| 1 | `docs/spec/nes/cartridge.md` | iNES 形式、マッパー0（NROM）・マッパー1（MMC1）、ミラーリング |
+| 2 | `internal/domain/nes/cartridge.go` | `parseINESHeader`・`newCartridge`・`newMapper`（マッパー0・1 以外は断る）、`readPRG`・`readCHR`（`banks` でバンクの配置を引く）、`nametable`（ミラーリング）。マッパーごとの回路は `cartridge_nrom.go`・`cartridge_mmc1.go` |
 | 3 | `docs/spec/nes/controller.md` | `$4016` / `$4017` の読み方、ストローブ |
 | 4 | `internal/domain/nes/controller.go` | `controllerButtons` の順、`load`（フレームの頭で 1 回）、`read` |
 | 5 | `internal/domain/nes/machine.go` | `step` の頭で `bus.pads[...].load` |
 
 ### 確認課題
 
-1. （目標 1）マッパー1 の ROM を開くとどこで何のエラーになるか。ウィンドウ版ではどう見えるか
+1. （目標 1）マッパー2 の ROM を開くとどこで何のエラーになるか。ウィンドウ版ではどう見えるか
 2. （目標 1）垂直ミラーリングのとき、PPU の `$2800` はどのネームテーブルの面になるか
 3. （目標 1）フレームの途中でボタンの状態が変わらないのはなぜか。それは実機と同じか
 
 <details><summary>答え合わせ</summary>
 
-1. `newCartridge` が `errUnsupportedMapper` で断り、`Factory.New` → `Catalog.Open` がエラーを返す。ウィンドウ版の引数で渡すとウィンドウを開く前に失敗して終わる（`cmd/game-emulator/window.go` の `runWindow`）。ドラッグ&ドロップやメニューから開くと、開けなかった理由がメニューの下に出る（`internal/domain/emulator/app.go` の `Drop` の `openErrorMessage` → `MenuView.Message`）
+1. `newCartridge` の中の `newMapper` が `errUnsupportedMapper` で断り、`Factory.New` → `Catalog.Open` がエラーを返す。ウィンドウ版の引数で渡すとウィンドウを開く前に失敗して終わる（`cmd/game-emulator/window.go` の `runWindow`）。ドラッグ&ドロップやメニューから開くと、開けなかった理由がメニューの下に出る（`internal/domain/emulator/app.go` の `Drop` の `openErrorMessage` → `MenuView.Message`）
 2. 面 0（`$2000` と同じ）。`cartridge.nametable` の `mirroringVertical` で `t &= 0x01`
 3. ボタンの状態は `RunFrame` の頭で 1 回だけ `controller.load` で受け取るため。実機はストローブを下ろした瞬間にラッチするので、同じではない（roadmap.md の「バス・コントローラ」）
 

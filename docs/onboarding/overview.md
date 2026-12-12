@@ -106,7 +106,7 @@ flowchart LR
 <details><summary>答え合わせ</summary>
 
 1. 引数なしか ROM・フォルダを渡してウィンドウで遊ぶ、`-mcp-listen-addr` を付けてウィンドウを AI に操作させる、`headless` で画面を出さずに動かして PNG・MP4・ステート・実行ログを取る、`-version` で版を見る（`cmd/game-emulator/main.go` のパッケージのコメント）
-2. NES（マッパー0 のみ）。次は GB（白黒）。ブラウザ版・スマートフォン版を作らないことは `docs/development/roadmap.md` の「進め方」の下の箇条書き
+2. NES（マッパー0 とマッパー1）。次は GB（白黒）。ブラウザ版・スマートフォン版を作らないことは `docs/development/roadmap.md` の「進め方」の下の箇条書き
 
 </details>
 

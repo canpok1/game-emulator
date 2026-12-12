@@ -71,8 +71,8 @@ func TestFactory(t *testing.T) {
 			wantDetect: true,
 		},
 		{
-			name:       "when ROM is iNES with mapper 1, detect it but fail to create NES",
-			rom:        func(t *testing.T) []byte { t.Helper(); return buildROM(t, 2, 1, 0x10, 0) },
+			name:       "when ROM is iNES with unsupported mapper, detect it but fail to create NES",
+			rom:        func(t *testing.T) []byte { t.Helper(); return buildROM(t, 2, 1, 0x20, 0) },
 			wantDetect: true,
 			wantErr:    true,
 			wantErrIs:  errUnsupportedMapper,
