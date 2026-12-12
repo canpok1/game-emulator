@@ -41,6 +41,8 @@ type timer struct {
 	intr *interrupts
 	// divAPU は DIV の bit 4 が 1 から 0 になったときに呼ぶ（数えて変わったときも、DIV に書いて 0 にしたときも。音の DIV-APU を進める。docs/spec/gb/timer.md の「DIV と音」）。nil なら呼ばない
 	divAPU func()
+	// serialEdge はシステムカウンタの serialEdgeBit が 1 から 0 になったときに呼ぶ（シリアルの内部クロック）。nil なら呼ばない
+	serialEdge func()
 }
 
 // tick は 1 M サイクル進める。前の M サイクルにあふれていれば TMA を入れて割り込みを要求し、システムカウンタを 1 進める。
@@ -68,10 +70,13 @@ func (t *timer) signal() bool {
 // setCounter はシステムカウンタを v にし、signal が 1 から 0 に変わったら TIMA を進める。
 func (t *timer) setCounter(v uint16) {
 	before := t.signal()
-	divBefore := t.counter >> divAPUBit & 1
+	old := t.counter
 	t.counter = v & systemCounterMask
 	t.fallingEdge(before)
-	if divBefore == 1 && t.counter>>divAPUBit&1 == 0 && t.divAPU != nil {
+	if falls(old, t.counter, serialEdgeBit) && t.serialEdge != nil {
+		t.serialEdge()
+	}
+	if falls(old, t.counter, divAPUBit) && t.divAPU != nil {
 		t.divAPU()
 	}
 }
@@ -126,4 +131,9 @@ func (t *timer) write(addr uint16, v byte) {
 		t.tac = v &^ tacUnused
 		t.fallingEdge(before)
 	}
+}
+
+// falls は、システムカウンタが old から now に変わって、ビット bit が 1 から 0 になったとき true を返す。
+func falls(old, now uint16, bit uint) bool {
+	return old>>bit&1 == 1 && now>>bit&1 == 0
 }

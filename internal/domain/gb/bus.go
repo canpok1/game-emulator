@@ -24,6 +24,7 @@ type bus struct {
 	intr   interrupts
 	timer  timer
 	joypad joypad
+	serial serial
 	dma    dma
 	ppu    *ppu // VRAM・OAM も持つ
 	apu    *apu
@@ -45,14 +46,15 @@ const (
 func newBus(cart cartridge, sampleRate int) *bus {
 	b := &bus{cart: cart, apu: newAPU(sampleRate)}
 	b.intr.flag = powerOnIF
-	b.timer = timer{counter: powerOnSystemCounter, intr: &b.intr, divAPU: b.apu.divEvent}
+	b.serial = serial{sc: powerOnSC, clock: powerOnSerialClock, intr: &b.intr}
+	b.timer = timer{counter: powerOnSystemCounter, intr: &b.intr, divAPU: b.apu.divEvent, serialEdge: b.serial.edge}
 	b.dma.reg = powerOnDMA
 	b.joypad = joypad{sel: powerOnJOYPSelect, intr: &b.intr}
 	b.ppu = newPPU(&b.intr)
 	return b
 }
 
-// tick は I/O の部品（タイマー・カートリッジの時計・音・画面・OAM DMA）を 1 M サイクル進める。画面は 1 M サイクル = dotsPerMCycle ドット。
+// tick は I/O の部品（タイマー（とシリアル）・カートリッジの時計・音・画面・OAM DMA）を 1 M サイクル進める。画面は 1 M サイクル = dotsPerMCycle ドット。
 // STOP で止まっているあいだは、システムカウンタ（DIV）と画面を進めない（docs/spec/gb/cpu.md の STOP）。
 // STOP の直前に TIMA があふれていれば、TMA を入れて割り込みを要求するところまでは済ませる。
 func (b *bus) tick() {
@@ -80,6 +82,8 @@ func (b *bus) readIO(addr uint16) byte {
 	switch {
 	case addr == joypAddr:
 		return b.joypad.read()
+	case addr == sbAddr || addr == scAddr:
+		return b.serial.read(addr)
 	case addr >= divAddr && addr <= tacAddr:
 		return b.timer.read(addr)
 	case addr == ifAddr:
@@ -100,6 +104,8 @@ func (b *bus) writeIO(addr uint16, data byte) {
 	switch {
 	case addr == joypAddr:
 		b.joypad.write(data)
+	case addr == sbAddr || addr == scAddr:
+		b.serial.write(addr, data)
 	case addr >= divAddr && addr <= tacAddr:
 		b.timer.write(addr, data)
 	case addr == ifAddr:

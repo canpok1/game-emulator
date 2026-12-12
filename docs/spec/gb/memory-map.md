@@ -55,6 +55,8 @@ DMG にあるもの。
 - 内部クロックで SC に `$81` を書くと転送が始まり、8 ビット送ると SC の bit 7 が 0 になってシリアル割り込みが立つ
 - ケーブルがつながっていないと、受け取るビットは 1 になる（`$FF` を受け取る）
 - 外部クロック（bit 0 = 0）では、相手がクロックを出すまで転送は進まない
+- SC の読めないビット（bit 6〜1）は 1 で読める（電源投入時は `$7E`）
+- 内部クロックは、SC に書いた時刻ではなく電源投入からの大きなカウンタで決まる（mooneye-test-suite の boot_sclk_align の説明）。どのカウンタのどのビットかは Pan Docs に無い。[SameBoy](https://github.com/LIJI32/SameBoy)（MIT）の `Core/timing.c` では、システムカウンタ（ドットで数えて）の bit 7 が 1 から 0 になるたびに入れ替わるクロックを持ち、それが 0 になるたびに 1 ビット送る（512 ドットで 1 ビット = 8192 Hz）。DIV に書くとシステムカウンタは 0 になるので、そのときも入れ替わることがある
 
 出典: [Serial Data Transfer (Link Cable)](https://gbdev.io/pandocs/Serial_Data_Transfer_(Link_Cable).html)
 

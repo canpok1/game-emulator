@@ -1,6 +1,7 @@
 ---
 paths:
   - "internal/domain/gb/bus*.go"
+  - "internal/domain/gb/serial*.go"
 ---
 
 # GB のバス（メモリマップ）を触るときに読む仕様
