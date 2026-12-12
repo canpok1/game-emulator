@@ -23,7 +23,7 @@ func TestAppDisplay(t *testing.T) {
 		{
 			name:      "when no config, default scale and others off",
 			want:      Display{Scale: DefaultWindowScale},
-			wantItems: []string{"ウィンドウの大きさ: 2 倍", "フルスクリーン: オフ（F11 でも切り替え）", "FPS を表示: オフ", "戻る"},
+			wantItems: []string{"ウィンドウの大きさ: 2 倍", "フルスクリーン: オフ", "FPS を表示: オフ", "戻る"},
 		},
 		{
 			name:   "when config has settings, use them",
@@ -63,7 +63,7 @@ func TestAppDisplay(t *testing.T) {
 			name:       "when fullscreen and FPS are chosen, turn them on and save",
 			keys:       []MenuKey{MenuKeyDown, MenuKeyEnter, MenuKeyDown, MenuKeyEnter},
 			want:       Display{Scale: DefaultWindowScale, Fullscreen: true, ShowFPS: true},
-			wantItems:  []string{"ウィンドウの大きさ: 2 倍", "フルスクリーン: オン（F11 でも切り替え）", "FPS を表示: オン", "戻る"},
+			wantItems:  []string{"ウィンドウの大きさ: 2 倍", "フルスクリーン: オン", "FPS を表示: オン", "戻る"},
 			wantConfig: "{\n  \"window_scale\": 2,\n  \"fullscreen\": true,\n  \"show_fps\": true\n}\n",
 		},
 	}
@@ -128,7 +128,7 @@ func TestAppToggleFullscreen(t *testing.T) {
 			toggles:    1,
 			onSettings: true,
 			want:       true,
-			wantItem:   "フルスクリーン: オン（F11 でも切り替え）",
+			wantItem:   "フルスクリーン: オン",
 			wantConfig: "{\n  \"window_scale\": 2,\n  \"fullscreen\": true\n}\n",
 		},
 	}

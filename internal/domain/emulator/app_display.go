@@ -84,7 +84,7 @@ func (a *App) settingsPage() *menuPage {
 			next := now.Scale%a.maxScale() + 1
 			a.setDisplay(func(d *Display) { d.Scale = next })
 		})
-		p.add("フルスクリーン: "+onOff(now.Fullscreen)+"（F11 でも切り替え）", a.ToggleFullscreen)
+		p.addKey("フルスクリーン: "+onOff(now.Fullscreen), a.opts.Keys.Fullscreen, a.ToggleFullscreen)
 		p.add("FPS を表示: "+onOff(now.ShowFPS), func() { a.setDisplay(func(d *Display) { d.ShowFPS = !d.ShowFPS }) })
 		p.add("戻る", a.menu.back)
 	}}

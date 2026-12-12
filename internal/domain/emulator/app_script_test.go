@@ -10,7 +10,7 @@ import (
 )
 
 // 開いた ROM のメニューで、「自動操作スクリプトを再生...」へ動かすキー。
-var keysToScripts = []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter}
+var keysToScripts = []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter}
 
 func TestAppPlayScript(t *testing.T) {
 	t.Parallel()

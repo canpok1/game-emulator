@@ -133,7 +133,7 @@ func TestAppStartPage(t *testing.T) {
 			config: "",
 			wantItems: []string{
 				"ROM やフォルダをここへドラッグ&ドロップしても開けます",
-				"フォルダをたどって選ぶ...", "設定...", "操作方法", "終了する",
+				"フォルダをたどって選ぶ...", "設定...", "操作方法...", "終了する",
 			},
 		},
 		{
@@ -148,7 +148,7 @@ func TestAppStartPage(t *testing.T) {
 			keys:   []MenuKey{MenuKeyBack},
 			wantItems: []string{
 				"ROM やフォルダをここへドラッグ&ドロップしても開けます",
-				"前回の ROM: b.nes", "最近使った ROM...", "ROM のフォルダ: /g", "フォルダをたどって選ぶ...", "設定...", "操作方法", "終了する",
+				"前回の ROM: b.nes", "最近使った ROM...", "ROM のフォルダ: /g", "フォルダをたどって選ぶ...", "設定...", "操作方法...", "終了する",
 			},
 		},
 		{
@@ -438,5 +438,130 @@ func TestAppWithoutConfigPath(t *testing.T) {
 	}
 	if len(st.files) != 2 || a.TakeError() != nil {
 		t.Errorf("wrong files or error\nwant:no config written, no error\ngot :%d files", len(st.files))
+	}
+}
+
+func TestAppGameMenuGroups(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		config        string
+		before        func(a *App) // メニューを開く前に行うこと
+		keys          []MenuKey
+		wantROM       string
+		wantTitle     string
+		wantItems     []string
+		wantKeys      []string
+		wantSeparated []bool
+	}{
+		{
+			name:      "when game is running, group items and show record key",
+			config:    `{"recent_roms":["/g/a.nes"],"rom_dir":"/g"}`,
+			wantTitle: "メニュー - a.nes",
+			wantItems: []string{
+				"ゲームに戻る",
+				"ステートを保存する", "ステートを読み込む...",
+				"自動操作スクリプトを再生...", "録画を始める",
+				"電源を入れ直す", "別の ROM を開く...",
+				"設定...", "操作方法...", "終了する",
+			},
+			wantKeys:      []string{"", "", "", "", "F9", "", "", "", "", ""},
+			wantSeparated: []bool{false, true, false, true, false, true, false, true, false, false},
+		},
+		{
+			name:      "when other ROM is chosen, show ways to choose ROM",
+			config:    `{"recent_roms":["/g/a.nes"],"rom_dir":"/g"}`,
+			keys:      []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
+			wantTitle: "別の ROM を開く",
+			wantItems: []string{"最近使った ROM...", "ROM のフォルダ: /g", "フォルダをたどって選ぶ...", "戻る"},
+			wantKeys:  []string{"", "", "", ""}, wantSeparated: []bool{false, false, false, false},
+		},
+		{
+			name:      "when recording, stop item also shows record key",
+			before:    (*App).ToggleRecording,
+			wantTitle: "メニュー - a.nes",
+			wantItems: []string{
+				"ゲームに戻る",
+				"ステートを保存する", "ステートを読み込む...",
+				"自動操作スクリプトを再生...", "録画を止めて保存する",
+				"電源を入れ直す", "別の ROM を開く...",
+				"設定...", "操作方法...", "終了する",
+			},
+			wantKeys:      []string{"", "", "", "", "F9", "", "", "", "", ""},
+			wantSeparated: []bool{false, true, false, true, false, true, false, true, false, false},
+		},
+		{
+			name:      "when back is pressed on other ROM page, game menu shows again",
+			config:    `{"recent_roms":["/g/a.nes"],"rom_dir":"/g"}`,
+			keys:      []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyBack},
+			wantTitle: "メニュー - a.nes",
+			wantItems: []string{
+				"ゲームに戻る",
+				"ステートを保存する", "ステートを読み込む...",
+				"自動操作スクリプトを再生...", "録画を始める",
+				"電源を入れ直す", "別の ROM を開く...",
+				"設定...", "操作方法...", "終了する",
+			},
+			wantKeys:      []string{"", "", "", "", "F9", "", "", "", "", ""},
+			wantSeparated: []bool{false, true, false, true, false, true, false, true, false, false},
+		},
+		{
+			name:   "when ROM in folder is chosen from other ROM page, open it and close menu",
+			config: `{"recent_roms":["/g/a.nes"],"rom_dir":"/g"}`,
+			// 別の ROM を開く... → ROM のフォルダ: /g → [NES] b.nes
+			keys:    []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyDown, MenuKeyEnter, MenuKeyDown, MenuKeyEnter},
+			wantROM: "/g/b.nes",
+		},
+		{
+			name:      "when settings is chosen, show fullscreen key",
+			keys:      []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
+			wantTitle: "設定",
+			wantItems: []string{"ウィンドウの大きさ: 2 倍", "フルスクリーン: オフ", "FPS を表示: オフ", "戻る"},
+			wantKeys:  []string{"", "F11", "", ""}, wantSeparated: []bool{false, false, false, false},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			files := map[string]string{"/g/a.nes": "rom", "/g/b.nes": "rom2"}
+			if tt.config != "" {
+				files[testConfigPath] = tt.config
+			}
+			opts := AppOptions{
+				ConfigPath: testConfigPath, Clock: testClock(), Video: &fakeVideo{}, Machine: machine.Options{SampleRate: 48000},
+				Keys: ShortcutKeys{Fullscreen: "F11", Record: "F9"},
+			}
+			a := NewApp(NewCatalog(fakeFactory{system: "nes", ext: ".nes"}), newFakeStorage(files), opts)
+			if err := a.Open("/g/a.nes"); err != nil {
+				t.Fatalf("failed to open ROM: %v", err)
+			}
+			if tt.before != nil {
+				tt.before(a)
+			}
+			a.OpenMenu()
+			press(a, tt.keys...)
+			if tt.wantROM != "" {
+				if a.ROMPath() != tt.wantROM || a.MenuVisible() {
+					t.Errorf("wrong ROM and menu\nwant:%q, false\ngot :%q, %v", tt.wantROM, a.ROMPath(), a.MenuVisible())
+				}
+				return
+			}
+			v := a.MenuView(20)
+			if v.Title != tt.wantTitle {
+				t.Errorf("wrong title\nwant:%q\ngot :%q", tt.wantTitle, v.Title)
+			}
+			if !reflect.DeepEqual(v.Items, tt.wantItems) {
+				t.Errorf("wrong items\nwant:%#v\ngot :%#v", tt.wantItems, v.Items)
+			}
+			if !reflect.DeepEqual(v.Keys, tt.wantKeys) {
+				t.Errorf("wrong keys\nwant:%#v\ngot :%#v", tt.wantKeys, v.Keys)
+			}
+			if !reflect.DeepEqual(v.Separated, tt.wantSeparated) {
+				t.Errorf("wrong separators\nwant:%#v\ngot :%#v", tt.wantSeparated, v.Separated)
+			}
+		})
 	}
 }

@@ -27,6 +27,16 @@ type AppOptions struct {
 	Clock Clock
 	// Video は録画の動画を書くもの。nil なら録画しない（項目を出さない）。ファイル名に日時を付けるので、録画には Clock も要る。
 	Video VideoEncoder
+	// Keys はメニューの項目の右端に添える、同じことをするショートカットキーの表記。
+	Keys ShortcutKeys
+}
+
+// ShortcutKeys はメニューと同じことをするショートカットキーの表記（F9 など）。空ならその項目には添えない。
+type ShortcutKeys struct {
+	// Fullscreen はフルスクリーンを切り替えるキー。
+	Fullscreen string
+	// Record は録画を始める・止めるキー。
+	Record string
 }
 
 // App はウィンドウ版のエミュレータの機能（ROM を選んで開く・回す・メニュー・終了）をまとめる。ebiten を使わないので、
@@ -304,52 +314,82 @@ func (a *App) openAction(path string) func() {
 // mainPage はメニューの最初のページ。ROM を開いていればゲーム中のメニュー、開いていなければ ROM を選ぶ画面になる。
 func (a *App) mainPage() *menuPage {
 	return &menuPage{build: func(p *menuPage) {
-		c := a.config()
 		if a.session != nil {
-			p.title = "メニュー - " + filepath.Base(a.romPath)
-			p.add("ゲームに戻る", a.menu.close)
-			if a.session.Playing() {
-				p.add("自動操作を止める", func() {
-					a.session.StopScript()
-					a.menu.close()
-				})
-			}
-			p.add("電源を入れ直す", func() {
-				if err := a.PowerCycle(); err != nil {
-					a.addErr(fmt.Errorf("failed to power cycle from menu: %w", err))
-				}
-			})
-			if a.opts.Clock != nil {
-				p.add("ステートを保存する", a.saveStateAction)
-			}
-			p.add("ステートを読み込む...", func() { a.menu.push(a.statesPage()) })
-			p.add("自動操作スクリプトを再生...", func() { a.menu.push(a.scriptsPage()) })
-			if a.CanRecord() {
-				if a.rec != nil {
-					p.add("録画を止めて保存する", a.recordAction)
-				} else {
-					p.add("録画を始める", a.recordAction)
-				}
-			}
+			a.buildGameMenu(p)
 		} else {
-			p.title = "game-emulator"
-			p.add("ROM やフォルダをここへドラッグ&ドロップしても開けます", nil)
-			if len(c.RecentROMs) > 0 {
-				// 2 回目以降は Enter 1 回で前回の ROM を開けるように、先頭に置く（カーソルは最初の選べる項目に合う）
-				p.add("前回の ROM: "+filepath.Base(c.RecentROMs[0]), a.openAction(c.RecentROMs[0]))
-			}
+			a.buildROMSelect(p)
 		}
-		if len(c.RecentROMs) > 0 {
-			p.add("最近使った ROM...", func() { a.menu.push(a.recentPage()) })
-		}
-		if c.ROMDir != "" {
-			dir := c.ROMDir
-			p.add("ROM のフォルダ: "+dir, func() { a.menu.push(a.folderPage(dir)) })
-		}
-		p.add("フォルダをたどって選ぶ...", func() { a.menu.push(a.browsePage(a.browseStart(c))) })
+		p.sep()
 		p.add("設定...", func() { a.menu.push(a.settingsPage()) })
-		p.add("操作方法", func() { a.menu.push(a.controlsPage()) })
+		p.add("操作方法...", func() { a.menu.push(a.controlsPage()) })
 		p.add("終了する", func() { a.quit = true })
+	}}
+}
+
+// buildGameMenu はゲーム中のメニューの項目（設定から下を除く）を足す。よく使う順に、まとまりごとに区切る。
+// ROM を替える項目は「別の ROM を開く...」の中にまとめる（ゲーム中に替えることは少ないので）。
+func (a *App) buildGameMenu(p *menuPage) {
+	p.title = "メニュー - " + filepath.Base(a.romPath)
+	p.add("ゲームに戻る", a.menu.close)
+	if a.session.Playing() {
+		p.add("自動操作を止める", func() {
+			a.session.StopScript()
+			a.menu.close()
+		})
+	}
+	p.sep()
+	if a.opts.Clock != nil {
+		p.add("ステートを保存する", a.saveStateAction)
+	}
+	p.add("ステートを読み込む...", func() { a.menu.push(a.statesPage()) })
+	p.sep()
+	p.add("自動操作スクリプトを再生...", func() { a.menu.push(a.scriptsPage()) })
+	if a.CanRecord() {
+		label := "録画を始める"
+		if a.rec != nil {
+			label = "録画を止めて保存する"
+		}
+		p.addKey(label, a.opts.Keys.Record, a.recordAction)
+	}
+	p.sep()
+	// 電源の入れ直しは進み具合が消えるので、押し間違えにくい下のほうに置く
+	p.add("電源を入れ直す", func() {
+		if err := a.PowerCycle(); err != nil {
+			a.addErr(fmt.Errorf("failed to power cycle from menu: %w", err))
+		}
+	})
+	p.add("別の ROM を開く...", func() { a.menu.push(a.openOtherPage()) })
+}
+
+// buildROMSelect は ROM を開いていないときの、ROM を選ぶ画面の項目（設定から下を除く）を足す。
+func (a *App) buildROMSelect(p *menuPage) {
+	c := a.config()
+	p.title = "game-emulator"
+	p.add("ROM やフォルダをここへドラッグ&ドロップしても開けます", nil)
+	if len(c.RecentROMs) > 0 {
+		// 2 回目以降は Enter 1 回で前回の ROM を開けるように、先頭に置く（カーソルは最初の選べる項目に合う）
+		p.add("前回の ROM: "+filepath.Base(c.RecentROMs[0]), a.openAction(c.RecentROMs[0]))
+	}
+	a.addROMChoices(p, c)
+}
+
+// addROMChoices は ROM を選ぶ項目（最近使った ROM・ROM のフォルダ・フォルダをたどる）を足す。
+func (a *App) addROMChoices(p *menuPage, c *Config) {
+	if len(c.RecentROMs) > 0 {
+		p.add("最近使った ROM...", func() { a.menu.push(a.recentPage()) })
+	}
+	if c.ROMDir != "" {
+		dir := c.ROMDir
+		p.add("ROM のフォルダ: "+dir, func() { a.menu.push(a.folderPage(dir)) })
+	}
+	p.add("フォルダをたどって選ぶ...", func() { a.menu.push(a.browsePage(a.browseStart(c))) })
+}
+
+// openOtherPage はゲーム中に別の ROM を選ぶページ。
+func (a *App) openOtherPage() *menuPage {
+	return &menuPage{title: "別の ROM を開く", build: func(p *menuPage) {
+		a.addROMChoices(p, a.config())
+		p.add("戻る", a.menu.back)
 	}}
 }
 

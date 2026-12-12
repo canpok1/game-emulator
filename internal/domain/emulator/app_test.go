@@ -101,7 +101,7 @@ func TestAppMenu(t *testing.T) {
 		},
 		{
 			name:        "when power cycle is chosen, machine restarts and game runs",
-			keys:        []MenuKey{MenuKeyDown, MenuKeyEnter},
+			keys:        keysToPowerCycle,
 			wantRunning: true,
 			wantFrames:  0,
 		},
@@ -298,7 +298,108 @@ func TestMenuPageView(t *testing.T) {
 				m.press(k)
 			}
 			got := m.view(tt.rows)
-			if !reflect.DeepEqual(got, tt.want) {
+			// このページにはキーの表記も区切りも無い
+			want := tt.want
+			want.Keys = make([]string, len(want.Items))
+			want.Separated = make([]bool, len(want.Items))
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("wrong view\nwant:%#v\ngot :%#v", want, got)
+			}
+		})
+	}
+}
+
+// keysToPowerCycle はゲーム中のメニュー（時計あり・Video 未設定で録画の項目が無い）で「電源を入れ直す」を選ぶキー。
+// ゲームに戻る・ステートを保存する・ステートを読み込む...・自動操作スクリプトを再生... の次にある。
+var keysToPowerCycle = []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter}
+
+func TestMenuPageViewSeparators(t *testing.T) {
+	t.Parallel()
+
+	// 0 ─ 1 2 ─ 3(F9) 4 の 5 項目。区切りの線は半行の高さを取る。先頭の前の sep は線にならない
+	newPage := func() *menuPage {
+		return &menuPage{title: "t", build: func(p *menuPage) {
+			nop := func() {}
+			p.sep()
+			p.add("0", nop)
+			p.sep()
+			p.add("1", nop)
+			p.add("2", nop)
+			p.sep()
+			p.sep()
+			p.addKey("3", "F9", nop)
+			p.add("4", nop)
+		}}
+	}
+	tests := []struct {
+		name       string
+		scrollRows int // キーを押す前に描く行数。0 なら rows と同じ
+		keys       []MenuKey
+		rows       int
+		want       MenuView
+	}{
+		{
+			name: "when all items fit, show separators and keys",
+			rows: 10,
+			want: MenuView{
+				Title: "t", Items: []string{"0", "1", "2", "3", "4"}, Selectable: []bool{true, true, true, true, true},
+				Keys: []string{"", "", "", "F9", ""}, Separated: []bool{false, true, false, true, false},
+			},
+		},
+		{
+			name: "when separators take space, fewer items are shown",
+			keys: []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown},
+			rows: 3,
+			want: MenuView{
+				Title: "t", Items: []string{"2", "3"}, Selectable: []bool{true, true},
+				Keys: []string{"", "F9"}, Separated: []bool{false, true}, Cursor: 1, Less: true, More: true,
+			},
+		},
+		{
+			name: "when separated item is at top, do not draw its separator",
+			keys: []MenuKey{MenuKeyDown},
+			rows: 2,
+			want: MenuView{
+				Title: "t", Items: []string{"1", "2"}, Selectable: []bool{true, true},
+				Keys: []string{"", ""}, Separated: []bool{false, false}, Cursor: 0, Less: true, More: true,
+			},
+		},
+		{
+			name: "when page down, move by shown items minus one, not by rows",
+			keys: []MenuKey{MenuKeyPageDown},
+			rows: 3,
+			want: MenuView{
+				Title: "t", Items: []string{"0", "1"}, Selectable: []bool{true, true},
+				Keys: []string{"", ""}, Separated: []bool{false, true}, Cursor: 1, More: true,
+			},
+		},
+		{
+			name:       "when rows grow after scrolling down, show upper items again",
+			scrollRows: 2,
+			keys:       []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown},
+			rows:       10,
+			want: MenuView{
+				Title: "t", Items: []string{"0", "1", "2", "3", "4"}, Selectable: []bool{true, true, true, true, true},
+				Keys: []string{"", "", "", "F9", ""}, Separated: []bool{false, true, false, true, false}, Cursor: 4,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var m menu
+			m.open(newPage())
+			scrollRows := tt.scrollRows
+			if scrollRows == 0 {
+				scrollRows = tt.rows
+			}
+			m.view(scrollRows)
+			for _, k := range tt.keys {
+				m.press(k)
+			}
+			if got := m.view(tt.rows); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("wrong view\nwant:%#v\ngot :%#v", tt.want, got)
 			}
 		})
@@ -361,7 +462,7 @@ func TestAppMenuWithoutROM(t *testing.T) {
 	t.Parallel()
 
 	a := newTestApp(t, false)
-	want := []string{"ROM やフォルダをここへドラッグ&ドロップしても開けます", "フォルダをたどって選ぶ...", "設定...", "操作方法", "終了する"}
+	want := []string{"ROM やフォルダをここへドラッグ&ドロップしても開けます", "フォルダをたどって選ぶ...", "設定...", "操作方法...", "終了する"}
 	if got := a.MenuView(10).Items; !reflect.DeepEqual(got, want) {
 		t.Errorf("wrong items\nwant:%#v\ngot :%#v", want, got)
 	}
@@ -386,8 +487,7 @@ func TestAppPowerCycleFailure(t *testing.T) {
 	factory.newErr = errors.New("broken")
 	a.OpenMenu()
 	a.MenuView(10)
-	a.Press(MenuKeyDown)
-	a.Press(MenuKeyEnter) // 電源を入れ直す
+	press(a, keysToPowerCycle...)
 	if err := a.TakeError(); err == nil {
 		t.Errorf("wrong error\nwant:error\ngot :<nil>")
 	}
