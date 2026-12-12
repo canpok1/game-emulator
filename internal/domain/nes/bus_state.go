@@ -83,6 +83,8 @@ func (b *bus) setState(s busState) {
 	if b.cart.chrWritable {
 		copy(b.cart.chr, s.CHRRAM)
 	}
+	// マッパーの状態を戻したら、バンクの配置を写し直す
+	b.cart.banks = b.cart.mapper.layout()
 	for i, nt := range s.Nametables {
 		copy(b.nametables[i][:], nt)
 	}

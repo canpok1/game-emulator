@@ -93,8 +93,8 @@ func TestNewCartridgeErrors(t *testing.T) {
 		wantMapper bool
 	}{
 		{
-			name:       "when mapper is not 0, fail with unsupported mapper",
-			rom:        buildROM(t, 2, 1, 0x10, 0x00),
+			name:       "when mapper is not supported, fail with unsupported mapper",
+			rom:        buildROM(t, 2, 1, 0x20, 0x00),
 			wantMapper: true,
 		},
 		{

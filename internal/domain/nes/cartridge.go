@@ -7,6 +7,8 @@ import (
 )
 
 // 仕様: docs/spec/nes/cartridge.md
+//
+// マッパーごとのバンク切り替えは cartridge_<マッパー名>.go（cartridge_nrom.go など）に置く。
 
 // inesMagic は iNES ファイルの先頭 4 バイト。
 var inesMagic = []byte{'N', 'E', 'S', 0x1A}
@@ -21,6 +23,8 @@ const (
 	chrROMUnit     = 0x2000
 	chrRAMSize     = 0x2000
 	prgRAMSize     = 0x2000
+	prgBankSize    = 0x4000 // CPU から見た PRG-ROM の窓の大きさ（$8000〜$BFFF と $C000〜$FFFF の 2 つ）。iNES の単位 prgROMUnit とは意味が別で、値はたまたま同じ
+	chrBankSize    = 0x1000 // PPU から見た CHR の窓の大きさ（$0000〜$0FFF と $1000〜$1FFF の 2 つ）。8KB の CHR を 4KB ずつ切り替えるマッパーがあるため
 )
 
 // mirroring はネームテーブルのミラーリング。
@@ -37,15 +41,33 @@ const (
 
 // inesHeader は iNES ヘッダのうち使うもの。
 type inesHeader struct {
-	prgROMSize uint8 // 4: PRG-ROM の大きさ（16KB 単位）
-	chrROMSize uint8 // 5: CHR-ROM の大きさ（8KB 単位。0 なら CHR-RAM）
-	mirroring  mirroring
-	mapper     uint8 // 6 の上位4ビット（下位）と 7 の上位4ビット（上位）
-	hasTrainer bool  // 6: bit 2（ヘッダと PRG-ROM の間に 512 バイトのトレーナーがある）
-	hasBattery bool  // 6: bit 1（$6000〜$7FFF の RAM が電池で保たれる）
+	prgROMSize uint8     // 4: PRG-ROM の大きさ（16KB 単位）
+	chrROMSize uint8     // 5: CHR-ROM の大きさ（8KB 単位。0 なら CHR-RAM）
+	mirroring  mirroring // 6: bit 0・bit 3。ミラーリングを固定するマッパーが使う（実際に使うのは cartridge.banks.mirroring）
+	mapper     uint8     // 6 の上位4ビット（下位）と 7 の上位4ビット（上位）
+	hasTrainer bool      // 6: bit 2（ヘッダと PRG-ROM の間に 512 バイトのトレーナーがある）
+	hasBattery bool      // 6: bit 1（$6000〜$7FFF の RAM が電池で保たれる）
 }
 
-// cartridge はマッパー0（NROM）のカートリッジ。
+// mapper はカートリッジのバンク切り替えの回路。マッパー番号ごとに作る（cartridge_<基板名>.go）。
+type mapper interface {
+	// writeRegister は CPU のアドレス $8000〜$FFFF への書き込みを受け取る。
+	writeRegister(addr uint16, data byte)
+	// layout は今のバンクの配置を返す。
+	layout() bankLayout
+	// powerOnCopy は同じ ROM 向けの、電源を入れた直後の状態の回路を新しく作る。
+	powerOnCopy() mapper
+}
+
+// bankLayout は、CPU と PPU から見えるアドレスが PRG-ROM・CHR の何バイト目から始まるかと、ネームテーブルのミラーリング。
+// マッパーのレジスタに書いたときと状態を戻したときだけ写し直し、ふだんの読み書きではマッパーを呼ばない（PPU は 1 ドットごとに CHR を読むため）。
+type bankLayout struct {
+	prg       [2]int // $8000〜$BFFF・$C000〜$FFFF の先頭が PRG-ROM の何バイト目か
+	chr       [2]int // $0000〜$0FFF・$1000〜$1FFF の先頭が CHR の何バイト目か
+	mirroring mirroring
+}
+
+// cartridge はカートリッジ。ROM・RAM を持ち、CPU・PPU のアドレスが ROM・RAM のどこにあたるか（バンクの配置）とミラーリングはマッパーが決める。
 type cartridge struct {
 	header      inesHeader
 	prgROM      []byte
@@ -53,6 +75,8 @@ type cartridge struct {
 	chrWritable bool
 	prgRAM      [prgRAMSize]byte // $6000〜$7FFF
 	prgRAMDirty bool             // 最後に BatteryRAM で写すか LoadBatteryRAM で戻してから、prgRAM が書き換わったか（ステートの読み込みも含む）
+	mapper      mapper
+	banks       bankLayout // mapper.layout() の写し
 }
 
 // isINES は ROM の中身が iNES 形式かを返す。
@@ -96,14 +120,12 @@ func newCartridge(rom []byte) (*cartridge, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to load cartridge: %w", err)
 	}
-	if h.mapper != 0 {
-		return nil, fmt.Errorf("failed to load cartridge, only mapper 0 is supported; mapper: %d: %w", h.mapper, errUnsupportedMapper)
-	}
-	if h.prgROMSize != 1 && h.prgROMSize != 2 {
-		return nil, fmt.Errorf("failed to load cartridge, prg-rom size of mapper 0 must be 16KB or 32KB; units: %d", h.prgROMSize)
+	m, err := newMapper(h)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load cartridge: %w", err)
 	}
 
-	// トレーナーがあれば PRG-ROM はその後ろ（マッパー0 ではトレーナーの中身は使わない）
+	// トレーナーがあれば PRG-ROM はその後ろ（トレーナーの中身は使わない）
 	begin := inesHeaderSize
 	if h.hasTrainer {
 		begin += trainerSize
@@ -116,6 +138,8 @@ func newCartridge(rom []byte) (*cartridge, error) {
 
 	c := &cartridge{
 		header: h,
+		mapper: m,
+		banks:  m.layout(),
 		prgROM: bytes.Clone(rom[begin:prgEnd]),
 		chr:    bytes.Clone(rom[prgEnd:chrEnd]),
 	}
@@ -127,43 +151,56 @@ func newCartridge(rom []byte) (*cartridge, error) {
 	return c, nil
 }
 
+// newMapper はヘッダのマッパー番号の回路を、電源を入れた直後の状態で作る。対応していない番号や ROM の大きさならエラーを返す。
+// マッパーを足すときはここに足す。
+func newMapper(h inesHeader) (mapper, error) {
+	if h.mapper == 0 {
+		return newNROM(h)
+	}
+	return nil, fmt.Errorf("failed to create mapper, mapper is not supported; mapper: %d: %w", h.mapper, errUnsupportedMapper)
+}
+
 // readPRG は CPU のアドレス $6000〜$FFFF を読む。
 func (c *cartridge) readPRG(addr uint16) byte {
 	if addr < 0x8000 {
 		return c.prgRAM[addr&(prgRAMSize-1)]
 	}
-	// 16KB なら $C000〜 は $8000〜 のミラー
-	if len(c.prgROM) <= prgROMUnit {
-		return c.prgROM[(addr-0x8000)&(prgROMUnit-1)]
-	}
-	return c.prgROM[addr-0x8000]
+	return c.prgROM[c.banks.prg[(addr>>14)&0x01]+int(addr&(prgBankSize-1))]
 }
 
-// writePRG は CPU のアドレス $6000〜$FFFF に書く。PRG-ROM への書き込みは何も起きない。
+// writePRG は CPU のアドレス $6000〜$FFFF に書く。$8000〜$FFFF への書き込みは ROM を変えず、マッパーのレジスタに届く。
 func (c *cartridge) writePRG(addr uint16, data byte) {
 	if addr < 0x8000 {
 		c.prgRAM[addr&(prgRAMSize-1)] = data
 		c.prgRAMDirty = true
+		return
 	}
+	c.mapper.writeRegister(addr, data)
+	c.banks = c.mapper.layout()
 }
 
 // readCHR は PPU のアドレス $0000〜$1FFF（パターンテーブル）を読む。
 func (c *cartridge) readCHR(addr uint16) byte {
-	return c.chr[addr&0x1FFF]
+	return c.chr[c.chrIndex(addr)]
 }
 
 // writeCHR は PPU のアドレス $0000〜$1FFF に書く。CHR-ROM への書き込みは何も起きない。
 func (c *cartridge) writeCHR(addr uint16, data byte) {
 	if c.chrWritable {
-		c.chr[addr&0x1FFF] = data
+		c.chr[c.chrIndex(addr)] = data
 	}
+}
+
+// chrIndex は PPU のアドレス $0000〜$1FFF が CHR の何バイト目かを返す。
+func (c *cartridge) chrIndex(addr uint16) int {
+	return c.banks.chr[(addr>>12)&0x01] + int(addr&(chrBankSize-1))
 }
 
 // nametable は PPU のアドレス $2000〜$3EFF が、ミラーリングを考えるとどの面（0〜3）の何バイト目かを返す。
 func (c *cartridge) nametable(addr uint16) (table int, offset int) {
 	off := addr & 0x0FFF
 	t := off >> 10
-	switch c.header.mirroring {
+	switch c.banks.mirroring {
 	case mirroringHorizontal:
 		t >>= 1 // $2000=$2400、$2800=$2C00
 	case mirroringVertical:
@@ -179,5 +216,7 @@ func (c *cartridge) powerOnCopy() *cartridge {
 	if c.chrWritable {
 		cp.chr = make([]byte, len(c.chr))
 	}
+	cp.mapper = c.mapper.powerOnCopy()
+	cp.banks = cp.mapper.layout()
 	return cp
 }

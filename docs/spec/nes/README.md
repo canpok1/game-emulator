@@ -2,7 +2,7 @@
 
 NES（NTSC 版ファミコン）を実装・レビューするときに参照する仕様の要約。一次情報は [NESdev Wiki](https://www.nesdev.org/wiki/NES_reference_guide) で、各節の「出典」に元のページを書いてある。
 
-実装でまちがえやすい点と、マッパー0の市販ゲームを動かすのに要る点に絞っている。網羅はしていないので、ここに無いこと・ここの記述で判断がつかないことは出典のページを読む。書き方のルールは [docs/spec/README.md](../README.md#書き方のルール) にある。
+実装でまちがえやすい点と、マッパー0・マッパー1（MMC1）の市販ゲームを動かすのに要る点に絞っている。網羅はしていないので、ここに無いこと・ここの記述で判断がつかないことは出典のページを読む。書き方のルールは [docs/spec/README.md](../README.md#書き方のルール) にある。
 
 ## 部品ごとの要約
 
@@ -12,7 +12,7 @@ NES（NTSC 版ファミコン）を実装・レビューするときに参照す
 | [ppu.md](./ppu.md) | PPU（2C02）：レジスタ `$2000`〜`$2007`、内部レジスタ v / t / x / w、スクロール、フレームのタイミング、描画、スプライト、スプライト0ヒット、パレット | `internal/domain/nes/ppu*.go` |
 | [apu.md](./apu.md) | APU：レジスタ `$4000`〜`$4017`、フレームカウンタ、長さカウンタ、矩形波・エンベロープ・スイープ・三角波・ノイズ・DMC・ミキサー | `internal/domain/nes/apu*.go` |
 | [memory-map.md](./memory-map.md) | CPU と PPU のアドレス空間、ミラー、割り込みベクタ、OAMDMA | `internal/domain/nes/bus*.go` |
-| [cartridge.md](./cartridge.md) | iNES ファイル形式、マッパー0（NROM）、ネームテーブルのミラーリング | `internal/domain/nes/cartridge*.go` |
+| [cartridge.md](./cartridge.md) | iNES ファイル形式、マッパー0（NROM）、マッパー1（MMC1・SUROM）、ネームテーブルのミラーリング | `internal/domain/nes/cartridge*.go` |
 | [controller.md](./controller.md) | 標準コントローラ（`$4016` / `$4017`） | `internal/domain/nes/controller*.go` |
 
 本体（`machine*.go`）は CPU・PPU・APU を同期させ、割り込みと入力を配線する。開くと cpu.md・ppu.md・apu.md・controller.md の関係する節を読むよう指示される（`.claude/rules/spec-nes-machine.md`）。
