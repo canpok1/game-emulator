@@ -109,12 +109,22 @@ type menuInput struct {
 	lastMouseX, lastMouseY int // 前のティックのマウスの位置。動いたときだけカーソルを合わせる
 }
 
+// followMouse は、マウスの位置 (x, y) を覚え、メニューのカーソルをマウスに合わせるかを返す。前のティックから動いていて、
+// ウィンドウが前面にある（focused）ときだけ合わせる。ebiten はウィンドウが前面にないあいだも、ウィンドウからの相対の位置を返す。
+// 別のアプリのウィンドウの上でマウスを動かしても、その下に隠れているメニューのカーソルが動かないようにする。
+//
+// 位置はメニューを閉じているあいだも、前面にないあいだも覚えておく。開いた直後や前面に戻った直後に、
+// 動かしていないマウスの下の項目へカーソルが飛ばないように。
+func (in *menuInput) followMouse(x, y int, focused bool) bool {
+	moved := x != in.lastMouseX || y != in.lastMouseY
+	in.lastMouseX, in.lastMouseY = x, y
+	return moved && focused
+}
+
 // update は 1 ティックぶんの操作を app に渡す。メニューを開く・閉じるのもここで行う。
 func (in *menuInput) update(app *emulator.App, pads *gamepads, l menuLayout) {
-	// マウスの位置はメニューを閉じているあいだも覚えておく。開いた直後に、動かしていないマウスの下の項目へカーソルが飛ばないように
 	x, y := ebiten.CursorPosition()
-	mouseMoved := x != in.lastMouseX || y != in.lastMouseY
-	in.lastMouseX, in.lastMouseY = x, y
+	follow := in.followMouse(x, y, ebiten.IsFocused())
 
 	if pads.justPressedMenuButton() {
 		app.ToggleMenu()
@@ -145,7 +155,7 @@ func (in *menuInput) update(app *emulator.App, pads *gamepads, l menuLayout) {
 	}
 
 	// マウスの座標は LayoutF の画面の座標で来る
-	if mouseMoved {
+	if follow {
 		app.Point(l.row(float64(x), float64(y)))
 	}
 	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
