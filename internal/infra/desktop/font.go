@@ -42,6 +42,27 @@ func printable(s string) string {
 // ellipsis は長すぎて切った文字列の末尾に付ける印。
 const ellipsis = "…"
 
+// wrapText は s を、face で描いた幅が width に収まるように文字ごとに折り返し、最大 maxLines 行にする。
+// 収まらなかったぶんは、最後の行の末尾を「…」にして切る。s が空なら行を返さない。
+func wrapText(s string, width float64, face text.Face, maxLines int) []string {
+	var lines []string
+	rs := []rune(s)
+	for len(rs) > 0 && len(lines) < maxLines {
+		if len(lines) == maxLines-1 {
+			lines = append(lines, truncateRight(string(rs), width, face))
+			break
+		}
+		// 1 行に入るだけの文字を取る（1 文字も入らなくても、1 文字は取って先へ進む）
+		n := 1
+		for n < len(rs) && textWidth(string(rs[:n+1]), face) <= width {
+			n++
+		}
+		lines = append(lines, string(rs[:n]))
+		rs = rs[n:]
+	}
+	return lines
+}
+
 // truncateRight は、face で描いた幅が width を超えたら、末尾を「…」にして収める。
 func truncateRight(s string, width float64, face text.Face) string {
 	if textWidth(s, face) <= width {

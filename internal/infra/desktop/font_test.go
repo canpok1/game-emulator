@@ -1,6 +1,9 @@
 package desktop
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestPrintable(t *testing.T) {
 	t.Parallel()
@@ -51,6 +54,42 @@ func TestTruncateRight(t *testing.T) {
 
 			if got := truncateRight(full, tt.width, face); got != tt.want {
 				t.Errorf("wrong text\nwant:%q\ngot :%q", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestWrapText(t *testing.T) {
+	t.Parallel()
+
+	face, err := newMenuFace()
+	if err != nil {
+		t.Fatalf("failed to load font: %v", err)
+	}
+	face.Size = 20
+	// 1 行に「あいう」の 3 文字が入る幅
+	width := textWidth("あいう", face)
+	tests := []struct {
+		name     string
+		s        string
+		width    float64
+		maxLines int
+		want     []string
+	}{
+		{name: "when text is empty, return no lines", s: "", width: width, maxLines: 3, want: nil},
+		{name: "when text fits in one line, return it", s: "あい", width: width, maxLines: 3, want: []string{"あい"}},
+		{name: "when text is longer than a line, wrap it", s: "あいうえおか", width: width, maxLines: 3, want: []string{"あいう", "えおか"}},
+		{name: "when text is longer than max lines, cut last line with ellipsis", s: "あいうえおかきくけこさし", width: width, maxLines: 3, want: []string{"あいう", "えおか", "きく…"}},
+		{name: "when width is too small for one character, put one character per line", s: "あいう", width: 1, maxLines: 4, want: []string{"あ", "い", "う"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := wrapText(tt.s, tt.width, face, tt.maxLines)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("wrong lines\nwant:%q\ngot :%q", tt.want, got)
 			}
 		})
 	}

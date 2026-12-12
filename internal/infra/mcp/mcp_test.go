@@ -45,6 +45,8 @@ func (f *fakeController) Press(_ context.Context, bs machine.Buttons, d time.Dur
 	return f.record("press " + strings.Join(emulator.ButtonNames(bs), " ") + " " + d.String())
 }
 
+func (f *fakeController) SetThought(thought string) { _ = f.record("thought " + thought) }
+
 func (f *fakeController) Pause(context.Context) error  { return f.record("pause") }
 func (f *fakeController) Resume(context.Context) error { return f.record("resume") }
 func (f *fakeController) OpenPath(_ context.Context, path string) error {
@@ -141,6 +143,15 @@ func TestTools(t *testing.T) {
 			wantImages: 1,
 		},
 		{
+			name:       "when press_buttons has thought, show it before pressing",
+			tool:       "press_buttons",
+			args:       map[string]any{"buttons": []string{"A"}, "duration_ms": 500, "thought": "穴を飛び越える"},
+			status:     running,
+			wantCalls:  []string{"thought 穴を飛び越える", "press A 500ms"},
+			wantText:   "ROM: /r/a.nes\ngame: running",
+			wantImages: 1,
+		},
+		{
 			name:      "when press_buttons has unknown button, fail without pressing",
 			tool:      "press_buttons",
 			args:      map[string]any{"buttons": []string{"TURBO"}, "duration_ms": 500},
@@ -160,6 +171,27 @@ func TestTools(t *testing.T) {
 			args:      map[string]any{"buttons": []string{"B", "LEFT"}},
 			wantCalls: []string{"hold LEFT B"},
 			wantText:  "holding: LEFT B",
+		},
+		{
+			name:      "when hold_buttons has thought, show it before holding",
+			tool:      "hold_buttons",
+			args:      map[string]any{"buttons": []string{"RIGHT"}, "thought": "右へ進む"},
+			wantCalls: []string{"thought 右へ進む", "hold RIGHT"},
+			wantText:  "holding: RIGHT",
+		},
+		{
+			name:      "when show_thought, show it",
+			tool:      "show_thought",
+			args:      map[string]any{"thought": "敵が来るのを待つ"},
+			wantCalls: []string{"thought 敵が来るのを待つ"},
+			wantText:  "showing the thought",
+		},
+		{
+			name:      "when show_thought is empty, clear it",
+			tool:      "show_thought",
+			args:      map[string]any{"thought": ""},
+			wantCalls: []string{"thought "},
+			wantText:  "cleared the thought",
 		},
 		{
 			name:      "when hold_buttons is empty, release all",
@@ -307,7 +339,7 @@ func TestToolList(t *testing.T) {
 		got = append(got, tool.Name)
 	}
 	// 人にできない操作（メモリを読む・1 フレームずつ進める・速さを変える）とウィンドウを閉じる操作は出さない
-	want := []string{"hold_buttons", "list_roms", "list_states", "load_state", "open_rom", "pause", "play_script", "power_cycle", "press_buttons", "resume", "save_state", "screenshot", "stop_script"}
+	want := []string{"hold_buttons", "list_roms", "list_states", "load_state", "open_rom", "pause", "play_script", "power_cycle", "press_buttons", "resume", "save_state", "screenshot", "show_thought", "stop_script"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("wrong tools\nwant:%#v\ngot :%#v", want, got)
 	}

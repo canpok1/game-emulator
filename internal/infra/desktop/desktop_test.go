@@ -70,6 +70,93 @@ func TestFitRect(t *testing.T) {
 	}
 }
 
+func TestSplitScreen(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name                string
+		w, h, panelH        int
+		outW, outH          int
+		wantGame, wantPanel area
+	}{
+		{
+			name: "when no panel, game fills window like fitRect", w: 256, h: 240, panelH: 0, outW: 512, outH: 480,
+			wantGame: area{w: 512, h: 480}, wantPanel: area{y: 480, w: 512},
+		},
+		{
+			name: "when panel is added, put it below game", w: 256, h: 240, panelH: 72, outW: 512, outH: 624,
+			wantGame: area{w: 512, h: 480}, wantPanel: area{y: 480, w: 512, h: 144},
+		},
+		{
+			name: "when window is wide, center game and panel together", w: 160, h: 144, panelH: 44, outW: 800, outH: 376,
+			wantGame: area{x: 240, w: 320, h: 288}, wantPanel: area{x: 240, y: 288, w: 320, h: 88},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			gotGame, gotPanel := splitScreen(tt.w, tt.h, tt.panelH, tt.outW, tt.outH)
+			if gotGame != tt.wantGame || gotPanel != tt.wantPanel {
+				t.Errorf("wrong areas\nwant:%+v %+v\ngot :%+v %+v", tt.wantGame, tt.wantPanel, gotGame, gotPanel)
+			}
+		})
+	}
+}
+
+func TestGameWindowSizeAndMenuHeight(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		aiPanel        bool
+		wantW, wantH   int
+		wantMenuHeight float64
+	}{
+		{name: "when no panel, window is screen times scale and menu uses whole screen", aiPanel: false, wantW: 512, wantH: 480, wantMenuHeight: 624},
+		{name: "when panel is added, window is taller and menu stops above panel", aiPanel: true, wantW: 512, wantH: 624, wantMenuHeight: 480},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			g := &game{width: 256, height: 240, aiPanel: tt.aiPanel, screenW: 512, screenH: 624}
+			w, h := g.windowSize(2)
+			if w != tt.wantW || h != tt.wantH {
+				t.Errorf("wrong window size\nwant:%vx%v\ngot :%vx%v", tt.wantW, tt.wantH, w, h)
+			}
+			if got := g.menuLayout().height; got != tt.wantMenuHeight {
+				t.Errorf("wrong menu height\nwant:%v\ngot :%v", tt.wantMenuHeight, got)
+			}
+		})
+	}
+}
+
+func TestAIPanelHeight(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		h    int
+		want int
+	}{
+		{name: "when NES screen, panel is 72", h: 240, want: 72},
+		{name: "when GB screen, round up to 44", h: 144, want: 44},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := aiPanelHeight(tt.h); got != tt.want {
+				t.Errorf("wrong height\nwant:%d\ngot :%d", tt.want, got)
+			}
+		})
+	}
+}
+
 func TestMaxWindowScale(t *testing.T) {
 	t.Parallel()
 

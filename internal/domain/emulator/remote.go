@@ -24,6 +24,9 @@ const remoteTimeout = 10 * time.Second
 // MaxPressDuration は Remote.Press で一度に押せる長さの上限。
 const MaxPressDuration = 10 * time.Second
 
+// MaxThoughtRunes は Remote.SetThought で覚える考えの長さ（文字数）の上限。超えたぶんは切って「…」を付ける。
+const MaxThoughtRunes = 200
+
 // ErrRemoteTimeout はゲームループが remoteTimeout のあいだに頼んだことを行わなかったときのエラー。
 var ErrRemoteTimeout = errors.New("game loop did not respond in time, the operation was not done")
 
@@ -121,6 +124,7 @@ type Remote struct {
 	releaseAt uint64      // Press で押したボタンを、frames がこれになったら離す。0 なら離す予定は無い（mu で守る）
 	resets    uint64      // reset した回数。Press のあいだに離されたかを見分ける（mu で守る）
 	screen    *image.RGBA // 最後に描いた画面の写し。まだ無ければ nil（mu で守る）
+	thought   string      // AI が考えていること（SetThought）。空なら無い（mu で守る）
 }
 
 func newRemote(a *App) *Remote {
@@ -237,7 +241,14 @@ func (r *Remote) do(ctx context.Context, fn func(a *App) error) error {
 	return <-done
 }
 
+// touch は外から頼まれた時刻を覚える（Active）。使われていなかった（Active が false の）ところへ頼まれたら、前の考え（SetThought）を消す
+// （しばらくして AI が戻ってきたときに、古い考えを出さないため）。
 func (r *Remote) touch() {
+	if !r.Active() {
+		r.mu.Lock()
+		r.thought = ""
+		r.mu.Unlock()
+	}
 	r.lastCall.Store(r.now().UnixNano())
 }
 
@@ -276,6 +287,31 @@ func (r *Remote) Active() bool {
 	}
 	last := r.lastCall.Load()
 	return last != 0 && r.now().Sub(time.Unix(0, last)) < RemoteActiveDuration
+}
+
+// SetThought は AI が考えていることを覚える（ウィンドウの下の帯に出すため）。空なら消す。ほかの操作と同じく、外から使われている（Active）ことにする。
+// 電源の入れ直し・ステートの読み込みでは消さない（AI が「やり直す」と考えてから読み込むことがあるため）。
+// 改行や続いた空白は 1 つの空白にまとめ、MaxThoughtRunes 文字を超えたら切って末尾に「…」を付ける。
+func (r *Remote) SetThought(thought string) {
+	r.touch()
+	thought = strings.Join(strings.Fields(thought), " ")
+	if rs := []rune(thought); len(rs) > MaxThoughtRunes {
+		thought = string(rs[:MaxThoughtRunes]) + "…"
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.thought = thought
+}
+
+// Thought は AI が考えていること（SetThought）を返す。外から使われていない（Active が false の）ときは空を返す
+// （AI がいなくなったあとに、古い考えを出し続けないため）。
+func (r *Remote) Thought() string {
+	if !r.Active() {
+		return ""
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.thought
 }
 
 // Buttons は外から押しているボタンを返す。
