@@ -55,5 +55,6 @@ roms:
 
 # テスト ROM を作り直して差分が出たら失敗する（ソースを変えたのに .nes をコミットしていない）
 check-roms: roms
-	@git diff --exit-code -- $(MMC1_ROM_DIR)/mmc1.nes || \
+	@git ls-files --error-unmatch $(MMC1_ROM_DIR)/mmc1.nes >/dev/null && \
+	git diff --exit-code HEAD -- $(MMC1_ROM_DIR)/mmc1.nes || \
 	(echo "$(MMC1_ROM_DIR)/mmc1.nes がソースと一致していません。make roms の結果をコミットしてください"; exit 1)
