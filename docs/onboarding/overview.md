@@ -43,7 +43,7 @@
 
 | 順 | ファイル・ドキュメント | 何を見るか |
 |---|---|---|
-| 1 | `docs/development/contributing.md` | 「前提条件」（Go の版、Linux で要るライブラリ）と「よく使うコマンド」 |
+| 1 | `docs/development/contributing.md` | 「前提条件」（Go の版、Linux でウィンドウ版を動かすのに要るもの）と「よく使うコマンド」 |
 | 2 | `Makefile` | `check`・`test` が何を呼ぶか |
 | 3 | `docs/usage/headless.md` | フラグの一覧と例 |
 | 4 | `test/roms/accuracycoin/README.md` | 同梱 ROM（AccuracyCoin、MIT）の入手先とライセンス |

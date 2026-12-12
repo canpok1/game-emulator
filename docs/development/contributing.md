@@ -4,14 +4,13 @@
 
 - Go: `go.mod` の `toolchain` 行の版（いまは go1.27.5）。手元の Go が古くても 1.21 以上なら、ツールチェーンの自動切り替えでこの版が取得される。CI も `go.mod` から版を選ぶ
 - C コンパイラと、GL / X11 の開発ライブラリ（ヘッダー）は要らない。ebiten は v2.10 からデスクトップ（Windows・macOS・Linux・FreeBSD）では pure Go で、cgo を使わない（[Ebitengine のインストールのページ](https://ebitengine.org/en/documents/install.html)）。ビルドもテストも `CGO_ENABLED=0` でできる
-- Linux でウィンドウ版を動かすには、X サーバー（Wayland なら XWayland）とグラフィックスのドライバ、実行時のライブラリ（`libX11`・`libGL`。音は PulseAudio 互換のサーバーか、ALSA の `libasound.so.2`）が要る。パッケージの入れ方はディストリビューションごとに上のページにある。画面なし（`game-emulator headless`）とテストには要らない
+- Linux でウィンドウ版を動かすには、X サーバー（Wayland なら XWayland）とグラフィックスのドライバ、実行時のライブラリ（`libX11`・`libGL`。音は PulseAudio 互換のサーバーか、ALSA の `libasound.so.2`）が要る。パッケージの入れ方はディストリビューションごとに上のページにある
 
 - `game-emulator headless -video-file` は ffmpeg（PATH にあるもの）で MP4 を作る。テストも ffmpeg があれば実際に動画を作って確かめる（無ければその項目を飛ばす。CI には入れてある）
 
   ```bash
   sudo apt-get install -y ffmpeg  # macOS: brew install ffmpeg
   ```
-
 
 ## よく使うコマンド
 
@@ -118,7 +117,7 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-- 作るのは macOS（amd64・arm64）・Windows（amd64・arm64）・Linux（amd64）。どれも `CGO_ENABLED=0` で ubuntu からクロスビルドする（ebiten が cgo を要らないため）
+- 作るのは macOS（amd64・arm64）・Windows（amd64・arm64）・Linux（amd64）。どれも `CGO_ENABLED=0` で ubuntu のランナー 1 台からビルドする（ebiten が cgo を要らないため、C のクロスコンパイラが要らない）。Linux の arm64 は作っていない（足すなら `.goreleaser.yaml` の linux の `goarch` に足すだけでよい）
 - OS ごとの tar.gz / zip に、`game-emulator` と README・LICENSE・利用者向けのドキュメント（`docs/usage/`）と、そこから相対リンクしている画像・`state-format.md`・`roadmap.md` を入れる（`.goreleaser.yaml` の `archives.files`）
 - 版は `-ldflags "-X main.version=..."` で埋め込み、`game-emulator -version` で表示する
 - タグを打つ前に、オンボーディングのカリキュラム（`docs/onboarding/`）を作り直すかを見る（時機は [docs/onboarding/README.md](../onboarding/README.md#古くなっていたら)）
