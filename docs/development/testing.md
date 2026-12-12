@@ -43,7 +43,7 @@ func TestRun(t *testing.T) {
 }
 ```
 
-- ケースの `name` は英語で `when <条件>, <期待する結果>` の形
+- ケースの `name` は英語で `when <条件>, <期待する結果>` の形。テスト ROM・テストデータのファイルを順に回すテスト（sm83 のオペコードごと・ROM ごと）は、ファイル名をそのままサブテストの名前にしてよい
 - 失敗メッセージは `wrong ...` のあとに改行区切りで `want` と `got` を並べる
 - テストの補助関数は `t.Helper()` を呼ぶ（thelper）。`t.Parallel()` を使うときは、サブテストでも呼ぶ（tparallel）
 - 構造体の比較は `reflect.DeepEqual`、値の表示は `%#v`
@@ -69,7 +69,7 @@ GB のテスト用 ROM として、ライセンスを確かめて（各リポジ
 | [dmg-acid2](https://github.com/mattcurrie/dmg-acid2)（`dmg-acid2/`） | MIT | PPU の描画（背景・ウィンドウ・スプライトの優先と選び方・パレットなど） | 描き終えると `LD B,B` を実行する。その時点の画面を、参照画像（`reference-dmg.png`）と 1 ドットずつ比べる。階調 0〜3 は RGB のグレー `$FF`・`$AA`・`$55`・`$00` で出す |
 | [rtc3test](https://github.com/aaaaaa123456789/rtc3test)（`rtc3test/`） | Unlicense | MBC3 の時計 | 画面に結果を文字で出す（判定の方法は MBC3 の時計を作るときに決める） |
 | [mealybug-tearoom-tests](https://github.com/mattcurrie/mealybug-tearoom-tests)（`mealybug-tearoom-tests/`） | MIT | PPU のモード 3 の途中でのレジスタの書き換え（ラスター効果の細かいタイミング） | `LD B,B` を実行した時点の画面を、同じ名前の参照画像（`expected/<名前>.png`。上流の `expected/DMG-blob/`）と比べる。白黒の参照画像がある 24 本だけ同梱 |
-| [SingleStepTests/sm83](https://github.com/SingleStepTests/sm83)（`sm83/`） | MIT | CPU の命令 1 つずつ（ROM ではなく、オペコードごとの JSON。命令の前後のレジスタ・メモリと、M サイクルごとのバスの読み書き） | JSON の状態から 1 命令実行し、あとの状態と比べる。全部で約 1GB あるので、オペコードごとに先頭 100 ケースだけを gzip で同梱する。`internal/domain/gb/cpu_sm83_test.go` が HALT（`$76`）・STOP（`$10`）以外を確かめる（この 2 つは sm83 のデータが割り込み・ジョイパッドの無い独自の前提なので、Pan Docs に沿って別に確かめる）。全ケースでの確認は手元で `go test ./internal/domain/gb/ -run TestSM83 -sm83-dir <上流の v1 フォルダ>` を動かし、結果を PR に書く |
+| [SingleStepTests/sm83](https://github.com/SingleStepTests/sm83)（`sm83/`） | MIT | CPU の命令 1 つずつ（ROM ではなく、オペコードごとの JSON。命令の前後のレジスタ・メモリと、M サイクルごとのバスの読み書き） | JSON の状態から 1 命令実行し、あとの状態と比べる。全部で約 1GB あるので、オペコードごとに先頭 100 ケースだけを gzip で同梱する。`internal/domain/gb/cpu_sm83_test.go` が HALT（`$76`）・STOP（`$10`）以外を確かめる（この 2 つは sm83 のデータが割り込み・ジョイパッドの無い独自の前提なので、HALT は割り込みを作る PR で、STOP はジョイパッドを作る PR で、Pan Docs に沿って確かめる。CPU の PR では止まることだけを確かめている）。全ケースでの確認は手元で `go test ./internal/domain/gb/ -run TestSM83 -sm83-dir <上流の v1 フォルダ>` を動かし、結果を PR に書く |
 | 自作（`gb-cpu-test/`） | MIT | CPU の命令 1 つずつ | mooneye と同じ（`LD B,B` とレジスタの値）。`internal/domain/gb/rom_test.go` がフォルダの `.gb` をすべて動かす。いまは NOP の 1 本だけ（命令ごとの確かめは sm83 が受け持つ） |
 
 - `LD B,B` とレジスタの値で合否を知らせる ROM（mooneye・自作）は、`LD B,B` を見張る仕組みを足さずに確かめる。どちらも合否をレジスタに入れて `LD B,B` を実行したあと、同じ場所で回り続けてレジスタを変えないので、決まったフレーム数だけ動かしてから CPU のレジスタを見る。CPU のレジスタはハードの外から見えないので、このテストは `internal/domain/gb` の中（`package gb`）に置き、`gb.Factory` から動かす。mooneye は終わるときに画面の LY を待つので、PPU を作ってから動かす

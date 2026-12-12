@@ -9,7 +9,7 @@ func (c *cpu) executeCB(op byte) {
 	case 0:
 		r := c.rotateShift(y, c.r8(z))
 		c.setR8(z, r)
-		c.f = c.f&^flagZ | zeroFlag(r)
+		c.f |= zeroFlag(r) // CB のローテート・シフトは Z を結果で決める
 	case 1: // BIT
 		v := c.r8(z)
 		c.f = c.f&flagC | boolFlag(v&(1<<y) == 0, flagZ) | flagH
@@ -21,7 +21,7 @@ func (c *cpu) executeCB(op byte) {
 }
 
 // rotateShift はローテート・シフト（番号 i が RLC・RRC・RL・RR・SLA・SRA・SWAP・SRL）。
-// 結果を返し、N = 0、H = 0、C = 外へ出たビット（SWAP は 0）にする。Z は呼ぶ側が決める（A の RLCA などは 0、CB は結果で決める）。
+// 結果を返し、Z = 0、N = 0、H = 0、C = 外へ出たビット（SWAP は 0）にする。CB の命令は、呼ぶ側で Z を結果から決め直す。
 func (c *cpu) rotateShift(i, v byte) byte {
 	var r byte
 	var out bool

@@ -35,7 +35,7 @@ func (c *cpu) ldA16SP() {
 }
 
 // ldHigh は LDH [a8],A・LDH A,[a8]・LDH [C],A・LDH A,[C]・LD [a16],A・LD A,[a16]。
-// LDH のアドレスは $FF00 + a8（または C）。
+// LDH のアドレスは $FF00 + a8（または C）。オペコードの bit 4 が 0 なら A を書き、1 なら A に読む。
 func (c *cpu) ldHigh(op byte) {
 	var addr uint16
 	switch op {

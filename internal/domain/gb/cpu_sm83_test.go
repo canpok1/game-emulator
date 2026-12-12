@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-// sm83Dir は SingleStepTests/sm83 のテストデータのフォルダ。既定は同梱した各オペコードの先頭 100 ケース（test/roms/sm83/）。
+// sm83Dir は SingleStepTests/sm83 のテストデータのフォルダ。既定は同梱した各オペコードの先頭 100 ケース（test/roms/sm83/v1/）。
 // 上流の全ケース（v1/*.json）で確かめるときは -sm83-dir で上流のフォルダを指す（.json と .json.gz のどちらも読む）。
 var sm83Dir = flag.String("sm83-dir", "../../../test/roms/sm83/v1", "folder of SingleStepTests/sm83 test data")
 
@@ -43,27 +43,6 @@ type sm83Case struct {
 	Initial sm83State `json:"initial"`
 	Final   sm83State `json:"final"`
 	Cycles  [][3]any  `json:"cycles"`
-}
-
-// sm83Bus は 64KB がすべて RAM のバス。M サイクルごとの読み書きを記録する。
-type sm83Bus struct {
-	mem    [0x10000]byte
-	cycles []string // M サイクルごとに "r-m addr val"・"-wm addr val"・"---"
-}
-
-func (b *sm83Bus) read(addr uint16) byte {
-	v := b.mem[addr]
-	b.cycles = append(b.cycles, fmt.Sprintf("r-m %d %d", addr, v))
-	return v
-}
-
-func (b *sm83Bus) write(addr uint16, data byte) {
-	b.mem[addr] = data
-	b.cycles = append(b.cycles, fmt.Sprintf("-wm %d %d", addr, data))
-}
-
-func (b *sm83Bus) idle() {
-	b.cycles = append(b.cycles, "---")
 }
 
 // sm83Files は sm83Dir のテストデータのファイルを返す。
@@ -115,7 +94,7 @@ func loadSM83(t *testing.T, path string) []sm83Case {
 
 // runSM83 は 1 ケースを実行し、食い違いの説明を返す（無ければ空）。
 func runSM83(tc sm83Case) []string {
-	bus := &sm83Bus{}
+	bus := &recordingBus{}
 	for _, m := range tc.Initial.RAM {
 		bus.mem[m[0]] = byte(m[1])
 	}
@@ -158,7 +137,8 @@ func runSM83(tc sm83Case) []string {
 	}
 	wantCycles := make([]string, len(tc.Cycles))
 	for i, cy := range tc.Cycles {
-		// 何もしないサイクルのアドレス・値はバスに残っているものなので比べない
+		// JSON の [アドレス, 値, 種類] は数と文字列が混ざるので any で受ける。
+		// 何もしないサイクル（"---"）のアドレス・値はバスに残っているものなので比べない
 		if kind, _ := cy[2].(string); kind == "---" {
 			wantCycles[i] = kind
 		} else {

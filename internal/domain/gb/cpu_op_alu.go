@@ -37,7 +37,7 @@ func (c *cpu) carry() byte {
 func (c *cpu) add8(v, cy byte) byte {
 	sum := uint16(c.a) + uint16(v) + uint16(cy)
 	r := byte(sum)
-	c.setFlags(r == 0, false, c.a&0x0F+v&0x0F+cy > 0x0F, sum > 0xFF)
+	c.setFlags(r == 0, false, (c.a&0x0F)+(v&0x0F)+cy > 0x0F, sum > 0xFF)
 	return r
 }
 
@@ -93,7 +93,7 @@ func (c *cpu) incDecR16(op byte) {
 func (c *cpu) addHL(v uint16) {
 	hl := c.hl()
 	sum := uint32(hl) + uint32(v)
-	c.f = c.f&flagZ | boolFlag(hl&0x0FFF+v&0x0FFF > 0x0FFF, flagH) | boolFlag(sum > 0xFFFF, flagC)
+	c.f = c.f&flagZ | boolFlag((hl&0x0FFF)+(v&0x0FFF) > 0x0FFF, flagH) | boolFlag(sum > 0xFFFF, flagC)
 	c.bus.idle()
 	c.setHL(uint16(sum))
 }
@@ -103,11 +103,11 @@ func (c *cpu) addHL(v uint16) {
 func (c *cpu) spPlusE8() uint16 {
 	e := c.fetch()
 	sp := c.sp
-	c.setFlags(false, false, sp&0x0F+uint16(e&0x0F) > 0x0F, sp&0xFF+uint16(e) > 0xFF)
+	c.setFlags(false, false, (sp&0x0F)+uint16(e&0x0F) > 0x0F, (sp&0xFF)+uint16(e) > 0xFF)
 	return sp + uint16(int8(e))
 }
 
-// addSPE8 は ADD SP,e8。
+// addSPE8 は ADD SP,e8。即値を読んだあと、何もしない M サイクルが 2 回ある（4 M サイクル）。
 func (c *cpu) addSPE8() {
 	v := c.spPlusE8()
 	c.bus.idle()
@@ -115,7 +115,7 @@ func (c *cpu) addSPE8() {
 	c.sp = v
 }
 
-// ldHLSPE8 は LD HL,SP+e8。
+// ldHLSPE8 は LD HL,SP+e8。即値を読んだあと、何もしない M サイクルが 1 回ある（3 M サイクル。ADD SP,e8 より 1 少ない）。
 func (c *cpu) ldHLSPE8() {
 	v := c.spPlusE8()
 	c.bus.idle()
@@ -125,9 +125,8 @@ func (c *cpu) ldHLSPE8() {
 // accumulatorOp は A とフラグだけを相手にするブロック 0 の命令（bit 5〜3 の番号 i が RLCA・RRCA・RLA・RRA・DAA・CPL・SCF・CCF）。
 func (c *cpu) accumulatorOp(i byte) {
 	switch i {
-	case 0, 1, 2, 3: // RLCA・RRCA・RLA・RRA は CB の RLC・RRC・RL・RR と同じ計算で、Z を 0 にする
+	case 0, 1, 2, 3: // RLCA・RRCA・RLA・RRA は CB の RLC・RRC・RL・RR と同じ計算。Z は結果によらず 0（rotateShift が 0 にする）
 		c.a = c.rotateShift(i, c.a)
-		c.f &^= flagZ
 	case 4:
 		c.daa()
 	case 5: // CPL

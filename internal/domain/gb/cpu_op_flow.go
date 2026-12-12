@@ -66,18 +66,22 @@ func (c *cpu) di() {
 }
 
 // ei は EI。IME を、次の命令を実行し終えたときに 1 にする（すでに 1 でも同じように予定する）。
+// 直前の EI の予定が残っているとき（EI を続けたとき）は、その予定のまま（2 つ目の EI を終えたときに 1 になる）。
 func (c *cpu) ei() {
-	// この命令の終わりで 1 減り、次の命令の終わりで 0 になって IME が 1 になる
-	c.eiDelay = 2
+	if c.eiDelay == 0 {
+		// step がこの命令の終わりで 1 減らし、次の命令の終わりで 0 にして IME を 1 にする
+		c.eiDelay = 2
+	}
 }
 
-// halt は HALT。CPU を止める。割り込みの要求で起きる処理（と HALT のバグ）は、割り込みを作るときに足す。
+// halt は HALT。CPU を止める。割り込みの要求で起きる処理と、IME = 0 で要求があるときに PC が進まない「HALT のバグ」
+// （docs/spec/gb/cpu.md の HALT）は、割り込みを作るときに足す。
 func (c *cpu) halt() {
 	c.halted = true
 }
 
 // stop は STOP。2 バイト目を読み飛ばして CPU を止める。ジョイパッドのボタンで抜ける処理は、ジョイパッドを作るときに足す。
-// 白黒の GB 用の市販ソフトは使わない（docs/spec/gb/cpu.md の STOP）。
+// STOP は GBC の速度の切り替えでだけ使われ、白黒の GB 用の市販ソフトは使わないので、状態による動きの違いは真似ない（docs/spec/gb/cpu.md の STOP）。
 func (c *cpu) stop() {
 	c.fetch()
 	c.stopped = true

@@ -18,7 +18,7 @@ func TestNewCPU(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			c := newCPU(&sm83Bus{}, tt.checksum)
+			c := newCPU(&recordingBus{}, tt.checksum)
 			got := [10]uint16{uint16(c.a), uint16(c.f), uint16(c.b), uint16(c.c), uint16(c.d), uint16(c.e), uint16(c.h), uint16(c.l), c.sp, c.pc}
 			want := [10]uint16{0x01, uint16(tt.wantF), 0x00, 0x13, 0x00, 0xD8, 0x01, 0x4D, 0xFFFE, 0x0100}
 			if got != want {
@@ -46,6 +46,7 @@ func TestCPUSequence(t *testing.T) {
 		{name: "when EI is followed by one instruction, IME becomes 1 after it", program: []byte{0xFB, 0x00}, steps: 2, wantIME: true, wantPC: 0x0002, wantCycles: 2},
 		{name: "when only EI is executed, IME is still 0", program: []byte{0xFB, 0x00}, steps: 1, wantIME: false, wantPC: 0x0001, wantCycles: 1},
 		{name: "when DI follows EI, IME stays 0", program: []byte{0xFB, 0xF3, 0x00}, steps: 3, wantIME: false, wantPC: 0x0003, wantCycles: 3},
+		{name: "when EI follows EI, IME becomes 1 after second EI", program: []byte{0xFB, 0xFB, 0x00}, steps: 2, wantIME: true, wantPC: 0x0002, wantCycles: 2},
 		{name: "when RETI is executed, IME becomes 1 at once", program: []byte{0xD9}, steps: 1, wantIME: true, wantPC: 0x0000, wantCycles: 4},
 		{name: "when invalid opcode is executed, CPU stays there", program: []byte{0xD3, 0x00}, steps: 3, wantPC: 0x0001, wantCycles: 3},
 		{name: "when HALT is executed, CPU stops", program: []byte{0x76, 0x00}, steps: 3, wantPC: 0x0001, wantCycles: 3},
@@ -56,7 +57,7 @@ func TestCPUSequence(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			bus := &sm83Bus{}
+			bus := &recordingBus{}
 			copy(bus.mem[:], tt.program)
 			// RETI の戻り先（$0000）を SP の先に置く
 			c := &cpu{sp: 0xC000, bus: bus}

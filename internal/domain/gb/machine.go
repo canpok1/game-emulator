@@ -88,9 +88,9 @@ type gb struct {
 	audio          []machine.StereoSample
 }
 
-// newGB は cart を差して電源を入れた GB を作る。headerChecksum はヘッダのチェックサム（$014D。電源投入時の F が変わる）。
+// newGB は cart を差して電源を入れた GB を作る。checksum はヘッダのチェックサム（$014D の値。電源投入時の F が変わる）。
 // sampleRate が 0 以下なら音のサンプルを作らない。
-func newGB(cart cartridge, headerChecksum byte, sampleRate int) *gb {
+func newGB(cart cartridge, checksum byte, sampleRate int) *gb {
 	frame := image.NewRGBA(image.Rect(0, 0, screenWidth, screenHeight))
 	for y := range screenHeight {
 		for x := range screenWidth {
@@ -98,11 +98,11 @@ func newGB(cart cartridge, headerChecksum byte, sampleRate int) *gb {
 		}
 	}
 	g := &gb{bus: newBus(cart), frame: frame, sampleRate: sampleRate}
-	g.cpu = newCPU(g, headerChecksum)
+	g.cpu = newCPU(g, checksum)
 	return g
 }
 
-// read は CPU の読み出し（cpuBus）。1 M サイクル進める。
+// read は CPU の読み出し（cpuBus）。メモリマップ（g.bus）を読み、1 M サイクル進める。
 func (g *gb) read(addr uint16) byte {
 	v := g.bus.read(addr)
 	g.tick()
@@ -120,7 +120,7 @@ func (g *gb) idle() {
 	g.tick()
 }
 
-// tick は 1 M サイクル進める。PPU・タイマーなどはここで一緒に進める（部品ごとに足す）。
+// tick は 1 M サイクル進める。PPU（1 M サイクル = dotsPerMCycle ドット）・タイマーなどはここで一緒に進める（部品ごとに足す）。
 func (g *gb) tick() {
 	g.frameCycles++
 }

@@ -28,8 +28,10 @@ type cpu struct {
 	a, f, b, c, d, e, h, l byte
 	sp, pc                 uint16
 
-	ime     bool // 割り込みのマスター許可
-	eiDelay int  // EI のあと IME を 1 にするまでの残りの命令の数（EI の効果は 1 命令遅れる）。0 なら何もしない
+	ime bool // 割り込みのマスター許可
+	// eiDelay は、IME を 1 にするまでに終える残りの命令の数（EI の効果は 1 命令遅れる）。EI が 2 にし、step が命令を終えるたびに 1 減らして、
+	// 0 になったら IME を 1 にする（EI 自身の終わりで 1、次の命令の終わりで 0）。0 なら予定は無い
+	eiDelay int
 	halted  bool // HALT で止まっている
 	stopped bool // STOP で止まっている
 	locked  bool // 無効な命令を実行して止まった（電源を切るまで戻らない）
@@ -38,10 +40,10 @@ type cpu struct {
 }
 
 // newCPU は起動 ROM が終わった直後（DMG、PC = $0100）の状態の CPU を作る。
-// F の H・C は、ヘッダのチェックサム（$014D）が $00 なら 0、それ以外なら 1（docs/spec/gb/cpu.md の「電源投入」）。
-func newCPU(bus cpuBus, headerChecksum byte) *cpu {
+// F の H・C は、ヘッダのチェックサム checksum（$014D の値）が $00 なら 0、それ以外なら 1（docs/spec/gb/cpu.md の「電源投入」）。
+func newCPU(bus cpuBus, checksum byte) *cpu {
 	f := flagZ
-	if headerChecksum != 0 {
+	if checksum != 0 {
 		f |= flagH | flagC
 	}
 	return &cpu{
@@ -250,7 +252,7 @@ func (c *cpu) executeBlock0(op byte) {
 			c.stop()
 		case 0x18:
 			c.jr(true)
-		default: // JR cc,e8（$20・$28・$30・$38）
+		default: // JR cc,e8（$20・$28・$30・$38）。y は 4〜7 で、y − 4 が条件の番号（0〜3 が NZ・Z・NC・C）
 			c.jr(c.cond(y - 4))
 		}
 	case 1:

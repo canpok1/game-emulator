@@ -234,3 +234,35 @@ func TestRunFrameRunsCPU(t *testing.T) {
 		})
 	}
 }
+
+func TestFactoryNewPowerOnFlags(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		title byte // $0134 に入れる値。ヘッダのチェックサムが変わる
+		wantF byte
+	}{
+		// $0134〜$014C がすべて 0 だとチェックサムは $E7
+		{name: "when header checksum is not $00, start with H and C set", title: 0x00, wantF: flagZ | flagH | flagC},
+		// $0134 を $E7 にするとチェックサムは $E7 − $E7 = $00
+		{name: "when header checksum is $00, start with H and C clear", title: 0xE7, wantF: flagZ},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rom := buildROM(t, 0x8000, cartridgeROMOnly, 0x00, 0x00)
+			rom[headerTitleStart] = tt.title
+			rom[headerChecksum] = headerChecksumOf(rom)
+			m, err := Factory{}.New(rom, machine.Options{})
+			if err != nil {
+				t.Fatalf("failed to create GB: %v", err)
+			}
+			if got := m.(*gb).cpu.f; got != tt.wantF {
+				t.Errorf("wrong F; checksum: %#02x\nwant:%#02x\ngot :%#02x", rom[headerChecksum], tt.wantF, got)
+			}
+		})
+	}
+}
