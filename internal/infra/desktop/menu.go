@@ -20,9 +20,9 @@ const hintFrames = 300
 // hintText は遊び始めに出す、メニューの開き方の案内。
 const hintText = "Esc / ホームボタン / SELECT+START: メニュー"
 
-// ShortcutKeys はメニューの項目の右端に添える、同じことをするキーの表記。emulator.NewApp に渡す。
-// キーの割り当て（game.Update の F9・F11）を変えたら、ここも合わせる。
-func ShortcutKeys() emulator.ShortcutKeys {
+// MenuShortcutKeys はメニューの項目の右端に添える、同じことをするキーの表記。emulator.NewApp に渡す。
+// キーの割り当て（game.Update の F9・F11）を変えたら、ここと Controls も合わせる。
+func MenuShortcutKeys() emulator.ShortcutKeys {
 	return emulator.ShortcutKeys{Fullscreen: "F11", Record: "F9"}
 }
 
@@ -61,10 +61,11 @@ var (
 	menuCursorColor   = color.RGBA{R: 0x30, G: 0x60, B: 0xc0, A: 0xff}
 	menuTextColor     = color.White
 	menuDisabledColor = color.Gray{Y: 0x90}
+	menuMessageColor  = color.RGBA{R: 0x80, G: 0x30, B: 0x30, A: 0xff}
 	// menuKeyColor は項目の右端に添えるショートカットキーの表記。項目の文言より目立たないように薄くする
-	menuKeyColor       = color.Gray{Y: 0xa0}
+	menuKeyColor = color.Gray{Y: 0xa0}
+	// menuSeparatorColor はまとまりの間に引く区切りの線
 	menuSeparatorColor = color.Gray{Y: 0x60}
-	menuMessageColor   = color.RGBA{R: 0x80, G: 0x30, B: 0x30, A: 0xff}
 	// remoteBackColor は AI の様子を出す帯の「AI 操作中」の行の下地。人の操作の案内と見分けられるように色を付ける
 	remoteBackColor = color.RGBA{R: 0x20, G: 0x70, B: 0x40, A: 0xe0}
 )
@@ -159,7 +160,7 @@ func (in *menuInput) update(app *emulator.App, pads *gamepads, l menuLayout) {
 		}
 		return
 	}
-	v := app.MenuView(l.rows) // ページ送りの幅を合わせる。マウスの位置を項目に直すのにも使う
+	app.MenuView(l.rows) // ページ送りの幅を合わせる
 
 	switch {
 	case inpututil.IsKeyJustPressed(ebiten.KeyEscape), inpututil.IsKeyJustPressed(ebiten.KeyBackspace),
@@ -177,7 +178,8 @@ func (in *menuInput) update(app *emulator.App, pads *gamepads, l menuLayout) {
 		app.Press(emulator.MenuKeyPageDown)
 	}
 
-	// マウスの座標は LayoutF の画面の座標で来る
+	// マウスの座標は LayoutF の画面の座標で来る。キーでページが替わったかもしれないので、いまのページの区切りで項目に直す
+	v := app.MenuView(l.rows)
 	if follow {
 		app.Point(l.row(float64(x), float64(y), v.Separated))
 	}
@@ -230,7 +232,7 @@ func (g *game) drawMenu(screen *ebiten.Image) {
 			kw, _ := text.Measure(key, g.face, 0)
 			kx := left + w - l.margin*1.5 - kw
 			g.drawText(screen, key, kx, ty, menuKeyColor)
-			labelW = kx - left - l.margin*2
+			labelW = max(0, kx-left-l.margin*2)
 		}
 		g.drawText(screen, truncateRight(printable(item), labelW, g.face), left+l.margin, ty, c)
 	}

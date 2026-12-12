@@ -27,9 +27,10 @@ type MenuView struct {
 	Items []string
 	// Selectable は Items の各項目を選べるか（選べない項目は説明の文で、薄く描く）。
 	Selectable []bool
-	// Keys は Items の各項目と同じことをするショートカットキーの表記（F9 など）。無ければ空。項目の右端に薄く描く。
+	// Keys は Items と同じ添字で、各項目と同じことをするショートカットキーの表記（F9 など）。無ければ空。項目の右端に薄く描く。
 	Keys []string
-	// Separated は Items の各項目の上に区切りの線を引くか。線は半行の高さを取る（MenuSeparatorHeight）。先頭の項目は常に false。
+	// Separated は Items と同じ添字で、各項目の上に区切りの線を引くか。線は MenuSeparatorHeight 行の高さを取る。
+	// 画面のいちばん上に出した項目（Items[0]）の上には引かないので、Separated[0] は常に false。
 	Separated []bool
 	// Cursor は Items の中のカーソルの位置。
 	Cursor int
@@ -61,6 +62,7 @@ type menuPage struct {
 	top    int // 画面のいちばん上に出している項目
 	// separate は次に足す項目の上に区切りの線を引くか（sep で立て、add で使う）
 	separate bool
+	shown    int // 最後に view で画面に出した項目の数（ページ送りの幅）
 }
 
 func (p *menuPage) add(label string, action func()) {
@@ -73,7 +75,8 @@ func (p *menuPage) addKey(label, key string, action func()) {
 	p.separate = false
 }
 
-// sep は次に足す項目との間に区切りの線を引く（項目のまとまりを分ける）。先頭や続けて呼んでも線は 1 本だけ。
+// sep は次に足す項目との間に区切りの線を引く（項目のまとまりを分ける）。続けて呼んでも線は 1 本だけ。
+// まだ項目が無いとき（ページの先頭）に呼んでも線は引かない。
 func (p *menuPage) sep() {
 	p.separate = true
 }
@@ -120,25 +123,21 @@ func (p *menuPage) move(d int) {
 	}
 }
 
-// separatorUnits は区切りの線が取る高さを、1 行を lineUnits としたときの数で表したもの。
-const (
-	lineUnits      = 2
-	separatorUnits = int(MenuSeparatorHeight * lineUnits)
-)
-
-// fits は top から end の手前までの項目が rows 行に収まるかを返す。区切りの線も高さを取るが、いちばん上の項目の線は描かない。
+// fits は top から end の手前までの項目を画面に出したときに rows 行に収まるかを返す。区切りの線も MenuSeparatorHeight 行の
+// 高さを取るが、いちばん上に出す項目（top）の線は描かないので数えない。描く側（インフラ層）も同じ高さで並べる。
 func (p *menuPage) fits(top, end, rows int) bool {
-	units := 0
+	h := 0.0
 	for i := top; i < end; i++ {
-		units += lineUnits
+		h++
 		if i > top && p.items[i].separated {
-			units += separatorUnits
+			h += MenuSeparatorHeight
 		}
 	}
-	return units <= rows*lineUnits
+	return h <= float64(rows)
 }
 
-// view は rows 行に収まるぶんの MenuView を作る。カーソルが見えるように top をずらす。
+// view は rows 行に収まるぶんの MenuView を作る。カーソルが見えるように top をずらし、出した項目の数を shown に覚える
+// （ページ送りの幅に使う）。
 func (p *menuPage) view(rows int) MenuView {
 	rows = max(1, rows)
 	p.top = max(0, min(p.top, len(p.items)-1))
@@ -148,7 +147,7 @@ func (p *menuPage) view(rows int) MenuView {
 	for p.top < p.cursor && !p.fits(p.top, p.cursor+1, rows) {
 		p.top++
 	}
-	// 下に空きがあれば、上の項目を出して埋める
+	// 上の項目を 1 つ足しても末尾まで収まるなら、足す（項目が減ったり行が増えたりして、下に空きができたときに埋める）
 	for p.top > 0 && p.fits(p.top-1, len(p.items), rows) {
 		p.top--
 	}
@@ -156,6 +155,7 @@ func (p *menuPage) view(rows int) MenuView {
 	for end < len(p.items) && p.fits(p.top, end+1, rows) {
 		end++
 	}
+	p.shown = end - p.top
 	v := MenuView{Title: p.title, Cursor: p.cursor - p.top, Less: p.top > 0, More: end < len(p.items)}
 	for i, it := range p.items[p.top:end] {
 		v.Items = append(v.Items, it.label)
@@ -228,7 +228,11 @@ func (m *menu) press(k MenuKey) {
 		return
 	}
 	p := m.top()
+	// 1 画面ぶん（区切りの線があると rows より少ない）から 1 つ重ねて送る。まだ描いていなければ rows から決める
 	page := max(1, m.rows-1)
+	if p.shown > 0 {
+		page = max(1, p.shown-1)
+	}
 	switch k {
 	case MenuKeyUp:
 		p.move(-1)

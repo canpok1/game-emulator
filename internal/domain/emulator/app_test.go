@@ -101,7 +101,7 @@ func TestAppMenu(t *testing.T) {
 		},
 		{
 			name:        "when power cycle is chosen, machine restarts and game runs",
-			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
+			keys:        keysToPowerCycle,
 			wantRunning: true,
 			wantFrames:  0,
 		},
@@ -309,6 +309,10 @@ func TestMenuPageView(t *testing.T) {
 	}
 }
 
+// keysToPowerCycle はゲーム中のメニュー（時計あり・録画なし）で「電源を入れ直す」を選ぶキー。
+// ゲームに戻る・ステートを保存する・ステートを読み込む...・自動操作スクリプトを再生... の次にある。
+var keysToPowerCycle = []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter}
+
 func TestMenuPageViewSeparators(t *testing.T) {
 	t.Parallel()
 
@@ -328,10 +332,11 @@ func TestMenuPageViewSeparators(t *testing.T) {
 		}}
 	}
 	tests := []struct {
-		name string
-		keys []MenuKey
-		rows int
-		want MenuView
+		name       string
+		scrollRows int // キーを押す前に描く行数。0 なら rows と同じ
+		keys       []MenuKey
+		rows       int
+		want       MenuView
 	}{
 		{
 			name: "when all items fit, show separators and keys",
@@ -359,6 +364,25 @@ func TestMenuPageViewSeparators(t *testing.T) {
 				Keys: []string{"", ""}, Separated: []bool{false, false}, Cursor: 0, Less: true, More: true,
 			},
 		},
+		{
+			name: "when page down, move by shown items minus one, not by rows",
+			keys: []MenuKey{MenuKeyPageDown},
+			rows: 3,
+			want: MenuView{
+				Title: "t", Items: []string{"0", "1"}, Selectable: []bool{true, true},
+				Keys: []string{"", ""}, Separated: []bool{false, true}, Cursor: 1, More: true,
+			},
+		},
+		{
+			name:       "when rows grow after scrolling down, show upper items again",
+			scrollRows: 2,
+			keys:       []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown},
+			rows:       10,
+			want: MenuView{
+				Title: "t", Items: []string{"0", "1", "2", "3", "4"}, Selectable: []bool{true, true, true, true, true},
+				Keys: []string{"", "", "", "F9", ""}, Separated: []bool{false, true, false, true, false}, Cursor: 4,
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -367,7 +391,11 @@ func TestMenuPageViewSeparators(t *testing.T) {
 
 			var m menu
 			m.open(newPage())
-			m.view(tt.rows)
+			scrollRows := tt.scrollRows
+			if scrollRows == 0 {
+				scrollRows = tt.rows
+			}
+			m.view(scrollRows)
 			for _, k := range tt.keys {
 				m.press(k)
 			}
@@ -459,7 +487,7 @@ func TestAppPowerCycleFailure(t *testing.T) {
 	factory.newErr = errors.New("broken")
 	a.OpenMenu()
 	a.MenuView(10)
-	press(a, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter) // 電源を入れ直す
+	press(a, keysToPowerCycle...)
 	if err := a.TakeError(); err == nil {
 		t.Errorf("wrong error\nwant:error\ngot :<nil>")
 	}

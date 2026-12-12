@@ -447,7 +447,9 @@ func TestAppGameMenuGroups(t *testing.T) {
 	tests := []struct {
 		name          string
 		config        string
+		before        func(a *App) // メニューを開く前に行うこと
 		keys          []MenuKey
+		wantROM       string
 		wantTitle     string
 		wantItems     []string
 		wantKeys      []string
@@ -476,6 +478,42 @@ func TestAppGameMenuGroups(t *testing.T) {
 			wantKeys:  []string{"", "", "", ""}, wantSeparated: []bool{false, false, false, false},
 		},
 		{
+			name:      "when recording, stop item also shows record key",
+			before:    (*App).ToggleRecording,
+			wantTitle: "メニュー - a.nes",
+			wantItems: []string{
+				"ゲームに戻る",
+				"ステートを保存する", "ステートを読み込む...",
+				"自動操作スクリプトを再生...", "録画を止めて保存する",
+				"電源を入れ直す", "別の ROM を開く...",
+				"設定...", "操作方法...", "終了する",
+			},
+			wantKeys:      []string{"", "", "", "", "F9", "", "", "", "", ""},
+			wantSeparated: []bool{false, true, false, true, false, true, false, true, false, false},
+		},
+		{
+			name:      "when back is pressed on other ROM page, game menu shows again",
+			config:    `{"recent_roms":["/g/a.nes"],"rom_dir":"/g"}`,
+			keys:      []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyBack},
+			wantTitle: "メニュー - a.nes",
+			wantItems: []string{
+				"ゲームに戻る",
+				"ステートを保存する", "ステートを読み込む...",
+				"自動操作スクリプトを再生...", "録画を始める",
+				"電源を入れ直す", "別の ROM を開く...",
+				"設定...", "操作方法...", "終了する",
+			},
+			wantKeys:      []string{"", "", "", "", "F9", "", "", "", "", ""},
+			wantSeparated: []bool{false, true, false, true, false, true, false, true, false, false},
+		},
+		{
+			name:   "when ROM in folder is chosen from other ROM page, open it and close menu",
+			config: `{"recent_roms":["/g/a.nes"],"rom_dir":"/g"}`,
+			// 別の ROM を開く... → ROM のフォルダ: /g → [NES] b.nes
+			keys:    []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyDown, MenuKeyEnter, MenuKeyDown, MenuKeyEnter},
+			wantROM: "/g/b.nes",
+		},
+		{
 			name:      "when settings is chosen, show fullscreen key",
 			keys:      []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
 			wantTitle: "設定",
@@ -488,20 +526,29 @@ func TestAppGameMenuGroups(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			files := map[string]string{"/g/a.nes": "rom"}
+			files := map[string]string{"/g/a.nes": "rom", "/g/b.nes": "rom2"}
 			if tt.config != "" {
 				files[testConfigPath] = tt.config
 			}
 			opts := AppOptions{
-				ConfigPath: testConfigPath, Clock: testClock(), Video: &fakeVideo{},
+				ConfigPath: testConfigPath, Clock: testClock(), Video: &fakeVideo{}, Machine: machine.Options{SampleRate: 48000},
 				Keys: ShortcutKeys{Fullscreen: "F11", Record: "F9"},
 			}
 			a := NewApp(NewCatalog(fakeFactory{system: "nes", ext: ".nes"}), newFakeStorage(files), opts)
 			if err := a.Open("/g/a.nes"); err != nil {
 				t.Fatalf("failed to open ROM: %v", err)
 			}
+			if tt.before != nil {
+				tt.before(a)
+			}
 			a.OpenMenu()
 			press(a, tt.keys...)
+			if tt.wantROM != "" {
+				if a.ROMPath() != tt.wantROM || a.MenuVisible() {
+					t.Errorf("wrong ROM and menu\nwant:%q, false\ngot :%q, %v", tt.wantROM, a.ROMPath(), a.MenuVisible())
+				}
+				return
+			}
 			v := a.MenuView(20)
 			if v.Title != tt.wantTitle {
 				t.Errorf("wrong title\nwant:%q\ngot :%q", tt.wantTitle, v.Title)
