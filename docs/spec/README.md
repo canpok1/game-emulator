@@ -5,7 +5,7 @@
 | ハード | 要約 | 出典 |
 |---|---|---|
 | NES | [`docs/spec/nes/`](./nes/README.md) | [NESdev Wiki](https://www.nesdev.org/wiki/) |
-| GB | `docs/spec/gb/`（GB に着手するときに書く） | [Pan Docs](https://gbdev.io/pandocs/) |
+| GB | [`docs/spec/gb/`](./gb/README.md) | [Pan Docs](https://gbdev.io/pandocs/)（命令の細部は [gbz80(7)](https://rgbds.gbdev.io/docs/gbz80.7)） |
 
 ## 書き方のルール
 

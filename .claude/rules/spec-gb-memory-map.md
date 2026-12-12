@@ -1,0 +1,19 @@
+---
+paths:
+  - "internal/domain/gb/bus*.go"
+---
+
+# GB のバス（メモリマップ）を触るときに読む仕様
+
+アドレス空間、エコー RAM、I/O レジスタの読み書きの行き先、シリアル転送、OAM DMA、VRAM・OAM を読み書きできる時間を実装・修正・レビューするときは、次の仕様要約に従う。要約と食い違う実装にしない。要約で判断がつかないときは、要約の「出典」の Pan Docs を読んで確かめる。
+
+**作業を始める前に、Read ツールで [docs/spec/gb/memory-map.md](../../docs/spec/gb/memory-map.md) を読む。** 一度読んでいれば読み直さなくてよい。
+
+触るアドレスに応じて、次も読む。
+
+- `$0000`〜`$7FFF`・`$A000`〜`$BFFF`（カートリッジ）：[docs/spec/gb/cartridge.md](../../docs/spec/gb/cartridge.md)
+- `$8000`〜`$9FFF`（VRAM）・`$FE00`〜`$FE9F`（OAM）・`$FF40`〜`$FF4B`（画面のレジスタ）：[docs/spec/gb/ppu.md](../../docs/spec/gb/ppu.md)
+- `$FF00`（JOYP）：[docs/spec/gb/joypad.md](../../docs/spec/gb/joypad.md)
+- `$FF04`〜`$FF07`（タイマー）：[docs/spec/gb/timer.md](../../docs/spec/gb/timer.md)
+- `$FF0F`（IF）・`$FFFF`（IE）：[docs/spec/gb/cpu.md](../../docs/spec/gb/cpu.md#割り込み)
+- `$FF10`〜`$FF3F`（音・波形 RAM）：[docs/spec/gb/apu.md](../../docs/spec/gb/apu.md)
