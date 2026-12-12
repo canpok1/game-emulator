@@ -1,7 +1,6 @@
 package gb
 
 import (
-	"errors"
 	"fmt"
 	"time"
 )
@@ -11,14 +10,11 @@ import (
 const (
 	// mbc3ROMBankMask は ROM のバンク番号（7 ビット）。
 	mbc3ROMBankMask = 0x7F
-	// mbc3RAMBanks は RAM のバンクを選ぶ値（$00〜$07）。$08〜$0C は時計のレジスタを選ぶ。
-	mbc3RAMBanks = 0x08
+	// mbc3ClockSelect は、$4000〜$5FFF に書く値のうち時計のレジスタを選ぶ最初の値。これより小さい値（$00〜$07）は RAM のバンクを選ぶ。
+	mbc3ClockSelect = rtcSeconds
 	// mbc3RAMBankMask は MBC3 の RAM のバンク（4 バンク）。$04〜$07 は MBC30 用で、RAM の大きさで折り返す。
 	mbc3RAMBankMask = 0x07
 )
-
-// errRTCSaveSize は .sav の後ろの時計の大きさが合わないときのエラー。
-var errRTCSaveSize = errors.New("RTC save size mismatch")
 
 // mbc3 は MBC3 のカートリッジ。ROM は最大 2MB、RAM は最大 32KB、時計付きのものがある。MBC30 は見分けない。
 type mbc3 struct {
@@ -29,10 +25,11 @@ type mbc3 struct {
 	romBank int  // 0 は 1 として扱う
 	// sel は $4000〜$5FFF に書いた値（$00〜$07 なら RAM のバンク、$08〜$0C なら時計のレジスタ）
 	sel byte
-	// battery が true なら、外部 RAM と時計を電池で保つ（.sav に書く）
+	// hasBattery が true なら、外部 RAM と時計を電池で保つ（.sav に書く）。外部 RAM の battery は使わず、MBC3 が RAM と時計をまとめて持つ
 	hasBattery bool
 	now        func() time.Time
-	// clockDirty は、最後に .sav に写すか戻してから、時計のレジスタに書いた
+	// clockDirty は、時計を .sav に書く必要があるか。時計のレジスタに書いたときと、.sav から一度も戻していないとき
+	// （.sav がまだ無いので、時計を一度は書いておく）に true
 	clockDirty bool
 }
 
@@ -41,6 +38,7 @@ func newMBC3(rom []byte, ram *extRAM, hasClock, hasBattery bool, now func() time
 	c := &mbc3{rom: rom, romMask: len(rom)/romBankSize - 1, ram: ram, romBank: 1, hasBattery: hasBattery, now: now}
 	if hasClock {
 		c.clock = &rtc{}
+		c.clockDirty = true
 	}
 	return c
 }
@@ -52,7 +50,7 @@ func (c *mbc3) read(addr uint16) byte {
 		return c.rom[addr]
 	case addr < romOnlySize:
 		return c.rom[(c.romBank&c.romMask)*romBankSize+int(addr-romBankSize)]
-	case c.sel < mbc3RAMBanks:
+	case c.sel < mbc3ClockSelect:
 		return c.ram.read(int(c.sel&mbc3RAMBankMask), addr)
 	case c.clockSelected():
 		return c.clock.read(int(c.sel))
@@ -77,7 +75,7 @@ func (c *mbc3) write(addr uint16, data byte) {
 		if c.clock != nil {
 			c.clock.latch(data)
 		}
-	case c.sel < mbc3RAMBanks:
+	case c.sel < mbc3ClockSelect:
 		c.ram.write(int(c.sel&mbc3RAMBankMask), addr, data)
 	case c.clockSelected():
 		c.clock.write(int(c.sel), data)
@@ -120,7 +118,7 @@ func (c *mbc3) snapshot() []byte {
 func (c *mbc3) restore(data []byte) error {
 	n := len(c.ram.data)
 	switch {
-	case c.clock != nil && len(data) == n+rtcSaveSize:
+	case c.clock != nil && (len(data) == n+rtcSaveSize || len(data) == n+rtcSaveSizeShort):
 		if err := c.ram.restore(data[:n]); err != nil {
 			return fmt.Errorf("failed to restore MBC3 RAM: %w", err)
 		}
@@ -130,14 +128,14 @@ func (c *mbc3) restore(data []byte) error {
 			return fmt.Errorf("failed to restore MBC3 RAM: %w", err)
 		}
 	default:
-		return fmt.Errorf("failed to restore MBC3 battery; got: %d, want: %d (+%d with RTC): %w", len(data), n, rtcSaveSize, errRTCSaveSize)
+		return fmt.Errorf("failed to restore MBC3 battery, size mismatch; got: %d, ram: %d, has clock: %v: %w", len(data), n, c.clock != nil, errBatterySize)
 	}
 	c.clockDirty = false
 	return nil
 }
 
 // changed は、外部 RAM か時計のレジスタが書き換わったかを返す（batteryStore）。時計が進んだだけでは書き換わったとしない
-// （.sav に保存した時刻から進めるので、毎秒書く必要が無い）。
+// （.sav に保存した時刻から実際に過ぎた時間だけ進めるので、毎秒書く必要が無い）。
 func (c *mbc3) changed() bool {
 	return c.ram.changed() || c.clockDirty
 }

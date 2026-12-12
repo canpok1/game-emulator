@@ -119,6 +119,7 @@ func newCartridge(rom []byte, now func() time.Time) (cartridge, error) {
 	case cartridgeMBC3TimerBattery, cartridgeMBC3TimerRAMBattery, cartridgeMBC3, cartridgeMBC3RAM, cartridgeMBC3RAMBattery:
 		hasRAM := t == cartridgeMBC3TimerRAMBattery || t == cartridgeMBC3RAM || t == cartridgeMBC3RAMBattery
 		hasBattery := t == cartridgeMBC3TimerBattery || t == cartridgeMBC3TimerRAMBattery || t == cartridgeMBC3RAMBattery
+		// 電池は外部 RAM ではなく MBC3 が持つ（RAM の無い、時計だけの電池付きもあるため）
 		ram, err := newExtRAM(h.ramSizeCode, hasRAM, false)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create MBC3 cartridge; type: %#02x: %w", t, err)

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
 func TestMBC3ROMBank(t *testing.T) {
@@ -159,24 +161,39 @@ func TestRTCSecondsWriteResetsSubSecond(t *testing.T) {
 }
 
 // TestMBC3Battery は、.sav に外部 RAM と時計を書き、戻すときに保存した時刻からのぶん時計を進めることを確かめる。
+// 保存する時計は 1 日目 10:20:30（ラッチした値も同じ）。
 func TestMBC3Battery(t *testing.T) {
 	t.Parallel()
 
 	saved := time.Unix(1_800_000_000, 0)
 	tests := []struct {
 		name        string
-		elapsed     time.Duration // 保存してから戻すまで（now が nil なら -1）
+		nilNow      bool          // 戻すときの now を nil にする
+		elapsed     time.Duration // 保存してから戻すまで
 		halt        bool
 		data        func(sav []byte) []byte // 戻す .sav を作る（nil なら保存したもの）
 		wantErr     error
-		wantMinutes byte
-		wantHours   byte
+		wantClock   [rtcRegisters]byte // 戻したあとのいまの値（S・M・H・DL・DH）
+		wantLatched [rtcRegisters]byte
 	}{
-		{name: "when restored 90 minutes later, clock is 90 minutes ahead", elapsed: 90 * time.Minute, wantMinutes: 30, wantHours: 1},
-		{name: "when now is nil, clock is not moved", elapsed: -1},
-		{name: "when clock is halted, it is not moved", elapsed: time.Hour, halt: true},
+		{name: "when restored 90 minutes later, clock is 90 minutes ahead", elapsed: 90 * time.Minute, wantClock: [rtcRegisters]byte{30, 50, 11, 1, 0}, wantLatched: [rtcRegisters]byte{30, 20, 10, 1, 0}},
+		{name: "when restored 3 days later, day is 4", elapsed: 72 * time.Hour, wantClock: [rtcRegisters]byte{30, 20, 10, 4, 0}, wantLatched: [rtcRegisters]byte{30, 20, 10, 1, 0}},
+		{
+			name: "when restored 600 days later, day wraps and carry is set", elapsed: 600 * 24 * time.Hour,
+			wantClock: [rtcRegisters]byte{30, 20, 10, 89, rtcDayCarry}, wantLatched: [rtcRegisters]byte{30, 20, 10, 1, 0},
+		},
+		{name: "when now is nil, clock is not moved", nilNow: true, wantClock: [rtcRegisters]byte{30, 20, 10, 1, 0}, wantLatched: [rtcRegisters]byte{30, 20, 10, 1, 0}},
+		{
+			name: "when clock is halted, it is not moved", elapsed: time.Hour, halt: true,
+			wantClock: [rtcRegisters]byte{30, 20, 10, 1, rtcHalt}, wantLatched: [rtcRegisters]byte{30, 20, 10, 1, rtcHalt},
+		},
+		{
+			name: "when .sav has 4-byte time, clock is moved", elapsed: time.Hour,
+			data:      func(sav []byte) []byte { return sav[:len(sav)-4] },
+			wantClock: [rtcRegisters]byte{30, 20, 11, 1, 0}, wantLatched: [rtcRegisters]byte{30, 20, 10, 1, 0},
+		},
 		{name: "when .sav has only RAM, it is accepted and clock is not changed", elapsed: time.Hour, data: func(sav []byte) []byte { return sav[:0x8000] }},
-		{name: "when .sav size is wrong, return error", elapsed: time.Hour, data: func(sav []byte) []byte { return sav[:100] }, wantErr: errRTCSaveSize},
+		{name: "when .sav size is wrong, return error", elapsed: time.Hour, data: func(sav []byte) []byte { return sav[:100] }, wantErr: errBatterySize},
 	}
 
 	for _, tt := range tests {
@@ -184,9 +201,13 @@ func TestMBC3Battery(t *testing.T) {
 			t.Parallel()
 
 			src := newTestMBC3(t, func() time.Time { return saved })
+			dh := byte(0)
 			if tt.halt {
-				src.write(0x4000, rtcDayHigh)
-				src.write(0xA000, rtcHalt)
+				dh = rtcHalt
+			}
+			for i, v := range [rtcRegisters]byte{30, 20, 10, 1, dh} {
+				src.write(0x4000, byte(rtcSeconds+i))
+				src.write(0xA000, v)
 			}
 			src.write(0x4000, 0)
 			src.write(0xA000, 0x77)
@@ -201,9 +222,9 @@ func TestMBC3Battery(t *testing.T) {
 				sav = tt.data(sav)
 			}
 
-			var now func() time.Time
-			if tt.elapsed >= 0 {
-				now = func() time.Time { return saved.Add(tt.elapsed) }
+			now := func() time.Time { return saved.Add(tt.elapsed) }
+			if tt.nilNow {
+				now = nil
 			}
 			dst := newTestMBC3(t, now)
 			err := dst.restore(sav)
@@ -216,10 +237,131 @@ func TestMBC3Battery(t *testing.T) {
 			if got := dst.ram.data[0]; got != 0x77 {
 				t.Errorf("wrong RAM\nwant:0x77\ngot :%#02x", got)
 			}
-			if dst.clock.regs[1] != tt.wantMinutes || dst.clock.regs[2] != tt.wantHours {
-				t.Errorf("wrong clock\nwant:%02d:%02d\ngot :%02d:%02d", tt.wantHours, tt.wantMinutes, dst.clock.regs[2], dst.clock.regs[1])
+			if dst.clock.regs != tt.wantClock || dst.clock.latched != tt.wantLatched {
+				t.Errorf("wrong clock\nwant:%v (latched %v)\ngot :%v (latched %v)", tt.wantClock, tt.wantLatched, dst.clock.regs, dst.clock.latched)
+			}
+			if dst.changed() {
+				t.Errorf("battery is changed after restore")
 			}
 		})
+	}
+}
+
+// TestMBC3ClockNeedsFirstSave は、時計のある電池付きの MBC3 は、.sav から戻すまで書き換わったとする
+// （ゲームが時計に書かなくても、時計と時刻を一度は .sav に書く）ことを確かめる。
+func TestMBC3ClockNeedsFirstSave(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		restore     bool
+		wantChanged bool
+	}{
+		{name: "when .sav has not been restored, battery is changed", restore: false, wantChanged: true},
+		{name: "when .sav has been restored, battery is not changed", restore: true, wantChanged: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := newTestMBC3(t, nil)
+			if tt.restore {
+				if err := c.restore(make([]byte, 0x8000+rtcSaveSize)); err != nil {
+					t.Fatalf("failed to restore: %v", err)
+				}
+			}
+			if got := c.changed(); got != tt.wantChanged {
+				t.Errorf("wrong changed\nwant:%v\ngot :%v", tt.wantChanged, got)
+			}
+		})
+	}
+}
+
+// TestRTCLatch は、$6000〜$7FFF に $00 のあと $01 を書いたときだけラッチすることを確かめる。
+func TestRTCLatch(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		writes []byte
+		want   byte // ラッチした秒（いまの秒は 1）
+	}{
+		{name: "when $00 then $01 is written, clock is latched", writes: []byte{0, 1}, want: 1},
+		{name: "when only $01 is written, clock is not latched", writes: []byte{1}, want: 0},
+		{name: "when $00, $02, $01 is written, clock is not latched", writes: []byte{0, 2, 1}, want: 0},
+		{name: "when $01 then $00 is written, clock is not latched", writes: []byte{1, 0}, want: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r := &rtc{}
+			for range rtcCyclesPerSecond {
+				r.tick()
+			}
+			for _, v := range tt.writes {
+				r.latch(v)
+			}
+			if got := r.read(rtcSeconds); got != tt.want {
+				t.Errorf("wrong latched seconds\nwant:%d\ngot :%d", tt.want, got)
+			}
+		})
+	}
+}
+
+// TestMBC3ClockDisabled は、$0A を書く前は時計のレジスタを読み書きできないことを確かめる。
+func TestMBC3ClockDisabled(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		sel  byte
+		want byte
+	}{
+		{name: "when RTC is not enabled, RTC register reads open bus", sel: rtcHours, want: openBus},
+		{name: "when RAM is not enabled, RAM reads open bus", sel: 0, want: openBus},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ram, err := newExtRAM(0x03, true, false)
+			if err != nil {
+				t.Fatalf("failed to create RAM: %v", err)
+			}
+			c := newMBC3(bankedROM(4), ram, true, true, nil)
+			c.write(0x4000, tt.sel)
+			c.write(0xA000, 0x05)
+			if got := c.read(0xA000); got != tt.want {
+				t.Errorf("wrong value\nwant:%#02x\ngot :%#02x", tt.want, got)
+			}
+			c.write(0x0000, 0x0A)
+			if got := c.read(0xA000); got != 0 {
+				t.Errorf("value written while disabled is kept\nwant:0\ngot :%#02x", got)
+			}
+		})
+	}
+}
+
+// TestFactoryNowForClock は、machine.Options の Now がカートリッジの時計まで渡り、.sav を戻すときに時計を進めることを確かめる。
+func TestFactoryNowForClock(t *testing.T) {
+	t.Parallel()
+
+	saved := time.Unix(1_800_000_000, 0)
+	rom := buildROM(t, 0x8000, cartridgeMBC3TimerBattery, 0x00, 0x00)
+	m, err := Factory{}.New(rom, machine.Options{Now: func() time.Time { return saved.Add(2 * time.Hour) }})
+	if err != nil {
+		t.Fatalf("failed to create GB: %v", err)
+	}
+	sav := (&rtc{}).save(saved)
+	if err := m.(machine.Battery).LoadBatteryRAM(sav); err != nil {
+		t.Fatalf("failed to load .sav: %v", err)
+	}
+	if got := m.(*gb).bus.cart.(*mbc3).clock.regs[2]; got != 2 {
+		t.Errorf("wrong hours\nwant:2\ngot :%d", got)
 	}
 }
 

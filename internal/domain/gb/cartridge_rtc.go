@@ -24,12 +24,12 @@ const (
 	rtcHalt       = 0x40
 	rtcDayCarry   = 0x80
 	rtcDayHighUse = rtcDayBit8 | rtcHalt | rtcDayCarry
-	// rtcSaveSize は .sav の後ろに足す時計の大きさ（いまの 5 つ・ラッチした 5 つを 4 バイトずつと、保存した時刻 8 バイト。
-	// 多くのエミュレータが使う形）。
-	rtcSaveSize = rtcRegisters*4*2 + 8
-	// rtcMaxAdvance は電源を切っていたあいだに進める上限。日は 512 日で一周してあふれのビットが立つので、それより長く進めても変わらない
-	// （あふれのビットは立ったまま、日だけが変わる）。上限を 2 周ぶんにして、1 秒ずつ進める回数を抑える。
-	rtcMaxAdvance = 2 * 512 * 24 * time.Hour
+	// rtcSaveSize は .sav の後ろに足す時計の大きさ。いまの 5 つ・ラッチした 5 つを 4 バイトずつ（リトルエンディアン）と、
+	// 保存した UNIX 時刻 8 バイト。BGB などのエミュレータが使う形。時刻が 4 バイトの形（rtcSaveSizeShort、VBA など）も読む。
+	rtcSaveSize      = rtcRegisters*4*2 + 8
+	rtcSaveSizeShort = rtcRegisters*4*2 + 4
+	// rtcDays は日のレジスタが数える日数（9 ビット）。
+	rtcDays = 0x200
 )
 
 // rtcMasks はレジスタごとに使うビット（使わないビットは読むと 0）。
@@ -62,9 +62,15 @@ func (r *rtc) addSecond() {
 	if !wrapUnit(&r.regs[0], 59, 0x3F) || !wrapUnit(&r.regs[1], 59, 0x3F) || !wrapUnit(&r.regs[2], 23, 0x1F) {
 		return
 	}
-	day := int(r.regs[4]&rtcDayBit8)<<8 | int(r.regs[3]) + 1
-	if day > 0x1FF {
-		day = 0
+	r.addDays(1)
+}
+
+// addDays は日を n 日進める。512 日を超えたら一周させて、日のあふれのビットを立てる（プログラムが 0 にするまで立ったまま）。
+func (r *rtc) addDays(n int64) {
+	day := int64(r.regs[4]&rtcDayBit8)<<8 | int64(r.regs[3])
+	day += n
+	if day >= rtcDays {
+		day %= rtcDays
 		r.regs[4] |= rtcDayCarry
 	}
 	r.regs[3] = byte(day)
@@ -105,37 +111,54 @@ func (r *rtc) write(reg int, v byte) {
 	}
 }
 
-// advance は時計を d だけ進める（電源を切っているあいだに進んだぶん）。止めるビットが 1 なら進めない。
+// advance は時計を d だけ進める（電源を切っているあいだに進んだぶん）。止めるビットが 1 なら進めない。1 秒未満は捨てる。
+// 範囲の外の値（秒が 60 など）があるあいだは 1 秒ずつ進め（addSecond と同じ進み方にするため）、範囲に収まったら残りを割り算でまとめて足す。
 func (r *rtc) advance(d time.Duration) {
 	if d <= 0 || r.regs[4]&rtcHalt != 0 {
 		return
 	}
-	d = min(d, rtcMaxAdvance)
-	for range int64(d / time.Second) {
+	n := int64(d / time.Second)
+	for ; n > 0 && (r.regs[0] > 59 || r.regs[1] > 59 || r.regs[2] > 23); n-- {
 		r.addSecond()
+	}
+	t := int64(r.regs[0]) + int64(r.regs[1])*60 + int64(r.regs[2])*3600 + n
+	r.regs[0] = byte(t % 60)
+	r.regs[1] = byte(t / 60 % 60)
+	r.regs[2] = byte(t / 3600 % 24)
+	if days := t / 86400; days > 0 {
+		r.addDays(days)
 	}
 }
 
-// save は .sav の後ろに足す時計（いまの値・ラッチした値・now の UNIX 時刻）を返す。
+// save は .sav の後ろに足す時計（いまの値・ラッチした値・now の UNIX 時刻）を返す。now が zero なら時刻は 0（分からない）にする。
 func (r *rtc) save(now time.Time) []byte {
 	b := make([]byte, rtcSaveSize)
 	for i := range rtcRegisters {
 		binary.LittleEndian.PutUint32(b[i*4:], uint32(r.regs[i]))
 		binary.LittleEndian.PutUint32(b[(rtcRegisters+i)*4:], uint32(r.latched[i]))
 	}
-	binary.LittleEndian.PutUint64(b[rtcRegisters*8:], uint64(now.Unix()))
+	if !now.IsZero() {
+		binary.LittleEndian.PutUint64(b[rtcRegisters*8:], uint64(now.Unix()))
+	}
 	return b
 }
 
-// load は save で作った時計を戻し、保存した時刻から now までのぶん進める。now が zero なら進めない。
+// load は save で作った時計（rtcSaveSize か rtcSaveSizeShort バイト）を戻し、保存した時刻から now までのぶん進める。
+// now が zero か、保存した時刻が 0（分からない）なら進めない。1 秒の中の進みとラッチの途中の状態は 0 から始める。
 func (r *rtc) load(b []byte, now time.Time) {
 	for i := range rtcRegisters {
 		r.regs[i] = byte(binary.LittleEndian.Uint32(b[i*4:])) & rtcMasks[i]
 		r.latched[i] = byte(binary.LittleEndian.Uint32(b[(rtcRegisters+i)*4:])) & rtcMasks[i]
 	}
-	if now.IsZero() {
+	r.sub, r.latchArmed = 0, false
+	var unix int64
+	if len(b) == rtcSaveSize {
+		unix = int64(binary.LittleEndian.Uint64(b[rtcRegisters*8:]))
+	} else {
+		unix = int64(binary.LittleEndian.Uint32(b[rtcRegisters*8:]))
+	}
+	if now.IsZero() || unix == 0 {
 		return
 	}
-	saved := time.Unix(int64(binary.LittleEndian.Uint64(b[rtcRegisters*8:])), 0)
-	r.advance(now.Sub(saved))
+	r.advance(now.Sub(time.Unix(unix, 0)))
 }
