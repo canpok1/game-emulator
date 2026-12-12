@@ -37,6 +37,48 @@ func TestMenuLayoutRow(t *testing.T) {
 	}
 }
 
+func TestMenuInputFollowMouse(t *testing.T) {
+	t.Parallel()
+
+	type step struct {
+		x, y    int
+		focused bool
+		want    bool
+	}
+	tests := []struct {
+		name  string
+		steps []step
+	}{
+		{name: "when mouse moves in focused window, follow it", steps: []step{{x: 10, y: 20, focused: true, want: true}}},
+		{name: "when mouse stays, do not follow", steps: []step{
+			{x: 10, y: 20, focused: true, want: true},
+			{x: 10, y: 20, focused: true, want: false},
+		}},
+		{name: "when window is not focused, do not follow", steps: []step{{x: 10, y: 20, focused: false, want: false}}},
+		{name: "when focus returns without moving, do not follow", steps: []step{
+			{x: 10, y: 20, focused: false, want: false},
+			{x: 10, y: 20, focused: true, want: false},
+		}},
+		{name: "when mouse moves after focus returns, follow it", steps: []step{
+			{x: 10, y: 20, focused: false, want: false},
+			{x: 11, y: 20, focused: true, want: true},
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var in menuInput
+			for i, s := range tt.steps {
+				if got := in.followMouse(s.x, s.y, s.focused); got != s.want {
+					t.Errorf("wrong follow at step %d\nwant:%v\ngot :%v", i, s.want, got)
+				}
+			}
+		})
+	}
+}
+
 func TestIsMenuCombo(t *testing.T) {
 	t.Parallel()
 
