@@ -3,8 +3,6 @@ package gb
 import (
 	"errors"
 	"fmt"
-	"image"
-	"image/color"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -29,9 +27,6 @@ const (
 	// fps は 1 秒あたりのフレーム数（約 59.73）。
 	fps = float64(clockHz) / dotsPerFrame
 )
-
-// shade0 は階調 0（いちばん明るい）の色。dmg-acid2・mealybug-tearoom-tests の参照画像と同じ RGB のグレー $FF で出す。
-var shade0 = color.RGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
 
 // errStateNotSupported は、GB のステートにまだ対応していないときのエラー。
 var errStateNotSupported = errors.New("GB state is not supported yet")
@@ -75,15 +70,13 @@ func (Factory) New(rom []byte, opts machine.Options) (machine.Machine, error) {
 //
 // CPU のバスの読み書き（cpuBus）は gb が受け、1 回ごとに 1 M サイクル進める（tick）。
 type gb struct {
-	bus   *bus
-	cpu   *cpu
-	frame *image.RGBA
-
-	// frameCycles は、いまのフレームで進めた M サイクル数。mCyclesPerFrame を超えたぶんは次のフレームに繰り越す
+	bus *bus
+	cpu *cpu
+	// frameCycles は、いまのフレームで進めた M サイクル数（音のサンプル数と、LCD を切っているときのフレームの区切りに使う）
 	frameCycles int
 
 	sampleRate int
-	// audioRemainder は、1 フレームぶんのサンプル数を (dotsPerFrame × sampleRate) ÷ clockHz で求めたときの割り算の余り。次のフレームに足して繰り越す
+	// audioRemainder は、進めた M サイクルぶんのサンプル数を (ドット数 × sampleRate) ÷ clockHz で求めたときの割り算の余り。次のフレームに足して繰り越す
 	audioRemainder int
 	audio          []machine.StereoSample
 }
@@ -91,13 +84,7 @@ type gb struct {
 // newGB は cart を差して電源を入れた GB を作る。checksum はヘッダのチェックサム（$014D の値。電源投入時の F が変わる）。
 // sampleRate が 0 以下なら音のサンプルを作らない。
 func newGB(cart cartridge, checksum byte, sampleRate int) *gb {
-	frame := image.NewRGBA(image.Rect(0, 0, screenWidth, screenHeight))
-	for y := range screenHeight {
-		for x := range screenWidth {
-			frame.SetRGBA(x, y, shade0)
-		}
-	}
-	g := &gb{bus: newBus(cart), frame: frame, sampleRate: sampleRate}
+	g := &gb{bus: newBus(cart), sampleRate: sampleRate}
 	g.cpu = newCPU(g, checksum)
 	return g
 }
@@ -125,10 +112,22 @@ func (g *gb) write(addr uint16, data byte) {
 	g.bus.write(addr, data)
 }
 
-// dmaBlocks は、OAM DMA の転送中で CPU が addr を使えないとき true を返す。
-// 白黒の GB は $FF00 より下（カートリッジ・VRAM・WRAM・OAM）を使えない（docs/spec/gb/memory-map.md の「OAM DMA」）。
+// dmaBlocks は、OAM DMA の転送中で CPU が addr を使えないとき true を返す（docs/spec/gb/memory-map.md の「OAM DMA」）。
+// 使えないのは OAM と、転送元と同じバス（VRAM のバスか、カートリッジと WRAM の外部バス）のアドレス。
 func (g *gb) dmaBlocks(addr uint16) bool {
-	return g.bus.dma.active && addr < ioStart
+	d := &g.bus.dma
+	if !d.active {
+		return false
+	}
+	if addr >= oamStart && addr < ioStart {
+		return true
+	}
+	return addr < ioStart && isVRAMBus(addr) == isVRAMBus(d.src)
+}
+
+// isVRAMBus は、addr が VRAM のバス（$8000〜$9FFF）にあるとき true を返す。それ以外の $FE00 より下は外部バス。
+func isVRAMBus(addr uint16) bool {
+	return addr >= vramStart && addr < extRAMStart
 }
 
 // pendingInterrupts は、許可されていて要求の出ている割り込み（cpuBus）。
@@ -146,31 +145,34 @@ func (g *gb) idle() {
 	g.tick()
 }
 
-// tick は 1 M サイクル進める。タイマー・OAM DMA を一緒に進める。PPU（1 M サイクル = dotsPerMCycle ドット）などは部品ごとに足す。
+// tick は 1 M サイクル進める。タイマー・画面・OAM DMA を一緒に進める。
 func (g *gb) tick() {
 	g.frameCycles++
 	g.bus.tick()
 }
 
-// RunFrame は 1 フレームぶん（mCyclesPerFrame M サイクル）CPU を進める。命令の途中でフレームの終わりを越えたら、
-// その命令を終えてから返し、越えたぶんは次のフレームに繰り越す。
+// RunFrame は、画面が VBlank に入るまで（1 フレーム描き終えるまで）CPU を進める。命令の途中で VBlank に入ったら、
+// その命令を終えてから返す。LCD を切っているあいだは画面が進まないので、mCyclesPerFrame M サイクルで 1 フレームとする。
 //
-// PPU・APU はまだ無いので、画面は白いまま、音は無音を返す。無音でも 1 フレームぶんのサンプルを返すのは、
+// APU はまだ無いので、音は無音を返す。無音でも進めた M サイクルぶんのサンプルを返すのは、
 // 出力側が音のたまり具合で速さを合わせるため（emulator.Pacer）。
 func (g *gb) RunFrame(machine.Input) machine.Output {
-	for g.frameCycles < mCyclesPerFrame {
+	p := g.bus.ppu
+	for !p.frameReady && (p.lcdc&lcdcEnable != 0 || g.frameCycles < mCyclesPerFrame) {
 		g.cpu.step()
 	}
-	g.frameCycles -= mCyclesPerFrame
-	return machine.Output{Frame: g.frame, Audio: g.silence()}
+	p.frameReady = false
+	audio := g.silence(g.frameCycles)
+	g.frameCycles = 0
+	return machine.Output{Frame: p.frame, Audio: audio}
 }
 
-// silence は 1 フレーム（dotsPerFrame ドット）ぶんの無音のサンプルを返す。返すスライスは次の呼び出しで上書きする（machine.Output と同じ）。
-func (g *gb) silence() []machine.StereoSample {
+// silence は mCycles M サイクルぶんの無音のサンプルを返す。返すスライスは次の呼び出しで上書きする（machine.Output と同じ）。
+func (g *gb) silence(mCycles int) []machine.StereoSample {
 	if g.sampleRate <= 0 {
 		return nil
 	}
-	total := dotsPerFrame*g.sampleRate + g.audioRemainder
+	total := mCycles*dotsPerMCycle*g.sampleRate + g.audioRemainder
 	n := total / clockHz
 	g.audioRemainder = total % clockHz
 	g.audio = slices.Grow(g.audio[:0], n)[:n]
@@ -194,10 +196,10 @@ func (*gb) LoadState([]byte) error {
 }
 
 // ReadMemory は CPU のアドレス addr の値を返す。16 ビットを超えるアドレスは openBus。
-// いまは読み出しに副作用のあるレジスタが無いので bus.read で読む（副作用のあるレジスタを足すときは、副作用なしで読む口を分ける）。
+// PPU が使っているあいだの VRAM・OAM も中身を返す（bus.peek）。
 func (g *gb) ReadMemory(addr uint32) byte {
 	if addr > 0xFFFF {
 		return openBus
 	}
-	return g.bus.read(uint16(addr))
+	return g.bus.peek(uint16(addr))
 }

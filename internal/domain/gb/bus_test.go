@@ -95,3 +95,43 @@ func TestBusPowerOnIO(t *testing.T) {
 		})
 	}
 }
+
+// TestBusPPUAccess は、PPU が使っているあいだ CPU が VRAM・OAM を使えないことを確かめる（docs/spec/gb/memory-map.md）。
+func TestBusPPUAccess(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		mode byte
+		addr uint16
+		want byte // addr に $5A を書いて読んだ値（VRAM・OAM は前もって $11 を入れておく）
+	}{
+		{name: "when PPU is in mode 3, VRAM reads $FF and write is ignored", mode: modeDraw, addr: 0x8000, want: openBus},
+		{name: "when PPU is in mode 2, VRAM can be used", mode: modeOAM, addr: 0x8000, want: 0x5A},
+		{name: "when PPU is in mode 2, OAM reads $FF and write is ignored", mode: modeOAM, addr: 0xFE00, want: openBus},
+		{name: "when PPU is in mode 3, OAM reads $FF", mode: modeDraw, addr: 0xFE00, want: openBus},
+		{name: "when PPU is in mode 0, OAM can be used", mode: modeHBlank, addr: 0xFE00, want: 0x5A},
+		{name: "when PPU is in mode 2, unusable area reads $FF", mode: modeOAM, addr: 0xFEA0, want: openBus},
+		{name: "when PPU is in mode 0, unusable area reads $00", mode: modeHBlank, addr: 0xFEA0, want: 0x00},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := newBus(&fakeCartridge{})
+			b.ppu.vram[0] = 0x11
+			b.ppu.oam[0] = 0x11
+			for b.ppu.line != 10 || b.ppu.mode != tt.mode {
+				b.ppu.tick()
+			}
+			b.write(tt.addr, 0x5A)
+			if got := b.read(tt.addr); got != tt.want {
+				t.Errorf("wrong value; addr: %#04x\nwant:%#02x\ngot :%#02x", tt.addr, tt.want, got)
+			}
+			if tt.want == openBus && tt.addr < unusableStart && b.peek(tt.addr) != 0x11 {
+				t.Errorf("wrong memory, want write ignored; addr: %#04x\ngot :%#02x", tt.addr, b.peek(tt.addr))
+			}
+		})
+	}
+}

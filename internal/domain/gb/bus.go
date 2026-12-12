@@ -18,14 +18,13 @@ const (
 // bus は CPU から見た 16 ビットのアドレス空間。アドレスごとに読み書きの行き先を振り分ける。
 type bus struct {
 	cart cartridge
-	vram [extRAMStart - vramStart]byte
 	wram [echoStart - wramStart]byte
-	oam  [unusableStart - oamStart]byte
 	hram [ieAddr - hramStart]byte
 
 	intr  interrupts
 	timer timer
 	dma   dma
+	ppu   *ppu // VRAM・OAM も持つ
 }
 
 // 電源投入（起動 ROM のあと）の I/O レジスタの値（docs/spec/gb/memory-map.md の「電源投入時の I/O レジスタ」）。
@@ -43,13 +42,17 @@ func newBus(cart cartridge) *bus {
 	b.intr.flag = powerOnIF
 	b.timer = timer{counter: powerOnSystemCounter, intr: &b.intr}
 	b.dma.reg = powerOnDMA
+	b.ppu = newPPU(&b.intr)
 	return b
 }
 
-// tick は I/O の部品（タイマー・OAM DMA）を 1 M サイクル進める。
+// tick は I/O の部品（タイマー・画面・OAM DMA）を 1 M サイクル進める。画面は 1 M サイクル = dotsPerMCycle ドット。
 func (b *bus) tick() {
 	b.timer.tick()
-	b.dma.tick(b.read, &b.oam)
+	for range dotsPerMCycle {
+		b.ppu.tick()
+	}
+	b.dma.tick(b.peek, &b.ppu.oam)
 }
 
 // readIO は I/O レジスタ addr（$FF00〜$FF7F）を読む。まだ作っていない部品と表に無いアドレスは openBus。
@@ -61,6 +64,8 @@ func (b *bus) readIO(addr uint16) byte {
 		return b.intr.readFlag()
 	case addr == dmaAddr:
 		return b.dma.reg
+	case addr >= lcdcAddr && addr <= wxAddr:
+		return b.ppu.read(addr)
 	default:
 		return openBus
 	}
@@ -75,19 +80,37 @@ func (b *bus) writeIO(addr uint16, data byte) {
 		b.intr.writeFlag(data)
 	case addr == dmaAddr:
 		b.dma.write(data)
+	case addr >= lcdcAddr && addr <= wxAddr:
+		b.ppu.write(addr, data)
 	}
 }
 
-// read は addr を読む。
-//
-// 使えない領域（$FEA0〜$FEFF）は、PPU が OAM を使っていないときの値 $00 を返す。PPU がまだ無いので、
-// PPU が OAM を使っているあいだ（モード 2・3）に $FF を返す振る舞いは、PPU と一緒に足す。
+// read は CPU が addr を読む。PPU が使っているあいだの VRAM（モード 3）・OAM（モード 2・3）は $FF を返す。
+// 使えない領域（$FEA0〜$FEFF）は、PPU が OAM を使っていないときは $00、使っているときは $FF を返す。
 func (b *bus) read(addr uint16) byte {
+	switch {
+	case addr >= vramStart && addr < extRAMStart:
+		if !b.ppu.cpuCanAccessVRAM() {
+			return openBus
+		}
+	case addr >= oamStart && addr < ioStart:
+		if !b.ppu.cpuCanAccessOAM() {
+			return openBus
+		}
+		if addr >= unusableStart {
+			return 0x00
+		}
+	}
+	return b.peek(addr)
+}
+
+// peek は addr の中身を、PPU に塞がれずに読む（OAM DMA の転送元と、MemoryReader）。I/O レジスタは読んでも何も起きない。
+func (b *bus) peek(addr uint16) byte {
 	switch {
 	case addr < vramStart:
 		return b.cart.read(addr)
 	case addr < extRAMStart:
-		return b.vram[addr-vramStart]
+		return b.ppu.vram[addr-vramStart]
 	case addr < wramStart:
 		return b.cart.read(addr)
 	case addr < echoStart:
@@ -95,7 +118,7 @@ func (b *bus) read(addr uint16) byte {
 	case addr < oamStart:
 		return b.wram[addr-echoStart]
 	case addr < unusableStart:
-		return b.oam[addr-oamStart]
+		return b.ppu.oam[addr-oamStart]
 	case addr < ioStart:
 		return 0x00
 	case addr < hramStart:
@@ -107,13 +130,15 @@ func (b *bus) read(addr uint16) byte {
 	}
 }
 
-// write は addr に書く。使えない領域への書き込みは無視する。
+// write は CPU が addr に書く。使えない領域への書き込みと、PPU が使っているあいだの VRAM・OAM への書き込みは無視する。
 func (b *bus) write(addr uint16, data byte) {
 	switch {
 	case addr < vramStart:
 		b.cart.write(addr, data)
 	case addr < extRAMStart:
-		b.vram[addr-vramStart] = data
+		if b.ppu.cpuCanAccessVRAM() {
+			b.ppu.vram[addr-vramStart] = data
+		}
 	case addr < wramStart:
 		b.cart.write(addr, data)
 	case addr < echoStart:
@@ -121,7 +146,9 @@ func (b *bus) write(addr uint16, data byte) {
 	case addr < oamStart:
 		b.wram[addr-echoStart] = data
 	case addr < unusableStart:
-		b.oam[addr-oamStart] = data
+		if b.ppu.cpuCanAccessOAM() {
+			b.ppu.oam[addr-oamStart] = data
+		}
 	case addr < ioStart:
 		// 使えない領域
 	case addr < hramStart:
