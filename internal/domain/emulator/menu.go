@@ -27,6 +27,10 @@ type MenuView struct {
 	Items []string
 	// Selectable は Items の各項目を選べるか（選べない項目は説明の文で、薄く描く）。
 	Selectable []bool
+	// Keys は Items の各項目と同じことをするショートカットキーの表記（F9 など）。無ければ空。項目の右端に薄く描く。
+	Keys []string
+	// Separated は Items の各項目の上に区切りの線を引くか。線は半行の高さを取る（MenuSeparatorHeight）。先頭の項目は常に false。
+	Separated []bool
 	// Cursor は Items の中のカーソルの位置。
 	Cursor int
 	// More は Items の下にまだ項目があるか。
@@ -37,10 +41,15 @@ type MenuView struct {
 	Message string
 }
 
+// MenuSeparatorHeight は区切りの線が取る高さ（1 行を 1 としたとき）。
+const MenuSeparatorHeight = 0.5
+
 // menuItem はメニューの項目 1 つ。action が nil なら選べない（説明の文）。
 type menuItem struct {
-	label  string
-	action func()
+	label     string
+	key       string // 同じことをするショートカットキーの表記。無ければ空
+	separated bool   // 上に区切りの線を引くか
+	action    func()
 }
 
 // menuPage はメニューの 1 ページ。開くたびと項目を選んだあとに build で項目を作り直す（いまの状態を表示に映すため）。
@@ -50,14 +59,28 @@ type menuPage struct {
 	items  []menuItem
 	cursor int
 	top    int // 画面のいちばん上に出している項目
+	// separate は次に足す項目の上に区切りの線を引くか（sep で立て、add で使う）
+	separate bool
 }
 
 func (p *menuPage) add(label string, action func()) {
-	p.items = append(p.items, menuItem{label: label, action: action})
+	p.addKey(label, "", action)
+}
+
+// addKey は、同じことをするショートカットキー key の表記を右端に添えた項目を足す。
+func (p *menuPage) addKey(label, key string, action func()) {
+	p.items = append(p.items, menuItem{label: label, key: key, separated: p.separate && len(p.items) > 0, action: action})
+	p.separate = false
+}
+
+// sep は次に足す項目との間に区切りの線を引く（項目のまとまりを分ける）。先頭や続けて呼んでも線は 1 本だけ。
+func (p *menuPage) sep() {
+	p.separate = true
 }
 
 func (p *menuPage) rebuild() {
 	p.items = p.items[:0]
+	p.separate = false
 	p.build(p)
 	p.cursor = max(0, min(p.cursor, len(p.items)-1))
 	if len(p.items) > 0 && p.items[p.cursor].action == nil {
@@ -97,21 +120,48 @@ func (p *menuPage) move(d int) {
 	}
 }
 
+// separatorUnits は区切りの線が取る高さを、1 行を lineUnits としたときの数で表したもの。
+const (
+	lineUnits      = 2
+	separatorUnits = int(MenuSeparatorHeight * lineUnits)
+)
+
+// fits は top から end の手前までの項目が rows 行に収まるかを返す。区切りの線も高さを取るが、いちばん上の項目の線は描かない。
+func (p *menuPage) fits(top, end, rows int) bool {
+	units := 0
+	for i := top; i < end; i++ {
+		units += lineUnits
+		if i > top && p.items[i].separated {
+			units += separatorUnits
+		}
+	}
+	return units <= rows*lineUnits
+}
+
 // view は rows 行に収まるぶんの MenuView を作る。カーソルが見えるように top をずらす。
 func (p *menuPage) view(rows int) MenuView {
 	rows = max(1, rows)
+	p.top = max(0, min(p.top, len(p.items)-1))
 	if p.cursor < p.top {
 		p.top = p.cursor
 	}
-	if p.cursor >= p.top+rows {
-		p.top = p.cursor - rows + 1
+	for p.top < p.cursor && !p.fits(p.top, p.cursor+1, rows) {
+		p.top++
 	}
-	p.top = max(0, min(p.top, len(p.items)-rows))
-	end := min(len(p.items), p.top+rows)
+	// 下に空きがあれば、上の項目を出して埋める
+	for p.top > 0 && p.fits(p.top-1, len(p.items), rows) {
+		p.top--
+	}
+	end := p.top
+	for end < len(p.items) && p.fits(p.top, end+1, rows) {
+		end++
+	}
 	v := MenuView{Title: p.title, Cursor: p.cursor - p.top, Less: p.top > 0, More: end < len(p.items)}
-	for _, it := range p.items[p.top:end] {
+	for i, it := range p.items[p.top:end] {
 		v.Items = append(v.Items, it.label)
 		v.Selectable = append(v.Selectable, it.action != nil)
+		v.Keys = append(v.Keys, it.key)
+		v.Separated = append(v.Separated, i > 0 && it.separated)
 	}
 	return v
 }
