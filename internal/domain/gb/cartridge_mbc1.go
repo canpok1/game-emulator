@@ -82,6 +82,9 @@ func (c *mbc1) ramBank() int {
 }
 
 // battery は電池付きの外部 RAM を返す。電池が無ければ nil。
-func (c *mbc1) battery() *extRAM {
+func (c *mbc1) battery() batteryStore {
 	return batteryOf(c.ram)
 }
+
+// tick は何もしない（時計が無い）。
+func (*mbc1) tick() {}

@@ -72,13 +72,18 @@ func (r *extRAM) write(bank int, addr uint16, data byte) {
 	r.dirty = true
 }
 
-// snapshot は中身の写しを返し、書き換わった印を消す。
+// changed は、最後に snapshot か restore を呼んでから書き換わったかを返す（batteryStore）。
+func (r *extRAM) changed() bool {
+	return r.dirty
+}
+
+// snapshot は中身の写しを返し、書き換わった印を消す（batteryStore）。
 func (r *extRAM) snapshot() []byte {
 	r.dirty = false
 	return append([]byte(nil), r.data...)
 }
 
-// restore は中身を data にする。大きさが違えば変えずにエラーを返す。
+// restore は中身を data にする。大きさが違えば変えずにエラーを返す（batteryStore）。
 func (r *extRAM) restore(data []byte) error {
 	if len(data) != len(r.data) {
 		return fmt.Errorf("failed to restore external RAM; got: %d, want: %d: %w", len(data), len(r.data), errBatterySize)

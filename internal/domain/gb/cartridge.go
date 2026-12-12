@@ -3,6 +3,7 @@ package gb
 import (
 	"errors"
 	"fmt"
+	"time"
 )
 
 // 仕様: docs/spec/gb/cartridge.md
@@ -62,8 +63,20 @@ type cartridge interface {
 	read(addr uint16) byte
 	// write は addr（$0000〜$7FFF か $A000〜$BFFF）に書く。$0000〜$7FFF への書き込みは MBC のレジスタへの書き込み。
 	write(addr uint16, data byte)
-	// battery は電池付きの外部 RAM（.sav に読み書きするもの）を返す。電池が無ければ nil。
-	battery() *extRAM
+	// battery は電池で保たれるもの（.sav に読み書きするもの）を返す。電池が無ければ nil。
+	battery() batteryStore
+	// tick は 1 M サイクル進める（MBC3 の時計）。
+	tick()
+}
+
+// batteryStore は電池で保たれるもの（外部 RAM と MBC3 の時計）。.sav の中身に写し、.sav から戻す。
+type batteryStore interface {
+	// snapshot は .sav に書く中身を返し、書き換わった印を消す。
+	snapshot() []byte
+	// restore は .sav の中身を戻し、書き換わった印を消す。大きさが合わなければ、変えずにエラーを返す。
+	restore(data []byte) error
+	// changed は、最後に snapshot か restore を呼んでから書き換わったかを返す。
+	changed() bool
 }
 
 // カートリッジの種類（$0147）。
@@ -71,6 +84,11 @@ const (
 	cartridgeMBC1                 = 0x01
 	cartridgeMBC1RAM              = 0x02
 	cartridgeMBC1RAMBattery       = 0x03
+	cartridgeMBC3TimerBattery     = 0x0F
+	cartridgeMBC3TimerRAMBattery  = 0x10
+	cartridgeMBC3                 = 0x11
+	cartridgeMBC3RAM              = 0x12
+	cartridgeMBC3RAMBattery       = 0x13
 	cartridgeMBC5                 = 0x19
 	cartridgeMBC5RAM              = 0x1A
 	cartridgeMBC5RAMBattery       = 0x1B
@@ -80,7 +98,8 @@ const (
 )
 
 // newCartridge は ROM のヘッダを読み、カートリッジの種類に合ったカートリッジを作る。
-func newCartridge(rom []byte) (cartridge, error) {
+// now は MBC3 の時計が .sav から戻すときに、電源を切っていたあいだを進めるのに使う（nil なら進めない）。
+func newCartridge(rom []byte, now func() time.Time) (cartridge, error) {
 	h, err := parseHeader(rom)
 	if err != nil {
 		return nil, err
@@ -97,6 +116,15 @@ func newCartridge(rom []byte) (cartridge, error) {
 			return nil, fmt.Errorf("failed to create MBC1 cartridge; type: %#02x: %w", t, err)
 		}
 		return newMBC1(rom, ram), nil
+	case cartridgeMBC3TimerBattery, cartridgeMBC3TimerRAMBattery, cartridgeMBC3, cartridgeMBC3RAM, cartridgeMBC3RAMBattery:
+		hasRAM := t == cartridgeMBC3TimerRAMBattery || t == cartridgeMBC3RAM || t == cartridgeMBC3RAMBattery
+		hasBattery := t == cartridgeMBC3TimerBattery || t == cartridgeMBC3TimerRAMBattery || t == cartridgeMBC3RAMBattery
+		ram, err := newExtRAM(h.ramSizeCode, hasRAM, false)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create MBC3 cartridge; type: %#02x: %w", t, err)
+		}
+		hasClock := t == cartridgeMBC3TimerBattery || t == cartridgeMBC3TimerRAMBattery
+		return newMBC3(rom, ram, hasClock, hasBattery, now), nil
 	case cartridgeMBC5, cartridgeMBC5RAM, cartridgeMBC5RAMBattery, cartridgeMBC5Rumble, cartridgeMBC5RumbleRAM, cartridgeMBC5RumbleRAMBattery:
 		hasRAM := t != cartridgeMBC5 && t != cartridgeMBC5Rumble
 		ram, err := newExtRAM(h.ramSizeCode, hasRAM, t == cartridgeMBC5RAMBattery || t == cartridgeMBC5RumbleRAMBattery)
@@ -111,7 +139,7 @@ func newCartridge(rom []byte) (cartridge, error) {
 }
 
 // batteryOf は、ram が電池で保たれるなら ram を、そうでなければ nil を返す。
-func batteryOf(ram *extRAM) *extRAM {
+func batteryOf(ram *extRAM) batteryStore {
 	if ram.battery {
 		return ram
 	}
@@ -181,6 +209,9 @@ func (c *romOnly) read(addr uint16) byte {
 func (*romOnly) write(uint16, byte) {}
 
 // battery は nil を返す（外部 RAM が無い）。
-func (*romOnly) battery() *extRAM {
+func (*romOnly) battery() batteryStore {
 	return nil
 }
+
+// tick は何もしない（時計が無い）。
+func (*romOnly) tick() {}

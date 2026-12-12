@@ -1,6 +1,7 @@
 package gb
 
 import (
+	"image"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -25,7 +26,7 @@ const (
 var passRegisters = [6]byte{3, 5, 8, 13, 21, 34}
 
 // mooneyePassing は、合格することを確かめる mooneye-test-suite の ROM（mooneyeDir からのパス）。
-// 音（APU）・シリアル・MBC3 を使うものは、その部品を作るときに足す。
+// 音（APU）・シリアルを使うものは、その部品を作るときに足す。
 // 通らずに残っているものは testing.md の「GB のテスト用 ROM」に書く。
 var mooneyePassing = []string{
 	"acceptance/add_sp_e_timing.gb",
@@ -178,15 +179,6 @@ func TestDMGAcid2(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to read ROM: %v", err)
 	}
-	f, err := os.Open(filepath.Join(acid2Dir, "reference-dmg.png"))
-	if err != nil {
-		t.Fatalf("failed to open reference image: %v", err)
-	}
-	defer f.Close()
-	want, err := png.Decode(f)
-	if err != nil {
-		t.Fatalf("failed to decode reference image: %v", err)
-	}
 	m, err := Factory{}.New(rom, machine.Options{})
 	if err != nil {
 		t.Fatalf("failed to create GB: %v", err)
@@ -195,14 +187,85 @@ func TestDMGAcid2(t *testing.T) {
 	for range acid2Frames {
 		out = m.RunFrame(machine.Input{})
 	}
+	compareScreen(t, out.Frame, filepath.Join(acid2Dir, "reference-dmg.png"))
+}
+
+const (
+	// rtc3testDir は rtc3test のフォルダ。
+	rtc3testDir = "../../../test/roms/rtc3test"
+	// rtc3testFrames は rtc3test の項目を選んでから結果がそろうまでのフレーム数。いちばん長い「Sub-second writes」で約 2500 フレーム。
+	rtc3testFrames = 4000
+	// rtc3testMenuFrames は、rtc3test のメニューが出てボタンを読むようになるまでのフレーム数。
+	rtc3testMenuFrames = 120
+	// rtc3testPressFrames はボタンを 1 回押すフレーム数と、次に押すまで離しておくフレーム数。
+	rtc3testPressFrames = 10
+)
+
+// TestRTC3Test は rtc3test のメニューで項目を選んで動かし、結果の画面が期待する画面（すべて PASS か期待どおりの ms）と
+// 1 ドットずつ同じかを確かめる（docs/development/testing.md）。
+func TestRTC3Test(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		downs int    // メニューで下を押す回数
+		want  string // 期待する画面（rtc3testDir/expected/ の下）
+	}{
+		{name: "when basic tests are run, all pass", downs: 0, want: "basic.png"},
+		{name: "when range tests are run, all pass", downs: 1, want: "range.png"},
+		{name: "when sub-second writes are run, all times are as expected", downs: 2, want: "sub-second.png"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rom, err := os.ReadFile(filepath.Join(rtc3testDir, "rtc3test.gb"))
+			if err != nil {
+				t.Fatalf("failed to read ROM: %v", err)
+			}
+			m, err := Factory{}.New(rom, machine.Options{})
+			if err != nil {
+				t.Fatalf("failed to create GB: %v", err)
+			}
+			run := func(frames int, b machine.Buttons) {
+				for range frames {
+					m.RunFrame(machine.Input{Pads: [4]machine.Buttons{b}})
+				}
+			}
+			run(rtc3testMenuFrames, 0)
+			for range tt.downs {
+				run(rtc3testPressFrames, buttons(machine.ButtonDown))
+				run(rtc3testPressFrames, 0)
+			}
+			run(rtc3testPressFrames, buttons(machine.ButtonA))
+			run(rtc3testFrames, 0)
+			compareScreen(t, m.RunFrame(machine.Input{}).Frame, filepath.Join(rtc3testDir, "expected", tt.want))
+		})
+	}
+}
+
+// compareScreen は画面 got が画像ファイル path と 1 ドットずつ同じかを確かめる。違えば最初の 5 ドットと、違うドットの数を報告する。
+func compareScreen(t *testing.T, got *image.RGBA, path string) {
+	t.Helper()
+
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatalf("failed to open reference image: %v", err)
+	}
+	defer f.Close()
+	want, err := png.Decode(f)
+	if err != nil {
+		t.Fatalf("failed to decode reference image: %v", err)
+	}
 	diff := 0
 	for y := range screenHeight {
 		for x := range screenWidth {
 			r, g, b, _ := want.At(x, y).RGBA()
-			got := out.Frame.RGBAAt(x, y)
-			if uint32(got.R)<<8|uint32(got.R) != r || uint32(got.G)<<8|uint32(got.G) != g || uint32(got.B)<<8|uint32(got.B) != b {
+			p := got.RGBAAt(x, y)
+			if uint32(p.R)<<8|uint32(p.R) != r || uint32(p.G)<<8|uint32(p.G) != g || uint32(p.B)<<8|uint32(p.B) != b {
 				if diff < 5 {
-					t.Errorf("wrong pixel; x: %d, y: %d\nwant:%02x\ngot :%02x", x, y, r>>8, got.R)
+					t.Errorf("wrong pixel; x: %d, y: %d\nwant:%02x\ngot :%02x", x, y, r>>8, p.R)
 				}
 				diff++
 			}

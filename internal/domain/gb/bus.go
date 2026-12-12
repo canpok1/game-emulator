@@ -63,6 +63,7 @@ func (b *bus) tick() {
 	} else {
 		b.timer.tick()
 	}
+	b.cart.tick()
 	b.ppu.dmaActive = b.dma.active // PPU を進める前に入れる（モード 2 で OAM を読めるかの判定に使う）
 	if !b.stopped {
 		for range dotsPerMCycle {
