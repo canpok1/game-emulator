@@ -1208,3 +1208,110 @@ func TestRemoteStatusKeepsMenuView(t *testing.T) {
 		t.Errorf("wrong menu items, not all items\ngot :%#v", st.MenuItems)
 	}
 }
+
+func TestRemoteScriptByWhom(t *testing.T) {
+	t.Parallel()
+
+	// 人がメニューから再生するのと同じことを、ゲームループで行う
+	personPlays := func(ctx context.Context, r *Remote) error {
+		return r.do(ctx, func(a *App) error { return a.PlayScript("/r/play.txt", false) })
+	}
+	tests := []struct {
+		name        string
+		start       func(ctx context.Context, r *Remote) error
+		wantRemote  bool
+		wantButtons machine.Buttons
+	}{
+		{
+			name:        "when AI plays script text, it is AI's script and its buttons are shown",
+			start:       func(ctx context.Context, r *Remote) error { return r.PlayScriptText(ctx, "30000 A", false) },
+			wantRemote:  true,
+			wantButtons: machine.Buttons(machine.ButtonA),
+		},
+		{
+			name:        "when AI plays script file, it is AI's script",
+			start:       func(ctx context.Context, r *Remote) error { return r.PlayScript(ctx, "/r/play.txt", false) },
+			wantRemote:  true,
+			wantButtons: machine.Buttons(machine.ButtonA),
+		},
+		{
+			name: "when AI loads state with script, it is AI's script",
+			start: func(ctx context.Context, r *Remote) error {
+				path, err := r.SaveState(ctx)
+				if err != nil {
+					return err
+				}
+				return r.LoadState(ctx, path, "/r/play.txt")
+			},
+			wantRemote:  true,
+			wantButtons: machine.Buttons(machine.ButtonA),
+		},
+		{
+			name:  "when person plays script from menu, it is not AI's script",
+			start: personPlays,
+		},
+		{
+			name: "when person plays script after AI, it is not AI's script",
+			start: func(ctx context.Context, r *Remote) error {
+				if err := r.PlayScriptText(ctx, "30000 A", false); err != nil {
+					return err
+				}
+				return personPlays(ctx, r)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			st := newFakeStorage(map[string]string{"/r/fake.nes": "rom", "/r/play.txt": "30000 A\n"})
+			app := NewApp(NewCatalog(fakeFactory{system: machine.SystemNES, ext: ".nes"}), st, AppOptions{Clock: testClock()})
+			if err := app.Open("/r/fake.nes"); err != nil {
+				t.Fatalf("failed to open ROM: %v", err)
+			}
+			r := app.Remote()
+			stop := runLoop(t, app, 0)
+			defer stop()
+			if err := tt.start(t.Context(), r); err != nil {
+				t.Fatalf("failed to start script: %v", err)
+			}
+			waitFrames(t, r, 3)
+			var gotRemote bool
+			var gotButtons machine.Buttons
+			if err := r.do(t.Context(), func(a *App) error {
+				gotRemote, gotButtons = a.RemoteScript(), a.RemoteButtons()
+				return nil
+			}); err != nil {
+				t.Fatalf("failed to read app: %v", err)
+			}
+			if gotRemote != tt.wantRemote || gotButtons != tt.wantButtons {
+				t.Errorf("wrong remote script\nwant:%v, %#v\ngot :%v, %#v", tt.wantRemote, tt.wantButtons, gotRemote, gotButtons)
+			}
+			if tt.wantRemote && !r.Active() {
+				t.Error("wrong active while AI's script is playing\nwant:true\ngot :false")
+			}
+		})
+	}
+}
+
+func TestRemoteActiveWhileRemoteScriptPlays(t *testing.T) {
+	t.Parallel()
+
+	clock := testClock()
+	app := NewApp(NewCatalog(fakeFactory{system: machine.SystemNES, ext: ".nes"}), newFakeStorage(map[string]string{"/r/fake.nes": "rom"}), AppOptions{Clock: clock})
+	if err := app.Open("/r/fake.nes"); err != nil {
+		t.Fatalf("failed to open ROM: %v", err)
+	}
+	r := app.Remote()
+	stop := runLoop(t, app, 0)
+	defer stop()
+	if err := r.PlayScriptText(t.Context(), "30000 A", false); err != nil {
+		t.Fatalf("failed to play script: %v", err)
+	}
+	// 最後に頼まれてから RemoteActiveDuration を過ぎても、AI が始めたスクリプトを再生しているあいだは AI が操作している
+	setClock(clock, clock.now.Add(RemoteActiveDuration))
+	if !r.Active() {
+		t.Error("wrong active long after call while AI's script is playing\nwant:true\ngot :false")
+	}
+}

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
 // scriptExt は自動操作スクリプトのファイルの拡張子。
@@ -56,10 +58,28 @@ func (a *App) playScript(script *Script, fromPowerOn bool) error {
 		}
 	}
 	a.session.PlayScript(script)
+	// 人が始めた再生とする。AI が始めたときは、呼んだ側（Remote）が始めたあとで true にする
+	a.scriptByRemote = false
 	// 外から押したままのボタンは再生中はゲームに届かず、再生が終わったときに残っていると思わぬ入力になるので離す
 	a.remote.release()
 	a.menu.close()
 	return nil
+}
+
+// RemoteScript は、AI（MCP）が始めた自動操作スクリプトを再生しているかを返す。
+// このあいだは、画面の下に「再生中」の案内を出さず、AI の帯にスクリプトが入れているボタンを出す。
+func (a *App) RemoteScript() bool {
+	return a.session != nil && a.session.Playing() && a.scriptByRemote
+}
+
+// RemoteButtons は AI（MCP）がいま入れているボタンを返す（画面に出すため）。外から押しているボタンと、
+// AI が始めた自動操作スクリプトが最後のフレームで入れたボタンを合わせる。
+func (a *App) RemoteButtons() machine.Buttons {
+	bs := a.remote.Buttons()
+	if a.RemoteScript() {
+		bs |= a.session.ScriptButtons()
+	}
+	return bs
 }
 
 // scripts は開いている ROM のフォルダの自動操作スクリプト（.txt）のファイル名を、名前の順に返す。

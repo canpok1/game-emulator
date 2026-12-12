@@ -331,7 +331,7 @@ func (g *game) drawAIPanel(screen *ebiten.Image, a area, lines *thoughtLines) {
 		return
 	}
 	vector.FillRect(screen, float32(a.x), float32(a.y), float32(a.w), float32(line), remoteBackColor, false)
-	g.drawText(screen, truncateRight(remoteLabel(r.Buttons()), width, g.face), a.x+margin, textY(0), menuTextColor)
+	g.drawText(screen, truncateRight(remoteLabel(g.app.RemoteButtons()), width, g.face), a.x+margin, textY(0), menuTextColor)
 	for i, s := range lines.get(r.Thought(), width, g.face) {
 		g.drawText(screen, s, a.x+margin, textY(i+1), menuTextColor)
 	}
