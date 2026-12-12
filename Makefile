@@ -7,7 +7,7 @@ TOOL_GO       := GOTOOLCHAIN=$(shell go env GOVERSION) go
 GOLANGCI_LINT := $(TOOL_GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 GOVULNCHECK   := $(TOOL_GO) run golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
-.PHONY: all build check fmt lint vuln check-tidy test roms check-roms
+.PHONY: all build check fmt lint vuln check-tidy test roms check-roms gb-roms check-gb-roms
 
 all: check test
 
@@ -58,3 +58,34 @@ check-roms: roms
 	@git ls-files --error-unmatch $(MMC1_ROM_DIR)/mmc1.nes >/dev/null && \
 	git diff --exit-code HEAD -- $(MMC1_ROM_DIR)/mmc1.nes || \
 	(echo "$(MMC1_ROM_DIR)/mmc1.nes がソースと一致していません。make roms の結果をコミットしてください"; exit 1)
+
+# GB の自作テスト ROM をソースから作る（RGBDS の rgbasm / rgblink / rgbfix が要る。docs/development/contributing.md の「前提条件」）。
+# test/roms/gb-cpu-test の .asm 1 つから同じ名前の .gb を 1 つ作る。途中のファイル（.o）は build/roms/gb に作る
+# rgbfix の -v はヘッダのロゴとチェックサムを正しい値にし、-p 0xFF は ROM の大きさ（32KB）まで $FF で埋める
+GB_ROM_DIR = test/roms/gb-cpu-test
+GB_ROM_SOURCES = $(wildcard $(GB_ROM_DIR)/*.asm)
+gb-roms:
+	mkdir -p $(ROM_BUILD_DIR)/gb
+	@for src in $(GB_ROM_SOURCES); do \
+		name=$$(basename $$src .asm); \
+		echo "build $(GB_ROM_DIR)/$$name.gb"; \
+		rgbasm -I $(GB_ROM_DIR) -o $(ROM_BUILD_DIR)/gb/$$name.o $$src && \
+		rgblink -o $(GB_ROM_DIR)/$$name.gb $(ROM_BUILD_DIR)/gb/$$name.o && \
+		rgbfix -v -p 0xFF $(GB_ROM_DIR)/$$name.gb || exit 1; \
+	done
+
+# GB の自作テスト ROM を作り直して、次のときに失敗する
+# - .gb がコミットされていないか、作り直した .gb とコミット済みのものが違う（ソースを変えたのに .gb をコミットしていない）
+# - ソースの .asm が無い .gb がコミットされている（.asm を消したり名前を変えたりしたのに .gb が残っている）
+check-gb-roms: gb-roms
+	@for src in $(GB_ROM_SOURCES); do \
+		rom=$${src%.asm}.gb; \
+		if ! git ls-files --error-unmatch $$rom >/dev/null 2>&1 || ! git diff --quiet HEAD -- $$rom; then \
+			echo "$$rom がソースと一致していません。make gb-roms の結果をコミットしてください"; exit 1; \
+		fi; \
+	done
+	@for rom in $$(git ls-files '$(GB_ROM_DIR)/*.gb'); do \
+		if [ ! -f $${rom%.gb}.asm ]; then \
+			echo "$$rom のソース（$${rom%.gb}.asm）がありません。消すか、ソースを足してください"; exit 1; \
+		fi; \
+	done

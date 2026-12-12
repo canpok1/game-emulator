@@ -62,5 +62,5 @@ go.work.sum
 *.sav.bak
 *.state
 
-# 自作のテスト ROM のビルドの途中のファイル（make roms）
+# 自作のテスト ROM のビルドの途中のファイル（make roms・make gb-roms）
 /build/

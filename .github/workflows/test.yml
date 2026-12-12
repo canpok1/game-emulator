@@ -50,3 +50,16 @@ jobs:
         run: |
           sudo apt-get install -y cc65
           make check-roms
+
+      # GB の自作テスト ROM（test/roms/gb-cpu-test）をソースから作り直し、コミット済みの .gb と一致するか確かめる。
+      # RGBDS は版を固定し、配布ファイルのハッシュを確かめてから使う（docs/development/contributing.md）
+      - name: Check GB test ROMs
+        env:
+          RGBDS_VERSION: v1.0.0
+          RGBDS_SHA256: a958b0993234a7a8d9bbf3e37b1e0fb41078f4751726b3d70a6b2712c399fa0a
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/rgbds.tar.xz" "https://github.com/gbdev/rgbds/releases/download/${RGBDS_VERSION}/rgbds-linux-x86_64.tar.xz"
+          echo "${RGBDS_SHA256}  $RUNNER_TEMP/rgbds.tar.xz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/rgbds"
+          tar -xJf "$RUNNER_TEMP/rgbds.tar.xz" -C "$RUNNER_TEMP/rgbds"
+          PATH="$RUNNER_TEMP/rgbds:$PATH" make check-gb-roms

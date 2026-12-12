@@ -51,31 +51,32 @@ func TestRun(t *testing.T) {
 ## テスト用 ROM
 
 - 市販ゲームの ROM はリポジトリに入れない。テストやドキュメントにも中身を貼らない。市販 ROM が要る確認は、リポジトリの外（手元）で行う
-- 同梱してよいのは、配布条件（ライセンス）が明記されている ROM と、自作の ROM だけ。`test/roms/<名前>/` に ROM とライセンスのファイル（`LICENSE` などで始まる名前）を一緒に置く
+- 同梱してよいのは、配布条件（ライセンス）が明記されている ROM と、自作の ROM だけ。`test/roms/<名前>/` に ROM とライセンスのファイル（`LICENSE` などで始まる名前）を一緒に置く。上流のディレクトリ構成のまま置くとき（mooneye-test-suite など）は、ライセンスのファイルは `test/roms/<名前>/` の一番上にあればよい
 - 自作の ROM はソースも置き、ソースから作り直せるようにする（NES は cc65、GB は RGBDS）
-- 同梱している ROM は `test/roms/accuracycoin/`（AccuracyCoin、MIT。入手先とハッシュは同じフォルダの README.md）と、自作の `test/roms/mmc1-test/`（マッパー1 の MMC1。`test/it/mmc1_test.go` が使う）
-- 自作の ROM は `make roms` でソースから作り直し、結果の `.nes` もコミットする。CI は `make check-roms` で、作り直した結果がコミット済みのものと一致するか確かめる（cc65 が要る）
+- NES で同梱している ROM は `test/roms/accuracycoin/`（AccuracyCoin、MIT。入手先とハッシュは同じフォルダの README.md）と、自作の `test/roms/mmc1-test/`（マッパー1 の MMC1。`test/it/mmc1_test.go` が使う）。GB は下の「GB のテスト用 ROM」
+- 自作の ROM は `make roms`（NES）・`make gb-roms`（GB）でソースから作り直し、結果の `.nes`・`.gb` もコミットする。CI は `make check-roms`・`make check-gb-roms` で、作り直した結果がコミット済みのものと一致するか確かめる（cc65・RGBDS が要る）
 - AccuracyCoin のテストは、不合格の項目も含めて今の結果を `expected.tsv` に固定している。エミュレータを直して結果が変わったら `go test ./test/it/ -run TestAccuracyCoin -update-accuracycoin` で書き直し、差分（合格が増えた・落ちた項目）を PR に書く。実行に十数秒かかる
 - 合格の数は README の「対応状況」と画像（`docs/images/accuracycoin.png`）、roadmap.md の「既知の課題」にも書いてあるので、変わったら合わせて直す。画像は、`120 -`・`5 START`・`4500 -` の自動操作スクリプトで `game-emulator headless -autoplay <スクリプト> -stop-frame 4600 -screenshot-frames 4600 -screenshot-dir <フォルダ> test/roms/accuracycoin/AccuracyCoin.nes` を動かし、できた PNG をドットをぼかさずに 2 倍にして撮り直す
-- ROM の拡張子（`.nes`・`.gb` など）は `.gitignore` で `test/roms/` の外を除外し、`test/rules/roms_test.go` が `git ls-files` で、`test/roms/` の外に無いこと・同じフォルダにライセンスのファイルがあることを確かめる
+- ROM の拡張子（`.nes`・`.gb` など）は `.gitignore` で `test/roms/` の外を除外し、`test/rules/roms_test.go` が `git ls-files` で、`test/roms/` の外に無いこと・同じフォルダか `test/roms/<名前>/` までの親のフォルダにライセンスのファイルがあることを確かめる
 
 ### GB のテスト用 ROM
 
-GB のテスト用 ROM として、ライセンスを確かめたもの（各リポジトリの LICENSE を見た）。同梱するときは `test/roms/<名前>/` に ROM とライセンスのファイルを置き、入手先・版（タグかコミット）・ハッシュを同じフォルダの README.md に書く。参照画像など ROM と一緒に使うファイルも同じフォルダに置く。
+GB のテスト用 ROM として、ライセンスを確かめて（各リポジトリの LICENSE を見た）同梱しているもの。`test/roms/<名前>/` に ROM とライセンスのファイルを置き、入手先・版（タグかコミット）・ハッシュ・同梱した範囲を同じフォルダの README.md に書いている。参照画像など ROM と一緒に使うファイルも同じフォルダに置く。ROM を動かすテストは、使う部品を作る PR で足す。
 
-| ROM | ライセンス | 見るもの | 合否の判定 |
+| ROM（`test/roms/` の下） | ライセンス | 見るもの | 合否の判定 |
 |---|---|---|---|
-| [mooneye-test-suite](https://github.com/Gekkio/mooneye-test-suite) | MIT | CPU の命令のタイミング・割り込み・タイマー・OAM DMA・PPU のタイミング・MBC など。項目ごとに 1 本 | 終わると `LD B,B`（`$40`）を実行する。そのとき B・C・D・E・H・L が 3・5・8・13・21・34 なら合格、すべて `$42` なら不合格。同じ値をシリアル転送でも送る |
-| [dmg-acid2](https://github.com/mattcurrie/dmg-acid2) | MIT | PPU の描画（背景・ウィンドウ・スプライトの優先と選び方・パレットなど） | 画面を、リポジトリの参照画像（`img/reference-dmg.png`）と 1 ドットずつ比べる（何フレーム目で比べるかは同梱するときに決める）。階調 0〜3 は RGB のグレー `$FF`・`$AA`・`$55`・`$00` で出す |
-| [rtc3test](https://github.com/aaaaaa123456789/rtc3test) | Unlicense | MBC3 の時計 | 画面に結果を出す（判定の方法は同梱するときに決める） |
-| [mealybug-tearoom-tests](https://github.com/mattcurrie/mealybug-tearoom-tests) | MIT | PPU のモード 3 の途中でのレジスタの書き換え（ラスター効果の細かいタイミング） | `LD B,B` を実行した時点の画面を、リポジトリの `expected/DMG-blob/` の参照画像と比べる |
-| [SingleStepTests/sm83](https://github.com/SingleStepTests/sm83) | MIT | CPU の命令 1 つずつ（ROM ではなく、オペコードごとの JSON。命令の前後のレジスタ・メモリと、M サイクルごとのバスの読み書き） | JSON の状態から 1 命令実行し、あとの状態と比べる。量が多いので、同梱するか・どこまで同梱するかは同梱するときに決める |
+| [mooneye-test-suite](https://github.com/Gekkio/mooneye-test-suite)（`mooneye-test-suite/`） | MIT | CPU の命令のタイミング・割り込み・タイマー・OAM DMA・PPU のタイミング・MBC など。項目ごとに 1 本 | 終わると `LD B,B`（`$40`）を実行する。そのとき B・C・D・E・H・L が 3・5・8・13・21・34 なら合格、すべて `$42` なら不合格。同じ値をシリアル転送でも送る |
+| [dmg-acid2](https://github.com/mattcurrie/dmg-acid2)（`dmg-acid2/`） | MIT | PPU の描画（背景・ウィンドウ・スプライトの優先と選び方・パレットなど） | 描き終えると `LD B,B` を実行する。その時点の画面を、参照画像（`reference-dmg.png`）と 1 ドットずつ比べる。階調 0〜3 は RGB のグレー `$FF`・`$AA`・`$55`・`$00` で出す |
+| [rtc3test](https://github.com/aaaaaa123456789/rtc3test)（`rtc3test/`） | Unlicense | MBC3 の時計 | 画面に結果を文字で出す（判定の方法は MBC3 の時計を作るときに決める） |
+| [mealybug-tearoom-tests](https://github.com/mattcurrie/mealybug-tearoom-tests)（`mealybug-tearoom-tests/`） | MIT | PPU のモード 3 の途中でのレジスタの書き換え（ラスター効果の細かいタイミング） | `LD B,B` を実行した時点の画面を、同じ名前の参照画像（`expected/<名前>.png`。上流の `expected/DMG-blob/`）と比べる。白黒の参照画像がある 24 本だけ同梱 |
+| [SingleStepTests/sm83](https://github.com/SingleStepTests/sm83)（`sm83/`） | MIT | CPU の命令 1 つずつ（ROM ではなく、オペコードごとの JSON。命令の前後のレジスタ・メモリと、M サイクルごとのバスの読み書き） | JSON の状態から 1 命令実行し、あとの状態と比べる。全部で約 1GB あるので、オペコードごとに先頭 100 ケースだけを gzip で同梱する。全ケースでの確認は手元で行い、結果を PR に書く |
+| 自作（`gb-cpu-test/`） | MIT | CPU の命令 1 つずつ | mooneye と同じ（`LD B,B` とレジスタの値）。いまは NOP の 1 本だけで、命令は CPU を作る PR で足す |
 
-- 動かすテストは `test/it/` に置き、AccuracyCoin と同じく `gb.Factory` から動かす。`LD B,B` を見つける方法（CPU の実行を見る仕組みを足すか）と、打ち切るフレーム数は、同梱するときに決める
+- 動かすテストは `test/it/` に置き、AccuracyCoin と同じく `gb.Factory` から動かす。`LD B,B` を見つける方法（CPU の実行を見る仕組みを足すか）と、打ち切るフレーム数は、ROM を動かすテストを足すとき（CPU の PR）に決める
 - mooneye は名前の末尾で対象の機種を分けている（`-dmgABC`・`-dmg0`・`-mgb`・`-S`・`-C` など）。白黒の DMG（`dmgABC`）向けと、機種を問わないものだけを動かす
 - AccuracyCoin と同じく、不合格の項目も含めて今の結果を期待値のファイルに固定し、結果が変わったら PR に差分を書く。実装の途中で不合格が多いうちも、この形で進める
 - dmg-acid2・mealybug-tearoom-tests の画面と比べるときは、DMG の階調 0〜3 を RGB のグレー `$FF`・`$AA`・`$55`・`$00` で出す（両方の README）
 
 - ライセンスが明記されていない ROM は同梱しない。GB では blargg のテスト ROM（cpu_instrs など）がこれにあたる（配布元にライセンスの表示が無い）。NES の nestest と同じく、手元で確かめて結果を PR に書くのには使ってよい
-- 自作のテスト ROM は RGBDS で作り、**1 命令につき 1 ファイル** にする。1 命令は [gbz80(7)](https://rgbds.gbdev.io/docs/gbz80.7) の命令の項目 1 つ（`LD r8,r8`・`BIT u3,r8` のように、レジスタだけが違うものはまとめて 1 つ）。`$CB` 前置の命令も含み、無効なオペコードは含まない。ソースと、ソースから ROM を作り直す手順を `test/roms/<名前>/` に一緒に置く。合否は mooneye と同じ `LD B,B` とレジスタの値で決め、同じ仕組みで判定できるようにする
+- 自作のテスト ROM は RGBDS で作り、**1 命令につき 1 ファイル** にする。1 命令は [gbz80(7)](https://rgbds.gbdev.io/docs/gbz80.7) の命令の項目 1 つ（`LD r8,r8`・`BIT u3,r8` のように、レジスタだけが違うものはまとめて 1 つ）。`$CB` 前置の命令も含み、無効なオペコードは含まない。ソースは `test/roms/gb-cpu-test/` に置き、`make gb-roms` で作り直す（[README](../../test/roms/gb-cpu-test/README.md)）。合否は mooneye と同じ `LD B,B` とレジスタの値で決め、同じ仕組みで判定できるようにする
 - テストの期待値は [docs/spec/gb/](../spec/gb/README.md) の要約と、その出典の Pan Docs に合わせる
