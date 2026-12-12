@@ -1,6 +1,6 @@
 # オンボーディング: ファミコン（NES）
 
-> このカリキュラムは `a1cc2dc`（2026-12-11）時点のコードから作った。それより後に構成が変わっていれば、ファイルや関数の名前が合わないことがある。合わないところはコードを正として読み、気づいたら [README.md](./README.md#古くなっていたら) の手順で作り直す。
+> このカリキュラムは `51003ab`（2026-12-12）時点のコードから作った。各段階の終わりの「出典」に、その段階の説明が拠っているファイルと仕様・外部のページを挙げている。それより後に構成が変わっていれば、ファイルや関数の名前が合わないことがある。合わないところはコードを正として読み、気づいたら [README.md](./README.md#古くなっていたら) の手順で作り直す。
 
 ## コースと到達目標
 
@@ -72,9 +72,13 @@
 
 1. `--- frame 1 ---` のあとに `8004  85 00     STA $00 = 00 ... PPU:  0,  0 CYC:7`、`8006  08        PHP ... PPU:  9,  0 CYC:10` のような行が出る
 2. `go run ./cmd/game-emulator headless -stop-frame 10 -trace-file /tmp/ob/acc.log -trace-memory-access 0x2002 -trace-start-frame 10 test/roms/accuracycoin/AccuracyCoin.nes`。`R $2002 = $1F  PPU:337,240` のような、読み書き・アドレス・値・PPU の位置の行が出る
-3. `CYC` はこの命令の前までの CPU サイクル数（リセットの 7 サイクル）、`PPU:` は PPU のドットとライン（`cpu_trace.go` の `String` が `t.dot, t.scanline` の順に書く）。実機の仕様ではなく、この実装が電源投入の直後の PPU を 7 CPU サイクル止めてから動かす取り決めにしているため（nes-go に合わせたもの。実機ではリセットの 7 サイクルのあいだも PPU は進む。`internal/domain/nes/machine.go` の `powerOnPPUDelayCycles`、roadmap.md の「本体」）。次の行で 3 サイクル進むと PPU が 9 ドット進んでいる
+3. `CYC` はこの命令の前までの CPU サイクル数（リセットの 7 サイクル）、`PPU:` は PPU のドットとライン（`cpu_trace.go` の `String` が `t.dot, t.scanline` の順に書く）。実機の仕様ではなく、この実装が電源投入の直後の PPU を 7 CPU サイクル止めてから動かす取り決めにしているため（nes-go に合わせたもの。`internal/domain/nes/machine.go` の `powerOnPPUDelayCycles`、roadmap.md の「本体」）。次の行で 3 サイクル進むと PPU が 9 ドット進んでいる
 
 </details>
+
+### 出典
+
+- リポジトリ: `docs/usage/headless.md`、`internal/domain/machine/machine.go`（`Tracer`・`TraceOptions`）、`internal/domain/nes/cpu_trace.go`（`String`）、`internal/domain/nes/trace.go`（`memoryAccess.String`）、`internal/domain/nes/machine.go`（`powerOnPPUDelayCycles`・`step`）、`docs/development/roadmap.md`（「本体」）
 
 ## 段階 1. 概要のおさらい（目安 15 分）
 
@@ -83,6 +87,10 @@
 - NES はすべて `internal/domain/nes` の 1 パッケージで、部品はファイルで分かれている。外から見えるのは `Factory` だけ（`internal/domain/nes/machine.go`）
 - `nes` は `machine.Machine` を満たし、任意の `MemoryReader`・`Battery`・`Tracer` も満たす（`var _ ... = (*nes)(nil)` の並び）
 - `emulator.Session.Step` が呼ぶ `nes.RunFrame` が入口。ここから下がこのコースの中身
+
+### 出典
+
+- リポジトリ: `internal/domain/nes/machine.go`
 
 ## 段階 5-1. メモリマップとバス（目安 45 分）
 
@@ -135,6 +143,11 @@ flowchart LR
 
 </details>
 
+### 出典
+
+- リポジトリ: `docs/spec/nes/memory-map.md`（「CPU のアドレス空間」「PPU のアドレス空間」「OAMDMA」）、`docs/spec/nes/ppu.md`（「パレット」）、`internal/domain/nes/bus.go`（`readNoTick`・`readMemory`・`writeNoTick`・`readPPU`・`writePPU`・`paletteIndex`）、`internal/domain/nes/bus_dma.go`、`internal/domain/nes/machine.go`（`newNES`）
+- 仕様・外部: [CPU memory map](https://www.nesdev.org/wiki/CPU_memory_map)、[Open bus behavior](https://www.nesdev.org/wiki/Open_bus_behavior)、[PPU memory map](https://www.nesdev.org/wiki/PPU_memory_map)、[PPU palettes](https://www.nesdev.org/wiki/PPU_palettes)、[DMA](https://www.nesdev.org/wiki/DMA)
+
 ## 段階 5-2. CPU と 1 サイクルの中の順番（目安 60 分）
 
 **ねらい**: 命令がどう引かれて実行されるか、CPU の 1 サイクルのあいだに PPU と APU がどう進むかが分かる。
@@ -184,11 +197,16 @@ sequenceDiagram
 <details><summary>答え合わせ</summary>
 
 1. `cpu_opcodes.go` の `0x85: {"STA", modeZeroPage, true, opSTA}` → `cpu_op_load.go` の `opSTA` → `store` → `writeAddress` → `cpu.write` → `bus.write`。オペコードの読み出し・オペランドの読み出し・書き込みの 3 サイクル。実行ログの次の行の `CYC` が 7 から 10 に増えている
-2. PPU は 3 ドット（読み書きの前に 2、あとに 1）、APU は 1 サイクル。`internal/domain/nes/machine.go` の `ppuDotsBeforeAccess`・`ppuDotsPerCPUCycle` と `nes.tick`・`nes.tickEnd`
+2. PPU は 3 ドット（`docs/spec/nes/ppu.md` の「クロックとフレームの構成」）、APU は 1 サイクル。読み書きの前に 2 ドット・あとに 1 ドットに分けるのは、実機の細かい位置関係を 1 つに決めたこの実装の取り決め（roadmap.md の「既知の課題」の CPU）。`internal/domain/nes/machine.go` の `ppuDotsBeforeAccess`・`ppuDotsPerCPUCycle` と `nes.tick`・`nes.tickEnd`
 3. 読み書きの位置が 2 ドット早くなるので、VBlank フラグが立つドット（ライン 241 の dot 1）の前後で `$2002` を読んだときの結果や NMI が出るかどうかが変わる。AccuracyCoin の結果も変わりうる（roadmap.md の「既知の課題」の CPU と本体の節に、いまの位置と実機との差がある）
 4. 下位バイトにインデックスを足した、上位を直す前のアドレスをダミーで読む（`cpu_addressing.go` の `dummyReadIfPageCrossed`）。読み出しなので、そのアドレスが PPU や APU のレジスタなら副作用も起きる
 
 </details>
+
+### 出典
+
+- リポジトリ: `docs/spec/nes/cpu.md`（「サイクル数」「割り込み」「アドレッシングモード」）、`docs/spec/nes/ppu.md`（「クロックとフレームの構成」: CPU 1 サイクル = PPU 3 ドット）、`docs/development/roadmap.md`（「既知の課題」の CPU と本体: 読み書きの前に 2 ドット・あとに 1 ドットはこの実装の決め方）、`internal/domain/nes/cpu.go`、`internal/domain/nes/cpu_opcodes.go`、`internal/domain/nes/cpu_addressing.go`（`dummyReadIfPageCrossed`）、`internal/domain/nes/cpu_op_load.go`（`opSTA`・`store`）、`internal/domain/nes/bus.go`（`read`・`write`・`tick`・`tickEnd`）、`internal/domain/nes/machine.go`（`tick`・`tickEnd`・`ppuDotsBeforeAccess`・`ppuDotsPerCPUCycle`）
+- 仕様・外部: [CPU addressing modes](https://www.nesdev.org/wiki/CPU_addressing_modes)、[Instruction reference](https://www.nesdev.org/wiki/Instruction_reference)、[Cycle reference chart](https://www.nesdev.org/wiki/Cycle_reference_chart)
 
 ## 段階 5-3. PPU とフレームの区切り・NMI（目安 60 分）
 
@@ -242,6 +260,11 @@ sequenceDiagram
 
 </details>
 
+### 出典
+
+- リポジトリ: `docs/spec/nes/ppu.md`（「クロックとフレームの構成」「VBlank と NMI」）、`docs/spec/nes/cpu.md`（「割り込み」）、`docs/development/roadmap.md`（「本体」）、`internal/domain/nes/ppu.go`（`run`・`step`・`stepStatus`・`nextDot`・`sendNMI`・`ppuDotOddFrameSkip`）、`internal/domain/nes/bus.go`（`sendNMI`）、`internal/domain/nes/cpu.go`（`receiveNMI`・`sampleNMI`・`endCycle`・`instructionPoll`・`execute`）、`internal/domain/nes/machine.go`（`runPPU`・`takeFrameReady`）
+- 仕様・外部: [PPU frame timing](https://www.nesdev.org/wiki/PPU_frame_timing)（341 ドット × 262 ライン、奇数フレームで (339, 261) から (0, 0) へ飛ぶ）、[PPU rendering](https://www.nesdev.org/wiki/PPU_rendering)（ライン 240 は何もしない、ライン 241 の dot 1 で VBlank フラグと NMI）、[NMI](https://www.nesdev.org/wiki/NMI)（VBlank フラグと PPUCTRL の NMI 有効の両方で線が下がる）、[CPU interrupts](https://www.nesdev.org/wiki/CPU_interrupts)（命令の最後から 2 番目のサイクルの終わりの線の状態、分岐命令の例外）
+
 ## 段階 5-4. APU と音のサンプル（目安 45 分）
 
 **ねらい**: APU のチャンネルが CPU のサイクルに合わせて進み、そのフレームの音のサンプルとして `Output` に乗るまでが分かる。
@@ -287,6 +310,11 @@ flowchart LR
 
 </details>
 
+### 出典
+
+- リポジトリ: `docs/spec/nes/apu.md`（「矩形波」「三角波」「フレームカウンタ」「ミキサー」）、`internal/domain/nes/apu.go`（`run`・`updateIRQ`・`takeAudio`）、`internal/domain/nes/apu_mixer.go`（`mixAPU`）、`internal/domain/nes/apu_sampler.go`、`internal/domain/nes/machine.go`（`fps`・`newNES`・`takeAudio`）、`internal/infra/desktop/audio.go`（`SampleRate`）、`cmd/game-emulator/main.go`・`window.go`・`headless.go`（`-disable-sound`・`VideoSampleRate`）
+- 仕様・外部: [APU](https://www.nesdev.org/wiki/APU)（三角波のタイマーは CPU サイクルごと、矩形波・ノイズ・DMC は CPU 2 サイクルごと）、[APU Mixer](https://www.nesdev.org/wiki/APU_Mixer)、[APU Frame Counter](https://www.nesdev.org/wiki/APU_Frame_Counter)
+
 ## 段階 5-5. カートリッジとコントローラ（目安 30 分）
 
 **ねらい**: iNES の ROM からカートリッジができるまでと、コントローラの読み方が分かる。
@@ -315,6 +343,11 @@ flowchart LR
 
 </details>
 
+### 出典
+
+- リポジトリ: `docs/spec/nes/cartridge.md`（「ネームテーブルのミラーリング」）、`docs/spec/nes/controller.md`、`internal/domain/nes/cartridge.go`（`newCartridge`・`nametable`・`errUnsupportedMapper`）、`internal/domain/nes/controller.go`、`internal/domain/nes/machine.go`（`step`）、`cmd/game-emulator/window.go`（`runWindow`）、`internal/domain/emulator/app.go`（`Drop`）、`docs/development/roadmap.md`（「バス・コントローラ」）
+- 仕様・外部: [INES](https://www.nesdev.org/wiki/INES)、[NROM](https://www.nesdev.org/wiki/NROM)、[Mirroring](https://www.nesdev.org/wiki/Mirroring)（垂直ミラーリングは PPU の A10 を CIRAM の A10 につなぐ）、[Standard controller](https://www.nesdev.org/wiki/Standard_controller)（A, B, Select, Start, 上, 下, 左, 右 の順、8 回のあとは 1、ストローブが 1 のあいだは A）
+
 ## 段階 5-6. 状態（ステート）（目安 30 分）
 
 **ねらい**: 部品ごとの状態がステートのファイルにどう入り、読み込みで何を確かめるかが分かる。
@@ -342,6 +375,10 @@ flowchart LR
 3. `RunFrame` の合間（フレームを描き終えたところ）だけ。命令の途中の Go の関数の中の位置は JSON にできないため。`RunFrame` が返る位置を区切りにすると、読み込んだあとの次の `RunFrame` の入力から続きを再生できる（state-format.md の「いつ保存するか」）
 
 </details>
+
+### 出典
+
+- リポジトリ: `docs/development/state-format.md`、`internal/domain/emulator/state.go`、`internal/domain/nes/machine_state.go`、`internal/domain/nes/cpu_state.go`・`ppu_state.go`・`apu_state.go`・`bus_state.go`、`internal/domain/nes/machine_state_test.go`
 
 ## 段階 7. 仕様要約・既知の課題・精度テスト（目安 45 分）
 
@@ -372,6 +409,11 @@ flowchart LR
 
 </details>
 
+### 出典
+
+- リポジトリ: `docs/spec/README.md`、`docs/spec/nes/README.md`、`docs/spec/nes/ppu.md`（「スプライト0ヒット」）、`.claude/rules/spec-nes-ppu.md`、`docs/development/roadmap.md`（「既知の課題」）、`docs/development/testing.md`（「テスト用 ROM」）、`test/roms/accuracycoin/expected.tsv`、`test/it/accuracycoin_test.go`
+- 仕様・外部: [PPU OAM](https://www.nesdev.org/wiki/PPU_OAM)、[PPU registers](https://www.nesdev.org/wiki/PPU_registers)
+
 ## 段階 8. NES のテスト（目安 30 分）
 
 **ねらい**: NES の部品のテストと、精度テスト ROM のテストの書き方が分かる。
@@ -398,6 +440,10 @@ flowchart LR
 
 </details>
 
+### 出典
+
+- リポジトリ: `docs/development/testing.md`、`internal/domain/nes/cpu_test.go`・`ppu_test.go`・`ppu_sprite_test.go`・`bus_test.go`、`test/it/state_test.go`
+
 ## 段階 9. 最初の一歩（目安 45 分）
 
 **ねらい**: 既知の課題から小さなものを 1 つ選び、変えるファイル・テスト・ドキュメントを書き出す。
@@ -418,6 +464,11 @@ flowchart LR
 1. 仕様要約は `docs/spec/nes/ppu.md` のスプライト0ヒット（節の出典の NESdev Wiki の PPU registers・PPU OAM）。変えるのは `internal/domain/nes/ppu.go` の `renderPixel` の、スプライト0ヒットを立てる条件。テストは `internal/domain/nes/ppu_test.go` か `ppu_sprite_test.go` に、X = 0 で立たず X = 1 で立つケースをテーブルで足す。確かめるのは `make check`・`make test`、AccuracyCoin の結果（変わったら `expected.tsv` を書き直す）、手元で市販 ROM の自動操作スクリプト。ドキュメントは roadmap.md の既知の課題からその行を消す。タイトルは「バグ修正：スプライト0ヒットを X = 0 では立てない」のような形
 
 </details>
+
+### 出典
+
+- リポジトリ: `docs/development/roadmap.md`（「PPU」のスプライト0ヒットの行）、`docs/spec/nes/ppu.md`（「スプライト0ヒット」）、`internal/domain/nes/ppu.go`（`renderPixel`）、`docs/development/review.md`、`docs/development/testing.md`
+- 仕様・外部: [PPU rendering](https://www.nesdev.org/wiki/PPU_rendering)（スプライト0ヒットは早くても cycle 2 で立つ）、[PPU OAM](https://www.nesdev.org/wiki/PPU_OAM)
 
 ## 到達目標のチェックリスト
 
