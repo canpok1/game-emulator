@@ -54,7 +54,7 @@ var (
 	menuTextColor     = color.White
 	menuDisabledColor = color.Gray{Y: 0x90}
 	menuMessageColor  = color.RGBA{R: 0x80, G: 0x30, B: 0x30, A: 0xff}
-	// remoteBackColor は「AI 操作中」の下地。人の操作の案内と見分けられるように色を付ける
+	// remoteBackColor は AI の様子を出す帯の「AI 操作中」の行の下地。人の操作の案内と見分けられるように色を付ける
 	remoteBackColor = color.RGBA{R: 0x20, G: 0x70, B: 0x40, A: 0xe0}
 )
 
@@ -65,12 +65,13 @@ type menuLayout struct {
 	margin   float64 // 画面の端からの余白
 	itemsTop float64 // 最初の項目の行の上端
 	rows     int     // 項目を出せる行数
+	height   float64 // メニューと案内を描く高さ（画面の上からこの高さまでに描く）
 }
 
 // newMenuLayout は高さ h の画面に描くときのメニューの位置と大きさを決める。文字の大きさは画面の高さの 1/24。
 func newMenuLayout(h float64) menuLayout {
 	fontSize := max(8, h/24)
-	l := menuLayout{fontSize: fontSize, line: fontSize * 1.5, margin: fontSize}
+	l := menuLayout{fontSize: fontSize, line: fontSize * 1.5, margin: fontSize, height: h}
 	l.itemsTop = l.margin + l.line*1.5
 	// いちばん下の 1 行は知らせ（MenuView.Message）に空けておく
 	l.rows = max(1, int((h-l.itemsTop-l.margin-l.line)/l.line))
@@ -89,8 +90,13 @@ func (l menuLayout) row(y float64) int {
 	return r
 }
 
+// menuLayout はいまの画面でのメニューの位置と大きさを返す。AI の様子を出す帯を足しているときは、帯の上までに描く。
 func (g *game) menuLayout() menuLayout {
-	return newMenuLayout(g.screenH)
+	if !g.aiPanel {
+		return newMenuLayout(g.screenH)
+	}
+	_, panel := g.areas()
+	return newMenuLayout(panel.y)
 }
 
 // menuInput はキーボード・ゲームパッド・マウスの操作をメニューの操作に直す。
@@ -158,7 +164,7 @@ func isRepeat(d int) bool {
 func (g *game) drawMenu(screen *ebiten.Image) {
 	l := g.menuLayout()
 	v := g.app.MenuView(l.rows)
-	sw, sh := float32(screen.Bounds().Dx()), float32(screen.Bounds().Dy())
+	sw, sh := float32(screen.Bounds().Dx()), float32(l.height)
 	vector.FillRect(screen, 0, 0, sw, sh, menuBackColor, false)
 
 	g.face.Size = l.fontSize
@@ -195,7 +201,7 @@ const playingText = "自動操作スクリプトを再生中（Esc / ホーム�
 func (g *game) drawHint(screen *ebiten.Image, hint string) {
 	l := g.menuLayout()
 	g.face.Size = l.fontSize * 0.8
-	sw, sh := float32(screen.Bounds().Dx()), float32(screen.Bounds().Dy())
+	sw, sh := float32(screen.Bounds().Dx()), float32(l.height)
 	h := float32(l.line * 0.8)
 	vector.FillRect(screen, 0, sh-h, sw, h, menuBackColor, false)
 	g.drawText(screen, truncateRight(hint, float64(sw)-l.margin, g.face), l.margin/2, float64(sh-h)+(float64(h)-g.face.Size)/2, menuTextColor)
@@ -227,20 +233,68 @@ func remoteLabel(bs machine.Buttons) string {
 	return label
 }
 
-// drawRemote は画面の右上に、AI が操作していることを知らせる文 label を描く（見ている人が分かるように）。
-// メニューを開いているときも出す（AI がメニューを開いたことも分かるように）。FPS を出しているときはその下に描く。
-func (g *game) drawRemote(screen *ebiten.Image, label string, belowFPS bool) {
-	l := g.menuLayout()
-	g.face.Size = l.fontSize * 0.8
-	h := l.line * 0.8
-	w := textWidth(label, g.face) + l.margin
-	x := float64(screen.Bounds().Dx()) - w
-	y := 0.0
-	if belowFPS {
-		y = h
+// AI の様子を出す帯の大きさ。ハードの画面の高さの aiPanelRatioNum/aiPanelRatioDen にし、aiPanelLines 行（「AI 操作中」と押している入力の 1 行と、
+// 考えていることの行）に分ける。GB（高さ 144）でも、考えを 3 行出せる高さにする。
+const (
+	aiPanelRatioNum = 3
+	aiPanelRatioDen = 10
+	aiPanelLines    = 4
+)
+
+// aiIdleText は、AI の様子を出す帯に、AI が使われていないあいだ出す文。
+const aiIdleText = "AI 待機中"
+
+// AI の様子を出す帯の色。
+var (
+	aiPanelBackColor = color.RGBA{R: 0x18, G: 0x18, B: 0x18, A: 0xff}
+	aiIdleTextColor  = color.Gray{Y: 0x90}
+)
+
+// thoughtLines は、考えていることを帯の幅で折り返した行を覚えておく（同じ考えを毎フレーム折り返し直さないため）。
+type thoughtLines struct {
+	thought string
+	width   float64
+	size    float64
+	lines   []string
+}
+
+// get は thought を、face で描いた幅が width に収まるように折り返した行（考えを出す行の数まで）を返す。
+func (c *thoughtLines) get(thought string, width float64, face *text.GoTextFace) []string {
+	if thought != c.thought || width != c.width || face.Size != c.size {
+		c.thought, c.width, c.size = thought, width, face.Size
+		c.lines = wrapText(printable(thought), width, face, aiPanelLines-1)
 	}
-	vector.FillRect(screen, float32(x), float32(y), float32(w), float32(h), remoteBackColor, false)
-	g.drawText(screen, label, x+l.margin/2, y+(h-g.face.Size)/2, menuTextColor)
+	return c.lines
+}
+
+// aiPanelHeight は、高さ h のハードの画面の下に足す、AI の様子を出す帯の高さ（ハードの画素の数、切り上げ）を返す。
+func aiPanelHeight(h int) int {
+	return (h*aiPanelRatioNum + aiPanelRatioDen - 1) / aiPanelRatioDen
+}
+
+// drawAIPanel は a に、AI の様子（操作しているか・押している入力・考えていること）を描く。
+// 1 行目は、AI が使われていれば色を付けて「AI 操作中」と押している入力を、使われていなければ「AI 待機中」を出す。2 行目からは考えていることを折り返して出す。
+func (g *game) drawAIPanel(screen *ebiten.Image, a area) {
+	if a.h <= 0 {
+		return
+	}
+	vector.FillRect(screen, float32(a.x), float32(a.y), float32(a.w), float32(a.h), aiPanelBackColor, false)
+	line := a.h / aiPanelLines
+	g.face.Size = line / 1.4
+	margin := g.face.Size / 2
+	width := a.w - margin*2
+	textY := func(i int) float64 { return a.y + line*float64(i) + (line-g.face.Size)/2 }
+
+	r := g.app.Remote()
+	if !r.Active() {
+		g.drawText(screen, truncateRight(aiIdleText, width, g.face), a.x+margin, textY(0), aiIdleTextColor)
+		return
+	}
+	vector.FillRect(screen, float32(a.x), float32(a.y), float32(a.w), float32(line), remoteBackColor, false)
+	g.drawText(screen, truncateRight(remoteLabel(r.Buttons()), width, g.face), a.x+margin, textY(0), menuTextColor)
+	for i, s := range g.thoughtLines.get(r.Thought(), width, g.face) {
+		g.drawText(screen, s, a.x+margin, textY(i+1), menuTextColor)
+	}
 }
 
 // drawText は s を (x, y) を左上にして描く。s は printable と truncateRight を通しておく。

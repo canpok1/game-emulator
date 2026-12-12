@@ -36,6 +36,7 @@ type Controller interface {
 	SaveState(ctx context.Context) (string, error)
 	ListStates(ctx context.Context) ([]string, error)
 	LoadState(ctx context.Context, path, scriptPath string) error
+	SetThought(thought string)
 }
 
 // buttonsSchema はボタンの引数の説明。
@@ -48,11 +49,18 @@ type noInput struct{}
 type pressInput struct {
 	Buttons  []string `json:"buttons" jsonschema:"buttons to press together. button names: UP, DOWN, LEFT, RIGHT, A, B, X, Y, L, R, START, SELECT"`
 	Duration int      `json:"duration_ms" jsonschema:"how long to keep the buttons pressed in milliseconds (1 to 10000)"`
+	Thought  string   `json:"thought,omitempty" jsonschema:"optional short note on what you are thinking, shown to the person watching below the game screen until the next thought. omit to keep the current thought"`
 }
 
 // holdInput は hold_buttons の引数。
 type holdInput struct {
 	Buttons []string `json:"buttons" jsonschema:"buttons to keep pressed. an empty list releases all buttons"`
+	Thought string   `json:"thought,omitempty" jsonschema:"optional short note on what you are thinking, shown to the person watching below the game screen until the next thought. omit to keep the current thought"`
+}
+
+// thoughtInput は show_thought の引数。
+type thoughtInput struct {
+	Thought string `json:"thought" jsonschema:"what you are thinking, in one or two short sentences in the language the person uses. an empty string clears it"`
 }
 
 // pathInput は open_rom の引数。
@@ -77,12 +85,14 @@ func NewServer(c Controller, version string) *sdk.Server {
 	s := sdk.NewServer(&sdk.Implementation{Name: "game-emulator", Version: version}, &sdk.ServerOptions{
 		Instructions: "game-emulator is a game console emulator window that a person is watching. " +
 			"These tools do only what a person can do with the window: look at the screen, press controller buttons, and use the menu. " +
-			"The game keeps running in real time while you think; use pause to stop it. " + buttonsSchema + ".",
+			"The game keeps running in real time while you think; use pause to stop it. " +
+			"The person cannot see your reasoning, so tell them what you are thinking with the thought argument or show_thought. " + buttonsSchema + ".",
 	})
 	h := &handlers{c: c}
 	sdk.AddTool(s, &sdk.Tool{Name: "screenshot", Description: "Look at the window: the current game screen (PNG) and what the window shows (ROM, paused or not, menu items, message, autoplay script progress)."}, h.screenshot)
 	sdk.AddTool(s, &sdk.Tool{Name: "press_buttons", Description: "Press controller buttons together for a while, then release them. Returns the screen after releasing. Fails while the game is paused or an autoplay script is playing."}, h.press)
 	sdk.AddTool(s, &sdk.Tool{Name: "hold_buttons", Description: "Keep controller buttons pressed until the next hold_buttons or press_buttons. An empty list releases all buttons."}, h.hold)
+	sdk.AddTool(s, &sdk.Tool{Name: "show_thought", Description: "Show what you are thinking to the person watching, below the game screen, without pressing buttons. It stays until the next thought. press_buttons and hold_buttons can also show a thought."}, h.showThought)
 	sdk.AddTool(s, &sdk.Tool{Name: "pause", Description: "Open the menu and pause the game (same as pressing Esc)."}, h.pause)
 	sdk.AddTool(s, &sdk.Tool{Name: "resume", Description: "Close the menu and resume the game."}, h.resume)
 	sdk.AddTool(s, &sdk.Tool{Name: "open_rom", Description: "Open a ROM file and run it from power-on, or open a folder of ROMs (same as dropping it on the window)."}, h.openROM)
@@ -167,6 +177,7 @@ func (h *handlers) press(ctx context.Context, _ *sdk.CallToolRequest, in pressIn
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to run tool; tool: press_buttons: %w", err)
 	}
+	h.showIfGiven(in.Thought)
 	if err := h.c.Press(ctx, bs, time.Duration(in.Duration)*time.Millisecond); err != nil {
 		return nil, nil, fmt.Errorf("failed to run tool; tool: press_buttons: %w", err)
 	}
@@ -179,6 +190,7 @@ func (h *handlers) hold(ctx context.Context, _ *sdk.CallToolRequest, in holdInpu
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to run tool; tool: hold_buttons: %w", err)
 	}
+	h.showIfGiven(in.Thought)
 	if err := h.c.Hold(ctx, bs); err != nil {
 		return nil, nil, fmt.Errorf("failed to run tool; tool: hold_buttons: %w", err)
 	}
@@ -186,6 +198,22 @@ func (h *handlers) hold(ctx context.Context, _ *sdk.CallToolRequest, in holdInpu
 		return textResult("released all buttons"), nil, nil
 	}
 	return textResult("holding: %v", strings.Join(emulator.ButtonNames(bs), " ")), nil, nil
+}
+
+// showIfGiven は press_buttons・hold_buttons に考え thought が渡されていたら出す。押す前に出して、押しているあいだ見えるようにする。
+// 渡されていなければ前の考えを残す。
+func (h *handlers) showIfGiven(thought string) {
+	if thought != "" {
+		h.c.SetThought(thought)
+	}
+}
+
+func (h *handlers) showThought(_ context.Context, _ *sdk.CallToolRequest, in thoughtInput) (*sdk.CallToolResult, any, error) {
+	h.c.SetThought(in.Thought)
+	if in.Thought == "" {
+		return textResult("cleared the thought"), nil, nil
+	}
+	return textResult("showing the thought"), nil, nil
 }
 
 func (h *handlers) pause(ctx context.Context, _ *sdk.CallToolRequest, _ noInput) (*sdk.CallToolResult, any, error) {

@@ -737,6 +737,49 @@ func TestRemoteActive(t *testing.T) {
 	}
 }
 
+func TestRemoteThought(t *testing.T) {
+	t.Parallel()
+
+	long := strings.Repeat("あ", MaxThoughtRunes+1)
+	tests := []struct {
+		name    string
+		thought string
+		want    string
+	}{
+		{name: "when thought is short, keep it", thought: "穴を飛び越える", want: "穴を飛び越える"},
+		{name: "when thought has newlines and spaces, join them with one space", thought: " 敵がいる\n\n  待つ\t", want: "敵がいる 待つ"},
+		{name: "when thought is too long, cut it with ellipsis", thought: long, want: strings.Repeat("あ", MaxThoughtRunes) + "…"},
+		{name: "when thought is empty, clear it", thought: "", want: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			app := NewApp(NewCatalog(fakeFactory{system: machine.SystemNES, ext: ".nes"}), newFakeStorage(nil), AppOptions{Clock: testClock()})
+			r := app.Remote()
+			r.SetThought("前の考え")
+			r.SetThought(tt.thought)
+			if got := r.Thought(); got != tt.want {
+				t.Errorf("wrong thought\nwant:%q\ngot :%q", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestRemoteThoughtHiddenWhenInactive(t *testing.T) {
+	t.Parallel()
+
+	clock := testClock()
+	app := NewApp(NewCatalog(fakeFactory{system: machine.SystemNES, ext: ".nes"}), newFakeStorage(nil), AppOptions{Clock: clock})
+	r := app.Remote()
+	r.SetThought("穴を飛び越える")
+	setClock(clock, clock.now.Add(RemoteActiveDuration))
+	if got := r.Thought(); got != "" {
+		t.Errorf("wrong thought long after call\nwant:%q\ngot :%q", "", got)
+	}
+}
+
 func TestWithoutOpposites(t *testing.T) {
 	t.Parallel()
 
