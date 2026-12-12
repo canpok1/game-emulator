@@ -26,6 +26,8 @@
 
 ## 段階の一覧
 
+段階の番号は概要のコースと同じ並び（`.claude/skills/onboarding/SKILL.md` の「段階」）に合わせている。2〜4 は段階 1 にまとめ、6 は 5-6 に含めた。5-1〜5-6 は段階 5（ハードの中身）を部品ごとに分けたもの。
+
 | 段階 | 名前 | 目安 | 確かめる到達目標 |
 |---|---|---|---|
 | 0 | 動かして実行ログを取る | 30 分 | 8 |
@@ -50,7 +52,7 @@
 |---|---|---|
 | 1 | `docs/usage/headless.md` | `-trace-file`・`-trace-instructions`・`-trace-memory-access`・`-trace-start-frame`・`-trace-stop-frame`・`-print-memory` |
 | 2 | `internal/domain/machine/machine.go` | `Tracer` と `TraceOptions` |
-| 3 | `internal/domain/nes/cpu_trace.go` | 命令ごとの 1 行の形（`cpuTrace.String`） |
+| 3 | `internal/domain/nes/cpu_trace.go` | 命令ごとの 1 行の形（`cpuTrace.String`）。アドレス・命令のバイト・命令・レジスタ・`PPU:`（PPU のドットとライン）・`CYC:`（それまでの CPU サイクル数） |
 | 4 | `internal/domain/nes/trace.go` | 読み書きごとの 1 行の形（`memoryAccess.String`） |
 
 ### 確認課題
@@ -69,7 +71,7 @@
 
 1. `--- frame 1 ---` のあとに `8004  85 00     STA $00 = 00 ... PPU:  0,  0 CYC:7`、`8006  08        PHP ... PPU:  9,  0 CYC:10` のような行が出る
 2. `go run ./cmd/game-emulator headless -stop-frame 10 -trace-file /tmp/ob/acc.log -trace-memory-access 0x2002 -trace-start-frame 10 test/roms/accuracycoin/AccuracyCoin.nes`。`R $2002 = $1F  PPU:337,240` のような、読み書き・アドレス・値・PPU の位置の行が出る
-3. `CYC` はこの命令の前までの CPU サイクル数（リセットの 7 サイクル）、`PPU:` は PPU のドットとライン（`cpu_trace.go` の `String` が `t.dot, t.scanline` の順に書く）。電源投入の直後は PPU を 7 CPU サイクル止めてから動かすため（`internal/domain/nes/machine.go` の `powerOnPPUDelayCycles`、roadmap.md の「本体」）。次の行で 3 サイクル進むと PPU が 9 ドット進んでいる
+3. `CYC` はこの命令の前までの CPU サイクル数（リセットの 7 サイクル）、`PPU:` は PPU のドットとライン（`cpu_trace.go` の `String` が `t.dot, t.scanline` の順に書く）。実機の仕様ではなく、この実装が電源投入の直後の PPU を 7 CPU サイクル止めてから動かす取り決めにしているため（nes-go に合わせたもの。実機ではリセットの 7 サイクルのあいだも PPU は進む。`internal/domain/nes/machine.go` の `powerOnPPUDelayCycles`、roadmap.md の「本体」）。次の行で 3 サイクル進むと PPU が 9 ドット進んでいる
 
 </details>
 
@@ -202,7 +204,7 @@ PPU（2C02）は 1 ラインに 341 ドット、1 フレームに 262 ライン�
 | 3 | `internal/domain/nes/ppu.go` | `run`（ドットを進め、ポストレンダーラインに入ったら true）、`step`（1 ドットの処理の並び）、`stepStatus`（VBlank の始まりとプリレンダーライン）、`nextDot`（奇数フレームのドット飛ばし）、`renderPixel` |
 | 4 | `internal/domain/nes/ppu_background.go`・`ppu_sprite.go`・`ppu_scroll.go` | BG の取り出し、スプライトの評価と取り出し、スクロール |
 | 5 | `internal/domain/nes/machine.go` | `runPPU` が `frameReady` を立て、`step` の終わりの `takeFrameReady` で `RunFrame` から返る |
-| 6 | `internal/domain/nes/cpu.go` | `receiveNMI`・`sampleNMI`・`endCycle`・`execute` |
+| 6 | `internal/domain/nes/cpu.go` | `receiveNMI`・`sampleNMI`・`endCycle`・`execute`。PPU が出す NMI の線（PPUCTRL で NMI を有効にしていて VBlank のあいだ上がる）を、CPU がサイクルの終わりに見る |
 
 ### 図
 
@@ -217,7 +219,7 @@ sequenceDiagram
   n->>n: frameReady = true（いまの命令を終えたら RunFrame から返る）
   Note over p: ライン 241・dot 1（stepStatus）
   p->>p: status.vblank = true
-  p->>b: sendNMI(NMI 有効 かつ VBlank)
+  p->>b: sendNMI(PPUCTRL で NMI 有効 かつ VBlank フラグ)
   b->>c: receiveNMI(true)（nmiLevel）
   c->>c: サイクルの終わり（endCycle → sampleNMI）で上がったのを見つけて shouldNMI
   c->>c: 命令の最後から 2 番目のサイクルの判定 → 次の execute で interrupt(vectorNMI)
@@ -232,7 +234,7 @@ sequenceDiagram
 
 <details><summary>答え合わせ</summary>
 
-1. ポストレンダーライン（ライン 240）に入ったとき（`ppu.run`）。VBlank の始まり（ライン 241 の dot 1）より 1 ライン先なので、NMI は次の `RunFrame` の中で起きる
+1. ポストレンダーライン（ライン 240）に入ったとき（`ppu.run`）。VBlank の始まり（ライン 241 の dot 1）より 1 ライン早い。`RunFrame` が先に返り、VBlank の始まりと NMI は次の `RunFrame` の中で起きる
 2. `ppu.stepStatus` → `ppu.sendNMI` → `bus.sendNMI` → `cpu.receiveNMI`（`nmiLevel`）→ `cpu.endCycle` → `cpu.sampleNMI`（`shouldNMI`）→ `pollCur`・`pollPrev` → 命令の終わりの `instructionPoll` で `pending` → 次の `execute` → `interrupt(vectorNMI)`
 3. `ppu.nextDot` で、プリレンダーラインの dot 339 の次を dot 0（ライン 0）にする（`ppuDotOddFrameSkip`）。実機が描画を有効にしているときだけ飛ばすため（`docs/spec/nes/ppu.md` の「クロックとフレームの構成」）
 4. 返らない。その命令を終えてから返る（`nes.step` の終わりの `takeFrameReady`。roadmap.md の「本体」）
@@ -432,9 +434,9 @@ flowchart LR
 
 作った時点の直近の変更のうち、読んだ内容に関わるもの。このあたりは資料が古くなりやすい。
 
-- CPU のバスの読み書きごとに PPU・APU を進めるようにし、サイクルの中の順番を実機に合わせた（#32・#34）。段階 5-2
-- 割り込みの判定と DMA を CPU のサイクル単位にした（#33）。段階 5-2・5-3
-- PPU のスプライト評価・スプライトと BG の取得をドット単位にし、`step` を処理ごとの関数に分けた（#36〜#38・#45）。段階 5-3
-- CPU の命令の本体を種類ごとのファイル（`cpu_op_*.go`）にまとめ、命令表のサイクル数をなくした（#41・#42）。段階 5-2
-- NES の状態を版 2 にし、nes-go の状態のファイルを読む仕組みをやめた（#44）。段階 5-6
-- 実行ログに、指定の範囲のアドレスの読み書きを書けるようにした（#40）。段階 0
+- CPU のバスの読み書きごとに PPU・APU を進めるようにし、サイクルの中の順番を実機に合わせた（[#32](https://github.com/canpok1/game-emulator/pull/32)・[#34](https://github.com/canpok1/game-emulator/pull/34)）。段階 5-2
+- 割り込みの判定と DMA を CPU のサイクル単位にした（[#33](https://github.com/canpok1/game-emulator/pull/33)）。段階 5-2・5-3
+- PPU のスプライト評価・スプライトと BG の取得をドット単位にし、`step` を処理ごとの関数に分けた（[#36](https://github.com/canpok1/game-emulator/pull/36)〜[#38](https://github.com/canpok1/game-emulator/pull/38)・[#45](https://github.com/canpok1/game-emulator/pull/45)）。段階 5-3
+- CPU の命令の本体を種類ごとのファイル（`cpu_op_*.go`）にまとめ、命令表のサイクル数をなくした（[#41](https://github.com/canpok1/game-emulator/pull/41)・[#42](https://github.com/canpok1/game-emulator/pull/42)）。段階 5-2
+- NES の状態を版 2 にし、nes-go の状態のファイルを読む仕組みをやめた（[#44](https://github.com/canpok1/game-emulator/pull/44)）。段階 5-6
+- 実行ログに、指定の範囲のアドレスの読み書きを書けるようにした（[#40](https://github.com/canpok1/game-emulator/pull/40)）。段階 0

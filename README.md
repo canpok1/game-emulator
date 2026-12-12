@@ -94,7 +94,7 @@ make test
 | [roadmap.md](docs/development/roadmap.md) | 進め方と既知の課題 |
 | [docs/spec/](docs/spec/README.md) | ハードの仕様の要約 |
 
-どこから読めばよいかは、[docs/onboarding/](docs/onboarding/README.md) にコース（エミュレータの概要・ファミコン）ごとのカリキュラム（読む順・図・確認課題）がある。作ったときのコミットを各ファイルの先頭に書いてあり、大きな構造の変更とリリースの前に作り直す。Claude Code に「オンボーディングして」と頼むと、目的（コース: エミュレータの概要・ファミコン・ゲームボーイ）と経験を聞いたうえで、その時点のコードから読み手に合わせたカリキュラムを作る（`.claude/skills/onboarding/`）。
+どこから読めばよいかは、[docs/onboarding/](docs/onboarding/README.md) にコース（エミュレータの概要・ファミコン）ごとのカリキュラム（読む順・図・確認課題）がある。作ったときのコミットを各ファイルの先頭に書いてあり、決まった時機に作り直す。Claude Code に「オンボーディングして」と頼むと、目的（コース: エミュレータの概要・ファミコン・ゲームボーイ）と経験を聞いたうえで、その時点のコードから読み手に合わせたカリキュラムを作る（`.claude/skills/onboarding/`）。
 
 ## ROM について
 

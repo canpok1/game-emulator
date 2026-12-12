@@ -114,22 +114,28 @@ flowchart LR
 |---|---|---|
 | 1 | `docs/development/architecture.md` | 「層」「パッケージ」「依存の向き」。ポートの interface はそれを使うドメインのパッケージに置く |
 | 2 | `.golangci.yml` | `depguard` の `rules`。architecture.md の表がそのまま lint のルールになっている |
-| 3 | `internal/domain/emulator/storage.go` | ポートの例。`Storage` の interface をドメインが持ち、`internal/infra/storage` が実装する |
+| 3 | `internal/domain/emulator/storage.go` | ポート（ドメインが外のもの、たとえばファイル・音の出力・時計を使うための interface）の例。`Storage` の interface をドメインが持ち、`internal/infra/storage` が実装する |
 
 ### 図
 
-`go list` の import から描いた、このモジュールの中の依存（テストは除く）。
+`go list` の import から描いた、このモジュールの中の依存（テストは除く）。描き直すときは `.claude/skills/onboarding/scripts/survey.sh` の「パッケージと内部の依存」を使う。
 
 ```mermaid
 flowchart TD
-  cmd[cmd/game-emulator]
-  desktop[infra/desktop]
-  headless[infra/headless]
-  mcp[infra/mcp]
-  storage[infra/storage]
-  emulator[domain/emulator]
-  machine[domain/machine]
-  nes[domain/nes]
+  subgraph app[アプリケーション層]
+    cmd[cmd/game-emulator]
+  end
+  subgraph infra[インフラ層]
+    desktop[infra/desktop]
+    headless[infra/headless]
+    mcp[infra/mcp]
+    storage[infra/storage]
+  end
+  subgraph domain[ドメイン層]
+    emulator[domain/emulator]
+    machine[domain/machine]
+    nes[domain/nes]
+  end
 
   cmd --> desktop & headless & mcp & storage
   cmd --> emulator & machine & nes
@@ -211,7 +217,7 @@ sequenceDiagram
 | 2 | `internal/infra/desktop/desktop.go` | `game.Update`（入力を集める → メニュー → `App.RunRemote` → `Pacer.Tick`）と `game.Draw` |
 | 3 | `internal/domain/emulator/pacer.go` | `Pacer.Frames` が音のたまり具合か経過時間で 1 ティックに 0〜2 フレームを決め、`Tick` が音を `AudioOut` に渡す |
 | 4 | `internal/domain/emulator/remote.go` | `App.Step` が手の入力と AI が押しているボタンを合わせる（`withoutOpposites`） |
-| 5 | `internal/domain/emulator/session.go` | `Session.Step` が自動操作スクリプトか手の入力を 1P に入れ、`Machine.RunFrame` を呼ぶ |
+| 5 | `internal/domain/emulator/session.go` | `Session.Step` が自動操作スクリプトか手の入力を 1P（1 つ目のコントローラ）に入れ、`Machine.RunFrame` を呼ぶ |
 | 6 | `internal/domain/nes/machine.go` | `nes.RunFrame` は画面を描き終えるまで CPU を 1 命令ずつ進める（中身はファミコンのコース） |
 | 7 | `internal/infra/headless/headless.go` | `Run` は速さ合わせもメニューも無く、`Session.Step(0)` を全速で回す |
 
@@ -397,7 +403,7 @@ flowchart LR
 
 作った時点の直近の変更のうち、読んだ内容に関わるもの。このあたりは資料が古くなりやすい。
 
-- AI が MCP でウィンドウを操作する機能（`-mcp-listen-addr`、#47）。段階 6 の `Remote`、段階 7 の `internal/infra/mcp`
-- 画面なしで画面と音を MP4 に保存する（`-video-file`、#46）。段階 7 の `internal/infra/headless/video.go`
-- 実行ログに、指定の範囲のアドレスの読み書きを書く（`-trace-memory-access`、#40）。ファミコンのコースの段階 0
-- 自己レビューに、前提を知らない読み手の役のレビュー（`readability-reviewer`）が加わった（#51）。段階 8
+- AI が MCP でウィンドウを操作する機能（`-mcp-listen-addr`、[#47](https://github.com/canpok1/game-emulator/pull/47)）。段階 6 の `Remote`、段階 7 の `internal/infra/mcp`
+- 画面なしで画面と音を MP4 に保存する（`-video-file`、[#46](https://github.com/canpok1/game-emulator/pull/46)）。段階 7 の `internal/infra/headless/video.go`
+- 実行ログに、指定の範囲のアドレスの読み書きを書く（`-trace-memory-access`、[#40](https://github.com/canpok1/game-emulator/pull/40)）。ファミコンのコースの段階 0
+- 自己レビューに、前提を知らない読み手の役のレビュー（`readability-reviewer`）が加わった（[#51](https://github.com/canpok1/game-emulator/pull/51)）。段階 8
