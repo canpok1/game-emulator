@@ -1,9 +1,11 @@
 package emulator
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"reflect"
 	"slices"
 	"strings"
@@ -1124,6 +1126,49 @@ func TestAppStepCombinesButtons(t *testing.T) {
 			a.Step(tt.hand)
 			if got := fakeMachineOf(t, a).lastIn.Pads[0]; got != tt.want {
 				t.Errorf("wrong pad\nwant:%#v\ngot :%#v", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestAppStepVisibleFrame(t *testing.T) {
+	t.Parallel()
+
+	// fakeMachine の画面は 2×2 で、画素 (x, y) の 4 バイトは (y*2+x)*4 から始まる連番
+	tests := []struct {
+		name    string
+		visible image.Rectangle
+		want    []byte // 左上を (0, 0) にした、行の間に隙間のない画素
+		wantW   int
+	}{
+		{
+			name:    "when machine has no visible rect, return whole frame",
+			visible: image.Rectangle{},
+			want:    []byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
+			wantW:   2,
+		},
+		{
+			name:    "when machine has visible rect, return only that part",
+			visible: image.Rect(1, 0, 2, 2),
+			want:    []byte{4, 5, 6, 7, 12, 13, 14, 15},
+			wantW:   1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := newTestApp(t, true)
+			a.Remote().Enable()
+			fakeMachineOf(t, a).visible = tt.visible
+			out := a.Step(0)
+			if got := out.Frame.Rect.Dx(); got != tt.wantW {
+				t.Errorf("wrong frame width\nwant:%v\ngot :%v", tt.wantW, got)
+			}
+			shot := a.Remote().Screenshot()
+			if shot.Rect != image.Rect(0, 0, tt.wantW, 2) || !bytes.Equal(shot.Pix, tt.want) {
+				t.Errorf("wrong screenshot\nwant:%v %v\ngot :%v %v", image.Rect(0, 0, tt.wantW, 2), tt.want, shot.Rect, shot.Pix)
 			}
 		})
 	}

@@ -68,21 +68,23 @@ type menuLayout struct {
 	itemsTop float64 // 最初の項目の行の上端
 	rows     int     // 項目を出せる行数
 	height   float64 // メニューと案内を描く高さ（画面の上からこの高さまでに描く）
+	left     float64 // メニューと案内を描く範囲の左端（ハードの画面を置いた場所の左端）
+	width    float64 // メニューと案内を描く範囲の幅（left から右へこの幅までに描く）
 }
 
-// newMenuLayout は高さ h の画面に描くときのメニューの位置と大きさを決める。文字の大きさは画面の高さの 1/24。
-func newMenuLayout(h float64) menuLayout {
+// newMenuLayout は、縦は画面の上から高さ h、横は left から幅 w の範囲に描くときのメニューの位置と大きさを決める。文字の大きさは h の 1/24。
+func newMenuLayout(left, w, h float64) menuLayout {
 	fontSize := max(8, h/24)
-	l := menuLayout{fontSize: fontSize, line: fontSize * 1.5, margin: fontSize, height: h}
+	l := menuLayout{fontSize: fontSize, line: fontSize * 1.5, margin: fontSize, height: h, left: left, width: w}
 	l.itemsTop = l.margin + l.line*1.5
 	// いちばん下の 1 行は知らせ（MenuView.Message）に空けておく
 	l.rows = max(1, int((h-l.itemsTop-l.margin-l.line)/l.line))
 	return l
 }
 
-// row は画面の y 座標が何行目の項目かを返す。項目の行の外なら -1。
-func (l menuLayout) row(y float64) int {
-	if y < l.itemsTop {
+// row は画面の (x, y) が何行目の項目かを返す。項目の行の外（左右の余白を含む）なら -1。
+func (l menuLayout) row(x, y float64) int {
+	if x < l.left || x >= l.left+l.width || y < l.itemsTop {
 		return -1
 	}
 	r := int((y - l.itemsTop) / l.line)
@@ -92,13 +94,14 @@ func (l menuLayout) row(y float64) int {
 	return r
 }
 
-// menuLayout はいまの画面でのメニューの位置と大きさを返す。AI の様子を出す帯を足しているときは、帯の上までに描く。
+// menuLayout はいまの画面でのメニューの位置と大きさを返す。横はハードの画面と同じ範囲に描く（フルスクリーンなどで左右に余白があっても、
+// 文字が余白へはみ出さないように）。AI の様子を出す帯を足しているときは、帯の上までに描く。
 func (g *game) menuLayout() menuLayout {
+	gameArea, panel := g.areas()
 	if !g.aiPanel {
-		return newMenuLayout(g.screenH)
+		return newMenuLayout(gameArea.x, gameArea.w, g.screenH)
 	}
-	_, panel := g.areas()
-	return newMenuLayout(panel.y)
+	return newMenuLayout(gameArea.x, gameArea.w, panel.y)
 }
 
 // menuInput はキーボード・ゲームパッド・マウスの操作をメニューの操作に直す。
@@ -143,10 +146,10 @@ func (in *menuInput) update(app *emulator.App, pads *gamepads, l menuLayout) {
 
 	// マウスの座標は LayoutF の画面の座標で来る
 	if mouseMoved {
-		app.Point(l.row(float64(y)))
+		app.Point(l.row(float64(x), float64(y)))
 	}
 	if inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft) {
-		if r := l.row(float64(y)); r >= 0 {
+		if r := l.row(float64(x), float64(y)); r >= 0 {
 			app.Click(r)
 		}
 	}
@@ -167,32 +170,34 @@ func (g *game) drawMenu(screen *ebiten.Image) {
 	l := g.menuLayout()
 	v := g.app.MenuView(l.rows)
 	sw, sh := float32(screen.Bounds().Dx()), float32(l.height)
+	// 下地は左右の余白も含めて敷き、文字はハードの画面の範囲（l.left から l.width）に描く
 	vector.FillRect(screen, 0, 0, sw, sh, menuBackColor, false)
+	left, w := l.left, l.width
 
 	g.face.Size = l.fontSize
-	g.drawText(screen, truncateRight(printable(v.Title), float64(sw)-l.margin*3, g.face), l.margin, l.margin, menuTextColor)
+	g.drawText(screen, truncateRight(printable(v.Title), w-l.margin*3, g.face), left+l.margin, l.margin, menuTextColor)
 	for i, item := range v.Items {
 		y := l.itemsTop + float64(i)*l.line
 		if i == v.Cursor {
-			vector.FillRect(screen, float32(l.margin/2), float32(y), sw-float32(l.margin), float32(l.line), menuCursorColor, false)
+			vector.FillRect(screen, float32(left+l.margin/2), float32(y), float32(w-l.margin), float32(l.line), menuCursorColor, false)
 		}
 		c := color.Color(menuTextColor)
 		if !v.Selectable[i] {
 			c = menuDisabledColor
 		}
-		g.drawText(screen, truncateRight(printable(item), float64(sw)-l.margin*3, g.face), l.margin, y+(l.line-l.fontSize)/2, c)
+		g.drawText(screen, truncateRight(printable(item), w-l.margin*3, g.face), left+l.margin, y+(l.line-l.fontSize)/2, c)
 	}
 	if v.Less {
-		g.drawText(screen, "▲", float64(sw)-l.margin*2, l.itemsTop-l.line, menuTextColor)
+		g.drawText(screen, "▲", left+w-l.margin*2, l.itemsTop-l.line, menuTextColor)
 	}
 	if v.More {
-		g.drawText(screen, "▼", float64(sw)-l.margin*2, l.itemsTop+float64(l.rows)*l.line, menuTextColor)
+		g.drawText(screen, "▼", left+w-l.margin*2, l.itemsTop+float64(l.rows)*l.line, menuTextColor)
 	}
 	if v.Message != "" {
 		// 知らせは画面のいちばん下の行に出す
 		y := float64(sh) - l.line
-		vector.FillRect(screen, 0, float32(y), sw, float32(l.line), menuMessageColor, false)
-		g.drawText(screen, truncateRight(printable(v.Message), float64(sw)-l.margin*2, g.face), l.margin, y+(l.line-l.fontSize)/2, menuTextColor)
+		vector.FillRect(screen, float32(left), float32(y), float32(w), float32(l.line), menuMessageColor, false)
+		g.drawText(screen, truncateRight(printable(v.Message), w-l.margin*2, g.face), left+l.margin, y+(l.line-l.fontSize)/2, menuTextColor)
 	}
 }
 
@@ -203,10 +208,10 @@ const playingText = "自動操作スクリプトを再生中（Esc / ホーム�
 func (g *game) drawHint(screen *ebiten.Image, hint string) {
 	l := g.menuLayout()
 	g.face.Size = l.fontSize * 0.8
-	sw, sh := float32(screen.Bounds().Dx()), float32(l.height)
+	sh := float32(l.height)
 	h := float32(l.line * 0.8)
-	vector.FillRect(screen, 0, sh-h, sw, h, menuBackColor, false)
-	g.drawText(screen, truncateRight(hint, float64(sw)-l.margin, g.face), l.margin/2, float64(sh-h)+(float64(h)-g.face.Size)/2, menuTextColor)
+	vector.FillRect(screen, float32(l.left), sh-h, float32(l.width), h, menuBackColor, false)
+	g.drawText(screen, truncateRight(hint, l.width-l.margin, g.face), l.left+l.margin/2, float64(sh-h)+(float64(h)-g.face.Size)/2, menuTextColor)
 }
 
 // drawFPS は画面の右上に、1 秒あたりの描画回数（ebiten.ActualFPS）を描き、描いた行の下端を返す。
@@ -229,12 +234,12 @@ func recordingLabel(t time.Duration) string {
 	return fmt.Sprintf("● 録画中 %d:%02d", sec/60, sec%60)
 }
 
-// drawTopRight は画面の右端の y の高さに、下地を付けて s を 1 行描き、描いた行の下端を返す。
+// drawTopRight はハードの画面を置いた場所の右端の、y の高さに、下地を付けて s を 1 行描き、描いた行の下端を返す。
 func (g *game) drawTopRight(screen *ebiten.Image, s string, y float64, c color.Color) float64 {
 	l := g.menuLayout()
 	g.face.Size = l.fontSize * 0.8
 	w := textWidth(s, g.face) + l.margin
-	x := float64(screen.Bounds().Dx()) - w
+	x := l.left + l.width - w
 	h := l.line * 0.8
 	vector.FillRect(screen, float32(x), float32(y), float32(w), float32(h), menuBackColor, false)
 	g.drawText(screen, s, x+l.margin/2, y+(h-g.face.Size)/2, c)

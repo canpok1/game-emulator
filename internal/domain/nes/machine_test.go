@@ -2,6 +2,7 @@ package nes
 
 import (
 	"errors"
+	"image"
 	"testing"
 
 	"github.com/canpok1/game-emulator/internal/domain/machine"
@@ -195,7 +196,7 @@ func TestNESOutput(t *testing.T) {
 func TestNESInfo(t *testing.T) {
 	t.Parallel()
 
-	want := machine.Info{System: machine.SystemNES, FPS: 60.0988}
+	want := machine.Info{System: machine.SystemNES, FPS: 60.0988, Visible: image.Rect(8, 0, 248, 240)}
 	checkEqual(t, "info", want, newTestNES(t, 0).Info())
 }
 

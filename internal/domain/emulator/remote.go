@@ -192,14 +192,24 @@ func (r *Remote) updateState() {
 // Step は開いている ROM を 1 フレーム進める。1P には、手の入力 hand と外から押しているボタンの両方を入れる（どちらかが押していれば押す。
 // 左右・上下が両方押されたら両方とも離す）。
 // 録画していれば、そのフレームの画面と音を動画に書く。ROM を開いていなければ何もしない。
+// 返す画面（と、録画・MCP の画面写しに渡す画面）は、ハードの Info.Visible の範囲だけにしたもの。
 func (a *App) Step(hand machine.Buttons) machine.Output {
 	if a.session == nil {
 		return machine.Output{}
 	}
 	out := a.session.Step(withoutOpposites(hand | a.remote.Buttons()))
+	out.Frame = visibleFrame(out.Frame, a.session.Machine().Info().Visible)
 	a.remote.frame(out.Frame)
 	a.recordFrame(out)
 	return out
+}
+
+// visibleFrame は frame のうち visible の範囲（SubImage。画素は frame と共有する）を返す。visible が空か frame が nil なら frame をそのまま返す。
+func visibleFrame(frame *image.RGBA, visible image.Rectangle) *image.RGBA {
+	if frame == nil || visible.Empty() {
+		return frame
+	}
+	return frame.SubImage(visible).(*image.RGBA)
 }
 
 // withoutOpposites は、左右（上下）が両方押されていたら両方を離した組を返す。実機の十字ボタンでは起きない入力で、
@@ -464,10 +474,15 @@ func (r *Remote) frame(img *image.RGBA) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if img != nil && r.capture.Load() {
-		if r.screen == nil || r.screen.Rect != img.Rect {
-			r.screen = image.NewRGBA(img.Rect)
+		// img は SubImage のことがある（App.Step）ので、左上を (0, 0) にして 1 行ずつ写す
+		w, h := img.Rect.Dx(), img.Rect.Dy()
+		if r.screen == nil || r.screen.Rect.Dx() != w || r.screen.Rect.Dy() != h {
+			r.screen = image.NewRGBA(image.Rect(0, 0, w, h))
 		}
-		copy(r.screen.Pix, img.Pix)
+		for y := range h {
+			i := img.PixOffset(img.Rect.Min.X, img.Rect.Min.Y+y)
+			copy(r.screen.Pix[y*r.screen.Stride:], img.Pix[i:i+w*4])
+		}
 	}
 	r.frames++
 	if r.releaseAt != 0 && r.frames >= r.releaseAt {
