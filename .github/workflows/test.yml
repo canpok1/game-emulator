@@ -24,12 +24,11 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # ebiten は Linux では cgo で GL / X11 を使う。internal/infra/desktop と cmd/ の型検査・ビルドのために開発ライブラリを入れる
-      # ffmpeg は headless の動画（-video-file）のテストで使う
-      - name: Install GL / X11 libraries and ffmpeg
+      # ffmpeg は headless の動画（-video-file）のテストで使う。ebiten は v2.10 から Linux でも cgo を使わないので、GL / X11 の開発ライブラリは入れない
+      - name: Install ffmpeg
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgl1-mesa-dev xorg-dev ffmpeg
+          sudo apt-get install -y ffmpeg
 
       # 開発ルールのチェック。手元でも同じ make ターゲットで実行できる（docs/development/contributing.md）
       # golangci-lint（フォーマット・依存の向き・使ってはいけない関数・ログ・エラーの包み方など）。設定は .golangci.yml
@@ -42,6 +41,6 @@ jobs:
       - name: Check go mod tidy
         run: make check-tidy
 
-      # ebiten を使わないパッケージを cgo なしでテストし（ebiten に依存していないことの確認）、次に全体をテストする
+      # すべてのパッケージを cgo なしでテストする
       - name: Test
         run: make test

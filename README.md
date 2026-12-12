@@ -83,7 +83,7 @@ make check   # golangci-lint・govulncheck・go mod tidy の差分
 make test
 ```
 
-前提条件（Go の版、Linux で要るライブラリ）・ビルド・開発ルール・リリースの手順は [contributing.md](docs/development/contributing.md) にある。開発を始めるときに読むものは次のとおり。
+前提条件（Go の版、Linux でウィンドウ版を動かすのに要るもの）・ビルド・開発ルール・リリースの手順は [contributing.md](docs/development/contributing.md) にある。開発を始めるときに読むものは次のとおり。
 
 | ドキュメント | 中身 |
 |---|---|
