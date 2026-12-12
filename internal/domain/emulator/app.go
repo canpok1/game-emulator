@@ -43,8 +43,11 @@ type App struct {
 	rom     []byte   // 開いている ROM の中身（電源を入れ直すときに使う）
 	session *Session // 開いている ROM を回す Session。nil なら開いていない
 
-	menu           menu
-	message        string // メニューの下に出す知らせ（開けなかった理由など）。次の操作で消す
+	menu    menu
+	message string // メニューの下に出す知らせ（開けなかった理由など）。次の操作で消す
+	// menuByPerson は、開いているメニューを人が開いたか、人が操作したか（キーボード・ゲームパッド・マウス・ドラッグ&ドロップ）。
+	// メニューを開いているときだけ意味を持つ。false なら AI（MCP）が開いて、人はまだ触っていない。AI は人のメニューを閉じられない（checkNotPersonMenu）
+	menuByPerson   bool
 	quit           bool
 	err            error   // メニューの操作で起きた、ログに出すエラー。TakeError で取り出す
 	display        Display // 表示の設定。起動時に設定から読み、変えたら設定に覚える
@@ -189,12 +192,15 @@ func (a *App) OpenMenu() {
 	if !a.menu.visible() {
 		a.message = ""
 		a.menu.open(a.mainPage())
+		// 人のメニューとして開く。AI が開いたとき（Remote.Pause・Remote.OpenPath）は、呼んだ側が開いたあとで false にする
+		a.menuByPerson = true
 	}
 }
 
 // ToggleMenu は閉じていればメニューを開き、開いていれば閉じる（ゲームパッドのホームボタンなど）。
 // ROM を開いていなければ閉じない。
 func (a *App) ToggleMenu() {
+	a.menuByPerson = true
 	if a.menu.visible() {
 		a.message = ""
 		a.menu.close()
@@ -204,9 +210,11 @@ func (a *App) ToggleMenu() {
 }
 
 // Press はメニューの操作 k を行う。メニューが閉じていれば何もしない。
+// 人が操作するので、AI が開いたメニューでも人のメニューにする（人が設定などをしているあいだに AI が閉じないため）。
 func (a *App) Press(k MenuKey) {
 	if a.menu.visible() {
 		a.message = ""
+		a.menuByPerson = true
 	}
 	a.menu.press(k)
 }
@@ -216,10 +224,11 @@ func (a *App) Point(row int) {
 	a.menu.point(row)
 }
 
-// Click は画面の row 行目の項目を選ぶ。
+// Click は画面の row 行目の項目を選ぶ。Press と同じく、人のメニューにする。
 func (a *App) Click(row int) {
 	if a.menu.visible() {
 		a.message = ""
+		a.menuByPerson = true
 	}
 	a.menu.click(row)
 }
@@ -229,6 +238,8 @@ func (a *App) Drop(paths []string) {
 	if len(paths) == 0 {
 		return
 	}
+	// 開いた結果メニューを出したとき（フォルダの ROM の一覧・開けなかった理由）は、人のメニューにする
+	defer func() { a.menuByPerson = true }()
 	if err := a.OpenPath(paths[0]); err != nil {
 		a.OpenMenu()
 		a.message = openErrorMessage(filepath.Base(paths[0]), err)

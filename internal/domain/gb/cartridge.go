@@ -1,0 +1,141 @@
+package gb
+
+import (
+	"errors"
+	"fmt"
+)
+
+// 仕様: docs/spec/gb/cartridge.md
+//
+// MBC ごとのバンク切り替えは cartridge_<MBC 名>.go に置く。
+
+// ヘッダのアドレス（ROM の先頭からの位置）。
+const (
+	headerTitleStart    = 0x0134 // タイトル。ヘッダのチェックサムはここから計算する
+	headerCGBFlag       = 0x0143 // GBC のフラグ
+	headerCartridgeType = 0x0147 // カートリッジの種類
+	headerROMSize       = 0x0148 // ROM の大きさ
+	headerRAMSize       = 0x0149 // 外部 RAM の大きさ
+	headerChecksum      = 0x014D // ヘッダのチェックサム（$0134〜$014C から計算する）
+	headerEnd           = 0x0150 // ヘッダの終わりの次。ROM の長さはこれ以上
+)
+
+const (
+	// cgbOnly は GBC のフラグのうち、GBC 専用のソフトの値。白黒の GB では動かないので断る。
+	cgbOnly = 0xC0
+	// romBankSize は ROM の 1 バンクの大きさ。ROM の大きさは romBankSize × 2 × 2^($0148 の値)。
+	romBankSize = 0x4000
+	// maxROMSizeCode は $0148 の値の最大（8MB）。これより大きい値（$52〜$54 など）は非公式の資料にしか無く、使われていないので断る。
+	maxROMSizeCode = 0x08
+	// cartridgeROMOnly は $0147 の「ROM だけ」（MBC なし）。
+	cartridgeROMOnly = 0x00
+	// romOnlySize は MBC の無いカートリッジの ROM の大きさ（$0000〜$7FFF）。
+	romOnlySize = 0x8000
+	// openBus は何もつながっていないアドレスを読んだときの値。
+	openBus = 0xFF
+)
+
+var (
+	// errROMTooShort は ROM がヘッダより短いときのエラー。
+	errROMTooShort = errors.New("ROM is shorter than header")
+	// errHeaderChecksum はヘッダのチェックサムが合わないときのエラー。
+	errHeaderChecksum = errors.New("header checksum mismatch")
+	// errCGBOnly は GBC 専用のソフトのときのエラー。
+	errCGBOnly = errors.New("ROM is for Game Boy Color only")
+	// errROMSize は ROM の大きさの値が使えないか、ファイルの大きさと合わないときのエラー。
+	errROMSize = errors.New("invalid ROM size")
+	// errUnsupportedCartridge はカートリッジの種類（MBC）に対応していないときのエラー。
+	errUnsupportedCartridge = errors.New("unsupported cartridge type")
+)
+
+// cartridgeHeader はヘッダのうち使うもの。
+type cartridgeHeader struct {
+	cgbFlag       byte // $0143
+	cartridgeType byte // $0147
+	romSizeCode   byte // $0148
+	ramSizeCode   byte // $0149（外部 RAM の大きさ。外部 RAM を持つ MBC を足す PR で使う）
+}
+
+// cartridge はカートリッジ。CPU から見た $0000〜$7FFF（ROM と MBC のレジスタ）と $A000〜$BFFF（外部 RAM）を受け持つ。
+type cartridge interface {
+	// read は addr（$0000〜$7FFF か $A000〜$BFFF）を読む。
+	read(addr uint16) byte
+	// write は addr（$0000〜$7FFF か $A000〜$BFFF）に書く。$0000〜$7FFF への書き込みは MBC のレジスタへの書き込み。
+	write(addr uint16, data byte)
+}
+
+// newCartridge は ROM のヘッダを読み、カートリッジの種類に合ったカートリッジを作る。
+func newCartridge(rom []byte) (cartridge, error) {
+	h, err := parseHeader(rom)
+	if err != nil {
+		return nil, err
+	}
+	switch h.cartridgeType {
+	case cartridgeROMOnly:
+		return newROMOnly(rom), nil
+	default:
+		return nil, fmt.Errorf("failed to create cartridge, type is not supported; type: %#02x: %w", h.cartridgeType, errUnsupportedCartridge)
+	}
+}
+
+// parseHeader は ROM のヘッダを読み、白黒の GB で動かせる ROM かを確かめる。
+func parseHeader(rom []byte) (cartridgeHeader, error) {
+	if len(rom) < headerEnd {
+		return cartridgeHeader{}, fmt.Errorf("failed to read cartridge header; size: %d: %w", len(rom), errROMTooShort)
+	}
+	if got, want := rom[headerChecksum], headerChecksumOf(rom); got != want {
+		return cartridgeHeader{}, fmt.Errorf("failed to read cartridge header; checksum: %#02x, computed: %#02x: %w", got, want, errHeaderChecksum)
+	}
+	h := cartridgeHeader{
+		cgbFlag:       rom[headerCGBFlag],
+		cartridgeType: rom[headerCartridgeType],
+		romSizeCode:   rom[headerROMSize],
+		ramSizeCode:   rom[headerRAMSize],
+	}
+	if h.cgbFlag == cgbOnly {
+		return cartridgeHeader{}, fmt.Errorf("failed to read cartridge header; cgb flag: %#02x: %w", h.cgbFlag, errCGBOnly)
+	}
+	if h.romSizeCode > maxROMSizeCode {
+		return cartridgeHeader{}, fmt.Errorf("failed to read cartridge header; rom size code: %#02x: %w", h.romSizeCode, errROMSize)
+	}
+	// ファイルがヘッダの大きさより短いと、ないバンクを読むことになるので断る。長いぶんは使わない（実機は ROM の大きさを確かめない）
+	if want := h.romSize(); len(rom) < want {
+		return cartridgeHeader{}, fmt.Errorf("failed to read cartridge header, file is smaller than header says; size: %d, header: %d: %w", len(rom), want, errROMSize)
+	}
+	return h, nil
+}
+
+// romSize はヘッダの ROM の大きさ（バイト）を返す。
+func (h cartridgeHeader) romSize() int {
+	return (romBankSize * 2) << h.romSizeCode
+}
+
+// headerChecksumOf は $0134〜$014C から計算したヘッダのチェックサムを返す。起動 ROM はこれが $014D と違うと止まる。
+func headerChecksumOf(rom []byte) byte {
+	var x byte
+	for _, b := range rom[headerTitleStart:headerChecksum] {
+		x = x - b - 1
+	}
+	return x
+}
+
+// romOnly は MBC の無いカートリッジ。32KB の ROM を $0000〜$7FFF にそのまま置く。外部 RAM は無い。
+type romOnly struct {
+	rom []byte
+}
+
+// newROMOnly は rom（32KB 以上。parseHeader で確かめたもの）を差した MBC の無いカートリッジを作る。32KB より後ろは使わない。
+func newROMOnly(rom []byte) *romOnly {
+	return &romOnly{rom: rom[:romOnlySize]}
+}
+
+// read は ROM を読む。外部 RAM（$A000〜$BFFF）は無いので openBus を返す。
+func (c *romOnly) read(addr uint16) byte {
+	if addr < romOnlySize {
+		return c.rom[addr]
+	}
+	return openBus
+}
+
+// write は何もしない（MBC も外部 RAM も無い）。
+func (*romOnly) write(uint16, byte) {}
