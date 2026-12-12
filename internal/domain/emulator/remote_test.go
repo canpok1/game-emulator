@@ -304,6 +304,50 @@ func TestRemotePressStopsWhenMenuOpens(t *testing.T) {
 	}
 }
 
+func TestRemoteWaitScript(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		script  string
+		during  func(ctx context.Context, r *Remote) error // 再生を始めたあとに行うこと
+		wantErr error
+	}{
+		{name: "when script ends, return", script: "5 A"},
+		{
+			name:   "when person opens menu while playing, stop waiting and tell to wait",
+			script: "30000 A",
+			// 人が Esc を押したのと同じことを、ゲームループで行う
+			during: func(ctx context.Context, r *Remote) error {
+				return r.do(ctx, func(a *App) error { a.OpenMenu(); return nil })
+			},
+			wantErr: errRemotePersonMenu,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			app := newTestApp(t, true)
+			r := app.Remote()
+			stop := runLoop(t, app, 0)
+			defer stop()
+			if err := r.PlayScriptText(t.Context(), tt.script, false); err != nil {
+				t.Fatalf("failed to play script: %v", err)
+			}
+			if tt.during != nil {
+				if err := tt.during(t.Context(), r); err != nil {
+					t.Fatalf("failed to do during script: %v", err)
+				}
+			}
+			if err := r.WaitScript(t.Context()); !errors.Is(err, tt.wantErr) {
+				t.Errorf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
+			}
+		})
+	}
+}
+
 // waitPressed は外からボタンを押すまで待つ。
 func waitPressed(t *testing.T, r *Remote) {
 	t.Helper()
@@ -567,6 +611,50 @@ func TestRemoteOperations(t *testing.T) {
 					t.Errorf("wrong script\nwant:playing, no buttons\ngot :%v, %#v", a.Session().Playing(), a.Remote().Buttons())
 				}
 			},
+		},
+		{
+			name:  "when play script text, play it and release held buttons",
+			setup: holdButtons(held),
+			op:    func(ctx context.Context, r *Remote) error { return r.PlayScriptText(ctx, "2 A\n3 -", false) },
+			check: func(t *testing.T, a *App) {
+				t.Helper()
+				st := a.windowStatus()
+				if !st.Script || st.ScriptTotal != 5 || a.Remote().Buttons() != 0 {
+					t.Errorf("wrong status after play\ngot :%#v, buttons %#v", st, a.Remote().Buttons())
+				}
+			},
+		},
+		{
+			name:    "when play script text has wrong format, fail",
+			op:      func(ctx context.Context, r *Remote) error { return r.PlayScriptText(ctx, "two A", false) },
+			wantErr: errScriptFormat,
+		},
+		{
+			name:    "when play script text has no frame, fail",
+			op:      func(ctx context.Context, r *Remote) error { return r.PlayScriptText(ctx, "# comment only", false) },
+			wantErr: errEmptyScript,
+		},
+		{
+			name: "when play script text has too many lines, fail",
+			op: func(ctx context.Context, r *Remote) error {
+				return r.PlayScriptText(ctx, strings.Repeat("1 A\n", MaxScriptTextLines+1), false)
+			},
+			wantErr: errRemoteScriptLong,
+		},
+		{
+			name: "when play script text is too long in time, fail",
+			op: func(ctx context.Context, r *Remote) error {
+				// 偽のハードは 60 fps なので、600 秒は 36000 フレーム
+				return r.PlayScriptText(ctx, "36001 A", false)
+			},
+			wantErr: errRemoteScriptLong,
+		},
+		{
+			name:    "when play script text while menu opened by person is open, fail and keep menu",
+			setup:   openPersonMenu,
+			op:      func(ctx context.Context, r *Remote) error { return r.PlayScriptText(ctx, "2 A", false) },
+			wantErr: errRemotePersonMenu,
+			check:   wantPersonMenu,
 		},
 		{
 			name:  "when power cycle, release held buttons",

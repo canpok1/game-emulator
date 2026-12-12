@@ -41,9 +41,17 @@ func (a *App) PlayScript(path string, fromPowerOn bool) error {
 	if err != nil {
 		return err
 	}
+	if err := a.playScript(script, fromPowerOn); err != nil {
+		return fmt.Errorf("failed to play autoplay script; path: %v: %w", path, err)
+	}
+	return nil
+}
+
+// playScript は読んだ自動操作スクリプト script を再生し、メニューを閉じる（PlayScript）。ROM を開いておく。
+func (a *App) playScript(script *Script, fromPowerOn bool) error {
 	if fromPowerOn {
 		if err := a.PowerCycle(); err != nil {
-			return fmt.Errorf("failed to power cycle for autoplay script; path: %v: %w", path, err)
+			return fmt.Errorf("failed to power cycle for autoplay script: %w", err)
 		}
 	}
 	a.session.PlayScript(script)

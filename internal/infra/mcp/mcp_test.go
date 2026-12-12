@@ -64,6 +64,13 @@ func (f *fakeController) PlayScript(_ context.Context, path string, fromPowerOn 
 	}
 	return f.record("play " + path)
 }
+func (f *fakeController) PlayScriptText(_ context.Context, text string, fromPowerOn bool) error {
+	if fromPowerOn {
+		return f.record("play text " + text + " from power-on")
+	}
+	return f.record("play text " + text)
+}
+func (f *fakeController) WaitScript(context.Context) error { return f.record("wait script") }
 func (f *fakeController) StopScript(context.Context) error { return f.record("stop script") }
 func (f *fakeController) SaveState(context.Context) (string, error) {
 	return "/r/a-1.state", f.record("save state")
@@ -237,6 +244,34 @@ func TestTools(t *testing.T) {
 			args:      map[string]any{"path": "/r/a.txt", "from_power_on": true},
 			wantCalls: []string{"play /r/a.txt from power-on"},
 			wantText:  "playing: /r/a.txt",
+		},
+		{
+			name:      "when play_script with script text, play it",
+			tool:      "play_script",
+			args:      map[string]any{"script": "2 A\n8 -"},
+			wantCalls: []string{"play text 2 A\n8 -"},
+			wantText:  "playing the script",
+		},
+		{
+			name:       "when play_script with wait, wait until it ends and return screen",
+			tool:       "play_script",
+			args:       map[string]any{"script": "2 A", "wait": true},
+			status:     running,
+			wantCalls:  []string{"play text 2 A", "wait script"},
+			wantText:   "ROM: /r/a.nes\ngame: running",
+			wantImages: 1,
+		},
+		{
+			name:      "when play_script has both path and script, fail without playing",
+			tool:      "play_script",
+			args:      map[string]any{"path": "/r/a.txt", "script": "2 A"},
+			wantError: true,
+		},
+		{
+			name:      "when play_script has neither path nor script, fail",
+			tool:      "play_script",
+			args:      map[string]any{},
+			wantError: true,
 		},
 		{
 			name:      "when stop_script, stop",

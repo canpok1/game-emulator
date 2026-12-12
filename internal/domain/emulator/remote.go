@@ -27,6 +27,12 @@ const MaxPressDuration = 10 * time.Second
 // MaxThoughtRunes は Remote.SetThought で覚える考えの長さ（文字数）の上限。超えたぶんは切って「…」を付ける。
 const MaxThoughtRunes = 200
 
+// 外から文字列で渡す自動操作スクリプト（Remote.PlayScriptText）の長さの上限。
+const (
+	MaxScriptTextLines    = 1000
+	MaxScriptTextDuration = 600 * time.Second
+)
+
 // ErrRemoteTimeout はゲームループが remoteTimeout のあいだに頼んだことを行わなかったときのエラー。
 var ErrRemoteTimeout = errors.New("game loop did not respond in time, the operation was not done")
 
@@ -42,6 +48,7 @@ var (
 	errRemoteUnknownBtn   = errors.New("unknown button")
 	errRemoteNoStateClock = errors.New("state cannot be saved in this window")
 	errRemoteReset        = errors.New("buttons were released because the game was restarted or a state was loaded")
+	errRemoteScriptLong   = errors.New("autoplay script is too long")
 )
 
 // buttonOrder は押しているボタンの名前を並べる順（表示と MCP の答えに使う）。名前は自動操作スクリプトと同じ。
@@ -120,9 +127,11 @@ type Remote struct {
 	running  atomic.Bool   // ゲームを進めているか（App.Running）。RunRemote のたびに更新する
 	// personMenu は人が開いたメニューでゲームを止めているか（App.personMenuOpen）。RunRemote のたびに更新する
 	personMenu atomic.Bool
-	closed     atomic.Bool   // ウィンドウを閉じたか
-	closedCh   chan struct{} // ウィンドウを閉じたら閉じる（待っている依頼を断るため）
-	capture    atomic.Bool   // 画面を写すか（Enable）。外から操作しないときに、毎フレーム写さないため
+	// playing は自動操作スクリプトを再生しているか（Session.Playing）。RunRemote のたびに更新する
+	playing  atomic.Bool
+	closed   atomic.Bool   // ウィンドウを閉じたか
+	closedCh chan struct{} // ウィンドウを閉じたら閉じる（待っている依頼を断るため）
+	capture  atomic.Bool   // 画面を写すか（Enable）。外から操作しないときに、毎フレーム写さないため
 
 	mu        sync.Mutex
 	frames    uint64      // 描いたフレームの数（mu で守る）
@@ -170,6 +179,7 @@ func (a *App) RunRemote() {
 func (r *Remote) updateState() {
 	r.running.Store(r.app.Running())
 	r.personMenu.Store(r.app.personMenuOpen())
+	r.playing.Store(r.app.session != nil && r.app.session.Playing())
 }
 
 // Step は開いている ROM を 1 フレーム進める。1P には、手の入力 hand と外から押しているボタンの両方を入れる（どちらかが押していれば押す。
@@ -630,8 +640,70 @@ func (r *Remote) PlayScript(ctx context.Context, path string, fromPowerOn bool) 
 		if err := a.PlayScript(path, fromPowerOn); err != nil {
 			return fmt.Errorf("failed to play autoplay script from remote: %w", err)
 		}
+		// 続けて WaitScript を呼んだときに、再生を始めたことが見えるように、ここで合わせる
+		r.updateState()
 		return nil
 	})
+}
+
+// PlayScriptText は文字列 text で渡された自動操作スクリプト（ファイルと同じ書式）を再生する。fromPowerOn なら電源を入れ直してから再生する。
+// 人がファイルを書いてメニューから再生するのと同じことを、ファイルを書かずに行う。長すぎるもの（MaxScriptTextLines 行・
+// MaxScriptTextDuration を超えるもの）は断る。外から押しているボタンは離す。
+func (r *Remote) PlayScriptText(ctx context.Context, text string, fromPowerOn bool) error {
+	script, err := ParseScript(strings.NewReader(text))
+	if err != nil {
+		return fmt.Errorf("failed to parse autoplay script text: %w", err)
+	}
+	if script.TotalFrames() == 0 {
+		return fmt.Errorf("failed to play autoplay script text: %w", errEmptyScript)
+	}
+	if script.Lines() > MaxScriptTextLines {
+		return fmt.Errorf("failed to play autoplay script text; lines: %v, max: %v: %w", script.Lines(), MaxScriptTextLines, errRemoteScriptLong)
+	}
+	return r.do(ctx, func(a *App) error {
+		if a.session == nil {
+			return fmt.Errorf("failed to play autoplay script text: %w", errRemoteNotRunning)
+		}
+		if err := a.checkNotPersonMenu(); err != nil {
+			return fmt.Errorf("failed to play autoplay script text: %w", err)
+		}
+		if maxFrames := durationToFrames(MaxScriptTextDuration, a.session.Machine().Info().FPS); script.TotalFrames() > maxFrames {
+			return fmt.Errorf("failed to play autoplay script text; frames: %v, max: %v: %w", script.TotalFrames(), maxFrames, errRemoteScriptLong)
+		}
+		if err := a.playScript(script, fromPowerOn); err != nil {
+			return fmt.Errorf("failed to play autoplay script text: %w", err)
+		}
+		// 続けて WaitScript を呼んだときに、再生を始めたことが見えるように、ここで合わせる
+		r.updateState()
+		return nil
+	})
+}
+
+// WaitScript は自動操作スクリプトの再生が終わるまで待つ（電源の入れ直しなどで止まったときも戻る）。
+// メニューが開かれてゲームが止まったときは、再生の途中のまま待つのをやめてエラーを返す。
+func (r *Remote) WaitScript(ctx context.Context) error {
+	r.touch()
+	ticker := time.NewTicker(2 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if !r.playing.Load() {
+			return nil
+		}
+		if r.closed.Load() {
+			return fmt.Errorf("failed to wait for autoplay script: %w", errRemoteClosed)
+		}
+		if !r.running.Load() {
+			if r.personMenu.Load() {
+				return fmt.Errorf("failed to wait for autoplay script, it is still playing: %w", errRemotePersonMenu)
+			}
+			return fmt.Errorf("failed to wait for autoplay script, it is still playing: %w", errRemotePaused)
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("failed to wait for autoplay script: %w", ctx.Err())
+		case <-ticker.C:
+		}
+	}
 }
 
 // StopScript は自動操作スクリプトの再生をやめる。
