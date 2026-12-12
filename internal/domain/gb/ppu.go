@@ -540,6 +540,7 @@ func (p *ppu) writeLCDC(v byte) {
 		p.line, p.dot, p.mode = 0, 0, modeHBlank
 		p.updateLY()
 		p.windowY, p.windowLine, p.windowActive = false, 0, false
+		p.oamBlocked = false
 		p.clearFrame()
 	case !was && now:
 		p.line, p.dot, p.mode = 0, 0, modeHBlank

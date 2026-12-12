@@ -235,6 +235,32 @@ func TestPPUSpriteDrawLength(t *testing.T) {
 	}
 }
 
+// TestPPUSpriteSizeChange は、スプライトを選んだあと、取り込む前に 8×16 から 8×8 に変えても止まらないことを確かめる。
+func TestPPUSpriteSizeChange(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		attr byte
+	}{
+		{name: "when size changes to 8x8 before fetch, sprite without flip does not panic", attr: 0},
+		{name: "when size changes to 8x8 before fetch, Y flipped sprite does not panic", attr: objAttrYFlip},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p, _ := newTestPPU(0x97, func(p *ppu) { setObj(p, 0, 16, 88, 0, tt.attr) })
+			for p.line != 12 || p.mode != modeDraw {
+				p.tick()
+			}
+			p.lcdc = 0x93 // 8×8 に変える（X が 80 の画素を出す前）
+			runToVBlank(p)
+		})
+	}
+}
+
 // TestPPUOAMScanDuringDMA は、モード 2 のあいだに OAM DMA が動いていたラインではスプライトを選ばないことを、
 // バスから DMA を始めて確かめる。DMA の転送元にも同じスプライトを置き、転送で OAM が変わっても選ばれる中身は同じにする。
 func TestPPUOAMScanDuringDMA(t *testing.T) {

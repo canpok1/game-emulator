@@ -129,8 +129,9 @@ func (p *ppu) bgWaitDots(px int) int {
 // （fetchObjs は p.x がスプライトの左端のときに呼ぶ）。FIFO にすでに不透明な画素があるところは、
 // 先に取り込んだ（X の小さい・OAM で先の）スプライトが手前なので残す。左端にはみ出す画素は捨てる。
 func (p *ppu) mixObj(o *lineObj) {
-	row := p.line - (int(o.y) - objYOffset)
 	height := p.objHeight()
+	// 選んだあとで LCDC の bit 2 を 8×16 から 8×8 に変えられると、行が高さを超えるので、高さの中に収める
+	row := (p.line - (int(o.y) - objYOffset)) & (height - 1)
 	if o.attr&objAttrYFlip != 0 {
 		row = height - 1 - row
 	}
