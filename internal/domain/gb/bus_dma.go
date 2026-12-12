@@ -24,7 +24,8 @@ type dma struct {
 	index  int    // 次に写すバイトの番号
 }
 
-// write は $FF46 への書き込み。次の M サイクルから転送を始める（転送中に書くと、新しい転送で始め直す）。
+// write は $FF46 への書き込み。元のアドレスの上位バイトは $00〜$DF（Pan Docs）。$E0 以上の動きは要約に無いので、メモリマップのまま読む。
+//次の M サイクルから転送を始める（転送中に書くと、新しい転送で始め直す）。
 func (d *dma) write(v byte) {
 	d.reg = v
 	d.pendingSrc = uint16(v) << 8

@@ -24,7 +24,8 @@ const (
 var passRegisters = [6]byte{3, 5, 8, 13, 21, 34}
 
 // mooneyePassing は、合格することを確かめる mooneye-test-suite の ROM（mooneyeDir からのパス）。
-// 画面（PPU）・音（APU）・シリアル・MBC を使うものは、その部品を作るときに足す。
+// 画面（PPU）・音（APU）・シリアル・MBC を使うものは、その部品を作るときに足す
+// （OAM DMA の始まりと始め直しの acceptance/oam_dma_start・oam_dma_restart も LY を使うので、PPU を作るときに足す）。
 var mooneyePassing = []string{
 	"acceptance/bits/mem_oam.gb",
 	"acceptance/bits/reg_f.gb",
