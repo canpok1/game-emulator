@@ -41,8 +41,8 @@ func press(a *App, keys ...MenuKey) {
 
 // 開いた ROM のメニューで、「ステートを保存する」と「ステートを読み込む...」へ動かすキー。
 var (
-	keysToSaveState = []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyEnter}
-	keysToLoadState = []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter}
+	keysToSaveState = []MenuKey{MenuKeyDown, MenuKeyEnter}
+	keysToLoadState = []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyEnter}
 )
 
 func TestAppSaveState(t *testing.T) {
@@ -311,7 +311,7 @@ func TestAppStateWithoutROMOrClock(t *testing.T) {
 		t.Fatalf("failed to open ROM: %v", err)
 	}
 	a.OpenMenu()
-	want := []string{"ゲームに戻る", "電源を入れ直す", "ステートを読み込む...", "自動操作スクリプトを再生...", "フォルダをたどって選ぶ...", "設定...", "操作方法", "終了する"}
+	want := []string{"ゲームに戻る", "ステートを読み込む...", "自動操作スクリプトを再生...", "電源を入れ直す", "別の ROM を開く...", "設定...", "操作方法...", "終了する"}
 	if got := a.MenuView(20).Items; !reflect.DeepEqual(got, want) {
 		t.Errorf("wrong items without clock\nwant:%#v\ngot :%#v", want, got)
 	}
