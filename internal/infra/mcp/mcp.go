@@ -94,7 +94,7 @@ func NewServer(c Controller, version string) *sdk.Server {
 	sdk.AddTool(s, &sdk.Tool{Name: "press_buttons", Description: "Press controller buttons together for a while, then release them. Optionally shows what you are thinking (thought) before pressing. Returns the screen after releasing. Fails while the game is paused or an autoplay script is playing."}, h.press)
 	sdk.AddTool(s, &sdk.Tool{Name: "hold_buttons", Description: "Keep controller buttons pressed until the next hold_buttons or press_buttons. An empty list releases all buttons. Optionally shows what you are thinking (thought)."}, h.hold)
 	sdk.AddTool(s, &sdk.Tool{Name: "show_thought", Description: "Show what you are thinking to the person watching, below the game screen, without pressing buttons. It stays until the next thought. press_buttons and hold_buttons can also show a thought."}, h.showThought)
-	sdk.AddTool(s, &sdk.Tool{Name: "pause", Description: "Open the menu and pause the game (same as pressing Esc)."}, h.pause)
+	sdk.AddTool(s, &sdk.Tool{Name: "pause", Description: "Open the menu and pause the game (same as pressing Esc while the menu is closed)."}, h.pause)
 	sdk.AddTool(s, &sdk.Tool{Name: "resume", Description: "Close the menu and resume the game. Fails when the person watching opened the menu (wait until they close it)."}, h.resume)
 	sdk.AddTool(s, &sdk.Tool{Name: "open_rom", Description: "Open a ROM file and run it from power-on, or open a folder of ROMs (same as dropping it on the window)."}, h.openROM)
 	sdk.AddTool(s, &sdk.Tool{Name: "list_roms", Description: "List the recently used ROMs and the ROMs in the ROM folder, as the menu shows them."}, h.listROMs)

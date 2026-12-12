@@ -118,9 +118,11 @@ type Remote struct {
 	buttons  atomic.Uint32 // 外から押しているボタン（machine.Buttons）
 	lastCall atomic.Int64  // 最後に頼まれた時刻（UnixNano）。0 なら一度も頼まれていない
 	running  atomic.Bool   // ゲームを進めているか（App.Running）。RunRemote のたびに更新する
-	closed   atomic.Bool   // ウィンドウを閉じたか
-	closedCh chan struct{} // ウィンドウを閉じたら閉じる（待っている依頼を断るため）
-	capture  atomic.Bool   // 画面を写すか（Enable）。外から操作しないときに、毎フレーム写さないため
+	// personMenu は人が開いたメニューでゲームを止めているか（App.personMenuOpen）。RunRemote のたびに更新する
+	personMenu atomic.Bool
+	closed     atomic.Bool   // ウィンドウを閉じたか
+	closedCh   chan struct{} // ウィンドウを閉じたら閉じる（待っている依頼を断るため）
+	capture    atomic.Bool   // 画面を写すか（Enable）。外から操作しないときに、毎フレーム写さないため
 
 	mu        sync.Mutex
 	frames    uint64      // 描いたフレームの数（mu で守る）
@@ -156,12 +158,18 @@ func (a *App) RunRemote() {
 		case fn := <-r.reqs:
 			fn(false)
 			// 同じティックで続けて頼まれたこと（resume のすぐあとの press_buttons など）が、いまの状態を見られるように、1 つごとに更新する
-			r.running.Store(a.Running())
+			r.updateState()
 		default:
-			r.running.Store(a.Running())
+			r.updateState()
 			return
 		}
 	}
+}
+
+// updateState は、ゲームループの外から見るゲームの状態（running・personMenu）を App に合わせる。
+func (r *Remote) updateState() {
+	r.running.Store(r.app.Running())
+	r.personMenu.Store(r.app.personMenuOpen())
 }
 
 // Step は開いている ROM を 1 フレーム進める。1P には、手の入力 hand と外から押しているボタンの両方を入れる（どちらかが押していれば押す。
@@ -413,6 +421,9 @@ func (r *Remote) waitFrames(ctx context.Context, n uint64) error {
 			return fmt.Errorf("failed to keep pressing buttons: %w", errRemoteClosed)
 		}
 		if !r.running.Load() {
+			if r.personMenu.Load() {
+				return fmt.Errorf("failed to keep pressing buttons: %w", errRemotePersonMenu)
+			}
 			return fmt.Errorf("failed to keep pressing buttons: %w", errRemotePaused)
 		}
 		select {
@@ -487,7 +498,7 @@ func (a *App) windowStatus() WindowStatus {
 // personMenuOpen は、ROM を開いていて、人が開いたメニューでゲームを止めているかを返す。
 // ROM を開いていないときのメニュー（ROM を選ぶ画面）は、ゲームを止めているのではないので含めない。
 func (a *App) personMenuOpen() bool {
-	return a.session != nil && a.menu.visible() && !a.menuByRemote
+	return a.session != nil && a.menu.visible() && a.menuByPerson
 }
 
 // checkNotPersonMenu は、人が開いたメニューでゲームを止めていないかを確かめる。AI がそのメニューを閉じる操作
@@ -506,6 +517,7 @@ func (a *App) checkPlaying() error {
 	case a.session == nil:
 		return errRemoteNotRunning
 	case a.personMenuOpen():
+		// 人のメニューかを先に見る（AI には resume ではなく、人が閉じるのを待つよう伝える）
 		return errRemotePersonMenu
 	case a.menu.visible():
 		return errRemotePaused
@@ -515,15 +527,16 @@ func (a *App) checkPlaying() error {
 	return nil
 }
 
-// Pause はメニューを開いてゲームを止める（Esc を押したのと同じ）。
+// Pause はメニューを開いてゲームを止める（閉じているときに Esc を押したのと同じ）。開いていれば何もしない。
 func (r *Remote) Pause(ctx context.Context) error {
 	return r.do(ctx, func(a *App) error {
 		if a.session == nil {
 			return fmt.Errorf("failed to pause: %w", errRemoteNotRunning)
 		}
+		// 人がもう開いているメニューは、人のメニューのままにする（AI のものにして閉じられるようにしない）
 		if !a.menu.visible() {
 			a.OpenMenu()
-			a.menuByRemote = true
+			a.menuByPerson = false
 		}
 		return nil
 	})
@@ -554,8 +567,9 @@ func (r *Remote) OpenPath(ctx context.Context, path string) error {
 			return fmt.Errorf("failed to open path from remote: %w", err)
 		}
 		// フォルダを開いてメニューに ROM の一覧を出したときは、AI が開いたメニューとして、続けて ROM を開けるようにする
+		// （ここまで来たときは、人のメニューは開いていない）
 		if a.menu.visible() {
-			a.menuByRemote = true
+			a.menuByPerson = false
 		}
 		return nil
 	})

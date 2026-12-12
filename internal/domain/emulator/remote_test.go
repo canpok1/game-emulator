@@ -129,15 +129,16 @@ func TestRemotePress(t *testing.T) {
 	a := machine.Buttons(machine.ButtonA)
 	b := machine.Buttons(machine.ButtonB)
 	tests := []struct {
-		name     string
-		open     bool
-		menu     bool
-		script   bool
-		buttons  machine.Buttons
-		duration time.Duration
-		hand     machine.Buttons
-		wantErr  error
-		wantPads int // A を押していたフレームの数（偽のハードは 60 fps）
+		name       string
+		open       bool
+		menu       bool
+		remoteMenu bool // AI がメニューを開いた
+		script     bool
+		buttons    machine.Buttons
+		duration   time.Duration
+		hand       machine.Buttons
+		wantErr    error
+		wantPads   int // A を押していたフレームの数（偽のハードは 60 fps）
 	}{
 		{
 			name:     "when game is running, press buttons for duration and release",
@@ -176,6 +177,14 @@ func TestRemotePress(t *testing.T) {
 			wantErr:  errRemotePersonMenu,
 		},
 		{
+			name:       "when menu opened by remote is open, fail",
+			open:       true,
+			remoteMenu: true,
+			buttons:    a,
+			duration:   50 * time.Millisecond,
+			wantErr:    errRemotePaused,
+		},
+		{
 			name:     "when autoplay script is playing, fail",
 			open:     true,
 			script:   true,
@@ -205,6 +214,9 @@ func TestRemotePress(t *testing.T) {
 			app := newTestApp(t, tt.open)
 			if tt.menu {
 				app.OpenMenu()
+			}
+			if tt.remoteMenu {
+				openRemoteMenu(t, app)
 			}
 			if tt.script {
 				script, err := ParseScript(strings.NewReader("1000 A\n"))
@@ -247,22 +259,48 @@ func TestRemotePress(t *testing.T) {
 func TestRemotePressStopsWhenMenuOpens(t *testing.T) {
 	t.Parallel()
 
-	app := newTestApp(t, true)
-	r := app.Remote()
-	stop := runLoop(t, app, 0)
-	errc := make(chan error, 1)
-	go func() { errc <- r.Press(t.Context(), machine.Buttons(machine.ButtonA), MaxPressDuration) }()
-	waitPressed(t, r)
-	if err := r.Pause(t.Context()); err != nil {
-		t.Fatalf("failed to pause: %v", err)
+	tests := []struct {
+		name    string
+		open    func(ctx context.Context, r *Remote) error
+		wantErr error
+	}{
+		{
+			name:    "when remote opens menu, release and tell to resume",
+			open:    func(ctx context.Context, r *Remote) error { return r.Pause(ctx) },
+			wantErr: errRemotePaused,
+		},
+		{
+			name: "when person opens menu, release and tell to wait",
+			// 人が Esc を押したのと同じことを、ゲームループで行う
+			open: func(ctx context.Context, r *Remote) error {
+				return r.do(ctx, func(a *App) error { a.OpenMenu(); return nil })
+			},
+			wantErr: errRemotePersonMenu,
+		},
 	}
-	err := <-errc
-	stop()
-	if !errors.Is(err, errRemotePaused) {
-		t.Errorf("wrong error\nwant:%v\ngot :%v", errRemotePaused, err)
-	}
-	if r.Buttons() != 0 {
-		t.Errorf("wrong remote buttons\nwant:0\ngot :%#v", r.Buttons())
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			app := newTestApp(t, true)
+			r := app.Remote()
+			stop := runLoop(t, app, 0)
+			errc := make(chan error, 1)
+			go func() { errc <- r.Press(t.Context(), machine.Buttons(machine.ButtonA), MaxPressDuration) }()
+			waitPressed(t, r)
+			if err := tt.open(t.Context(), r); err != nil {
+				t.Fatalf("failed to open menu: %v", err)
+			}
+			err := <-errc
+			stop()
+			if !errors.Is(err, tt.wantErr) {
+				t.Errorf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
+			}
+			if r.Buttons() != 0 {
+				t.Errorf("wrong remote buttons\nwant:0\ngot :%#v", r.Buttons())
+			}
+		})
 	}
 }
 
@@ -801,15 +839,15 @@ func TestRemoteActive(t *testing.T) {
 	}
 }
 
-// openPersonMenu は人がメニューを開いたことにする（Esc を押したのと同じ）。
+// openPersonMenu は人がメニューを開いたことにする（閉じているときに Esc を押したのと同じ）。
 func openPersonMenu(_ *testing.T, a *App) {
 	a.OpenMenu()
 }
 
-// openRemoteMenu は AI がメニューを開いたことにする（Remote.Pause と同じ。ゲームループを回す前に使う）。
+// openRemoteMenu は AI がメニューを開いたことにする（Remote.Pause と同じことをする。ゲームループを回す前に使う）。
 func openRemoteMenu(_ *testing.T, a *App) {
 	a.OpenMenu()
-	a.menuByRemote = true
+	a.menuByPerson = false
 }
 
 // wantPersonMenu は人が開いたメニューでゲームを止めたままかを確かめる。
