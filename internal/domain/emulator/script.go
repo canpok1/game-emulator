@@ -104,11 +104,6 @@ func (s *Script) TotalFrames() int {
 	return s.ends[len(s.ends)-1]
 }
 
-// Lines は操作の行（コメントと空行を除いた行）の数を返す。
-func (s *Script) Lines() int {
-	return len(s.steps)
-}
-
 // ButtonsAt は frame フレーム目（0 から数える）に押すボタンを返す。スクリプトの外なら ok が false。
 func (s *Script) ButtonsAt(frame int) (machine.Buttons, bool) {
 	if frame < 0 {

@@ -21,9 +21,10 @@ var errFake = errors.New("fake error")
 
 // fakeController は呼ばれた操作を覚える Controller。
 type fakeController struct {
-	status emulator.WindowStatus
-	calls  []string
-	err    error // あれば操作で返す
+	status  emulator.WindowStatus
+	calls   []string
+	err     error // あれば操作で返す
+	waitErr error // あれば WaitScript で返す
 }
 
 func (f *fakeController) record(call string) error {
@@ -70,7 +71,12 @@ func (f *fakeController) PlayScriptText(_ context.Context, text string, fromPowe
 	}
 	return f.record("play text " + text)
 }
-func (f *fakeController) WaitScript(context.Context) error { return f.record("wait script") }
+func (f *fakeController) WaitScript(context.Context) error {
+	if err := f.record("wait script"); err != nil {
+		return err
+	}
+	return f.waitErr
+}
 func (f *fakeController) StopScript(context.Context) error { return f.record("stop script") }
 func (f *fakeController) SaveState(context.Context) (string, error) {
 	return "/r/a-1.state", f.record("save state")
@@ -123,6 +129,7 @@ func TestTools(t *testing.T) {
 		args       map[string]any
 		status     emulator.WindowStatus
 		err        error
+		waitErr    error
 		wantCalls  []string
 		wantText   string
 		wantImages int
@@ -262,6 +269,23 @@ func TestTools(t *testing.T) {
 			wantImages: 1,
 		},
 		{
+			name:       "when play_script with path and wait, wait until it ends and return screen",
+			tool:       "play_script",
+			args:       map[string]any{"path": "/r/a.txt", "wait": true},
+			status:     running,
+			wantCalls:  []string{"play /r/a.txt", "wait script"},
+			wantText:   "ROM: /r/a.nes\ngame: running",
+			wantImages: 1,
+		},
+		{
+			name:      "when play_script wait fails, return error",
+			tool:      "play_script",
+			args:      map[string]any{"script": "2 A", "wait": true},
+			waitErr:   errFake,
+			wantCalls: []string{"play text 2 A", "wait script"},
+			wantError: true,
+		},
+		{
 			name:      "when play_script has both path and script, fail without playing",
 			tool:      "play_script",
 			args:      map[string]any{"path": "/r/a.txt", "script": "2 A"},
@@ -304,7 +328,7 @@ func TestTools(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			c := &fakeController{status: tt.status, err: tt.err}
+			c := &fakeController{status: tt.status, err: tt.err, waitErr: tt.waitErr}
 			cs := connect(t, c)
 			res, err := cs.CallTool(t.Context(), &sdk.CallToolParams{Name: tt.tool, Arguments: tt.args})
 			if err != nil {

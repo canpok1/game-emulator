@@ -311,9 +311,27 @@ func TestRemoteWaitScript(t *testing.T) {
 		name    string
 		script  string
 		during  func(ctx context.Context, r *Remote) error // 再生を始めたあとに行うこと
+		cancel  bool                                       // 待つ前に ctx を取り消す
 		wantErr error
 	}{
 		{name: "when script ends, return", script: "5 A"},
+		{
+			name:   "when script is stopped, return",
+			script: "30000 A",
+			during: func(ctx context.Context, r *Remote) error { return r.StopScript(ctx) },
+		},
+		{
+			name:    "when remote opens menu while playing, stop waiting and tell it is paused",
+			script:  "30000 A",
+			during:  func(ctx context.Context, r *Remote) error { return r.Pause(ctx) },
+			wantErr: errRemotePaused,
+		},
+		{
+			name:    "when context is canceled, stop waiting",
+			script:  "30000 A",
+			cancel:  true,
+			wantErr: context.Canceled,
+		},
 		{
 			name:   "when person opens menu while playing, stop waiting and tell to wait",
 			script: "30000 A",
@@ -341,7 +359,12 @@ func TestRemoteWaitScript(t *testing.T) {
 					t.Fatalf("failed to do during script: %v", err)
 				}
 			}
-			if err := r.WaitScript(t.Context()); !errors.Is(err, tt.wantErr) {
+			ctx, cancel := context.WithCancel(t.Context())
+			if tt.cancel {
+				cancel()
+			}
+			defer cancel()
+			if err := r.WaitScript(ctx); !errors.Is(err, tt.wantErr) {
 				t.Errorf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
 			}
 		})
@@ -638,6 +661,26 @@ func TestRemoteOperations(t *testing.T) {
 			name: "when play script text has too many lines, fail",
 			op: func(ctx context.Context, r *Remote) error {
 				return r.PlayScriptText(ctx, strings.Repeat("1 A\n", MaxScriptTextLines+1), false)
+			},
+			wantErr: errRemoteScriptLong,
+		},
+		{
+			name: "when play script text has too many lines with comments, fail",
+			op: func(ctx context.Context, r *Remote) error {
+				return r.PlayScriptText(ctx, "1 A\n"+strings.Repeat("# comment\n", MaxScriptTextLines), false)
+			},
+			wantErr: errRemoteScriptLong,
+		},
+		{
+			name: "when play script text has max lines, play it",
+			op: func(ctx context.Context, r *Remote) error {
+				return r.PlayScriptText(ctx, strings.Repeat("1 A\n", MaxScriptTextLines), false)
+			},
+		},
+		{
+			name: "when play script text is too large, fail",
+			op: func(ctx context.Context, r *Remote) error {
+				return r.PlayScriptText(ctx, "1 A "+strings.Repeat(" ", MaxScriptTextBytes), false)
 			},
 			wantErr: errRemoteScriptLong,
 		},

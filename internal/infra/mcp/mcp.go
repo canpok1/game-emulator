@@ -74,9 +74,9 @@ type pathInput struct {
 // scriptInput は play_script の引数。
 type scriptInput struct {
 	Path        string `json:"path,omitempty" jsonschema:"path of the autoplay script (.txt) on this computer. give either path or script"`
-	Script      string `json:"script,omitempty" jsonschema:"the autoplay script itself, in the same format as the file: one line per step, 'FRAMES BUTTON...' or 'FRAMES -' for no button (for example the lines '2 A', '20 -', '2 DOWN' separated by newlines). at most 1000 lines and 600 seconds. give either path or script"`
+	Script      string `json:"script,omitempty" jsonschema:"the autoplay script itself, in the same format as the file: one line per step, 'FRAMES BUTTON...' or 'FRAMES -' for no button (for example the lines '2 A', '20 -', '2 DOWN' separated by newlines). at most 1000 lines including comments, 100 KB and 600 seconds. give either path or script"`
 	FromPowerOn bool   `json:"from_power_on,omitempty" jsonschema:"true to turn the ROM off and on and play from power-on, false to play from the current game"`
-	Wait        bool   `json:"wait,omitempty" jsonschema:"true to wait until the script ends and return the screen after it, false to return right after it starts"`
+	Wait        bool   `json:"wait,omitempty" jsonschema:"true to wait until the script ends or is stopped (at most about 10 minutes) and return the screen after it, false to return right after it starts"`
 }
 
 // loadStateInput は load_state の引数。
