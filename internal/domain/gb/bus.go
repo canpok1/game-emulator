@@ -22,17 +22,64 @@ type bus struct {
 	wram [echoStart - wramStart]byte
 	oam  [unusableStart - oamStart]byte
 	hram [ieAddr - hramStart]byte
-	ie   byte
+
+	intr  interrupts
+	timer timer
+	dma   dma
 }
 
-// newBus は cart を差したバスを作る。RAM の中身は 0 で始める。
+// 電源投入（起動 ROM のあと）の I/O レジスタの値（docs/spec/gb/memory-map.md の「電源投入時の I/O レジスタ」）。
+const (
+	// powerOnSystemCounter は電源投入時のシステムカウンタ。上位 8 ビット（DIV）は $AB。
+	// 下位 6 ビット（DIV が次に進むまでの位置）は Pan Docs に無いので、mooneye-test-suite の boot_div-dmgABCmgb に合わせた。
+	powerOnSystemCounter = 0x2AF2
+	powerOnIF            = 0x01 // 読むと $E1
+	powerOnDMA           = 0xFF
+)
+
+// newBus は cart を差したバスを作る。RAM の中身は 0 で始め、I/O レジスタは電源投入時の値にする。
 func newBus(cart cartridge) *bus {
-	return &bus{cart: cart}
+	b := &bus{cart: cart}
+	b.intr.flag = powerOnIF
+	b.timer = timer{counter: powerOnSystemCounter, intr: &b.intr}
+	b.dma.reg = powerOnDMA
+	return b
+}
+
+// tick は I/O の部品（タイマー・OAM DMA）を 1 M サイクル進める。
+func (b *bus) tick() {
+	b.timer.tick()
+	b.dma.tick(b.read, &b.oam)
+}
+
+// readIO は I/O レジスタ addr（$FF00〜$FF7F）を読む。まだ作っていない部品と表に無いアドレスは openBus。
+func (b *bus) readIO(addr uint16) byte {
+	switch {
+	case addr >= divAddr && addr <= tacAddr:
+		return b.timer.read(addr)
+	case addr == ifAddr:
+		return b.intr.readFlag()
+	case addr == dmaAddr:
+		return b.dma.reg
+	default:
+		return openBus
+	}
+}
+
+// writeIO は I/O レジスタ addr（$FF00〜$FF7F）に書く。まだ作っていない部品と表に無いアドレスへの書き込みは無視する。
+func (b *bus) writeIO(addr uint16, data byte) {
+	switch {
+	case addr >= divAddr && addr <= tacAddr:
+		b.timer.write(addr, data)
+	case addr == ifAddr:
+		b.intr.writeFlag(data)
+	case addr == dmaAddr:
+		b.dma.write(data)
+	}
 }
 
 // read は addr を読む。
 //
-// まだ作っていない部品の I/O レジスタ（$FF00〜$FF7F）は、表に無いアドレスと同じく openBus を返す。
 // 使えない領域（$FEA0〜$FEFF）は、PPU が OAM を使っていないときの値 $00 を返す。PPU がまだ無いので、
 // PPU が OAM を使っているあいだ（モード 2・3）に $FF を返す振る舞いは、PPU と一緒に足す。
 func (b *bus) read(addr uint16) byte {
@@ -52,15 +99,15 @@ func (b *bus) read(addr uint16) byte {
 	case addr < ioStart:
 		return 0x00
 	case addr < hramStart:
-		return openBus
+		return b.readIO(addr)
 	case addr < ieAddr:
 		return b.hram[addr-hramStart]
 	default:
-		return b.ie
+		return b.intr.enable
 	}
 }
 
-// write は addr に書く。使えない領域と、まだ作っていない部品の I/O レジスタへの書き込みは無視する。
+// write は addr に書く。使えない領域への書き込みは無視する。
 func (b *bus) write(addr uint16, data byte) {
 	switch {
 	case addr < vramStart:
@@ -75,11 +122,13 @@ func (b *bus) write(addr uint16, data byte) {
 		b.wram[addr-echoStart] = data
 	case addr < unusableStart:
 		b.oam[addr-oamStart] = data
+	case addr < ioStart:
+		// 使えない領域
 	case addr < hramStart:
-		// 使えない領域・まだ作っていない I/O レジスタ
+		b.writeIO(addr, data)
 	case addr < ieAddr:
 		b.hram[addr-hramStart] = data
 	default:
-		b.ie = data
+		b.intr.enable = data
 	}
 }

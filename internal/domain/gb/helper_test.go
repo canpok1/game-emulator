@@ -22,9 +22,11 @@ func buildROM(t *testing.T, size int, cartridgeType, romSizeCode, cgbFlag byte) 
 }
 
 // recordingBus は 64KB がすべて RAM の、CPU のテスト用のバス（cpuBus）。M サイクルごとの読み書きを記録する。
+// IE・IF は mem とは別に持つ（sm83 のテストデータのメモリが割り込みを起こさないように）。
 type recordingBus struct {
-	mem    [0x10000]byte
-	cycles []string // M サイクルごとに "r-m addr val"・"-wm addr val"・"---"
+	mem     [0x10000]byte
+	ie, ifl byte
+	cycles  []string // M サイクルごとに "r-m addr val"・"-wm addr val"・"---"
 }
 
 func (b *recordingBus) read(addr uint16) byte {
@@ -40,4 +42,12 @@ func (b *recordingBus) write(addr uint16, data byte) {
 
 func (b *recordingBus) idle() {
 	b.cycles = append(b.cycles, "---")
+}
+
+func (b *recordingBus) pendingInterrupts() byte {
+	return b.ie & b.ifl & intMask
+}
+
+func (b *recordingBus) acknowledgeInterrupt(kind byte) {
+	b.ifl &^= kind
 }
