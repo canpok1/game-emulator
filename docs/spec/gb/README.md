@@ -16,7 +16,9 @@ GB（白黒のゲームボーイ、DMG）を実装・レビューするときに
 | [memory-map.md](./memory-map.md) | アドレス空間、I/O レジスタ、シリアル転送、OAM DMA、VRAM・OAM を読み書きできる時間、電源投入時の I/O レジスタ | `internal/domain/gb/bus*.go` |
 | [cartridge.md](./cartridge.md) | ヘッダ、GBC 専用の見分け方、ROM だけ・MBC1・MBC3（時計）・MBC5 | `internal/domain/gb/cartridge*.go` |
 
-本体（`machine*.go`）は CPU・PPU・APU・タイマーを M サイクル単位で同期させ、割り込みと入力を配線する。開くと cpu.md・ppu.md・timer.md・joypad.md の関係する節を読むよう指示される（`.claude/rules/spec-gb-machine.md`）。
+本体（`machine*.go`）は CPU・PPU・APU・タイマーを M サイクル単位で同期させ、割り込みと入力を配線する。開くと cpu.md・ppu.md・apu.md・timer.md・joypad.md・memory-map.md の関係する節を読むよう指示される（`.claude/rules/spec-gb-machine.md`）。
+
+`.claude/rules/spec-gb-*.md` の `paths` は、GB の実装を置く予定のファイル名（`internal/domain/gb/<部品>*.go`）に合わせてある。
 
 バスはアドレスごとに複数の要約にまたがる。`bus*.go` を開いたときは memory-map.md を読むよう指示され、そこから触るアドレスに応じた要約へ案内する（`.claude/rules/spec-gb-memory-map.md`）。
 

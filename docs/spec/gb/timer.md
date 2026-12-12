@@ -46,7 +46,7 @@ TIMA が `$FF` から増えてあふれると、**その M サイクル（A）�
 - B のあいだに TIMA に書いても無視される（B の終わりに TIMA は TMA の値になる）
 - B のあいだに TMA に書くと、書いた新しい値がその場で TIMA にも入る
 - 上の遅れは、増えてあふれたときだけ起きる。TIMA に書いて起こすことはできない
-- TMA への書き込みが、TMA を TIMA へ写すのと同じ M サイクルになったときは、古い値が写る（Timer and Divider Registers の TMA の節）。上の「B のあいだに TMA に書くと新しい値が入る」は Timer Obscure Behaviour の記述で、両者のどちらを正とするかは mooneye のタイマーのテストで確かめる
+- Timer and Divider Registers の TMA の節には「TMA への書き込みが、TMA を TIMA へ写すのと同じ M サイクルになったときは古い値が写る」とあり、上の「B のあいだに TMA に書くと新しい値が入る」（Timer Obscure Behaviour）と書き方が合わない。Pan Docs の中で記述が分かれている
 
 出典: [Timer Obscure Behaviour](https://gbdev.io/pandocs/Timer_Obscure_Behaviour.html#timer-overflow-behavior)、[Timer and Divider Registers](https://gbdev.io/pandocs/Timer_and_Divider_Registers.html#ff06--tma-timer-modulo)
 

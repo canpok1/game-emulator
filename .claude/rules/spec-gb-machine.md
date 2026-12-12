@@ -12,5 +12,6 @@ CPU・PPU・APU・タイマーを進める順番、割り込みの配線、ジ�
 - [docs/spec/gb/cpu.md](../../docs/spec/gb/cpu.md#割り込み)（割り込みの受け付け、電源投入時のレジスタ）
 - [docs/spec/gb/ppu.md](../../docs/spec/gb/ppu.md#フレームのタイミング)（フレームのタイミング、VBlank・STAT 割り込み）
 - [docs/spec/gb/timer.md](../../docs/spec/gb/timer.md)（タイマー割り込み、DIV-APU）
+- [docs/spec/gb/apu.md](../../docs/spec/gb/apu.md#div-apu)（APU を進める単位、DIV-APU）
 - [docs/spec/gb/joypad.md](../../docs/spec/gb/joypad.md)（ジョイパッド）
 - [docs/spec/gb/memory-map.md](../../docs/spec/gb/memory-map.md#電源投入時の-io-レジスタ)（電源投入時の I/O レジスタ）

@@ -59,10 +59,11 @@ NRx4 の bit 6 が 1 のとき、256 Hz で進み、64（CH1・CH2・CH4）ま�
 
 ```
 7  bit  0
-VVVV DPPP   V: 初めの音量、D: 方向（0 = 下げる、1 = 上げる）、P: 何回ごとに変えるか（0 で止める）
+VVVV DPPP   V: 初めの音量、D: 方向（0 = 下げる、1 = 上げる）、P: 何回ごとに変えるか（0 で音量を変えない）
 ```
 
 - 64 Hz の P 回ごとに音量を 1 上げる / 下げる（0〜15 の範囲で止まる）
+- P = 0 のときは音量を変えない。ただし中のタイマーは周期 0 を 8 として数える（Audio Details の Obscure Behavior）
 - NRx2 を読むと書いた値が返る。エンベロープで変わった音量は見えない
 - **NRx2 の bit 7〜3 がすべて 0 だと DAC が切れ**、チャンネルも止まる
 - 鳴っているあいだに NRx2 を書いたら、トリガーし直さないと効かない
@@ -102,8 +103,8 @@ VVVV DPPP   V: 初めの音量、D: 方向（0 = 下げる、1 = 上げる）、
 - トリガーで、周期の値を影の周期へ写し、タイマーを戻し、P か S が 0 でなければ有効にする。S が 0 でなければ、すぐに新しい周期を計算してあふれを確かめる
 - 新しい周期 = 影の周期 ± (影の周期 >> S)。`$7FF` を超えたらチャンネルを止める
 - 128 Hz のタイマーが切れたとき、有効で P が 0 でなければ、新しい周期を計算する。`$7FF` 以下で S が 0 でなければ、影の周期と NR13・NR14 に書き戻し、もう一度計算してあふれだけを確かめる
-- P が 0 のときは周期を変えないが、あふれの確認は行う
-- タイマーの周期 0 は 8 として扱う（エンベロープも同じ）
+- P が 0 のときの扱いは、Pan Docs の 2 か所で書き方が違う。Audio Registers の NR10 の節は「P が 0 で変化を止めていても、足す向きであふれるとチャンネルは止まる」、Audio Details の CH1 の節は「タイマーが切れたとき、有効で P が 0 でなければ計算する」。どちらにしても、P = 0 のあいだ周期は書き換わらない
+- スイープのタイマーは周期 0 を 8 として数える（エンベロープも同じ）
 - 減らす向きで 1 回でも計算したあとに D を 0 にすると、チャンネルがすぐ止まる
 
 出典: [Audio Registers](https://gbdev.io/pandocs/Audio_Registers.html#ff10--aud1sweep-channel-1-sweep)、[Audio Details](https://gbdev.io/pandocs/Audio_details.html#pulse-channel-with-sweep-ch1)
@@ -123,7 +124,7 @@ VVVV DPPP   V: 初めの音量、D: 方向（0 = 下げる、1 = 上げる）、
 - 波形 RAM から読んだサンプルをバッファに入れ、それを出し続ける。トリガーしてもバッファは消えず、次にサンプルを読むまで前のサンプルを出す。APU の電源を入れるとバッファは 0
 - トリガー後に最初に読むのはサンプル 1（1 バイト目の下位 4 ビット）。サンプル 0 は 1 周したあとに鳴る
 - 鳴っているあいだ（DMG）は、CH3 が波形 RAM を読んでいるのと同じサイクルでしか CPU は波形 RAM を読み書きできない。ほかのサイクルでは読むと `$FF`、書いても無視
-- DMG では、CH3 が波形 RAM を読む瞬間にトリガーし直すと波形 RAM の先頭が書き換わる（細かい規則は出典の Obscure Behavior）
+- DMG では、CH3 が波形 RAM を読む瞬間にトリガーし直すと波形 RAM の先頭が書き換わる（細かい規則は [Audio Details の Obscure Behavior](https://gbdev.io/pandocs/Audio_details.html#obscure-behavior)）
 
 出典: [Audio Registers](https://gbdev.io/pandocs/Audio_Registers.html#sound-channel-3--wave-output)、[Audio Details](https://gbdev.io/pandocs/Audio_details.html#wave-channel-ch3)
 
@@ -137,7 +138,8 @@ VVVV DPPP   V: 初めの音量、D: 方向（0 = 下げる、1 = 上げる）、
 | `$FF23` | NR44 | bit 7：トリガー、bit 6：長さを使う |
 
 - LFSR を進める周波数は `262144 / (分周 × 2^シフト)` Hz。分周 0 は 0.5 として扱う。シフトが 14・15 のときは進めない
-- LFSR は 16 ビット（状態 15 ビット + 次に入れるビット）。1 回進めるとき：bit 0 と bit 1 が同じなら 1、違えば 0 を bit 15 に入れる。7 ビットのときは bit 7 にも入れる。全体を右へ 1 つずらし、bit 0 が 1 なら音量を、0 なら 0 を出す
+- LFSR は 16 ビット（状態 15 ビット + 次に入れるビット）。1 回進めるとき：bit 0 と bit 1 が同じなら 1、違えば 0 を bit 15 に入れる。7 ビットのときは bit 7 にも入れる。全体を右へ 1 つずらす
+- 出力は、ずらして **押し出されたビット**（ずらす前の bit 0）が 1 なら音量、0 なら 0（Audio Registers の NR43 の節。Audio Details の手順の「bit 0」も同じものを指すと読む）
 - トリガーで LFSR を 0 にする
 
 出典: [Audio Registers](https://gbdev.io/pandocs/Audio_Registers.html#sound-channel-4--noise)、[Audio Details](https://gbdev.io/pandocs/Audio_details.html#noise-channel-ch4)
@@ -148,7 +150,7 @@ VVVV DPPP   V: 初めの音量、D: 方向（0 = 下げる、1 = 上げる）、
 - DAC はデジタルの 0〜15 をアナログの 1〜−1 に直線で直す（**0 が +1、15 が −1**）。DAC が切れていると 0 に近づく
 - チャンネルが止まっていても DAC が入っていれば、デジタルの 0（アナログの +1）を出す
 - ミキサーは NR51 で選んだチャンネルを左右それぞれ足し（−4〜4）、NR50 の音量（1〜8 倍）をかける
-- 左右それぞれハイパスフィルタを通す。DMG では 4194304 Hz ごとに `出力 = 入力 − コンデンサ`、`コンデンサ = 入力 − 出力 × 0.999958` の形。サンプルの周波数 rate で計算するときの係数は `0.999958^(4194304 / rate)`。DAC が 1 つも入っていなければ出力は 0
+- 左右それぞれハイパスフィルタを通す。直流の成分（DAC が入っているのに鳴っていないチャンネルが出す一定の値など）を少しずつ 0 へ戻すもの。DMG では、4194304 Hz（1 ドット）ごとに `出力 = 入力 − コンデンサ`、`コンデンサ = 入力 − 出力 × 0.999958` を計算する。0.999958 はコンデンサの減り方の係数で、サンプルの周波数 rate ごとに計算するときは `0.999958^(4194304 / rate)` を使う（44100 Hz なら約 0.996）。DAC が 1 つも入っていなければ出力は 0
 - DAC の入り切り・NR51・NR50 の変更は直流の変化になるので、ハイパスフィルタが戻すまで「ポン」という音が出る
 
 出典: [Audio Details](https://gbdev.io/pandocs/Audio_details.html#dacs)、[Audio Details](https://gbdev.io/pandocs/Audio_details.html#mixer)、[Audio Details](https://gbdev.io/pandocs/Audio_details.html#obscure-behavior)
