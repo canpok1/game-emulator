@@ -1,6 +1,6 @@
 # オンボーディング: ファミコン（NES）
 
-> このカリキュラムは `51003ab`（2026-12-12）時点のコードから作った。各段階の終わりの「出典」に、その段階の説明が拠っているファイルと仕様・外部のページを挙げている。それより後に構成が変わっていれば、ファイルや関数の名前が合わないことがある。合わないところはコードを正として読み、気づいたら [README.md](./README.md#古くなっていたら) の手順で作り直す。
+> このカリキュラムは、main の `51003ab`（2026-12-12）に、ビルドの前提を変えた PR [#53](https://github.com/canpok1/game-emulator/pull/53)（cgo をなくし `make test-core` を廃止）を加えた時点のコードから作った。各段階の終わりの「出典」に、その段階の説明が拠っているファイルと仕様・外部のページを挙げている。それより後に構成が変わっていれば、ファイルや関数の名前が合わないことがある。合わないところはコードを正として読み、気づいたら [README.md](./README.md#古くなっていたら) の手順で作り直す。
 
 ## コースと到達目標
 
@@ -119,7 +119,7 @@ flowchart LR
     r2["$4000-$4013・$4015・$4017 APU"]
     r3["$4014 OAMDMA"]
     r4["$4016・$4017 コントローラ"]
-    r5["$6000-$FFFF カートリッジ（PRG-RAM・PRG-ROM）"]
+    r5["$6000-$FFFF カートリッジ（PRG-RAM・PRG-ROM。カートリッジの領域は $4020 から。マッパー0 は $6000 から）"]
   end
   ppu[PPU] -->|readPPU / writePPU| ppubus
   subgraph ppubus[bus（PPU のアドレス）]
@@ -138,7 +138,7 @@ flowchart LR
 <details><summary>答え合わせ</summary>
 
 1. `$0800` は RAM のミラーなので `$0000` の値（`readMemory` の `addr&0x07FF`）。`$3FFA` は `$2000`〜`$3FFF` の範囲で 8 バイトごとのミラーなので `$2002`（PPUSTATUS）にあたり、`ppu.writeRegister` に届く（`writeNoTick`）
-2. 何もつながっていないのでオープンバス（データバスに最後に載った値、`bus.openBus`）。`readMemory` の最後、`docs/spec/nes/memory-map.md`
+2. 何もつながっていないのでオープンバス（データバスに最後に載った値、`bus.openBus`）。根拠は `readMemory` の最後のコメントと、NESdev Wiki の Open bus behavior（「$4000-$4014 と $4018-$7FFF の読み出しはどの回路もデコードしない」）。`docs/spec/nes/memory-map.md` はオープンバスを一般論でしか書いておらず、この範囲を名指ししていない
 3. 添字 0（`$3F00` と同じ）。`$3F10`・`$3F14`・`$3F18`・`$3F1C` はスプライトのパレットの 0 番の色で、BG の `$3F00`・`$3F04`・`$3F08`・`$3F0C` のミラーだから（`paletteIndex`、`docs/spec/nes/ppu.md` のパレット）
 
 </details>
@@ -146,7 +146,7 @@ flowchart LR
 ### 出典
 
 - リポジトリ: `docs/spec/nes/memory-map.md`（「CPU のアドレス空間」「PPU のアドレス空間」「OAMDMA」）、`docs/spec/nes/ppu.md`（「パレット」）、`internal/domain/nes/bus.go`（`readNoTick`・`readMemory`・`writeNoTick`・`readPPU`・`writePPU`・`paletteIndex`）、`internal/domain/nes/bus_dma.go`、`internal/domain/nes/machine.go`（`newNES`）
-- 仕様・外部: [CPU memory map](https://www.nesdev.org/wiki/CPU_memory_map)、[Open bus behavior](https://www.nesdev.org/wiki/Open_bus_behavior)、[PPU memory map](https://www.nesdev.org/wiki/PPU_memory_map)、[PPU palettes](https://www.nesdev.org/wiki/PPU_palettes)、[DMA](https://www.nesdev.org/wiki/DMA)
+- 仕様・外部: [CPU memory map](https://www.nesdev.org/wiki/CPU_memory_map)、[Open bus behavior](https://www.nesdev.org/wiki/Open_bus_behavior)（`$4000`〜`$4014` の読み出しはオープンバス）、[PPU memory map](https://www.nesdev.org/wiki/PPU_memory_map)、[PPU palettes](https://www.nesdev.org/wiki/PPU_palettes)、[DMA](https://www.nesdev.org/wiki/DMA)
 
 ## 段階 5-2. CPU と 1 サイクルの中の順番（目安 60 分）
 
@@ -197,7 +197,7 @@ sequenceDiagram
 <details><summary>答え合わせ</summary>
 
 1. `cpu_opcodes.go` の `0x85: {"STA", modeZeroPage, true, opSTA}` → `cpu_op_load.go` の `opSTA` → `store` → `writeAddress` → `cpu.write` → `bus.write`。オペコードの読み出し・オペランドの読み出し・書き込みの 3 サイクル。実行ログの次の行の `CYC` が 7 から 10 に増えている
-2. PPU は 3 ドット（`docs/spec/nes/ppu.md` の「クロックとフレームの構成」）、APU は 1 サイクル。読み書きの前に 2 ドット・あとに 1 ドットに分けるのは、実機の細かい位置関係を 1 つに決めたこの実装の取り決め（roadmap.md の「既知の課題」の CPU）。`internal/domain/nes/machine.go` の `ppuDotsBeforeAccess`・`ppuDotsPerCPUCycle` と `nes.tick`・`nes.tickEnd`
+2. PPU は 3 ドット（`docs/spec/nes/ppu.md` の「クロックとフレームの構成」）、APU は 1 サイクル。3 ドットのうち 2 ドットを読み書きの前、1 ドットを読み書きのあとに進めるのは、この実装の取り決め。実機では読み書きの位置が CPU と PPU の電源投入時の位置関係で少し変わるのを、1 通りに決めている（roadmap.md の「既知の課題」の CPU）。`internal/domain/nes/machine.go` の `ppuDotsBeforeAccess`・`ppuDotsPerCPUCycle` と `nes.tick`・`nes.tickEnd`
 3. 読み書きの位置が 2 ドット早くなるので、VBlank フラグが立つドット（ライン 241 の dot 1）の前後で `$2002` を読んだときの結果や NMI が出るかどうかが変わる。AccuracyCoin の結果も変わりうる（roadmap.md の「既知の課題」の CPU と本体の節に、いまの位置と実機との差がある）
 4. 下位バイトにインデックスを足した、上位を直す前のアドレスをダミーで読む（`cpu_addressing.go` の `dummyReadIfPageCrossed`）。読み出しなので、そのアドレスが PPU や APU のレジスタなら副作用も起きる
 
@@ -223,7 +223,7 @@ PPU（2C02）は 1 ラインに 341 ドット、1 フレームに 262 ライン�
 | 3 | `internal/domain/nes/ppu.go` | `run`（ドットを進め、ポストレンダーラインに入ったら true）、`step`（1 ドットの処理の並び）、`stepStatus`（VBlank の始まりとプリレンダーライン）、`nextDot`（奇数フレームのドット飛ばし）、`renderPixel` |
 | 4 | `internal/domain/nes/ppu_background.go`・`ppu_sprite.go`・`ppu_scroll.go` | BG の取り出し、スプライトの評価と取り出し、スクロール |
 | 5 | `internal/domain/nes/machine.go` | `runPPU` が `frameReady` を立て、`step` の終わりの `takeFrameReady` で `RunFrame` から返る |
-| 6 | `internal/domain/nes/cpu.go` | `receiveNMI`・`sampleNMI`・`endCycle`・`execute`。PPU が出す NMI の線（PPUCTRL で NMI を有効にしていて VBlank のあいだ上がる）を、CPU がサイクルの終わりに見る |
+| 6 | `internal/domain/nes/cpu.go` | `receiveNMI`・`sampleNMI`・`endCycle`・`execute`。PPU が出す NMI の線（PPUCTRL で NMI を有効にしていて VBlank のあいだ有効になる）を、CPU がサイクルの終わりに見る。実機の /NMI は low で有効（立ち下がりで検出）だが、コードの `nmiLevel` は有効を true で持つ |
 
 ### 図
 
@@ -248,14 +248,14 @@ sequenceDiagram
 
 1. （目標 4）`nes.RunFrame` が返るのは PPU がどこに来たときか。VBlank の始まりとどちらが先か
 2. （目標 4）VBlank の始まりから CPU が NMI のベクタを読むまでを、関数の名前で並べる
-3. （目標 4）描画が有効な奇数フレームで 1 ドット飛ばすのはどこか。描画を止めているときに飛ばさないのはなぜか
+3. （目標 4）描画が有効な奇数フレームで 1 ドット飛ばすのはどこか。描画を止めているときはどうなるか
 4. （目標 4）命令の途中で画面を描き終えたら、`RunFrame` はその場で返るか
 
 <details><summary>答え合わせ</summary>
 
 1. ポストレンダーライン（ライン 240）に入ったとき（`ppu.run`）。VBlank の始まり（ライン 241 の dot 1）より 1 ライン早い。`RunFrame` が先に返り、VBlank の始まりと NMI は次の `RunFrame` の中で起きる
 2. `ppu.stepStatus` → `ppu.sendNMI` → `bus.sendNMI` → `cpu.receiveNMI`（`nmiLevel`）→ `cpu.endCycle` → `cpu.sampleNMI`（`shouldNMI`）→ `pollCur`・`pollPrev` → 命令の終わりの `instructionPoll` で `pending` → 次の `execute` → `interrupt(vectorNMI)`
-3. `ppu.nextDot` で、プリレンダーラインの dot 339 の次を dot 0（ライン 0）にする（`ppuDotOddFrameSkip`）。実機が描画を有効にしているときだけ飛ばすため（`docs/spec/nes/ppu.md` の「クロックとフレームの構成」）
+3. `ppu.nextDot` で、プリレンダーラインの dot 339 の次を dot 0（ライン 0）にする（`ppuDotOddFrameSkip`）。描画を止めているときは飛ばさず、1 フレームは 341 × 262 ドットのまま（`docs/spec/nes/ppu.md` の「クロックとフレームの構成」。実機がそうなっている理由は出典に無い）
 4. 返らない。その命令を終えてから返る（`nes.step` の終わりの `takeFrameReady`。roadmap.md の「本体」）
 
 </details>
@@ -313,7 +313,7 @@ flowchart LR
 ### 出典
 
 - リポジトリ: `docs/spec/nes/apu.md`（「矩形波」「三角波」「フレームカウンタ」「ミキサー」）、`internal/domain/nes/apu.go`（`run`・`updateIRQ`・`takeAudio`）、`internal/domain/nes/apu_mixer.go`（`mixAPU`）、`internal/domain/nes/apu_sampler.go`、`internal/domain/nes/machine.go`（`fps`・`newNES`・`takeAudio`）、`internal/infra/desktop/audio.go`（`SampleRate`）、`cmd/game-emulator/main.go`・`window.go`・`headless.go`（`-disable-sound`・`VideoSampleRate`）
-- 仕様・外部: [APU](https://www.nesdev.org/wiki/APU)（三角波のタイマーは CPU サイクルごと、矩形波・ノイズ・DMC は CPU 2 サイクルごと）、[APU Mixer](https://www.nesdev.org/wiki/APU_Mixer)、[APU Frame Counter](https://www.nesdev.org/wiki/APU_Frame_Counter)
+- 仕様・外部: [APU](https://www.nesdev.org/wiki/APU)（三角波のタイマーは CPU サイクルごと、矩形波は CPU 2 サイクルごと。Wiki はノイズと DMC も 2 サイクルごととするが、`docs/spec/nes/apu.md` とこの実装は周期を CPU サイクルで表して毎サイクル数えるので、結果は同じ）、[APU Mixer](https://www.nesdev.org/wiki/APU_Mixer)、[APU Frame Counter](https://www.nesdev.org/wiki/APU_Frame_Counter)
 
 ## 段階 5-5. カートリッジとコントローラ（目安 30 分）
 
@@ -404,7 +404,7 @@ flowchart LR
 <details><summary>答え合わせ</summary>
 
 1. `docs/spec/nes/ppu.md` のスプライト0ヒットの節。無ければ NESdev Wiki（節ごとの出典）。`internal/domain/nes/ppu*.go` を開くと `.claude/rules/spec-nes-ppu.md` が読み込まれる
-2. 例: `$2002 flag timing`（`FAIL(1)`）・`$2004 Stress Test`・`$2007 Stress Test`・`Frozen OAM2 Increment`・`Misaligned OAM2 Address`。roadmap.md の「PPU」に、同じ名前で原因の見当が書いてある（`$2002 flag timing` はプリレンダーラインの前後で読む位置が 2 ドット早い、など）
+2. 例: `$2002 flag timing`（`FAIL(1)`）・`$2004 Stress Test`・`$2007 Stress Test`・`Frozen OAM2 Increment`・`Misaligned OAM2 Address`。roadmap.md の「PPU」に、同じ名前でずれの現れ方と原因の見当が書いてある（`$2002 flag timing` は、プリレンダーラインの前後で読む位置が実機より 2 ドット早くなって不合格。原因は調べきれていない）
 3. `go test ./test/it/ -run TestAccuracyCoin -update-accuracycoin` で `expected.tsv` を書き直し、差分を PR に書く。合格の数が変わったら README の「対応状況」、画像（`docs/images/accuracycoin.png`）、roadmap.md の「既知の課題」も直す（testing.md の「テスト用 ROM」）。CPU のサイクル数が変わる修正なら、手元で市販 ROM の自動操作スクリプトがずれないかも確かめる（roadmap.md の「既知の課題」の頭）
 
 </details>

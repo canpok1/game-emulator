@@ -117,7 +117,7 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-- 作るのは macOS（amd64・arm64）・Windows（amd64・arm64）・Linux（amd64）。どれも `CGO_ENABLED=0` で ubuntu のランナー 1 台からビルドする（ebiten が cgo を要らないため、C のクロスコンパイラが要らない）。Linux の arm64 は作っていない（足すなら `.goreleaser.yaml` の linux の `goarch` に足すだけでよい）
+- 作るのは macOS（amd64・arm64）・Windows（amd64・arm64）・Linux（amd64）。どれも `CGO_ENABLED=0` で ubuntu のランナー 1 台からビルドする（ebiten が cgo を要らないため、C のクロスコンパイラが要らない）。Linux の arm64 はまだ求められていないので作っていない（要るようになったら `.goreleaser.yaml` の linux の `goarch` に足す。C のクロスコンパイラは要らない）
 - OS ごとの tar.gz / zip に、`game-emulator` と README・LICENSE・利用者向けのドキュメント（`docs/usage/`）と、そこから相対リンクしている画像・`state-format.md`・`roadmap.md` を入れる（`.goreleaser.yaml` の `archives.files`）
 - 版は `-ldflags "-X main.version=..."` で埋め込み、`game-emulator -version` で表示する
 - タグを打つ前に、オンボーディングのカリキュラム（`docs/onboarding/`）を作り直すかを見る（時機は [docs/onboarding/README.md](../onboarding/README.md#古くなっていたら)）
