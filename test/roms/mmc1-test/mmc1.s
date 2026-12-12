@@ -10,7 +10,7 @@
     .byte "NES", $1A
     .byte 32                    ; PRG-ROM 512KB（16KB × 32）
     .byte 0                     ; CHR-ROM なし（CHR-RAM 8KB）
-    .byte $12                   ; マッパー1 の下位 4 ビット・電池付きの PRG-RAM
+    .byte $12                   ; flags 6: 上位 4 ビット = マッパー番号の下位 4 ビット（1）、bit 1 = 電池付きの PRG-RAM
     .byte $00
     .byte $00, $00, $00, $00, $00, $00, $00, $00
 

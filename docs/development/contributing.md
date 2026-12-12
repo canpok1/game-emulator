@@ -12,6 +12,12 @@
   sudo apt-get install -y ffmpeg  # macOS: brew install ffmpeg
   ```
 
+- 自作のテスト ROM をソースから作り直す（`make roms`・`make check-roms`）には cc65 の ca65 / ld65 が要る。ビルド済みの ROM もコミットしているので、テストを動かすだけなら要らない。CI には入れてある
+
+  ```bash
+  sudo apt-get install -y cc65  # macOS: brew install cc65
+  ```
+
 ## よく使うコマンド
 
 開発ルールのチェックは `Makefile` にまとめてあり、CI も同じターゲットを使う。golangci-lint と govulncheck は `go run パッケージ@バージョン` で動かすので、事前のインストールは要らない（初回だけビルドに時間がかかる）。
@@ -44,7 +50,6 @@ make check-roms  # 作り直した結果がコミット済みの .nes と一致�
 - `check-tidy` は、整理した `go.mod` / `go.sum` を作業ツリーに残す。差分が出たら中身を確かめてコミットする
 - golangci-lint と govulncheck は、`go.mod` で選ばれる Go（`go env GOVERSION`）でビルドして動かす（`Makefile` の `TOOL_GO`）。`go run パッケージ@版` は既定ではツール側の `go.mod` の版を選ぶため、golangci-lint が「対象の Go より古い Go でビルドされた」と止まり、govulncheck は古い標準ライブラリの脆弱性を報告してしまう
 - `make vuln` は脆弱性のデータベース（vuln.go.dev）に接続する
-- `make roms`・`make check-roms` は cc65 の ca65 / ld65 を使う（`brew install cc65`・`sudo apt-get install -y cc65`）。ビルド済みの ROM もコミットしているので、テストを動かすだけなら要らない
 
 ## 開発ルールを強制するツール
 

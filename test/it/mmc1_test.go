@@ -12,7 +12,7 @@ import (
 const (
 	mmc1ROMPath = "../roms/mmc1-test/mmc1.nes"
 
-	// MMC1 のテスト ROM は電源投入から 1 フレームもかからずに全項目を終える。余裕を見て 10 回 RunFrame する
+	// MMC1 のテスト ROM は VBlank を 2 回待ってから全項目を確かめ、3 フレームほどで終える。余裕を見て 10 回 RunFrame する
 	mmc1Frames = 10
 
 	mmc1ResultAddr = 0x0010 // 項目ごとの結果の先頭（$00 = 合格）
@@ -20,7 +20,7 @@ const (
 	mmc1DoneMark   = 0xA5
 )
 
-// mmc1Tests はテスト ROM の項目（$0010 からの順。test/roms/mmc1-test/fixed.s の先頭のコメント）。
+// mmc1Tests はテスト ROM の項目（$0010 からの順。test/roms/mmc1-test/fixed.s の先頭のコメントと NUM_TESTS に合わせる）。
 var mmc1Tests = []string{
 	"power-on banks",
 	"prg mode 3",
@@ -52,7 +52,7 @@ func TestMMC1(t *testing.T) {
 	}
 	mem, ok := m.(machine.MemoryReader)
 	if !ok {
-		t.Fatalf("failed to read memory, NES is not machine.MemoryReader")
+		t.Fatalf("failed to read memory, NES does not implement machine.MemoryReader")
 	}
 	// 全項目を終えたことを先に確かめる（途中で止まると、残りの項目が未実行の $EE のまま）
 	if got := mem.ReadMemory(mmc1DoneAddr); got != mmc1DoneMark {
@@ -63,9 +63,9 @@ func TestMMC1(t *testing.T) {
 		t.Run(fmt.Sprintf("when %v is tested, pass", name), func(t *testing.T) {
 			t.Parallel()
 
-			// 不合格なら、項目の中で何番目の確認で落ちたか（fixed.s の各項目の expect の順）
+			// $00 が合格。不合格なら、項目の中で何番目の確認で落ちたか（fixed.s の各項目の expect の順）
 			if got := mem.ReadMemory(uint32(mmc1ResultAddr + i)); got != 0x00 {
-				t.Errorf("wrong result\nwant:pass ($00)\ngot :failed at check %d", got)
+				t.Errorf("wrong result, value is the failed check number\nwant:%#02x\ngot :%#02x", 0x00, got)
 			}
 		})
 	}

@@ -43,11 +43,15 @@ test:
 
 # 自作のテスト ROM をソースから作る（cc65 の ca65 / ld65 が要る。brew install cc65 / apt install cc65）。
 # MMC1 のテスト ROM は、固定のバンクのプログラム（fixed.s）を先に作り、mmc1.s がそれを PRG-ROM の 2 か所に入れる
+# 途中のファイル（.o・fixed.bin）は build/roms に作る（.gitignore で除外。失敗しても ROM のディレクトリに残らない）
 MMC1_ROM_DIR = test/roms/mmc1-test
+ROM_BUILD_DIR = build/roms
 roms:
-	cd $(MMC1_ROM_DIR) && ca65 -o fixed.o fixed.s && ld65 -C fixed.cfg -o fixed.bin fixed.o
-	cd $(MMC1_ROM_DIR) && ca65 -o mmc1.o mmc1.s && ld65 -C mmc1.cfg -o mmc1.nes mmc1.o
-	rm -f $(MMC1_ROM_DIR)/fixed.o $(MMC1_ROM_DIR)/fixed.bin $(MMC1_ROM_DIR)/mmc1.o
+	mkdir -p $(ROM_BUILD_DIR)
+	ca65 -o $(ROM_BUILD_DIR)/fixed.o $(MMC1_ROM_DIR)/fixed.s
+	ld65 -C $(MMC1_ROM_DIR)/fixed.cfg -o $(ROM_BUILD_DIR)/fixed.bin $(ROM_BUILD_DIR)/fixed.o
+	ca65 --bin-include-dir $(ROM_BUILD_DIR) -o $(ROM_BUILD_DIR)/mmc1.o $(MMC1_ROM_DIR)/mmc1.s
+	ld65 -C $(MMC1_ROM_DIR)/mmc1.cfg -o $(MMC1_ROM_DIR)/mmc1.nes $(ROM_BUILD_DIR)/mmc1.o
 
 # テスト ROM を作り直して差分が出たら失敗する（ソースを変えたのに .nes をコミットしていない）
 check-roms: roms

@@ -8,7 +8,7 @@
 ;   $0020         すべて終えたら $A5
 ;
 ; 項目（$0010 からの順）:
-;   0 電源投入時: $8000 がバンク 0、$C000 が最後のバンク（15）
+;   0 電源投入時: $C000 が最後のバンク（15）。PRG のモード 3 として扱う（実機は確実ではない。docs/spec/nes/cartridge.md の「電源を入れた直後」）
 ;   1 PRG のモード 3: PRG バンク 5 で $8000 がバンク 5、$C000 は 15 のまま
 ;   2 PRG のモード 2: $8000 がバンク 0、$C000 がバンク 5
 ;   3 PRG のモード 0: 32KB の切り替えで、$8000 がバンク 4、$C000 がバンク 5
@@ -16,7 +16,7 @@
 ;   5 SUROM のモード 2: 固定の $8000 が外側の 256KB の先頭（バンク 16）
 ;   6 続けたサイクルの書き込み: INC の書き戻しと本当の書き込みの 2 回目が無視される
 ;   7 リセット（bit 7）: 送りかけのビットを捨て、PRG のモード 3 に戻す
-;   8 PRG-RAM: 読み書きできる、PRG バンクの bit 4 で切り離すとオープンバス、戻すと中身が残っている
+;   8 PRG-RAM: 読み書きできる、PRG バンクの bit 4 で切り離すとオープンバス（Wiki に明記が無く、回路からの推定）、戻すと中身が残っている
 ;   9 ミラーリング: 1画面 A・1画面 B・垂直・水平
 ;  10 CHR: 4KB のモードで CHR バンク 0・1 が別々に CHR-RAM の 4KB を選ぶ
 ;
@@ -39,7 +39,7 @@ NUM_TESTS = 11
 done      = $20
 lo_id     = $30                 ; probe が読んだ $8000 のバンク番号
 hi_id     = $31                 ; probe が読んだ $C000 のバンク番号
-probe_arg = $32                 ; probe に渡す制御レジスタの値
+expected  = $32                 ; expect_x が比べる期待値
 fail_step = $33                 ; いまの項目の中の確認の番号（1 から）
 test_no   = $34                 ; いまの項目の番号
 
@@ -96,6 +96,7 @@ reset:
     bpl @clear
     lda #$00
     sta done
+    sta test_no                 ; 結果を書く番号（電源投入時の RAM の値によらず 0 から）
 
     ; probe を RAM に写す
     ldx #probe_end - probe_start - 1
@@ -107,8 +108,6 @@ reset:
 
     ; --- 0 電源投入時 ---
     jsr begin_test
-    lda lo_id
-    jsr expect_0                ; $8000 はバンク 0
     lda hi_id
     ldx #15
     jsr expect_x                ; $C000 はバンク 15
@@ -177,7 +176,8 @@ reset:
 
     ; --- 6 続けたサイクルの書き込み ---
     ; INC $E000 は $01 を読み、続けたサイクルで $01（書き戻し）と $02 を書く。2 回目が無視されると bit 0 = 1 だけが入り、
-    ; あとの 4 回（1）と合わせて %11111。無視されないと %11101 になる
+    ; あとの 4 回（1）と合わせて PRG バンクのレジスタは %11111。無視されないと %11101 になる。
+    ; バンク番号は bit 3〜0 なので $8000 はバンク 15（無視されないと 13）。bit 4 は PRG-RAM の切り離し
     jsr begin_test
     lda #$80
     sta MMC1_CONTROL            ; 送りかけのビットを空にする
@@ -350,11 +350,11 @@ expect_0:
 
 ; expect_x は A が X と同じかを確かめる。違えば、項目の中で何番目の確認かを結果にする（bit 7 は落ちた印）。
 expect_x:
-    stx probe_arg
+    stx expected
     bit fail_step
     bmi @done                   ; すでに落ちている（落ちた確認の番号を残す）
     inc fail_step
-    cmp probe_arg
+    cmp expected
     beq @done
     lda fail_step
     ora #$80
@@ -383,11 +383,11 @@ ppu_read:
     lda PPUDATA
     rts
 
-; probe は制御レジスタを A にして $8000 と $C000 のバンク番号を読み、制御を $0C（モード 3）に戻す。RAM で動かす。
+; probe は RAM に写した probe_start へ飛ぶ入り口。制御レジスタを A にして $8000 と $C000 のバンク番号を読み、制御を $0C（モード 3）に戻す。RAM で動かす。
 probe:
     jmp PROBE_RAM
 
-; probe_reset は制御レジスタを $08（モード 2）にしてから bit 7 でリセットし、$8000 と $C000 のバンク番号を読む。RAM で動かす。
+; probe_reset は RAM に写した probe_reset_start へ飛ぶ入り口（PROBE セグメントの中の位置で飛び先を決める）。制御レジスタを $08（モード 2）にしてから bit 7 でリセットし、$8000 と $C000 のバンク番号を読む。RAM で動かす。
 probe_reset:
     jmp PROBE_RAM + (probe_reset_start - probe_start)
 
