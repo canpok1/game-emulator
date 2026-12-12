@@ -138,7 +138,7 @@ flowchart LR
 <details><summary>答え合わせ</summary>
 
 1. `$0800` は RAM のミラーなので `$0000` の値（`readMemory` の `addr&0x07FF`）。`$3FFA` は `$2000`〜`$3FFF` の範囲で 8 バイトごとのミラーなので `$2002`（PPUSTATUS）にあたり、`ppu.writeRegister` に届く（`writeNoTick`）
-2. 何もつながっていないのでオープンバス（データバスに最後に載った値、`bus.openBus`）。根拠は `readMemory` の最後のコメントと、NESdev Wiki の Open bus behavior（「$4000-$4014 と $4018-$7FFF の読み出しはどの回路もデコードしない」）。`docs/spec/nes/memory-map.md` はオープンバスを一般論でしか書いておらず、この範囲を名指ししていない
+2. 何もつながっていないのでオープンバス（データバスに最後に載った値、`bus.openBus`）。根拠は `readMemory` の最後のコメントと、NESdev Wiki の Open bus behavior（「$4000-$4014 と $4018-$7FFF の読み出しはどの回路もデコードしない」）。`docs/spec/nes/memory-map.md` の「CPU のアドレス空間」にも同じことがある
 3. 添字 0（`$3F00` と同じ）。`$3F10`・`$3F14`・`$3F18`・`$3F1C` はスプライトのパレットの 0 番の色で、BG の `$3F00`・`$3F04`・`$3F08`・`$3F0C` のミラーだから（`paletteIndex`、`docs/spec/nes/ppu.md` のパレット）
 
 </details>
