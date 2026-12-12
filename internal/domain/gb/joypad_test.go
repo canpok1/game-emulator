@@ -34,7 +34,7 @@ func TestJoypadRead(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			b := newBus(&fakeCartridge{})
+			b := newBus(&fakeCartridge{}, 0)
 			b.joypad.setButtons(tt.buttons)
 			b.write(joypAddr, tt.write)
 			if got := b.read(joypAddr); got != tt.want {
@@ -70,7 +70,7 @@ func TestJoypadInterrupt(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			b := newBus(&fakeCartridge{})
+			b := newBus(&fakeCartridge{}, 0)
 			b.write(joypAddr, tt.sel)
 			b.joypad.setButtons(tt.before)
 			b.intr.flag = 0
@@ -99,7 +99,7 @@ func TestJoypadSelectInterrupt(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			b := newBus(&fakeCartridge{})
+			b := newBus(&fakeCartridge{}, 0)
 			b.write(joypAddr, 0x30)
 			b.joypad.setButtons(buttons(machine.ButtonA))
 			b.intr.flag = 0
@@ -163,7 +163,7 @@ func TestStop(t *testing.T) {
 func TestStopTimerReload(t *testing.T) {
 	t.Parallel()
 
-	b := newBus(&fakeCartridge{})
+	b := newBus(&fakeCartridge{}, 0)
 	b.timer.tac = 0x05       // 動かす・システムカウンタの bit 3
 	b.timer.counter = 0x0002 // bit 1 が 1。0 にすると立ち下がりで TIMA が進む
 	b.timer.tima, b.timer.tma = 0xFF, 0x42

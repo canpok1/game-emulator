@@ -39,6 +39,8 @@ type timer struct {
 	reloading bool
 
 	intr *interrupts
+	// divAPU は DIV の bit 4 が 1 から 0 になったときに呼ぶ（数えて変わったときも、DIV に書いて 0 にしたときも。音の DIV-APU を進める。docs/spec/gb/timer.md の「DIV と音」）。nil なら呼ばない
+	divAPU func()
 }
 
 // tick は 1 M サイクル進める。前の M サイクルにあふれていれば TMA を入れて割り込みを要求し、システムカウンタを 1 進める。
@@ -66,8 +68,12 @@ func (t *timer) signal() bool {
 // setCounter はシステムカウンタを v にし、signal が 1 から 0 に変わったら TIMA を進める。
 func (t *timer) setCounter(v uint16) {
 	before := t.signal()
+	divBefore := t.counter >> divAPUBit & 1
 	t.counter = v & systemCounterMask
 	t.fallingEdge(before)
+	if divBefore == 1 && t.counter>>divAPUBit&1 == 0 && t.divAPU != nil {
+		t.divAPU()
+	}
 }
 
 // fallingEdge は、変わる前の signal が before で、いまの signal が 0 なら TIMA を 1 進める。あふれたら $00 にして、次の M サイクルで TMA を入れる。

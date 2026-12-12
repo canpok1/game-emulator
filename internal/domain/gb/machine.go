@@ -66,25 +66,20 @@ func (Factory) New(rom []byte, opts machine.Options) (machine.Machine, error) {
 	return newGB(cart, rom[headerChecksum], opts.SampleRate), nil
 }
 
-// gb は電源が入った GB。CPU を 1 命令ずつ進める。PPU・APU は部品ごとに足す。
+// gb は電源が入った GB。CPU を 1 命令ずつ進める。
 //
 // CPU のバスの読み書き（cpuBus）は gb が受け、1 回ごとに 1 M サイクル進める（tick）。
 type gb struct {
 	bus *bus
 	cpu *cpu
-	// frameCycles は、いまのフレームで進めた M サイクル数（音のサンプル数と、LCD を切っているときのフレームの区切りに使う）
+	// frameCycles は、いまのフレームで進めた M サイクル数（LCD を切っているときのフレームの区切りに使う）
 	frameCycles int
-
-	sampleRate int
-	// audioRemainder は、進めた M サイクルぶんのサンプル数を (ドット数 × sampleRate) ÷ clockHz で求めたときの割り算の余り。次のフレームに足して繰り越す
-	audioRemainder int
-	audio          []machine.StereoSample
 }
 
 // newGB は cart を差して電源を入れた GB を作る。checksum はヘッダのチェックサム（$014D の値。電源投入時の F が変わる）。
 // sampleRate が 0 以下なら音のサンプルを作らない。
 func newGB(cart cartridge, checksum byte, sampleRate int) *gb {
-	g := &gb{bus: newBus(cart), sampleRate: sampleRate}
+	g := &gb{bus: newBus(cart, sampleRate)}
 	g.cpu = newCPU(g, checksum)
 	return g
 }
@@ -163,10 +158,7 @@ func (g *gb) tick() {
 
 // RunFrame は、画面が VBlank に入るまで（1 フレーム描き終えるまで）CPU を進める。命令の途中で VBlank に入ったら、
 // その命令を終えてから返す。LCD を切っているあいだと STOP で止まっているあいだは画面が進まないので、mCyclesPerFrame M サイクルで 1 フレームとする。
-// ボタンは 1P（Pads[0]）だけを使う（GB はコントローラが 1 つ）。
-//
-// APU はまだ無いので、音は無音を返す。無音でも進めた M サイクルぶんのサンプルを返すのは、
-// 出力側が音のたまり具合で速さを合わせるため（emulator.Pacer）。
+// ボタンは 1P（Pads[0]）だけを使う（GB はコントローラが 1 つ）。音は進めた M サイクルぶんのサンプルを返す。
 func (g *gb) RunFrame(in machine.Input) machine.Output {
 	g.bus.joypad.setButtons(in.Pads[0])
 	p := g.bus.ppu
@@ -174,22 +166,12 @@ func (g *gb) RunFrame(in machine.Input) machine.Output {
 		g.cpu.step()
 	}
 	p.frameReady = false
-	audio := g.silence(g.frameCycles)
 	g.frameCycles = 0
-	return machine.Output{Frame: p.frame, Audio: audio}
-}
-
-// silence は mCycles M サイクルぶんの無音のサンプルを返す。返すスライスは次の呼び出しで上書きする（machine.Output と同じ）。
-func (g *gb) silence(mCycles int) []machine.StereoSample {
-	if g.sampleRate <= 0 {
-		return nil
+	var audio []machine.StereoSample
+	if s := g.bus.apu.sampler; s != nil {
+		audio = s.take()
 	}
-	total := mCycles*dotsPerMCycle*g.sampleRate + g.audioRemainder
-	n := total / clockHz
-	g.audioRemainder = total % clockHz
-	g.audio = slices.Grow(g.audio[:0], n)[:n]
-	clear(g.audio)
-	return g.audio
+	return machine.Output{Frame: p.frame, Audio: audio}
 }
 
 // Info は GB の情報を返す。

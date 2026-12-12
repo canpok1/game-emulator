@@ -26,6 +26,7 @@ type bus struct {
 	joypad joypad
 	dma    dma
 	ppu    *ppu // VRAM・OAM も持つ
+	apu    *apu
 
 	// stopped は STOP で止まっている（システムカウンタと画面を進めない）。tick が、ジョイパッドのボタンが押されたのを見て抜ける
 	stopped bool
@@ -41,17 +42,17 @@ const (
 )
 
 // newBus は cart を差したバスを作る。RAM の中身は 0 で始め、I/O レジスタは電源投入時の値にする。
-func newBus(cart cartridge) *bus {
-	b := &bus{cart: cart}
+func newBus(cart cartridge, sampleRate int) *bus {
+	b := &bus{cart: cart, apu: newAPU(sampleRate)}
 	b.intr.flag = powerOnIF
-	b.timer = timer{counter: powerOnSystemCounter, intr: &b.intr}
+	b.timer = timer{counter: powerOnSystemCounter, intr: &b.intr, divAPU: b.apu.divEvent}
 	b.dma.reg = powerOnDMA
 	b.joypad = joypad{sel: powerOnJOYPSelect, intr: &b.intr}
 	b.ppu = newPPU(&b.intr)
 	return b
 }
 
-// tick は I/O の部品（タイマー・画面・OAM DMA）を 1 M サイクル進める。画面は 1 M サイクル = dotsPerMCycle ドット。
+// tick は I/O の部品（タイマー・カートリッジの時計・音・画面・OAM DMA）を 1 M サイクル進める。画面は 1 M サイクル = dotsPerMCycle ドット。
 // STOP で止まっているあいだは、システムカウンタ（DIV）と画面を進めない（docs/spec/gb/cpu.md の STOP）。
 // STOP の直前に TIMA があふれていれば、TMA を入れて割り込みを要求するところまでは済ませる。
 func (b *bus) tick() {
@@ -63,7 +64,8 @@ func (b *bus) tick() {
 	} else {
 		b.timer.tick()
 	}
-	b.cart.tick()                  // カートリッジの時計（MBC3）。STOP のあいだも進む（別の水晶で動くため）
+	b.cart.tick() // カートリッジの時計（MBC3）。STOP のあいだも進む（別の水晶で動くため）
+	b.apu.tick(!b.stopped)
 	b.ppu.dmaActive = b.dma.active // PPU を進める前に入れる（モード 2 で OAM を読めるかの判定に使う）
 	if !b.stopped {
 		for range dotsPerMCycle {
@@ -86,6 +88,8 @@ func (b *bus) readIO(addr uint16) byte {
 		return b.dma.reg
 	case addr >= lcdcAddr && addr <= wxAddr:
 		return b.ppu.read(addr)
+	case addr >= nr10Addr && addr < apuEnd:
+		return b.apu.read(addr)
 	default:
 		return openBus
 	}
@@ -104,6 +108,8 @@ func (b *bus) writeIO(addr uint16, data byte) {
 		b.dma.write(data)
 	case addr >= lcdcAddr && addr <= wxAddr:
 		b.ppu.write(addr, data)
+	case addr >= nr10Addr && addr < apuEnd:
+		b.apu.write(addr, data)
 	}
 }
 
@@ -122,6 +128,8 @@ func (b *bus) read(addr uint16) byte {
 		if addr >= unusableStart {
 			return 0x00
 		}
+	case addr >= waveRAMStart && addr < apuEnd:
+		return b.apu.read(addr) // CH3 が鳴っているあいだは読めないことがある
 	}
 	return b.peek(addr)
 }
@@ -143,6 +151,8 @@ func (b *bus) peek(addr uint16) byte {
 		return b.ppu.oam[addr-oamStart]
 	case addr < ioStart:
 		return 0x00
+	case addr >= waveRAMStart && addr < apuEnd:
+		return b.apu.ch3.ram[addr-waveRAMStart] // CH3 が鳴っているあいだも中身を返す
 	case addr < hramStart:
 		return b.readIO(addr)
 	case addr < ieAddr:
