@@ -43,6 +43,12 @@ type timer struct {
 
 // tick は 1 M サイクル進める。前の M サイクルにあふれていれば TMA を入れて割り込みを要求し、システムカウンタを 1 進める。
 func (t *timer) tick() {
+	t.reload()
+	t.setCounter(t.counter + 1)
+}
+
+// reload は、前の M サイクルにあふれていれば TMA を入れて割り込みを要求する（システムカウンタは進めない）。
+func (t *timer) reload() {
 	t.reloading = false
 	if t.overflowed {
 		t.overflowed = false
@@ -50,7 +56,6 @@ func (t *timer) tick() {
 		t.intr.request(intTimer)
 		t.reloading = true
 	}
-	t.setCounter(t.counter + 1)
 }
 
 // signal は、TIMA を進める元の信号（TAC で選んだシステムカウンタのビット AND TAC の bit 2）。

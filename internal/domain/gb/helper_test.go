@@ -27,6 +27,8 @@ type recordingBus struct {
 	mem     [0x10000]byte
 	ie, ifl byte
 	cycles  []string // M サイクルごとに "r-m addr val"・"-wm addr val"・"---"
+	// stopping は STOP で止まっている（stop で true になる。テストが false にするとボタンが押されたことになる）
+	stopping bool
 }
 
 func (b *recordingBus) read(addr uint16) byte {
@@ -50,4 +52,13 @@ func (b *recordingBus) pendingInterrupts() byte {
 
 func (b *recordingBus) acknowledgeInterrupt(kind byte) {
 	b.ifl &^= kind
+}
+
+func (b *recordingBus) stop() {
+	b.stopping = true
+}
+
+// stopped は、STOP のあと、テストが stopping を false にする（ボタンが押されたことにする）まで true を返す。
+func (b *recordingBus) stopped() bool {
+	return b.stopping
 }

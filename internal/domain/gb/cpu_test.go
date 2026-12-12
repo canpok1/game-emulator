@@ -36,9 +36,11 @@ func TestCPUSequence(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		program    []byte
-		steps      int
+		name    string
+		program []byte
+		steps   int
+		// wakeAt が 1 以上なら、wakeAt 回目の step の前に STOP を抜けさせる（ボタンが押されたことにする）
+		wakeAt     int
 		wantIME    bool
 		wantPC     uint16
 		wantCycles int // steps 回の step で進んだ M サイクル数
@@ -51,6 +53,7 @@ func TestCPUSequence(t *testing.T) {
 		{name: "when invalid opcode is executed, CPU stays there", program: []byte{0xD3, 0x00}, steps: 3, wantPC: 0x0001, wantCycles: 3},
 		{name: "when HALT is executed, CPU stops", program: []byte{0x76, 0x00}, steps: 3, wantPC: 0x0001, wantCycles: 3},
 		{name: "when STOP is executed, CPU skips second byte and stops", program: []byte{0x10, 0x00, 0x00}, steps: 3, wantPC: 0x0002, wantCycles: 4},
+		{name: "when bus leaves STOP, CPU runs next instruction", program: []byte{0x10, 0x00, 0x00}, steps: 3, wakeAt: 3, wantPC: 0x0003, wantCycles: 4},
 	}
 
 	for _, tt := range tests {
@@ -61,7 +64,10 @@ func TestCPUSequence(t *testing.T) {
 			copy(bus.mem[:], tt.program)
 			// RETI の戻り先（$0000）を SP の先に置く
 			c := &cpu{sp: 0xC000, bus: bus}
-			for range tt.steps {
+			for i := range tt.steps {
+				if i+1 == tt.wakeAt {
+					bus.stopping = false
+				}
 				c.step()
 			}
 			if c.ime != tt.wantIME {
