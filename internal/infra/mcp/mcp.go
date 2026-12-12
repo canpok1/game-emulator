@@ -86,6 +86,7 @@ func NewServer(c Controller, version string) *sdk.Server {
 		Instructions: "game-emulator is a game console emulator window that a person is watching. " +
 			"These tools do only what a person can do with the window: look at the screen, press controller buttons, and use the menu. " +
 			"The game keeps running in real time while you think; use pause to stop it. " +
+			"When the person watching opens the menu, wait until they close it: you cannot close it, and tools that would close it fail. " +
 			"The person cannot see your reasoning, so tell them what you are thinking with the thought argument or show_thought. " + buttonsSchema + ".",
 	})
 	h := &handlers{c: c}
@@ -94,7 +95,7 @@ func NewServer(c Controller, version string) *sdk.Server {
 	sdk.AddTool(s, &sdk.Tool{Name: "hold_buttons", Description: "Keep controller buttons pressed until the next hold_buttons or press_buttons. An empty list releases all buttons. Optionally shows what you are thinking (thought)."}, h.hold)
 	sdk.AddTool(s, &sdk.Tool{Name: "show_thought", Description: "Show what you are thinking to the person watching, below the game screen, without pressing buttons. It stays until the next thought. press_buttons and hold_buttons can also show a thought."}, h.showThought)
 	sdk.AddTool(s, &sdk.Tool{Name: "pause", Description: "Open the menu and pause the game (same as pressing Esc)."}, h.pause)
-	sdk.AddTool(s, &sdk.Tool{Name: "resume", Description: "Close the menu and resume the game."}, h.resume)
+	sdk.AddTool(s, &sdk.Tool{Name: "resume", Description: "Close the menu and resume the game. Fails when the person watching opened the menu (wait until they close it)."}, h.resume)
 	sdk.AddTool(s, &sdk.Tool{Name: "open_rom", Description: "Open a ROM file and run it from power-on, or open a folder of ROMs (same as dropping it on the window)."}, h.openROM)
 	sdk.AddTool(s, &sdk.Tool{Name: "list_roms", Description: "List the recently used ROMs and the ROMs in the ROM folder, as the menu shows them."}, h.listROMs)
 	sdk.AddTool(s, &sdk.Tool{Name: "power_cycle", Description: "Turn the running ROM off and on again."}, h.powerCycle)
@@ -140,9 +141,12 @@ func FormatStatus(st emulator.WindowStatus) string {
 	var sb strings.Builder
 	if st.Running {
 		fmt.Fprintf(&sb, "ROM: %v\n", st.ROM)
-		if st.Paused {
+		switch {
+		case st.PausedByPerson:
+			sb.WriteString("game: paused (the person watching opened the menu; wait until they close it, you cannot close it)\n")
+		case st.Paused:
 			sb.WriteString("game: paused (menu is open)\n")
-		} else {
+		default:
 			sb.WriteString("game: running\n")
 		}
 	} else {

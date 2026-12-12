@@ -168,12 +168,12 @@ func TestRemotePress(t *testing.T) {
 			wantErr:  errRemoteNotRunning,
 		},
 		{
-			name:     "when menu is open, fail",
+			name:     "when menu opened by person is open, fail and tell to wait",
 			open:     true,
 			menu:     true,
 			buttons:  a,
 			duration: 50 * time.Millisecond,
-			wantErr:  errRemotePaused,
+			wantErr:  errRemotePersonMenu,
 		},
 		{
 			name:     "when autoplay script is playing, fail",
@@ -364,7 +364,7 @@ func TestRemoteOperations(t *testing.T) {
 		},
 		{
 			name:  "when resume, close menu",
-			setup: func(_ *testing.T, a *App) { a.OpenMenu() },
+			setup: openRemoteMenu,
 			op:    func(ctx context.Context, r *Remote) error { return r.Resume(ctx) },
 			check: func(t *testing.T, a *App) {
 				t.Helper()
@@ -374,10 +374,74 @@ func TestRemoteOperations(t *testing.T) {
 			},
 		},
 		{
-			name:    "when hold while menu is open, fail",
-			setup:   func(_ *testing.T, a *App) { a.OpenMenu() },
+			name:    "when hold while menu opened by remote is open, fail",
+			setup:   openRemoteMenu,
 			op:      func(ctx context.Context, r *Remote) error { return r.Hold(ctx, held) },
 			wantErr: errRemotePaused,
+		},
+		{
+			name:    "when hold while menu opened by person is open, fail and tell to wait",
+			setup:   openPersonMenu,
+			op:      func(ctx context.Context, r *Remote) error { return r.Hold(ctx, held) },
+			wantErr: errRemotePersonMenu,
+		},
+		{
+			name:    "when resume while menu opened by person is open, fail and keep menu",
+			setup:   openPersonMenu,
+			op:      func(ctx context.Context, r *Remote) error { return r.Resume(ctx) },
+			wantErr: errRemotePersonMenu,
+			check:   wantPersonMenu,
+		},
+		{
+			name:    "when open ROM while menu opened by person is open, fail and keep menu",
+			setup:   openPersonMenu,
+			op:      func(ctx context.Context, r *Remote) error { return r.OpenPath(ctx, "/r/fake.nes") },
+			wantErr: errRemotePersonMenu,
+			check:   wantPersonMenu,
+		},
+		{
+			name:    "when power cycle while menu opened by person is open, fail and keep menu",
+			setup:   openPersonMenu,
+			op:      func(ctx context.Context, r *Remote) error { return r.PowerCycle(ctx) },
+			wantErr: errRemotePersonMenu,
+			check:   wantPersonMenu,
+		},
+		{
+			name:    "when play script while menu opened by person is open, fail and keep menu",
+			setup:   openPersonMenu,
+			op:      func(ctx context.Context, r *Remote) error { return r.PlayScript(ctx, "/r/play.txt", false) },
+			wantErr: errRemotePersonMenu,
+			check:   wantPersonMenu,
+		},
+		{
+			name:  "when load state while menu opened by person is open, fail and keep menu",
+			setup: func(t *testing.T, a *App) { t.Helper(); saveStates(1)(t, a); openPersonMenu(t, a) },
+			op: func(ctx context.Context, r *Remote) error {
+				return r.LoadState(ctx, "/r/fake-20261211-120304.state", "")
+			},
+			wantErr: errRemotePersonMenu,
+			check:   wantPersonMenu,
+		},
+		{
+			name:  "when pause while menu opened by person is open, keep it as person's menu",
+			setup: openPersonMenu,
+			op:    func(ctx context.Context, r *Remote) error { return r.Pause(ctx) },
+			check: wantPersonMenu,
+		},
+		{
+			name: "when pause then resume, close menu opened by remote",
+			op: func(ctx context.Context, r *Remote) error {
+				if err := r.Pause(ctx); err != nil {
+					return err
+				}
+				return r.Resume(ctx)
+			},
+			check: func(t *testing.T, a *App) {
+				t.Helper()
+				if a.MenuVisible() {
+					t.Error("wrong menu visible\nwant:false\ngot :true")
+				}
+			},
 		},
 		{
 			name:    "when hold while autoplay script is playing, fail",
@@ -734,6 +798,25 @@ func TestRemoteActive(t *testing.T) {
 	r.buttons.Store(uint32(machine.ButtonA))
 	if !r.Active() {
 		t.Error("wrong active while buttons are pressed\nwant:true\ngot :false")
+	}
+}
+
+// openPersonMenu は人がメニューを開いたことにする（Esc を押したのと同じ）。
+func openPersonMenu(_ *testing.T, a *App) {
+	a.OpenMenu()
+}
+
+// openRemoteMenu は AI がメニューを開いたことにする（Remote.Pause と同じ。ゲームループを回す前に使う）。
+func openRemoteMenu(_ *testing.T, a *App) {
+	a.OpenMenu()
+	a.menuByRemote = true
+}
+
+// wantPersonMenu は人が開いたメニューでゲームを止めたままかを確かめる。
+func wantPersonMenu(t *testing.T, a *App) {
+	t.Helper()
+	if st := a.windowStatus(); !st.Paused || !st.PausedByPerson {
+		t.Errorf("wrong status, person's menu is not kept\ngot :%#v", st)
 	}
 }
 

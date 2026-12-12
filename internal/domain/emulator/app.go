@@ -43,6 +43,7 @@ type App struct {
 
 	menu           menu
 	message        string // メニューの下に出す知らせ（開けなかった理由など）。次の操作で消す
+	menuByRemote   bool   // 開いているメニューを外から（AI が MCP で）開いたか。false なら人が開いた。AI は人が開いたメニューを閉じられない（checkNotPersonMenu）
 	quit           bool
 	err            error   // メニューの操作で起きた、ログに出すエラー。TakeError で取り出す
 	display        Display // 表示の設定。起動時に設定から読み、変えたら設定に覚える
@@ -182,6 +183,8 @@ func (a *App) OpenMenu() {
 	if !a.menu.visible() {
 		a.message = ""
 		a.menu.open(a.mainPage())
+		// 外から開いたときは、Remote が開いたあとで true にする
+		a.menuByRemote = false
 	}
 }
 
