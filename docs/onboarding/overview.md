@@ -322,9 +322,10 @@ flowchart LR
 | 3 | `internal/domain/emulator/state.go`・`app_state.go` | ステートのファイルの外側（ハードと ROM の印）と、メニューからの保存・読み込み |
 | 4 | `internal/domain/emulator/script.go`・`app_script.go` | 自動操作スクリプトの解析（`ParseScript`）と再生 |
 | 5 | `internal/domain/emulator/app_battery.go` | 電池付き RAM の `.sav` の書き込みと控え |
-| 6 | `internal/domain/emulator/remote.go` | `Remote`。外（MCP）からの操作を、ゲームループの `App.RunRemote` で順に行う |
-| 7 | `internal/domain/emulator/config.go` | 設定（最近使った ROM・表示） |
-| 8 | `docs/development/state-format.md` | 「外側」と「NES」の節 |
+| 6 | `internal/domain/emulator/video.go`・`app_video.go` | 録画。動画を書くポート（`VideoEncoder`）と、始める・フレームを書く（`App.Step` から）・止めて別の goroutine で保存する流れ（ファイルの先頭のコメント） |
+| 7 | `internal/domain/emulator/remote.go` | `Remote`。外（MCP）からの操作を、ゲームループの `App.RunRemote` で順に行う |
+| 8 | `internal/domain/emulator/config.go` | 設定（最近使った ROM・表示） |
+| 9 | `docs/development/state-format.md` | 「外側」と「NES」の節 |
 
 ### 確認課題
 
@@ -342,7 +343,7 @@ flowchart LR
 
 ### 出典
 
-- リポジトリ: `internal/domain/emulator/` の `app.go`・`menu.go`・`state.go`・`app_state.go`・`script.go`・`app_script.go`・`app_battery.go`・`remote.go`・`config.go`、`docs/development/architecture.md`（`internal/domain/emulator` の行）、`docs/development/state-format.md`、`docs/usage/autoplay-script.md`
+- リポジトリ: `internal/domain/emulator/` の `app.go`・`menu.go`・`state.go`・`app_state.go`・`script.go`・`app_script.go`・`app_battery.go`・`video.go`・`app_video.go`・`remote.go`・`config.go`、`docs/development/architecture.md`（`internal/domain/emulator` の行）、`docs/development/state-format.md`、`docs/usage/autoplay-script.md`
 
 ## 段階 7. インフラ（目安 30 分）
 

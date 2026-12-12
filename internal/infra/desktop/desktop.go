@@ -148,6 +148,7 @@ func (g *game) Update() error {
 	}
 	g.logError()
 	g.followROM()
+	g.app.CollectRecordings()
 	g.takeNotice()
 	if !g.app.Running() {
 		return nil
@@ -164,10 +165,8 @@ func (g *game) Update() error {
 	}
 
 	g.hintLeft = max(0, g.hintLeft-1)
-	if _, ok := g.app.Recording(); ok && g.aiPanel {
-		// このティックで進めるフレームの動画には、いまの帯を入れる
-		g.renderVideoPanel()
-	}
+	// 録画に入れる帯は、このティックで最初にフレームを書くときに描き直す（composeVideoFrame）
+	g.video.panelFresh = false
 	// キーボード・ゲームパッドのボタンと AI が押しているボタンは、App.Step が合わせて（左右・上下の同時押しを除いて）1P に入れる
 	if frame := g.pacer.Tick(func() machine.Output { return g.app.Step(hand) }); frame != nil {
 		// 画面が来なかったときは前の画面を出し続ける

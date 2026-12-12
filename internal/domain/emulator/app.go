@@ -25,7 +25,7 @@ type AppOptions struct {
 	HomeDir string
 	// Clock はステートと録画のファイル名に付ける日時を取る時計。nil ならステートを保存せず、録画もしない（項目を出さない）。
 	Clock Clock
-	// Video は録画の動画を書くもの。nil なら録画しない（項目を出さない）。
+	// Video は録画の動画を書くもの。nil なら録画しない（項目を出さない）。ファイル名に日時を付けるので、録画には Clock も要る。
 	Video VideoEncoder
 }
 
@@ -54,9 +54,10 @@ type App struct {
 
 	remote *Remote // 外（MCP など）から操作する窓口
 
-	rec      *recording    // 録画している途中の動画。nil なら録画していない
-	composer VideoComposer // 録画に書く画面を作るもの。nil ならハードの画面をそのまま拡大する
-	notice   string        // ゲームの画面に出す知らせ。TakeNotice で取り出す
+	rec      *recording     // 録画している途中の動画。nil なら録画していない
+	saving   []*savingVideo // 止めたあと、保存している途中の動画
+	composer VideoComposer  // 録画に書く画面を作るもの。nil ならハードの画面をそのまま拡大する
+	notice   string         // ゲームの画面に出す知らせ。TakeNotice で取り出す
 
 	// configErr は最後に設定を読めなかったときのエラーの文。メニューを作り直すたびに同じエラーをログに出さないように使う
 	configErr string
@@ -314,7 +315,7 @@ func (a *App) mainPage() *menuPage {
 			p.add("自動操作スクリプトを再生...", func() { a.menu.push(a.scriptsPage()) })
 			if a.CanRecord() {
 				if a.rec != nil {
-					p.add("録画を止めて保存する", a.stopRecording)
+					p.add("録画を止めて保存する", a.recordAction)
 				} else {
 					p.add("録画を始める", a.recordAction)
 				}

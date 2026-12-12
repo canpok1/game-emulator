@@ -24,7 +24,7 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # ffmpeg は headless の動画（-video-file）のテストで使う。ebiten は v2.10 から Linux でも cgo を使わないので、GL / X11 の開発ライブラリは入れない
+      # ffmpeg は動画（internal/infra/ffmpeg。ウィンドウ版の録画と headless の -video-file）のテストで使う。ebiten は v2.10 から Linux でも cgo を使わないので、GL / X11 の開発ライブラリは入れない
       - name: Install ffmpeg
         run: |
           sudo apt-get update

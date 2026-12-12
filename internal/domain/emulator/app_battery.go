@@ -109,12 +109,14 @@ func (a *App) SaveBattery() {
 	a.flushBatteryOrLog()
 }
 
-// Close は終わるとき（ウィンドウを閉じた・メニューで終了した）に呼ぶ。書き換わった電池付き RAM を .sav に書き、録画していれば止めて保存する。
+// Close は終わるとき（ウィンドウを閉じた・メニューで終了した）に呼ぶ。書き換わった電池付き RAM を .sav に書き、録画していれば止めて、
+// 保存している動画がすべて保存し終えるまで待つ。
 // 外からの操作（Remote）も、これからは断る。何度呼んでもよい（書き換わっていなければ何もしない）。
 func (a *App) Close() {
 	a.remote.close()
 	a.flushBatteryOrLog()
 	a.stopRecording()
+	a.waitRecordings()
 }
 
 // errNoBattery は電池付き RAM を持たない ROM に .sav を読ませようとしたときのエラー。

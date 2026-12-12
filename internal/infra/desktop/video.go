@@ -8,11 +8,12 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
 )
 
-// videoCompositor は録画に書く画面（ハードの画面を emulator.VideoScale 倍にし、その下に AI の様子を出す帯を足したもの）を作る。
-// 帯はティックごとに 1 度だけ描いて写しておき（renderVideoPanel）、そのティックで進めたフレームすべてに使う。
+// videoCompositor は録画に書く画面を作る。ハードの画面を emulator.VideoScale 倍にし、その下に AI の様子を出す帯（ウィンドウと同じもの）を足す。
+// 帯は描くのに手間がかかる（ebiten の画像に描いて画素を読み出す）ので、ティックごとに 1 度だけ描き、そのティックで進めたフレームすべてに使う。
 type videoCompositor struct {
 	panelImage *ebiten.Image // 帯を描く画像
-	panel      *image.RGBA   // panelImage から写した帯の画素
+	panel      *image.RGBA   // panelImage から読み出した帯の画素
+	panelFresh bool          // panel がこのティックに描いたものか。Update の初めに false にする
 	out        *image.RGBA   // 動画に書く画面。大きさが変わるまで使い回す
 	lines      thoughtLines  // 帯の考えを折り返した行（ウィンドウとは大きさが違うので別に持つ）
 }
@@ -22,10 +23,21 @@ func videoPanelSize(w, h int) (int, int) {
 	return w * emulator.VideoScale, aiPanelHeight(h) * emulator.VideoScale
 }
 
-// renderVideoPanel は録画に入れる帯を、動画の大きさでいまの様子に描き直して写す。
-func (g *game) renderVideoPanel() {
+// composeVideoFrame は録画に書く画面を作る（emulator.VideoComposer。AI の様子を出す帯を出すときだけ App に渡す）。
+// Update の中で、App.Step から呼ばれる。帯をまだこのティックに描いていなければ、frame の大きさに合わせていまの様子を描く。
+func (g *game) composeVideoFrame(frame *image.RGBA) *image.RGBA {
 	v := &g.video
-	w, h := videoPanelSize(g.width, g.height)
+	pw, ph := videoPanelSize(frame.Rect.Dx(), frame.Rect.Dy())
+	if !v.panelFresh || v.panel == nil || v.panel.Rect.Dx() != pw || v.panel.Rect.Dy() != ph {
+		g.renderVideoPanel(pw, ph)
+		v.panelFresh = true
+	}
+	return v.compose(frame)
+}
+
+// renderVideoPanel は録画に入れる帯を、w×h（動画の画素の数）でいまの様子に描き、画素を読み出しておく。
+func (g *game) renderVideoPanel(w, h int) {
+	v := &g.video
 	if v.panelImage == nil || v.panelImage.Bounds().Dx() != w || v.panelImage.Bounds().Dy() != h {
 		if v.panelImage != nil {
 			v.panelImage.Deallocate()
@@ -38,12 +50,8 @@ func (g *game) renderVideoPanel() {
 	v.panelImage.ReadPixels(v.panel.Pix)
 }
 
-// composeVideoFrame は録画に書く画面を作る（emulator.VideoComposer）。帯を写していなければ（大きさが合わなければ）帯の場所は黒くする。
-func (g *game) composeVideoFrame(frame *image.RGBA) *image.RGBA {
-	return g.video.compose(frame)
-}
-
-// compose は frame を emulator.VideoScale 倍にして上に置き、その下に写しておいた帯を置いた画面を返す。
+// compose は frame を emulator.VideoScale 倍にして上に置き、その下に読み出しておいた帯（panel）を置いた画面を返す。
+// 帯の大きさが合わなければ（まだ描いていないなど）、帯の場所は黒くする。
 func (v *videoCompositor) compose(frame *image.RGBA) *image.RGBA {
 	const s = emulator.VideoScale
 	fw, fh := frame.Rect.Dx(), frame.Rect.Dy()

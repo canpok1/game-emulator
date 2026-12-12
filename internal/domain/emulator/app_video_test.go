@@ -56,7 +56,7 @@ func (s *fakeSink) Abort() { s.aborted = true }
 type sinkResult struct {
 	path    string
 	opts    VideoOptions
-	frames  int
+	sizes   []image.Point // 書いたフレームの大きさ
 	closed  bool
 	aborted bool
 }
@@ -64,9 +64,18 @@ type sinkResult struct {
 func (v *fakeVideo) results() []sinkResult {
 	var rs []sinkResult
 	for _, s := range v.sinks {
-		rs = append(rs, sinkResult{path: s.path, opts: s.opts, frames: len(s.sizes), closed: s.closed, aborted: s.aborted})
+		rs = append(rs, sinkResult{path: s.path, opts: s.opts, sizes: s.sizes, closed: s.closed, aborted: s.aborted})
 	}
 	return rs
+}
+
+// frameSizes は、fakeMachine の画面（2×2）を n フレーム書いたときの大きさの並び。
+func frameSizes(n int) []image.Point {
+	var ps []image.Point
+	for range n {
+		ps = append(ps, image.Pt(2, 2))
+	}
+	return ps
 }
 
 // newVideoApp は /r/fake.nes と /r/other.nes を置き、録画を video で書く App を作って /r/fake.nes を開く。
@@ -111,7 +120,7 @@ func TestAppRecording(t *testing.T) {
 				a.ToggleRecording()
 				stepN(a, 2)
 			},
-			want:       []sinkResult{{path: fakePath, opts: fakeOpts, frames: 3, closed: true}},
+			want:       []sinkResult{{path: fakePath, opts: fakeOpts, sizes: frameSizes(3), closed: true}},
 			wantNotice: "動画を保存しました: fake-20261211-120304.mp4",
 		},
 		{
@@ -139,8 +148,8 @@ func TestAppRecording(t *testing.T) {
 			name:       "when video cannot be saved, tell it",
 			video:      fakeVideo{closeErr: errFake},
 			do:         func(_ *testing.T, a *App) { a.ToggleRecording(); stepN(a, 1); a.ToggleRecording() },
-			want:       []sinkResult{{path: fakePath, opts: fakeOpts, frames: 1, closed: true}},
-			wantNotice: "動画を保存できません",
+			want:       []sinkResult{{path: fakePath, opts: fakeOpts, sizes: frameSizes(1), closed: true}},
+			wantNotice: "動画を保存できません: fake-20261211-120304.mp4",
 			wantErr:    true,
 		},
 		{
@@ -154,7 +163,7 @@ func TestAppRecording(t *testing.T) {
 				}
 				stepN(a, 2)
 			},
-			want:       []sinkResult{{path: fakePath, opts: fakeOpts, frames: 4}},
+			want:       []sinkResult{{path: fakePath, opts: fakeOpts, sizes: frameSizes(4)}},
 			wantNotice: "録画を始めました",
 		},
 		{
@@ -168,13 +177,13 @@ func TestAppRecording(t *testing.T) {
 				}
 				stepN(a, 2)
 			},
-			want:       []sinkResult{{path: fakePath, opts: fakeOpts, frames: 2, closed: true}},
+			want:       []sinkResult{{path: fakePath, opts: fakeOpts, sizes: frameSizes(2), closed: true}},
 			wantNotice: "動画を保存しました: fake-20261211-120304.mp4",
 		},
 		{
 			name:       "when app is closed, save recording",
 			do:         func(_ *testing.T, a *App) { a.ToggleRecording(); stepN(a, 2); a.Close() },
-			want:       []sinkResult{{path: fakePath, opts: fakeOpts, frames: 2, closed: true}},
+			want:       []sinkResult{{path: fakePath, opts: fakeOpts, sizes: frameSizes(2), closed: true}},
 			wantNotice: "動画を保存しました: fake-20261211-120304.mp4",
 		},
 		{
@@ -184,7 +193,7 @@ func TestAppRecording(t *testing.T) {
 				a.ToggleRecording()
 				stepN(a, 1)
 			},
-			want:       []sinkResult{{path: fakePath, opts: VideoOptions{Scale: 1, FPS: 60, SampleRate: 48000}, frames: 1}},
+			want:       []sinkResult{{path: fakePath, opts: VideoOptions{Scale: 1, FPS: 60, SampleRate: 48000}, sizes: []image.Point{{6, 9}}}},
 			wantNotice: "録画を始めました",
 		},
 	}
@@ -197,6 +206,8 @@ func TestAppRecording(t *testing.T) {
 			a := newVideoApp(t, &video)
 			a.TakeNotice()
 			tt.do(t, a)
+			// 止めた録画は別の goroutine で保存するので、保存し終えるのを待つ
+			a.waitRecordings()
 			if got := video.results(); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("wrong videos\nwant:%#v\ngot :%#v", tt.want, got)
 			}
@@ -213,48 +224,126 @@ func TestAppRecording(t *testing.T) {
 func TestAppRecordingTime(t *testing.T) {
 	t.Parallel()
 
-	a := newVideoApp(t, &fakeVideo{})
-	if _, ok := a.Recording(); ok {
-		t.Fatalf("wrong recording before start\nwant:false\ngot :true")
+	tests := []struct {
+		name   string
+		start  bool // 録画を始めるか
+		frames int  // 始めてから進めるフレームの数
+		want   time.Duration
+		wantOK bool
+	}{
+		{name: "when not recording, report not recording", frames: 90},
+		{name: "when just started, report zero duration", start: true, wantOK: true},
+		{name: "when 90 frames are recorded at 60 fps, report 1.5 seconds", start: true, frames: 90, want: 1500 * time.Millisecond, wantOK: true},
 	}
-	a.ToggleRecording()
-	stepN(a, 90)
-	if got, ok := a.Recording(); !ok || got != 1500*time.Millisecond {
-		t.Errorf("wrong recording time\nwant:%v true\ngot :%v %v", 1500*time.Millisecond, got, ok)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := newVideoApp(t, &fakeVideo{})
+			if tt.start {
+				a.ToggleRecording()
+			}
+			stepN(a, tt.frames)
+			if got, ok := a.Recording(); got != tt.want || ok != tt.wantOK {
+				t.Errorf("wrong recording\nwant:%v %v\ngot :%v %v", tt.want, tt.wantOK, got, ok)
+			}
+		})
 	}
 }
 
 func TestAppRecordingMenu(t *testing.T) {
 	t.Parallel()
 
-	video := &fakeVideo{}
-	a := newVideoApp(t, video)
-	a.OpenMenu()
-	choose := func(label string) {
-		t.Helper()
-		v := a.MenuView(30)
-		i := slices.Index(v.Items, label)
-		if i < 0 {
-			t.Fatalf("wrong menu items\nwant:%q in them\ngot :%q", label, v.Items)
-		}
-		a.Click(i)
+	const fakePath = "/r/fake-20261211-120304.mp4"
+	fakeOpts := VideoOptions{Scale: VideoScale, FPS: 60, SampleRate: 48000}
+	tests := []struct {
+		name        string
+		video       fakeVideo
+		do          func(t *testing.T, a *App, choose func(label string))
+		wantMenu    bool   // 最後にメニューが開いているか
+		wantMessage string // メニューが開いていれば、その下の知らせ
+		wantItem    string // メニューが開いていれば、録画の項目
+		want        []sinkResult
+	}{
+		{
+			name: "when start is chosen, close menu and record",
+			do: func(_ *testing.T, a *App, choose func(string)) {
+				choose("録画を始める")
+				stepN(a, 2)
+			},
+			want: []sinkResult{{path: fakePath, opts: fakeOpts, sizes: frameSizes(2)}},
+		},
+		{
+			name: "when stop is chosen, keep menu open and tell saved file",
+			do: func(_ *testing.T, a *App, choose func(string)) {
+				choose("録画を始める")
+				stepN(a, 2)
+				a.OpenMenu()
+				choose("録画を止めて保存する")
+				a.waitRecordings()
+			},
+			wantMenu:    true,
+			wantMessage: "動画を保存しました: fake-20261211-120304.mp4",
+			wantItem:    "録画を始める",
+			want:        []sinkResult{{path: fakePath, opts: fakeOpts, sizes: frameSizes(2), closed: true}},
+		},
+		{
+			name:  "when ffmpeg is not found, keep menu open and tell how to install",
+			video: fakeVideo{startErr: fmt.Errorf("no ffmpeg: %w", ErrVideoEncoderNotFound)},
+			do: func(_ *testing.T, _ *App, choose func(string)) {
+				choose("録画を始める")
+			},
+			wantMenu:    true,
+			wantMessage: "録画できません: ffmpeg が見つかりません（macOS は brew install ffmpeg で入ります）",
+			wantItem:    "録画を始める",
+		},
+		{
+			name: "when F9 starts recording with menu open, change item and do not start twice",
+			do: func(_ *testing.T, a *App, choose func(string)) {
+				a.ToggleRecording()
+				choose("録画を止めて保存する")
+				a.waitRecordings()
+			},
+			wantMenu:    true,
+			wantMessage: "録画を止めました（何も映っていないので保存していません）",
+			wantItem:    "録画を始める",
+			want:        []sinkResult{{path: fakePath, opts: fakeOpts, aborted: true}},
+		},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	choose("録画を始める")
-	if a.MenuVisible() {
-		t.Errorf("wrong menu after starting recording\nwant:closed\ngot :open")
-	}
-	stepN(a, 2)
-	a.OpenMenu()
-	choose("録画を止めて保存する")
-	if got, want := a.MenuView(30).Message, "動画を保存しました: fake-20261211-120304.mp4"; got != want {
-		t.Errorf("wrong menu message\nwant:%q\ngot :%q", want, got)
-	}
-	if got := a.MenuView(30).Items; !slices.Contains(got, "録画を始める") {
-		t.Errorf("wrong menu items after stopping\nwant:録画を始める in them\ngot :%q", got)
-	}
-	if want := []sinkResult{{path: "/r/fake-20261211-120304.mp4", opts: VideoOptions{Scale: VideoScale, FPS: 60, SampleRate: 48000}, frames: 2, closed: true}}; !reflect.DeepEqual(video.results(), want) {
-		t.Errorf("wrong videos\nwant:%#v\ngot :%#v", want, video.results())
+			video := tt.video
+			a := newVideoApp(t, &video)
+			a.OpenMenu()
+			choose := func(label string) {
+				t.Helper()
+				v := a.MenuView(30)
+				i := slices.Index(v.Items, label)
+				if i < 0 {
+					t.Fatalf("wrong menu items\nwant:%q in them\ngot :%q", label, v.Items)
+				}
+				a.Click(i)
+			}
+			tt.do(t, a, choose)
+
+			if got := a.MenuVisible(); got != tt.wantMenu {
+				t.Fatalf("wrong menu visibility\nwant:%v\ngot :%v", tt.wantMenu, got)
+			}
+			if tt.wantMenu {
+				v := a.MenuView(30)
+				if v.Message != tt.wantMessage {
+					t.Errorf("wrong menu message\nwant:%q\ngot :%q", tt.wantMessage, v.Message)
+				}
+				if !slices.Contains(v.Items, tt.wantItem) {
+					t.Errorf("wrong menu items\nwant:%q in them\ngot :%q", tt.wantItem, v.Items)
+				}
+			}
+			if got := video.results(); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("wrong videos\nwant:%#v\ngot :%#v", tt.want, got)
+			}
+		})
 	}
 }
 

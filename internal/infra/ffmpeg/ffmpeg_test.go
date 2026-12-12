@@ -29,6 +29,7 @@ func TestEncoder(t *testing.T) {
 		samples    int           // 1 フレームあたりの音のサンプル数
 		wantStream string        // ffprobe で見たストリーム（ffprobe が無ければ見ない）
 		wantErr    error         // nil でなければ失敗し、前からあるファイルを変えない
+		noDir      bool          // 保存先のフォルダが無い（書けない）
 	}{
 		{
 			name: "when frames have sound, save video with sound", ffmpeg: ffmpeg, frames: []*image.RGBA{frame(2), frame(2), frame(2)}, samples: 800,
@@ -39,6 +40,7 @@ func TestEncoder(t *testing.T) {
 			wantStream: "codec_type=video,width=4,height=4,nb_read_frames=3;",
 		},
 		{name: "when ffmpeg is not found, fail before writing", ffmpeg: filepath.Join(t.TempDir(), "missing-ffmpeg"), wantErr: emulator.ErrVideoEncoderNotFound},
+		{name: "when folder cannot be written, fail before writing", ffmpeg: ffmpeg, noDir: true, wantErr: errAny},
 		{name: "when scale is 0 or less, fail before writing", ffmpeg: ffmpeg, scale: -1, wantErr: errAny},
 		{name: "when ffmpeg fails, fail", ffmpeg: falseCmd, frames: []*image.RGBA{frame(2), frame(2), frame(2)}, wantErr: errAny},
 		{name: "when frame size changes, fail", ffmpeg: ffmpeg, frames: []*image.RGBA{frame(2), frame(4)}, wantErr: errAny},
@@ -54,6 +56,13 @@ func TestEncoder(t *testing.T) {
 			}
 
 			path := filepath.Join(t.TempDir(), "out.mp4")
+			if tt.noDir {
+				err := encode(Encoder{Path: tt.ffmpeg}, filepath.Join(t.TempDir(), "missing", "out.mp4"), 2, nil, 0)
+				if err == nil {
+					t.Fatalf("wrong error\nwant:error\ngot :nil")
+				}
+				return
+			}
 			old := []byte("old video")
 			if err := os.WriteFile(path, old, 0o644); err != nil {
 				t.Fatalf("failed to write old video: %v", err)

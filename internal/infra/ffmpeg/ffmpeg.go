@@ -26,7 +26,7 @@ const videoFileMode = 0o644
 
 // Encoder は ffmpeg で動画を書く（emulator.VideoEncoder の実装）。
 type Encoder struct {
-	// Path は使う ffmpeg。空なら PATH から探す。
+	// Path は使う ffmpeg のコマンド。空なら PATH から ffmpeg を探す（ふつうは空。テストで差し替えるのに使う）。
 	Path string
 }
 
@@ -90,6 +90,10 @@ func newVideoWriter(ffmpeg, path string, scale int, fps float64, sampleRate int)
 	if err != nil {
 		return nil, fmt.Errorf("failed to start video, install ffmpeg (macOS: brew install ffmpeg, Ubuntu: sudo apt install ffmpeg); command: %v: %w: %w", ffmpeg, emulator.ErrVideoEncoderNotFound, err)
 	}
+	// 書き終えたあとで保存できないと分かって、それまでの録画を失わないように、保存先のフォルダに書けるかを先に確かめる
+	if err := checkWritable(filepath.Dir(path)); err != nil {
+		return nil, err
+	}
 	tmpDir, err := os.MkdirTemp("", "game-emulator-video-")
 	if err != nil {
 		return nil, fmt.Errorf("failed to create temp dir for video: %w", err)
@@ -102,6 +106,19 @@ func newVideoWriter(ffmpeg, path string, scale int, fps float64, sampleRate int)
 	}
 	v.audio = bufio.NewWriter(v.audioFile)
 	return v, nil
+}
+
+// checkWritable は dir にファイルを作れるかを、一時ファイルを作って消して確かめる。
+func checkWritable(dir string) error {
+	f, err := os.CreateTemp(dir, ".game-emulator-video-check-*.tmp")
+	if err != nil {
+		return fmt.Errorf("failed to start video, folder cannot be written; dir: %v: %w", dir, err)
+	}
+	name := f.Name()
+	if err := errors.Join(f.Close(), os.Remove(name)); err != nil {
+		return fmt.Errorf("failed to remove temp file for video; path: %v: %w", name, err)
+	}
+	return nil
 }
 
 func (v *videoWriter) videoPath() string { return filepath.Join(v.tmpDir, "video.mp4") }
