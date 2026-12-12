@@ -32,10 +32,10 @@ ROM を指定せずに起動すると、ROM を選ぶ画面から始まる。ROM
 | START | Space |
 | SELECT | Shift |
 | メニューを開く | Esc |
-
-GB は十字・A・B・START・SELECT だけを使う（X・Y・L・R は無視する）。
 | フルスクリーンの切り替え | F11（macOS は fn+F11） |
 | 録画を始める・止める | F9（macOS は fn+F9。[録画](#録画)） |
+
+GB は十字・A・B・START・SELECT だけを使う（X・Y・L・R は無視する）。
 
 ### ゲームパッド
 

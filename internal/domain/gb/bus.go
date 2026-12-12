@@ -24,10 +24,11 @@ type bus struct {
 	intr   interrupts
 	timer  timer
 	joypad joypad
-	// stopped は STOP で止まっている（システムカウンタを進めない）。ジョイパッドのボタンが押されると抜ける
+	dma    dma
+	ppu    *ppu // VRAM・OAM も持つ
+
+	// stopped は STOP で止まっている（システムカウンタと画面を進めない）。tick が、ジョイパッドのボタンが押されたのを見て抜ける
 	stopped bool
-	dma     dma
-	ppu     *ppu // VRAM・OAM も持つ
 }
 
 // 電源投入（起動 ROM のあと）の I/O レジスタの値（docs/spec/gb/memory-map.md の「電源投入時の I/O レジスタ」）。
@@ -51,18 +52,22 @@ func newBus(cart cartridge) *bus {
 }
 
 // tick は I/O の部品（タイマー・画面・OAM DMA）を 1 M サイクル進める。画面は 1 M サイクル = dotsPerMCycle ドット。
-// STOP で止まっているあいだはシステムカウンタ（DIV）を進めない。画面は止めない（docs/spec/gb/cpu.md の STOP。白黒の GB 用のソフトは STOP を使わないので、
-// 止まっているあいだの画面の出方は真似ない）。
+// STOP で止まっているあいだは、システムカウンタ（DIV）と画面を進めない（docs/spec/gb/cpu.md の STOP）。
+// STOP の直前に TIMA があふれていれば、TMA を入れて割り込みを要求するところまでは済ませる。
 func (b *bus) tick() {
 	if b.stopped && b.joypad.pressed() {
 		b.stopped = false
 	}
-	if !b.stopped {
+	if b.stopped {
+		b.timer.reload()
+	} else {
 		b.timer.tick()
 	}
 	b.ppu.dmaActive = b.dma.active // PPU を進める前に入れる（モード 2 で OAM を読めるかの判定に使う）
-	for range dotsPerMCycle {
-		b.ppu.tick()
+	if !b.stopped {
+		for range dotsPerMCycle {
+			b.ppu.tick()
+		}
 	}
 	b.dma.tick(b.peek, &b.ppu.oam)
 }
@@ -176,7 +181,8 @@ func (b *bus) write(addr uint16, data byte) {
 	}
 }
 
-// stop は STOP で止める。システムカウンタ（DIV）を 0 にし、ジョイパッドのボタンが押されるまで進めない（docs/spec/gb/timer.md）。
+// stop は STOP で止める。システムカウンタ（DIV）を 0 にし（docs/spec/gb/timer.md）、ジョイパッドのボタンが押されるまで
+// システムカウンタと画面を止める。すでに押されていれば、次の tick で抜ける（状態による STOP の動きの違いは真似ない。docs/spec/gb/cpu.md の STOP）。
 func (b *bus) stop() {
 	b.timer.setCounter(0)
 	b.stopped = true

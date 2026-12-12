@@ -59,6 +59,7 @@ func TestJoypadInterrupt(t *testing.T) {
 		{name: "when unselected button is pressed, interrupt is not requested", sel: 0x20, after: buttons(machine.ButtonA), want: false},
 		{name: "when button is released, interrupt is not requested", sel: 0x10, before: buttons(machine.ButtonA), want: false},
 		{name: "when button is kept pressed, interrupt is not requested", sel: 0x10, before: buttons(machine.ButtonA), after: buttons(machine.ButtonA), want: false},
+		{name: "when d-pad is selected and down is pressed, interrupt is requested", sel: 0x20, after: buttons(machine.ButtonDown), want: true},
 		{
 			name: "when both are selected and right is pressed while A is pressed, interrupt is not requested",
 			sel:  0x00, before: buttons(machine.ButtonA), after: buttons(machine.ButtonA, machine.ButtonRight), want: false,
@@ -118,11 +119,14 @@ func TestStop(t *testing.T) {
 		name    string
 		sel     byte
 		press   machine.Buttons
-		wantA   byte // STOP のあとの INC A を実行したか
+		pad     int  // press を入れる Input.Pads の番号
+		wantA   byte // A の値（STOP のあとの INC A を実行したら 1）
 		wantDIV byte
 	}{
 		{name: "when no button is pressed, CPU stays stopped and DIV stays 0", sel: 0x10, wantA: 0, wantDIV: 0},
 		{name: "when unselected button is pressed, CPU stays stopped", sel: 0x20, press: buttons(machine.ButtonA), wantA: 0, wantDIV: 0},
+		{name: "when button is pressed on 2P, it is ignored and CPU stays stopped", sel: 0x10, pad: 1, press: buttons(machine.ButtonA), wantA: 0, wantDIV: 0},
+		// ボタンを押したフレームの初めから 1 フレーム（17556 M サイクル）DIV が進む。DIV は 64 M サイクルで 1 進むので、17556 ÷ 64 = 274.3 → 274 mod 256 = $12
 		{name: "when selected button is pressed, CPU continues and DIV counts again", sel: 0x10, press: buttons(machine.ButtonA), wantA: 1, wantDIV: 0x12},
 	}
 
@@ -142,15 +146,35 @@ func TestStop(t *testing.T) {
 			g.bus.write(joypAddr, tt.sel)
 			g.cpu.a = 0
 			m.RunFrame(machine.Input{})
-			m.RunFrame(machine.Input{Pads: [4]machine.Buttons{tt.press}})
+			var in machine.Input
+			in.Pads[tt.pad] = tt.press
+			m.RunFrame(in)
 			if g.cpu.a != tt.wantA {
 				t.Errorf("wrong A\nwant:%d\ngot :%d", tt.wantA, g.cpu.a)
 			}
-			// ボタンを押したフレームの初めから 1 フレーム（17556 M サイクル）DIV が進む。DIV は 64 M サイクルで 1 進むので、17556 ÷ 64 = 274.3 → 274 mod 256 = $12
 			if got := g.bus.read(divAddr); got != tt.wantDIV {
 				t.Errorf("wrong DIV\nwant:%#02x\ngot :%#02x", tt.wantDIV, got)
 			}
 		})
+	}
+}
+
+// TestStopTimerReload は、STOP で DIV を 0 にしたときに TIMA があふれたら、止まっていても TMA を入れて割り込みを要求することを確かめる。
+func TestStopTimerReload(t *testing.T) {
+	t.Parallel()
+
+	b := newBus(&fakeCartridge{})
+	b.timer.tac = 0x05       // 動かす・システムカウンタの bit 3
+	b.timer.counter = 0x0002 // bit 1 が 1。0 にすると立ち下がりで TIMA が進む
+	b.timer.tima, b.timer.tma = 0xFF, 0x42
+	b.intr.flag = 0
+	b.stop()
+	b.tick()
+	if b.timer.tima != 0x42 || b.intr.flag&intTimer == 0 {
+		t.Errorf("wrong timer after STOP\nwant:TIMA=0x42, timer interrupt requested\ngot :TIMA=%#02x, IF=%#02x", b.timer.tima, b.intr.flag)
+	}
+	if b.timer.counter != 0 {
+		t.Errorf("wrong system counter while stopped\nwant:0\ngot :%d", b.timer.counter)
 	}
 }
 
