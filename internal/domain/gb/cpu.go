@@ -27,6 +27,10 @@ type cpuBus interface {
 	pendingInterrupts() byte
 	// acknowledgeInterrupt は割り込み kind（intVBlank など）の要求（IF のビット）を消す。M サイクルは進めない。
 	acknowledgeInterrupt(kind byte)
+	// stop は STOP でハードを止める（DIV を 0 にして止め、ボタンが押されるのを待つ）。M サイクルは進めない。
+	stop()
+	// stopped は、STOP で止まったままか（ボタンがまだ押されていない）を返す。M サイクルは進めない。
+	stopped() bool
 }
 
 // cpu は SM83。1 命令ずつ進める。
@@ -66,10 +70,13 @@ func newCPU(bus cpuBus, checksum byte) *cpu {
 
 // step は 1 命令を実行するか、割り込みを 1 つ受け付ける。止まっている（HALT・STOP・無効な命令）ときは何もしない 1 M サイクルを進める。
 //
-// HALT は割り込みの要求が来ると起きる。STOP から起きる処理は、ジョイパッドを作るときに足す。
+// HALT は割り込みの要求が来ると起きる。STOP はジョイパッドのボタンが押されると起きる。
 func (c *cpu) step() {
 	if c.halted && c.bus.pendingInterrupts() != 0 {
 		c.halted = false
+	}
+	if c.stopped && !c.bus.stopped() {
+		c.stopped = false
 	}
 	if c.locked || c.halted || c.stopped {
 		c.bus.idle()

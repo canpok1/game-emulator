@@ -21,10 +21,13 @@ type bus struct {
 	wram [echoStart - wramStart]byte
 	hram [ieAddr - hramStart]byte
 
-	intr  interrupts
-	timer timer
-	dma   dma
-	ppu   *ppu // VRAM・OAM も持つ
+	intr   interrupts
+	timer  timer
+	joypad joypad
+	// stopped は STOP で止まっている（システムカウンタを進めない）。ジョイパッドのボタンが押されると抜ける
+	stopped bool
+	dma     dma
+	ppu     *ppu // VRAM・OAM も持つ
 }
 
 // 電源投入（起動 ROM のあと）の I/O レジスタの値（docs/spec/gb/memory-map.md の「電源投入時の I/O レジスタ」）。
@@ -42,13 +45,21 @@ func newBus(cart cartridge) *bus {
 	b.intr.flag = powerOnIF
 	b.timer = timer{counter: powerOnSystemCounter, intr: &b.intr}
 	b.dma.reg = powerOnDMA
+	b.joypad = joypad{sel: powerOnJOYPSelect, intr: &b.intr}
 	b.ppu = newPPU(&b.intr)
 	return b
 }
 
 // tick は I/O の部品（タイマー・画面・OAM DMA）を 1 M サイクル進める。画面は 1 M サイクル = dotsPerMCycle ドット。
+// STOP で止まっているあいだはシステムカウンタ（DIV）を進めない。画面は止めない（docs/spec/gb/cpu.md の STOP。白黒の GB 用のソフトは STOP を使わないので、
+// 止まっているあいだの画面の出方は真似ない）。
 func (b *bus) tick() {
-	b.timer.tick()
+	if b.stopped && b.joypad.pressed() {
+		b.stopped = false
+	}
+	if !b.stopped {
+		b.timer.tick()
+	}
 	b.ppu.dmaActive = b.dma.active // PPU を進める前に入れる（モード 2 で OAM を読めるかの判定に使う）
 	for range dotsPerMCycle {
 		b.ppu.tick()
@@ -59,6 +70,8 @@ func (b *bus) tick() {
 // readIO は I/O レジスタ addr（$FF00〜$FF7F）を読む。まだ作っていない部品と表に無いアドレスは openBus。
 func (b *bus) readIO(addr uint16) byte {
 	switch {
+	case addr == joypAddr:
+		return b.joypad.read()
 	case addr >= divAddr && addr <= tacAddr:
 		return b.timer.read(addr)
 	case addr == ifAddr:
@@ -75,6 +88,8 @@ func (b *bus) readIO(addr uint16) byte {
 // writeIO は I/O レジスタ addr（$FF00〜$FF7F）に書く。まだ作っていない部品と表に無いアドレスへの書き込みは無視する。
 func (b *bus) writeIO(addr uint16, data byte) {
 	switch {
+	case addr == joypAddr:
+		b.joypad.write(data)
 	case addr >= divAddr && addr <= tacAddr:
 		b.timer.write(addr, data)
 	case addr == ifAddr:
@@ -159,4 +174,10 @@ func (b *bus) write(addr uint16, data byte) {
 	default:
 		b.intr.enable = data
 	}
+}
+
+// stop は STOP で止める。システムカウンタ（DIV）を 0 にし、ジョイパッドのボタンが押されるまで進めない（docs/spec/gb/timer.md）。
+func (b *bus) stop() {
+	b.timer.setCounter(0)
+	b.stopped = true
 }

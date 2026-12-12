@@ -51,3 +51,9 @@ func (b *recordingBus) pendingInterrupts() byte {
 func (b *recordingBus) acknowledgeInterrupt(kind byte) {
 	b.ifl &^= kind
 }
+
+func (*recordingBus) stop() {}
+
+func (*recordingBus) stopped() bool {
+	return true
+}

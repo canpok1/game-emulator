@@ -140,6 +140,16 @@ func (g *gb) acknowledgeInterrupt(kind byte) {
 	g.bus.intr.flag &^= kind
 }
 
+// stop は STOP でハードを止める（cpuBus）。
+func (g *gb) stop() {
+	g.bus.stop()
+}
+
+// stopped は STOP で止まったままかを返す（cpuBus）。
+func (g *gb) stopped() bool {
+	return g.bus.stopped
+}
+
 // idle は CPU がバスを使わない 1 M サイクル（cpuBus）。
 func (g *gb) idle() {
 	g.tick()
@@ -156,7 +166,8 @@ func (g *gb) tick() {
 //
 // APU はまだ無いので、音は無音を返す。無音でも進めた M サイクルぶんのサンプルを返すのは、
 // 出力側が音のたまり具合で速さを合わせるため（emulator.Pacer）。
-func (g *gb) RunFrame(machine.Input) machine.Output {
+func (g *gb) RunFrame(in machine.Input) machine.Output {
+	g.bus.joypad.setButtons(in.Pads[0])
 	p := g.bus.ppu
 	for !p.frameReady && (p.lcdc&lcdcEnable != 0 || g.frameCycles < mCyclesPerFrame) {
 		g.cpu.step()

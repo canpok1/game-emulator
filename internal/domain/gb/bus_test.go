@@ -36,7 +36,7 @@ func TestBus(t *testing.T) {
 		{name: "when writing end of OAM, read it back", writeAddr: 0xFE9F, readAddr: 0xFE9F, want: 0x5A},
 		{name: "when writing start of unusable area, ignore it and read $00", writeAddr: 0xFEA0, readAddr: 0xFEA0, want: 0x00},
 		{name: "when writing end of unusable area, ignore it and read $00", writeAddr: 0xFEFF, readAddr: 0xFEFF, want: 0x00},
-		{name: "when writing start of I/O not made yet, ignore it and read open bus", writeAddr: 0xFF00, readAddr: 0xFF00, want: openBus},
+		{name: "when writing I/O not made yet, ignore it and read open bus", writeAddr: 0xFF01, readAddr: 0xFF01, want: openBus},
 		{name: "when writing I/O between timer and IF not made yet, ignore it and read open bus", writeAddr: 0xFF08, readAddr: 0xFF08, want: openBus},
 		{name: "when writing end of I/O not made yet, ignore it and read open bus", writeAddr: 0xFF7F, readAddr: 0xFF7F, want: openBus},
 		{name: "when writing DIV, system counter becomes 0", writeAddr: 0xFF04, readAddr: 0xFF04, want: 0x00},
@@ -76,6 +76,7 @@ func TestBusPowerOnIO(t *testing.T) {
 		addr uint16
 		want byte
 	}{
+		{name: "when power is on, JOYP is $CF", addr: joypAddr, want: 0xCF},
 		{name: "when power is on, DIV is $AB", addr: divAddr, want: 0xAB},
 		{name: "when power is on, TIMA is $00", addr: timaAddr, want: 0x00},
 		{name: "when power is on, TMA is $00", addr: tmaAddr, want: 0x00},

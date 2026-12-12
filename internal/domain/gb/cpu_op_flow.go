@@ -84,10 +84,10 @@ func (c *cpu) halt() {
 	c.halted = true
 }
 
-// stop は STOP。2 バイト目を読み飛ばして CPU を止める。ジョイパッドのボタンで抜ける処理と、STOP でシステムカウンタ（DIV）を 0 にして
-// 止める処理（docs/spec/gb/timer.md）は、ジョイパッドを作るときに一緒に足す。
+// stop は STOP。2 バイト目を読み飛ばして CPU を止め、バスに DIV を 0 にして止めさせる。ジョイパッドのボタンが押されると抜ける。
 // STOP は GBC の速度の切り替えでだけ使われ、白黒の GB 用の市販ソフトは使わないので、状態による動きの違いは真似ない（docs/spec/gb/cpu.md の STOP）。
 func (c *cpu) stop() {
 	c.fetch()
 	c.stopped = true
+	c.bus.stop()
 }
