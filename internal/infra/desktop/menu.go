@@ -233,8 +233,8 @@ func remoteLabel(bs machine.Buttons) string {
 	return label
 }
 
-// AI の様子を出す帯の大きさ。ハードの画面の高さの aiPanelRatioNum/aiPanelRatioDen にし、aiPanelLines 行（「AI 操作中」と押している入力の 1 行と、
-// 考えていることの行）に分ける。GB（高さ 144）でも、考えを 3 行出せる高さにする。
+// AI の様子を出す帯の大きさ。ハードの画面の高さの aiPanelRatioNum/aiPanelRatioDen にし、全部で aiPanelLines 行に分ける。
+// 1 行目は「AI 操作中」と押している入力、残りの aiPanelLines-1 行は考えていること。GB（高さ 144）でも、考えを 3 行出せる高さにする。
 const (
 	aiPanelRatioNum = 3
 	aiPanelRatioDen = 10
@@ -280,6 +280,7 @@ func (g *game) drawAIPanel(screen *ebiten.Image, a area) {
 	}
 	vector.FillRect(screen, float32(a.x), float32(a.y), float32(a.w), float32(a.h), aiPanelBackColor, false)
 	line := a.h / aiPanelLines
+	// 行の高さに上下の隙間を残す（メニューの行と同じくらいの詰まり具合）
 	g.face.Size = line / 1.4
 	margin := g.face.Size / 2
 	width := a.w - margin*2

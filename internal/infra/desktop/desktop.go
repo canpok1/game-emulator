@@ -244,19 +244,19 @@ func splitScreen(w, h, panelH, outW, outH int) (gameArea, panelArea area) {
 
 // windowSize は倍率 scale のときのウィンドウの大きさを返す。AI の様子を出す帯を足すときは、そのぶん縦に伸ばす。
 func (g *game) windowSize(scale int) (int, int) {
-	return g.width * scale, g.outerHeight() * scale
+	return g.width * scale, g.windowHeight() * scale
 }
 
-// outerHeight はハードの画面と、AI の様子を出す帯を合わせた高さ（ハードの画素の数）を返す。
-func (g *game) outerHeight() int {
+// windowHeight は倍率 1 のときのウィンドウの高さ（ハードの画面と、AI の様子を出す帯を合わせた高さ。ハードの画素の数）を返す。
+func (g *game) windowHeight() int {
 	if g.aiPanel {
 		return g.height + aiPanelHeight(g.height)
 	}
 	return g.height
 }
 
-// drawFrame はハードの画面を、a いっぱいに拡大して描く。
-func (g *game) drawFrame(screen *ebiten.Image, a area) {
+// drawFrame はハードの画面を、gameArea（areas が縦横の比を保って真ん中に置いた場所）いっぱいに拡大して描く。
+func (g *game) drawFrame(screen *ebiten.Image, gameArea area) {
 	if g.screen == nil || g.screen.Bounds().Dx() != g.width || g.screen.Bounds().Dy() != g.height {
 		if g.screen != nil {
 			g.screen.Deallocate()
@@ -265,9 +265,9 @@ func (g *game) drawFrame(screen *ebiten.Image, a area) {
 	}
 	g.screen.WritePixels(packedPixels(g.frame))
 	op := &ebiten.DrawImageOptions{}
-	scale := a.w / float64(g.width)
+	scale := gameArea.w / float64(g.width)
 	op.GeoM.Scale(scale, scale)
-	op.GeoM.Translate(a.x, a.y)
+	op.GeoM.Translate(gameArea.x, gameArea.y)
 	screen.DrawImage(g.screen, op)
 }
 
@@ -310,7 +310,7 @@ func (g *game) applyDisplay() {
 func (g *game) setMaxWindowScale() {
 	if m := ebiten.Monitor(); m != nil {
 		mw, mh := m.Size()
-		g.app.SetMaxWindowScale(maxWindowScale(mw, mh, g.width, g.outerHeight()))
+		g.app.SetMaxWindowScale(maxWindowScale(mw, mh, g.width, g.windowHeight()))
 	}
 }
 

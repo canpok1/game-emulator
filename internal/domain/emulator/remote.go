@@ -241,7 +241,14 @@ func (r *Remote) do(ctx context.Context, fn func(a *App) error) error {
 	return <-done
 }
 
+// touch は外から頼まれた時刻を覚える（Active）。使われていなかった（Active が false の）ところへ頼まれたら、前の考え（SetThought）を消す
+// （しばらくして AI が戻ってきたときに、古い考えを出さないため）。
 func (r *Remote) touch() {
+	if !r.Active() {
+		r.mu.Lock()
+		r.thought = ""
+		r.mu.Unlock()
+	}
 	r.lastCall.Store(r.now().UnixNano())
 }
 
@@ -282,7 +289,8 @@ func (r *Remote) Active() bool {
 	return last != 0 && r.now().Sub(time.Unix(0, last)) < RemoteActiveDuration
 }
 
-// SetThought は AI が考えていることを覚える（ウィンドウの下の帯に出すため）。空なら消す。
+// SetThought は AI が考えていることを覚える（ウィンドウの下の帯に出すため）。空なら消す。ほかの操作と同じく、外から使われている（Active）ことにする。
+// 電源の入れ直し・ステートの読み込みでは消さない（AI が「やり直す」と考えてから読み込むことがあるため）。
 // 改行や続いた空白は 1 つの空白にまとめ、MaxThoughtRunes 文字を超えたら切って末尾に「…」を付ける。
 func (r *Remote) SetThought(thought string) {
 	r.touch()

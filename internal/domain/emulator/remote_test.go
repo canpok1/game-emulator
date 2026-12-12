@@ -767,16 +767,33 @@ func TestRemoteThought(t *testing.T) {
 	}
 }
 
-func TestRemoteThoughtHiddenWhenInactive(t *testing.T) {
+func TestRemoteThoughtWhenInactive(t *testing.T) {
 	t.Parallel()
 
-	clock := testClock()
-	app := NewApp(NewCatalog(fakeFactory{system: machine.SystemNES, ext: ".nes"}), newFakeStorage(nil), AppOptions{Clock: clock})
-	r := app.Remote()
-	r.SetThought("穴を飛び越える")
-	setClock(clock, clock.now.Add(RemoteActiveDuration))
-	if got := r.Thought(); got != "" {
-		t.Errorf("wrong thought long after call\nwant:%q\ngot :%q", "", got)
+	tests := []struct {
+		name  string
+		after func(r *Remote) // 使われなくなってから行うこと
+		want  string
+	}{
+		{name: "when AI is no longer active, hide thought", after: func(*Remote) {}, want: ""},
+		{name: "when AI comes back, do not show old thought", after: func(r *Remote) { _ = r.Screenshot() }, want: ""},
+		{name: "when AI comes back with new thought, show it", after: func(r *Remote) { r.SetThought("次へ進む") }, want: "次へ進む"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			clock := testClock()
+			app := NewApp(NewCatalog(fakeFactory{system: machine.SystemNES, ext: ".nes"}), newFakeStorage(nil), AppOptions{Clock: clock})
+			r := app.Remote()
+			r.SetThought("穴を飛び越える")
+			setClock(clock, clock.now.Add(RemoteActiveDuration))
+			tt.after(r)
+			if got := r.Thought(); got != tt.want {
+				t.Errorf("wrong thought\nwant:%q\ngot :%q", tt.want, got)
+			}
+		})
 	}
 }
 
