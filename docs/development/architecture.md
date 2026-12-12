@@ -48,5 +48,5 @@ golangci-lint の depguard（`.golangci.yml`）で確かめている。
 | `github.com/hajimehoshi/ebiten/v2` | `internal/infra/desktop`・`cmd/` |
 | `github.com/modelcontextprotocol/go-sdk` | `internal/infra/mcp`・`cmd/` |
 
-- ebiten を使うパッケージは Linux で cgo（GL / X11）を要する。それ以外のパッケージは cgo なしでビルド・テストできるように保つ（`make test-core`）
+- ebiten は v2.10 からデスクトップのすべての OS（Linux も）で cgo を使わない。すべてのパッケージを cgo なしでビルド・テストできるように保つ（`make test` は `CGO_ENABLED=0`）
 - `game-emulator headless` は ebiten を含むバイナリのまま、ウィンドウを開かずに動く（Linux の画面の無い環境で動くことを確かめてある）

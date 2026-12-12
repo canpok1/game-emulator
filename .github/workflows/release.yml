@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   goreleaser:
-    # ebiten v2 は macOS・Windows 向けに cgo が要らないため、ubuntu 1台からクロスビルドする（.goreleaser.yaml）
+    # ebiten は v2.10 からデスクトップのすべての OS で cgo が要らないため、ubuntu 1台からクロスビルドする（.goreleaser.yaml）
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -31,12 +31,6 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-
-      # Linux 向けは ebiten v2 でも cgo で GL / X11 を使うため、開発ライブラリを入れる
-      - name: Install GL / X11 libraries
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libgl1-mesa-dev xorg-dev
 
       # タグのときは、リリースする前にチェックとテストを通す（ブランチの push では test.yml が同じことをする）
       - name: Check and test (tag)

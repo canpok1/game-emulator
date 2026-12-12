@@ -3,11 +3,8 @@
 ## 前提条件
 
 - Go: `go.mod` の `toolchain` 行の版（いまは go1.27.5）。手元の Go が古くても 1.21 以上なら、ツールチェーンの自動切り替えでこの版が取得される。CI も `go.mod` から版を選ぶ
-- ebiten v2 は Linux では cgo で GL / X11 を使うため、Linux で `internal/infra/desktop` と `cmd/` をビルドするには C コンパイラと次のパッケージが要る（CI と同じ。macOS・Windows では cgo は要らない）
-
-  ```bash
-  sudo apt-get install -y libgl1-mesa-dev xorg-dev
-  ```
+- C コンパイラと、GL / X11 の開発ライブラリ（ヘッダー）は要らない。ebiten は v2.10 からデスクトップ（Windows・macOS・Linux・FreeBSD）では pure Go で、cgo を使わない（[Ebitengine のインストールのページ](https://ebitengine.org/en/documents/install.html)）。ビルドもテストも `CGO_ENABLED=0` でできる
+- Linux でウィンドウ版を動かすには、X サーバー（Wayland なら XWayland）とグラフィックスのドライバ、実行時のライブラリ（`libX11`・`libGL`。音は PulseAudio 互換のサーバーか、ALSA の `libasound.so.2`）が要る。パッケージの入れ方はディストリビューションごとに上のページにある。画面なし（`game-emulator headless`）とテストには要らない
 
 - `game-emulator headless -video-file` は ffmpeg（PATH にあるもの）で MP4 を作る。テストも ffmpeg があれば実際に動画を作って確かめる（無ければその項目を飛ばす。CI には入れてある）
 
@@ -15,7 +12,6 @@
   sudo apt-get install -y ffmpeg  # macOS: brew install ffmpeg
   ```
 
-- ebiten を使う `internal/infra/desktop` と `cmd/` 以外は、`make test-core` なら C コンパイラも上のパッケージも要らない
 
 ## よく使うコマンド
 
@@ -41,8 +37,7 @@ make fmt         # gofmt・goimports で直す
 make lint        # golangci-lint（設定は .golangci.yml。フォーマットの崩れも失敗になる）
 make vuln        # govulncheck（使っている箇所に脆弱性があれば失敗）
 make check-tidy  # go mod tidy で差分が出たら失敗
-make test        # make test-core のあと、ebiten を使うパッケージ（cmd/・internal/infra/desktop）をテスト
-make test-core   # ebiten を使わないパッケージだけを cgo なしでテスト（GL / X11 が無くても動く）
+make test        # すべてのパッケージを cgo なしでテスト
 ```
 
 - `check-tidy` は、整理した `go.mod` / `go.sum` を作業ツリーに残す。差分が出たら中身を確かめてコミットする
@@ -80,7 +75,7 @@ make test-core   # ebiten を使わないパッケージだけを cgo なしで�
 
 | ワークフロー | ジョブ | 内容 |
 |---|---|---|
-| `test.yml` | `test` | 全ブランチの push で、`make lint` → `make vuln` → `make check-tidy` → `make test`（`make test-core` を含む） |
+| `test.yml` | `test` | 全ブランチの push で、`make lint` → `make vuln` → `make check-tidy` → `make test` |
 | `pr-title.yml` | `title` | PR の作成・タイトルの編集・push・再オープン・ドラフト解除のたびに、タイトルが「種別：内容」の形か確かめる。外れたら使える種別をログに出して失敗する |
 | `pr-checklist.yml` | `checklist` | ドラフトでない PR の本文に、テンプレートの「PR作成者向けチェックリスト」の項目がすべてあり、すべてチェックされているか確かめる（[review.md](./review.md)） |
 | `release.yml` | `goreleaser` | ブランチの push ではスナップショットをビルドし Artifacts（`game-emulator`）に添付する。`v*` タグの push では `make check test` を通してから GitHub Release に登録する（下記「リリース」） |
@@ -123,7 +118,7 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-- 作るのは macOS（amd64・arm64）・Windows（amd64・arm64）・Linux（amd64）。macOS と Windows は `CGO_ENABLED=0` で ubuntu からクロスビルドする。Linux は ebiten が cgo を要するため、ランナーと同じ amd64 だけ
+- 作るのは macOS（amd64・arm64）・Windows（amd64・arm64）・Linux（amd64）。どれも `CGO_ENABLED=0` で ubuntu からクロスビルドする（ebiten が cgo を要らないため）
 - OS ごとの tar.gz / zip に、`game-emulator` と README・LICENSE・利用者向けのドキュメント（`docs/usage/`）と、そこから相対リンクしている画像・`state-format.md`・`roadmap.md` を入れる（`.goreleaser.yaml` の `archives.files`）
 - 版は `-ldflags "-X main.version=..."` で埋め込み、`game-emulator -version` で表示する
 - タグを打つ前に、オンボーディングのカリキュラム（`docs/onboarding/`）を作り直すかを見る（時機は [docs/onboarding/README.md](../onboarding/README.md#古くなっていたら)）

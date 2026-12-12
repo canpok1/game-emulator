@@ -44,13 +44,13 @@
 | 順 | ファイル・ドキュメント | 何を見るか |
 |---|---|---|
 | 1 | `docs/development/contributing.md` | 「前提条件」（Go の版、Linux で要るライブラリ）と「よく使うコマンド」 |
-| 2 | `Makefile` | `check`・`test`・`test-core` が何を呼ぶか |
+| 2 | `Makefile` | `check`・`test` が何を呼ぶか |
 | 3 | `docs/usage/headless.md` | フラグの一覧と例 |
 | 4 | `test/roms/accuracycoin/README.md` | 同梱 ROM（AccuracyCoin、MIT）の入手先とライセンス |
 
 ### 確認課題
 
-1. （目標 1）`make check` と `make test` を通す。Linux で C コンパイラや GL / X11 のライブラリが無いときは、まず `make test-core` を通し、何が足りないかを contributing.md で確かめる
+1. （目標 1）`make check` と `make test` を通す。C コンパイラや GL / X11 の開発ライブラリは要らない（contributing.md の「前提条件」）
 2. （目標 1）次を動かし、できた `frame000060.png` を開く
 
    ```bash
@@ -58,13 +58,13 @@
    go run ./cmd/game-emulator headless -stop-frame 60 -screenshot-frames 60 -screenshot-dir /tmp/ob test/roms/accuracycoin/AccuracyCoin.nes
    ```
 
-3. （目標 1）`make test` と `make test-core` の違いは何か。なぜ 2 つあるのか
+3. （目標 1）`make test` はなぜ `CGO_ENABLED=0` でテストするのか。それでウィンドウ（ebiten）を使うパッケージもテストできるのはなぜか
 
 <details><summary>答え合わせ</summary>
 
-1. どちらも失敗の行が出ずに終わる。`make check` は golangci-lint・govulncheck・`go mod tidy` の差分、`make test` は `make test-core` のあとに ebiten を使うパッケージもテストする（`Makefile`）
+1. どちらも失敗の行が出ずに終わる。`make check` は golangci-lint・govulncheck・`go mod tidy` の差分、`make test` はすべてのパッケージのテスト（`Makefile`）
 2. 標準エラーに `frame 60: /tmp/ob/frame000060.png` と `frame 60: done` が出て、PNG に AccuracyCoin のテスト項目の 1 ページ目（「CPU BEHAVIOR」「PAGE 1 / 22」）が写る
-3. `make test-core` は ebiten を使わないパッケージだけを cgo なしでテストする。ebiten は Linux で cgo（GL / X11）を要するので、それが無い環境でもハードやエミュレータの機能のテストを回せるようにしている（contributing.md の「前提条件」、architecture.md の「依存の向き」の注記）
+3. C コンパイラの無い環境でも同じように動かせ、すべてのパッケージが cgo 無しでビルドできることを確かめるため。ebiten は v2.10 からデスクトップのすべての OS で pure Go なので、ebiten を使うパッケージも cgo 無しでビルド・テストできる（contributing.md の「前提条件」、architecture.md の「依存の向き」の注記）
 
 </details>
 
@@ -334,7 +334,7 @@ flowchart LR
 
 <details><summary>答え合わせ</summary>
 
-1. ebiten は Linux で cgo を要し、ドメインを cgo なしでテストできなくなるうえ、depguard が止める（`.golangci.yml` の `ebiten` のルール）。音は `emulator.AudioOut`（`internal/domain/emulator/pacer.go`）を通し、`internal/infra/desktop/audio.go` の `audioQueue` が実装する
+1. ドメインが特定のライブラリ（ウィンドウ・入力・音）に縛られ、画面の無い実行やテストで偽物に差し替えられなくなるため。depguard が止める（`.golangci.yml` の `ebiten` のルール）。音は `emulator.AudioOut`（`internal/domain/emulator/pacer.go`）を通し、`internal/infra/desktop/audio.go` の `audioQueue` が実装する
 2. 操作の中身を `internal/domain/emulator/remote.go`（`Remote`）に足し、`internal/infra/mcp/mcp.go` の `NewServer` でツールとして登録する（`Controller` の interface にも足す）。使い方は `docs/usage/mcp.md` に書く
 
 </details>
