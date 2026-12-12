@@ -8,9 +8,17 @@ import (
 // 仕様: docs/spec/nes/cartridge.md の「マッパー1（MMC1）」
 
 const (
-	mmc1RegisterBits = 5    // レジスタは 5 ビットで、1 ビットずつ 5 回書いて設定する
-	mmc1PowerOn      = 0x0C // 電源を入れた直後とリセットの書き込みで、制御レジスタに OR する値（PRG のモード 3）
-	mmc1OuterBanks   = 16   // 外側の 256KB を選ばないときに切り替えられる 16KB のバンクの数（バンク番号は 4 ビット）
+	mmc1RegisterBits  = 5                       // レジスタは 5 ビットで、1 ビットずつ 5 回書いて設定する
+	mmc1MaxRegister   = 1<<mmc1RegisterBits - 1 // 5 ビットのレジスタの最大値
+	mmc1MaxShiftCount = mmc1RegisterBits - 1    // 送りかけのビットの数の最大値（5 回目で レジスタに入って 0 に戻る）
+	mmc1ControlReset  = 0x0C                    // 電源を入れた直後の制御レジスタの値。リセットの書き込みでも OR する（PRG のモード 3）
+	mmc1BanksPer256KB = 0x40000 / prgBankSize   // PRG バンクのレジスタ（4 ビット）で選べる 16KB のバンクの数。SUROM はこれを 1 組として外側の 256KB を選ぶ
+	mmc1PRGModeMask   = 0x0C                    // 制御レジスタの PRG のモード（bit 3〜2）
+	mmc1CHR4KB        = 0x10                    // 制御レジスタの CHR のモード（bit 4）。1 なら 4KB を 2 つ別々に切り替える
+	mmc1MirroringMask = 0x03                    // 制御レジスタのミラーリング（bit 1〜0）。mmc1Mirroring の添字
+	mmc1PRGBankMask   = 0x0F                    // PRG バンクのレジスタのバンク番号（bit 3〜0）
+	mmc1PRGRAMDisable = 0x10                    // PRG バンクのレジスタの bit 4。1 なら PRG-RAM を切り離す
+	mmc1SUROMOuterBit = 0x10                    // CHR バンク 0 の bit 4。SUROM では PRG-ROM の A18（外側の 256KB）
 )
 
 // mmc1 はマッパー1（MMC1B）。SUROM（PRG-ROM 512KB）の外側 256KB の切り替えも含む。
@@ -43,13 +51,10 @@ type mmc1State struct {
 	HasLastWrite   bool   `json:"has_last_write"`
 }
 
-// errMMC1State は MMC1 の状態が読み込めないときのエラー。
-var errMMC1State = errors.New("invalid MMC1 state")
-
 // newMMC1 は電源を入れた直後の MMC1 を作る。PRG-ROM は 32KB〜512KB の 2 のべき乗、CHR は 8KB 以上の 2 のべき乗に限る。
 func newMMC1(h inesHeader) (*mmc1, error) {
 	prgBanks := int(h.prgROMSize)
-	if prgBanks < 2 || prgBanks > 2*mmc1OuterBanks || prgBanks&(prgBanks-1) != 0 {
+	if prgBanks < 2 || prgBanks > 2*mmc1BanksPer256KB || prgBanks&(prgBanks-1) != 0 {
 		return nil, fmt.Errorf("failed to create MMC1, prg-rom size must be a power of two from 32KB to 512KB; units: %d", h.prgROMSize)
 	}
 	chrBanks := chrRAMSize / chrBankSize
@@ -59,10 +64,12 @@ func newMMC1(h inesHeader) (*mmc1, error) {
 			return nil, fmt.Errorf("failed to create MMC1, chr-rom size must be a power of two; units: %d", h.chrROMSize)
 		}
 	}
-	return &mmc1{prgBanks: prgBanks, chrBanks: chrBanks, control: mmc1PowerOn}, nil
+	return &mmc1{prgBanks: prgBanks, chrBanks: chrBanks, control: mmc1ControlReset}, nil
 }
 
 // writeRegister はシリアル書き込みを 1 回受け取る。bit 7 が 1 ならリセット、0 なら bit 0 を送る。
+// cycle は書き込んだ CPU サイクルの番号（バスが APU の数える CPU サイクルを渡す）。前の書き込みの次のサイクルなら、続けたサイクルの書き込みとして bit 0 を無視する。
+// 無視した書き込みも「最後に書いたサイクル」にするので、続けて何回書いても最初の 1 回だけが効く。
 func (m *mmc1) writeRegister(addr uint16, data byte, cycle uint64) {
 	consecutive := m.hasLastWrite && cycle == m.lastWriteCycle+1
 	m.lastWriteCycle = cycle
@@ -72,7 +79,7 @@ func (m *mmc1) writeRegister(addr uint16, data byte, cycle uint64) {
 		// リセットは続けたサイクルでも無視されない
 		m.shift = 0
 		m.shiftCount = 0
-		m.control |= mmc1PowerOn
+		m.control |= mmc1ControlReset
 		return
 	}
 	if consecutive {
@@ -101,13 +108,14 @@ func (m *mmc1) writeRegister(addr uint16, data byte, cycle uint64) {
 // layout はレジスタからバンクの配置を求める。
 func (m *mmc1) layout() bankLayout {
 	// SUROM（512KB）は CHR バンク 0 の bit 4 で外側の 256KB を選ぶ。固定のバンクにも効く
+	// 実機は CHR が 4KB のモードでは PPU が読んでいる側の CHR バンクの bit 4 が効くが、ゲームは両方をそろえて使うので CHR バンク 0 だけを見る
 	outer := 0
-	if m.prgBanks > mmc1OuterBanks {
-		outer = int(m.chrBank0>>4&0x01) * mmc1OuterBanks
+	if m.prgBanks > mmc1BanksPer256KB && m.chrBank0&mmc1SUROMOuterBit != 0 {
+		outer = mmc1BanksPer256KB
 	}
-	bank := int(m.prgBank & 0x0F)
+	bank := int(m.prgBank & mmc1PRGBankMask)
 	var lo, hi int
-	switch (m.control >> 2) & 0x03 {
+	switch (m.control & mmc1PRGModeMask) >> 2 {
 	case 0, 1: // 32KB を切り替え（bit 0 を無視）
 		lo = bank &^ 1
 		hi = lo + 1
@@ -116,11 +124,11 @@ func (m *mmc1) layout() bankLayout {
 		hi = bank
 	case 3: // $C000 に最後を固定
 		lo = bank
-		hi = mmc1OuterBanks - 1
+		hi = mmc1BanksPer256KB - 1
 	}
 
 	var chr0, chr1 int
-	if m.control&0x10 != 0 { // 4KB を 2 つ
+	if m.control&mmc1CHR4KB != 0 { // 4KB を 2 つ
 		chr0 = int(m.chrBank0)
 		chr1 = int(m.chrBank1)
 	} else { // 8KB を 1 つ（bit 0 を無視）
@@ -128,6 +136,7 @@ func (m *mmc1) layout() bankLayout {
 		chr1 = chr0 + 1
 	}
 
+	// ROM がレジスタで選べる数より小さいときは、使われないアドレスの上位ビットを捨てる（ROM の大きさは 2 のべき乗に限っている）
 	return bankLayout{
 		prg: [2]int{
 			((outer + lo) % m.prgBanks) * prgBankSize,
@@ -137,17 +146,17 @@ func (m *mmc1) layout() bankLayout {
 			(chr0 % m.chrBanks) * chrBankSize,
 			(chr1 % m.chrBanks) * chrBankSize,
 		},
-		mirroring:      mmc1Mirroring[m.control&0x03],
-		prgRAMDisabled: m.prgBank&0x10 != 0,
+		mirroring:      mmc1Mirroring[m.control&mmc1MirroringMask],
+		prgRAMDisabled: m.prgBank&mmc1PRGRAMDisable != 0,
 	}
 }
 
-// mmc1Mirroring は制御レジスタの bit 1〜0 のミラーリング。
+// mmc1Mirroring は制御レジスタの bit 1〜0 のミラーリング（0 = 1画面 A、1 = 1画面 B、2 = 垂直、3 = 水平）。
 var mmc1Mirroring = [4]mirroring{mirroringSingleA, mirroringSingleB, mirroringVertical, mirroringHorizontal}
 
 // powerOnCopy は同じ大きさの ROM 向けの、電源を入れた直後の MMC1 を作る。
 func (m *mmc1) powerOnCopy() mapper {
-	return &mmc1{prgBanks: m.prgBanks, chrBanks: m.chrBanks, control: mmc1PowerOn}
+	return &mmc1{prgBanks: m.prgBanks, chrBanks: m.chrBanks, control: mmc1ControlReset}
 }
 
 // state は状態を返す。
@@ -167,17 +176,16 @@ func (m *mmc1) state() mapperState {
 // validateState は MMC1 の状態があり、レジスタが 5 ビットに収まっているかを確かめる。
 func (m *mmc1) validateState(s mapperState) error {
 	if s.MMC1 == nil {
-		return fmt.Errorf("failed to validate NES state, mmc1 state is missing; key: mapper.mmc1: %w", errMMC1State)
+		return fmt.Errorf("failed to validate NES state, mmc1 state is missing; key: mapper.mmc1: %w", errMapperState)
 	}
-	const maxRegister = 1<<mmc1RegisterBits - 1
 	st := s.MMC1
 	return errors.Join(
-		checkStateRange("mapper.mmc1.shift", int(st.Shift), maxRegister),
-		checkStateRange("mapper.mmc1.shift_count", st.ShiftCount, mmc1RegisterBits-1),
-		checkStateRange("mapper.mmc1.control", int(st.Control), maxRegister),
-		checkStateRange("mapper.mmc1.chr_bank0", int(st.CHRBank0), maxRegister),
-		checkStateRange("mapper.mmc1.chr_bank1", int(st.CHRBank1), maxRegister),
-		checkStateRange("mapper.mmc1.prg_bank", int(st.PRGBank), maxRegister),
+		checkStateRange("mapper.mmc1.shift", int(st.Shift), mmc1MaxRegister),
+		checkStateRange("mapper.mmc1.shift_count", st.ShiftCount, mmc1MaxShiftCount),
+		checkStateRange("mapper.mmc1.control", int(st.Control), mmc1MaxRegister),
+		checkStateRange("mapper.mmc1.chr_bank0", int(st.CHRBank0), mmc1MaxRegister),
+		checkStateRange("mapper.mmc1.chr_bank1", int(st.CHRBank1), mmc1MaxRegister),
+		checkStateRange("mapper.mmc1.prg_bank", int(st.PRGBank), mmc1MaxRegister),
 	)
 }
 

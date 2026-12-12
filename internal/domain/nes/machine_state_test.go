@@ -378,6 +378,7 @@ func TestNESLoadStateError(t *testing.T) {
 		name    string
 		data    string
 		chrRAM  bool // CHR-RAM のカートリッジで読み込むか
+		mmc1    bool // マッパー1（MMC1）のカートリッジで読み込むか
 		wantErr error
 		wantMsg string // エラーの文言に含まれるキー
 	}{
@@ -428,6 +429,11 @@ func TestNESLoadStateError(t *testing.T) {
 		{name: "when name table has wrong size, fail", data: `{"version":2,"bus":{"name_tables":["","","",""]}}`, wantErr: errStateFormat, wantMsg: "name_tables[0]"},
 		{name: "when palette has wrong size, fail", data: `{"version":2,"bus":{"palettes":"00"}}`, wantErr: errStateFormat, wantMsg: "bus.palettes"},
 		{name: "when CHR-RAM has wrong size, fail", data: `{"version":2,"bus":{"chr_ram":"00"}}`, chrRAM: true, wantErr: errStateFormat, wantMsg: "bus.chr_ram"},
+		{name: "when NROM cartridge gets MMC1 state, fail", data: `{"version":2,"mapper":{"mmc1":{}}}`, wantErr: errStateFormat, wantMsg: "mapper.mmc1"},
+		{name: "when MMC1 state is null, fail", data: `{"version":2,"mapper":{"mmc1":null}}`, mmc1: true, wantErr: errStateFormat, wantMsg: "mapper.mmc1"},
+		{name: "when MMC1 prg bank is over 5 bits, fail", data: `{"version":2,"mapper":{"mmc1":{"prg_bank":32}}}`, mmc1: true, wantErr: errStateFormat, wantMsg: "mapper.mmc1.prg_bank"},
+		{name: "when MMC1 control is over 5 bits, fail", data: `{"version":2,"mapper":{"mmc1":{"control":32}}}`, mmc1: true, wantErr: errStateFormat, wantMsg: "mapper.mmc1.control"},
+		{name: "when MMC1 shift count is 5, fail", data: `{"version":2,"mapper":{"mmc1":{"shift_count":5}}}`, mmc1: true, wantErr: errStateFormat, wantMsg: "mapper.mmc1.shift_count"},
 	}
 
 	for _, tt := range tests {
@@ -437,6 +443,13 @@ func TestNESLoadStateError(t *testing.T) {
 			n := newTestNESInternal(t)
 			if tt.chrRAM {
 				n = newStateTestNES(t)
+			}
+			if tt.mmc1 {
+				cart, err := newCartridge(buildMMC1ROM(t, 32, 0, 0))
+				if err != nil {
+					t.Fatalf("failed to create cartridge: %v", err)
+				}
+				n = newNES(cart, 0)
 			}
 			n.RunFrame(machine.Input{})
 			before := stateJSON(t, n)

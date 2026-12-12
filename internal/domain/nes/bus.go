@@ -134,6 +134,9 @@ func (b *bus) peek(addr uint16) byte {
 		return b.pads[0].read(b.padStrobe, false) | b.openBus&padOpenBusMask
 	case addr == 0x4017:
 		return b.pads[1].read(b.padStrobe, false) | b.openBus&padOpenBusMask
+	case addr >= 0x6000 && addr <= 0x7FFF:
+		// デバッグ用に、切り離している PRG-RAM も中身を見せる
+		return b.cart.prgRAM[addr&(prgRAMSize-1)]
 	}
 	return b.readMemory(addr)
 }
@@ -200,7 +203,7 @@ func (b *bus) writeNoTick(addr uint16, data byte) {
 	case addr >= 0x6000:
 		b.cart.writePRG(addr, data, b.apu.cpuCycles())
 	}
-	// $4020〜$5FFF は拡張 ROM。マッパー0 には何もつながっていないので無視する
+	// $4020〜$5FFF は拡張 ROM。対応しているマッパー（0・1）には何もつながっていないので無視する
 }
 
 // dummyWrite は読み書きする命令のダミーの書き込み（元の値の書き戻し）。$4014 では OAMDMA を始めない。

@@ -180,6 +180,7 @@ func (n *nes) Info() machine.Info {
 
 // ReadMemory は CPU のアドレス addr の値を、読み出しの副作用なしで返す（machine.MemoryReader）。
 // PPU のレジスタ（$2000〜$3FFF）は 0、APU・I/O のレジスタは最後に書いた値を返す（bus.peek と同じ）。
+// カートリッジの PRG-RAM（$6000〜$7FFF）は、マッパーが切り離していても中身を返す。
 // CPU のアドレス空間（$0000〜$FFFF）の外は 0 を返す。
 func (n *nes) ReadMemory(addr uint32) byte {
 	if addr > 0xFFFF {

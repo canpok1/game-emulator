@@ -46,7 +46,7 @@ func (m *nrom) state() mapperState {
 // validateState は、ほかのマッパーの状態が入っていたら断る。
 func (m *nrom) validateState(s mapperState) error {
 	if s.MMC1 != nil {
-		return fmt.Errorf("failed to validate NES state, state is for another mapper; key: mapper.mmc1")
+		return fmt.Errorf("failed to validate NES state, state is for another mapper; key: mapper.mmc1: %w", errMapperState)
 	}
 	return nil
 }

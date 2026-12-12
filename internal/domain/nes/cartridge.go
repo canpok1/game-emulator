@@ -69,6 +69,9 @@ type mapper interface {
 	setState(s mapperState)
 }
 
+// errMapperState はマッパーの状態が、差しているマッパーのものでないか、値が範囲外のときのエラー。
+var errMapperState = errors.New("invalid mapper state")
+
 // mapperState はマッパーの状態（ステートの mapper キー）。マッパーごとのキーを 1 つだけ持つ。状態の無いマッパーは何も持たない。
 type mapperState struct {
 	MMC1 *mmc1State `json:"mmc1,omitempty"`

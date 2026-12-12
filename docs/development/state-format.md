@@ -135,7 +135,7 @@
 | `pad_read_counts` | 1P・2P のコントローラを、ストローブのあと何回読んだか |
 | `open_bus` | CPU のデータバスに最後に載った値（オープンバス） |
 
-バイト列の大きさが違うとき、値が範囲外（パッドの読み出し回数が 0〜8 でない、矩形波の `duty` が 3 を超えるなど、使うと表の範囲を外れる値）のときは断る。`ppu_delay_cycle` は 0〜7、`line_sprites` は 8 個、`io_latch_decay` は 8 個。範囲の一覧は `internal/domain/nes/*_state.go` の `validate`。パッドのボタンの状態は保存しない（フレームの区切りで保存すると、読み込んだ直後にパッドを読み込み直すため）。
+バイト列の大きさが違うとき、値が範囲外（パッドの読み出し回数が 0〜8 でない、矩形波の `duty` が 3 を超えるなど、使うと表の範囲を外れる値）のときは断る。`ppu_delay_cycle` は 0〜7、`line_sprites` は 8 個、`io_latch_decay` は 8 個。範囲の一覧は `internal/domain/nes/*_state.go` の `validate` と、マッパーの `validateState`（`internal/domain/nes/cartridge_*.go`）。パッドのボタンの状態は保存しない（フレームの区切りで保存すると、読み込んだ直後にパッドを読み込み直すため）。
 
 ### `mapper`
 

@@ -80,6 +80,8 @@ AccuracyCoin の 147 項目のうち、合格は 128 項目。不合格の項目
 - MMC1 は MMC1B（iNES のマッパー1）として動かす。MMC1A（マッパー155）の PRG バンクの bit 4 の動きは無い
 - MMC1 の電源投入時は、制御レジスタを `$0C`（PRG のモード 3、CHR は 8KB、1画面）から始める。ほかのレジスタは 0（PRG-RAM は使える）
 - SUROM（PRG-ROM 512KB）の外側 256KB は、CHR のモードによらず CHR バンク 0 の bit 4 で選ぶ。実機は CHR が 4KB のモードでは PPU が読んでいる側の CHR バンクの bit 4 が効く（ゲームは両方をそろえて使う）
+- MMC1 の PRG-ROM は 32KB〜512KB の 2 のべき乗だけを受け付ける（任天堂の SxROM 基板はすべてこの範囲）
+- MMC1 の PRG-RAM を切り離したときの読み出しはオープンバスにした（Wiki に明記が無い）。デバッグ用のメモリの読み出し（`ReadMemory`）は切り離していても中身を返す
 - MMC1 の PRG-RAM は 8KB だけ。SOROM・SXROM（16KB・32KB）の PRG-RAM のバンク切り替えと、SNROM の CHR バンクの bit 4 での PRG-RAM の切り離しは無い。PRG-ROM 512KB の SXROM も SUROM として扱う
 
 ### 本体（CPU・PPU・APU の同期）

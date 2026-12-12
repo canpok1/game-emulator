@@ -22,13 +22,15 @@ func buildMMC1ROM(t *testing.T, prgUnits, chrUnits, flags6 byte) []byte {
 	return rom
 }
 
-// mmc1Write は MMC1 のレジスタ（addr で選ぶ）に value の下位 5 ビットを 1 ビットずつ書く。
-// 書き込みは 2 サイクルずつ空け、続けたサイクルの書き込みとして無視されないようにする。cycle は進めた CPU サイクル。
+// mmc1Write は MMC1 のレジスタ 1 つ（addr で選ぶ）への 5 ビットの値。
 type mmc1Write struct {
 	addr  uint16
 	value byte
 }
 
+// writeMMC1 は writes のレジスタに値の下位 5 ビットを 1 ビットずつ書く（レジスタの値を決めるテスト用）。
+// 書き込みは 2 サイクルずつ空け、続けたサイクルの書き込みとして無視されないようにする。cycle は進めた CPU サイクル。
+// 書き込み 1 回ずつのデータとサイクルを決めたいテストは mmc1SerialWrite を並べて writePRG を直接呼ぶ。
 func writeMMC1(t *testing.T, c *cartridge, cycle *uint64, writes ...mmc1Write) {
 	t.Helper()
 
@@ -269,26 +271,25 @@ func TestMMC1Mirroring(t *testing.T) {
 	}
 }
 
+// mmc1SerialWrite はシリアル書き込み 1 回（データの bit 0 か bit 7 と、書いた CPU サイクル）。
+type mmc1SerialWrite struct {
+	addr  uint16
+	data  byte
+	cycle uint64
+}
+
 func TestMMC1SerialWrite(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name   string
-		writes []struct {
-			addr  uint16
-			data  byte
-			cycle uint64
-		}
+		writes []mmc1SerialWrite
 		wantLo byte // $8000 のバンク
 		wantHi byte // $C000 のバンク
 	}{
 		{
 			name: "when bit 7 is set in the middle, drop the bits sent so far",
-			writes: []struct {
-				addr  uint16
-				data  byte
-				cycle uint64
-			}{
+			writes: []mmc1SerialWrite{
 				{0xE000, 1, 10}, {0xE000, 1, 20}, {0xE000, 0x80, 30},
 				{0xE000, 0, 40}, {0xE000, 1, 50}, {0xE000, 0, 60}, {0xE000, 0, 70}, {0xE000, 0, 80},
 			},
@@ -296,11 +297,7 @@ func TestMMC1SerialWrite(t *testing.T) {
 		},
 		{
 			name: "when bit 7 is set, control becomes prg mode 3",
-			writes: []struct {
-				addr  uint16
-				data  byte
-				cycle uint64
-			}{
+			writes: []mmc1SerialWrite{
 				// 制御を 0x08（モード 2）にしてから、リセットでモード 3 に戻す
 				{0x8000, 0, 10}, {0x8000, 0, 20}, {0x8000, 0, 30}, {0x8000, 1, 40}, {0x8000, 0, 50},
 				{0x8000, 0x80, 60},
@@ -310,11 +307,7 @@ func TestMMC1SerialWrite(t *testing.T) {
 		},
 		{
 			name: "when written on consecutive cycles (read-modify-write), ignore the second write",
-			writes: []struct {
-				addr  uint16
-				data  byte
-				cycle uint64
-			}{
+			writes: []mmc1SerialWrite{
 				{0xE000, 1, 10}, {0xE000, 0, 11}, // 2 回目は無視されるので 1 ビットだけ入る
 				{0xE000, 1, 20}, {0xE000, 0, 30}, {0xE000, 0, 40}, {0xE000, 0, 50},
 			},
@@ -322,11 +315,7 @@ func TestMMC1SerialWrite(t *testing.T) {
 		},
 		{
 			name: "when reset is written on the next cycle, it is not ignored",
-			writes: []struct {
-				addr  uint16
-				data  byte
-				cycle uint64
-			}{
+			writes: []mmc1SerialWrite{
 				{0xE000, 1, 10}, {0xE000, 0x80, 11},
 				{0xE000, 0, 20}, {0xE000, 1, 30}, {0xE000, 1, 40}, {0xE000, 0, 50}, {0xE000, 0, 60},
 			},
@@ -334,11 +323,7 @@ func TestMMC1SerialWrite(t *testing.T) {
 		},
 		{
 			name: "when only the fifth write goes to $E000, it selects prg bank",
-			writes: []struct {
-				addr  uint16
-				data  byte
-				cycle uint64
-			}{
+			writes: []mmc1SerialWrite{
 				{0x8000, 1, 10}, {0xA000, 0, 20}, {0xC000, 1, 30}, {0x8000, 0, 40}, {0xE000, 0, 50},
 			},
 			wantLo: 5, wantHi: 7,
@@ -397,8 +382,11 @@ func TestMMC1PowerOnCopy(t *testing.T) {
 	tests := []struct {
 		name   string
 		writes []mmc1Write
+		serial []mmc1SerialWrite // writes のあとに書く、途中までのシリアル書き込み
+		orig   byte              // 元のカートリッジの $8000 のバンク（変わらないこと）
 	}{
-		{name: "when registers were written, power-on copy is back to mode 3 and bank 0", writes: []mmc1Write{{0x8000, 0x1E}, {0xA000, 0x13}, {0xE000, 0x15}}},
+		{name: "when registers were written, power-on copy has the power-on registers", writes: []mmc1Write{{0x8000, 0x1E}, {0xA000, 0x13}, {0xE000, 0x15}}, orig: 21},
+		{name: "when bits were sent halfway, power-on copy drops them", writes: []mmc1Write{{0xE000, 0x15}}, serial: []mmc1SerialWrite{{0xE000, 1, 1000}, {0xE000, 1, 1010}}, orig: 5},
 	}
 
 	for _, tt := range tests {
@@ -408,6 +396,9 @@ func TestMMC1PowerOnCopy(t *testing.T) {
 			c := newMMC1Cartridge(t, 32, 0)
 			var cycle uint64
 			writeMMC1(t, c, &cycle, tt.writes...)
+			for _, w := range tt.serial {
+				c.writePRG(w.addr, w.data, w.cycle)
+			}
 			cp := c.powerOnCopy()
 			lo, _ := cp.readPRG(0x8000)
 			hi, okHi := cp.readPRG(0xC000)
@@ -418,9 +409,14 @@ func TestMMC1PowerOnCopy(t *testing.T) {
 			checkEqual(t, "rom ok", true, okHi)
 			checkEqual(t, "prg-ram ok", true, okRAM)
 			checkEqual(t, "$2400 table", 0, table)
+			// 送りかけのビットが残っていなければ、次の 5 回で PRG バンクが決まる。前の書き込みの次のサイクルで書いても無視されない
+			var cpCycle uint64
+			writeMMC1(t, cp, &cpCycle, mmc1Write{0xE000, 0x02})
+			got, _ := cp.readPRG(0x8000)
+			checkEqual(t, "$8000 bank after 5 writes", byte(2), got)
 			// 元のカートリッジは変わらない
 			orig, _ := c.readPRG(0x8000)
-			checkEqual(t, "original $8000 bank", byte(21), orig)
+			checkEqual(t, "original $8000 bank", tt.orig, orig)
 		})
 	}
 }
@@ -459,7 +455,19 @@ func TestNESMMC1Program(t *testing.T) {
 			},
 			steps: 10,
 			read:  func(n *nes) byte { return n.cpu.a },
-			want:  0x60, // LDA $6000 の前にデータバスに載ったのはアドレスの上位バイト $60
+			want:  0x60, // 切り離した $6000 を読むと、直前にデータバスに載ったオペランドの上位バイト $60 が読める
+		},
+		{
+			name: "when prg-ram is disabled, peek (debug read) still returns its contents",
+			code: []byte{
+				0xA9, 0x55, 0x8D, 0x00, 0x60, // LDA #$55; STA $6000（PRG-RAM は使える）
+				0xA9, 0x00, 0x8D, 0x00, 0xE0, 0x8D, 0x00, 0xE0, 0x8D, 0x00, 0xE0, 0x8D, 0x00, 0xE0, // STA $E000 × 4（0）
+				0xA9, 0x01, 0x8D, 0x00, 0xE0, // LDA #$01; STA $E000（5 回目、bit 4 = 1 で PRG-RAM を切り離す）
+				0xAD, 0x00, 0x60, // LDA $6000
+			},
+			steps: 10,
+			read:  func(n *nes) byte { return n.bus.peek(0x6000) },
+			want:  0x55,
 		},
 	}
 
