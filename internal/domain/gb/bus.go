@@ -33,7 +33,8 @@ func newBus(cart cartridge) *bus {
 // read は addr を読む。
 //
 // まだ作っていない部品の I/O レジスタ（$FF00〜$FF7F）は、表に無いアドレスと同じく openBus を返す。
-// 使えない領域（$FEA0〜$FEFF）は、PPU が OAM を使っていないときの値 $00 を返す（PPU を作る PR で、モード 2・3 の $FF を足す）。
+// 使えない領域（$FEA0〜$FEFF）は、PPU が OAM を使っていないときの値 $00 を返す。PPU がまだ無いので、
+// PPU が OAM を使っているあいだ（モード 2・3）に $FF を返す振る舞いは、PPU と一緒に足す。
 func (b *bus) read(addr uint16) byte {
 	switch {
 	case addr < vramStart:

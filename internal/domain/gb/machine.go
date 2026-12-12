@@ -51,13 +51,11 @@ func (Factory) Extensions() []string {
 	return []string{".gb", ".gbc"}
 }
 
-// Detect は、拡張子が GB のもので、ヘッダのチェックサムが合っていれば GB の ROM と判定する。
-// GB の ROM には iNES のような目印が無いので拡張子も見る。実機の起動 ROM が確かめる任天堂のロゴは見ない（データを持たないため）。
+// Detect は、拡張子が GB のもので、ヘッダがあるだけの長さがあれば GB の ROM と判定する。
+// GB の ROM には iNES のような目印が無いので、拡張子で決める。ヘッダの中身（チェックサム・GBC 専用か・MBC）は New で確かめ、
+// 動かせないときは理由のエラーを返す（ROM の一覧に理由を出すため）。実機の起動 ROM が確かめる任天堂のロゴは見ない（データを持たないため）。
 func (f Factory) Detect(name string, rom []byte) bool {
-	if !slices.Contains(f.Extensions(), strings.ToLower(filepath.Ext(name))) {
-		return false
-	}
-	return len(rom) >= headerEnd && rom[headerChecksum] == headerChecksumOf(rom)
+	return slices.Contains(f.Extensions(), strings.ToLower(filepath.Ext(name))) && len(rom) >= headerEnd
 }
 
 // New は ROM の中身から電源を入れた直後の GB を作る。
@@ -75,12 +73,12 @@ type gb struct {
 	frame *image.RGBA
 
 	sampleRate int
-	// audioRemainder は、1 フレームぶんのサンプル数を求めたときの余り（clockHz 分の 1 サンプル単位）。次のフレームに繰り越す
+	// audioRemainder は、1 フレームぶんのサンプル数を (dotsPerFrame × sampleRate) ÷ clockHz で求めたときの割り算の余り。次のフレームに足して繰り越す
 	audioRemainder int
 	audio          []machine.StereoSample
 }
 
-// newGB は cart を差して電源を入れた GB を作る。sampleRate が 0 なら音のサンプルを作らない。
+// newGB は cart を差して電源を入れた GB を作る。sampleRate が 0 以下なら音のサンプルを作らない。
 func newGB(cart cartridge, sampleRate int) *gb {
 	frame := image.NewRGBA(image.Rect(0, 0, screenWidth, screenHeight))
 	for y := range screenHeight {
@@ -99,7 +97,7 @@ func (g *gb) RunFrame(machine.Input) machine.Output {
 	return machine.Output{Frame: g.frame, Audio: g.silence()}
 }
 
-// silence は 1 フレーム（dotsPerFrame ドット）ぶんの無音のサンプルを返す。
+// silence は 1 フレーム（dotsPerFrame ドット）ぶんの無音のサンプルを返す。返すスライスは次の呼び出しで上書きする（machine.Output と同じ）。
 func (g *gb) silence() []machine.StereoSample {
 	if g.sampleRate <= 0 {
 		return nil

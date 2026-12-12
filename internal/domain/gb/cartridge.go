@@ -17,7 +17,7 @@ const (
 	headerROMSize       = 0x0148 // ROM の大きさ
 	headerRAMSize       = 0x0149 // 外部 RAM の大きさ
 	headerChecksum      = 0x014D // ヘッダのチェックサム（$0134〜$014C から計算する）
-	headerEnd           = 0x0150 // ヘッダの終わりの次。ROM はこれより長い
+	headerEnd           = 0x0150 // ヘッダの終わりの次。ROM の長さはこれ以上
 )
 
 const (
@@ -25,10 +25,12 @@ const (
 	cgbOnly = 0xC0
 	// romBankSize は ROM の 1 バンクの大きさ。ROM の大きさは romBankSize × 2 × 2^($0148 の値)。
 	romBankSize = 0x4000
-	// maxROMSizeCode は $0148 の値として使われているものの最大（8MB）。
+	// maxROMSizeCode は $0148 の値の最大（8MB）。これより大きい値（$52〜$54 など）は非公式の資料にしか無く、使われていないので断る。
 	maxROMSizeCode = 0x08
 	// cartridgeROMOnly は $0147 の「ROM だけ」（MBC なし）。
 	cartridgeROMOnly = 0x00
+	// romOnlySize は MBC の無いカートリッジの ROM の大きさ（$0000〜$7FFF）。
+	romOnlySize = 0x8000
 	// openBus は何もつながっていないアドレスを読んだときの値。
 	openBus = 0xFF
 )
@@ -51,7 +53,7 @@ type cartridgeHeader struct {
 	cgbFlag       byte // $0143
 	cartridgeType byte // $0147
 	romSizeCode   byte // $0148
-	ramSizeCode   byte // $0149
+	ramSizeCode   byte // $0149（外部 RAM の大きさ。外部 RAM を持つ MBC を足す PR で使う）
 }
 
 // cartridge はカートリッジ。CPU から見た $0000〜$7FFF（ROM と MBC のレジスタ）と $A000〜$BFFF（外部 RAM）を受け持つ。
@@ -96,15 +98,16 @@ func parseHeader(rom []byte) (cartridgeHeader, error) {
 	if h.romSizeCode > maxROMSizeCode {
 		return cartridgeHeader{}, fmt.Errorf("failed to read cartridge header; rom size code: %#02x: %w", h.romSizeCode, errROMSize)
 	}
-	if want := h.romSize(); len(rom) != want {
-		return cartridgeHeader{}, fmt.Errorf("failed to read cartridge header, file size differs from header; size: %d, header: %d: %w", len(rom), want, errROMSize)
+	// ファイルがヘッダの大きさより短いと、ないバンクを読むことになるので断る。長いぶんは使わない（実機は ROM の大きさを確かめない）
+	if want := h.romSize(); len(rom) < want {
+		return cartridgeHeader{}, fmt.Errorf("failed to read cartridge header, file is smaller than header says; size: %d, header: %d: %w", len(rom), want, errROMSize)
 	}
 	return h, nil
 }
 
 // romSize はヘッダの ROM の大きさ（バイト）を返す。
 func (h cartridgeHeader) romSize() int {
-	return romBankSize * 2 << h.romSizeCode
+	return (romBankSize * 2) << h.romSizeCode
 }
 
 // headerChecksumOf は $0134〜$014C から計算したヘッダのチェックサムを返す。起動 ROM はこれが $014D と違うと止まる。
@@ -121,14 +124,14 @@ type romOnly struct {
 	rom []byte
 }
 
-// newROMOnly は rom（32KB）を差した MBC の無いカートリッジを作る。
+// newROMOnly は rom（32KB 以上。parseHeader で確かめたもの）を差した MBC の無いカートリッジを作る。32KB より後ろは使わない。
 func newROMOnly(rom []byte) *romOnly {
-	return &romOnly{rom: rom}
+	return &romOnly{rom: rom[:romOnlySize]}
 }
 
 // read は ROM を読む。外部 RAM（$A000〜$BFFF）は無いので openBus を返す。
 func (c *romOnly) read(addr uint16) byte {
-	if addr < 0x8000 {
+	if addr < romOnlySize {
 		return c.rom[addr]
 	}
 	return openBus

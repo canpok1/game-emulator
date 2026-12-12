@@ -24,9 +24,9 @@ func TestFactoryDetect(t *testing.T) {
 		{name: "when .gbc with valid header, detect it", romName: "a.gbc", rom: rom, want: true},
 		{name: "when extension is upper case, detect it", romName: "A.GB", rom: rom, want: true},
 		{name: "when extension is not GB, do not detect", romName: "a.nes", rom: rom, want: false},
-		{name: "when header checksum differs, do not detect", romName: "a.gb", rom: brokenChecksum, want: false},
+		// ヘッダの誤りは判定では受け付け、New で理由のエラーにする（ROM の一覧に理由を出すため）
+		{name: "when header checksum differs, detect it", romName: "a.gb", rom: brokenChecksum, want: true},
 		{name: "when ROM is shorter than header, do not detect", romName: "a.gb", rom: make([]byte, headerEnd-1), want: false},
-		// カラー専用は判定では受け付け、New で理由のエラーにする（ROM の一覧に理由を出すため）
 		{name: "when CGB only, detect it", romName: "a.gbc", rom: buildROM(t, 0x8000, cartridgeROMOnly, 0x00, cgbOnly), want: true},
 	}
 
@@ -44,6 +44,9 @@ func TestFactoryDetect(t *testing.T) {
 func TestFactoryNew(t *testing.T) {
 	t.Parallel()
 
+	brokenChecksum := buildROM(t, 0x8000, cartridgeROMOnly, 0x00, 0x00)
+	brokenChecksum[headerChecksum]++
+
 	tests := []struct {
 		name    string
 		rom     []byte
@@ -51,6 +54,7 @@ func TestFactoryNew(t *testing.T) {
 	}{
 		{name: "when ROM only, create GB", rom: buildROM(t, 0x8000, cartridgeROMOnly, 0x00, 0x00)},
 		{name: "when CGB only, return error", rom: buildROM(t, 0x8000, cartridgeROMOnly, 0x00, cgbOnly), wantErr: errCGBOnly},
+		{name: "when header checksum differs, return error", rom: brokenChecksum, wantErr: errHeaderChecksum},
 	}
 
 	for _, tt := range tests {
@@ -61,8 +65,13 @@ func TestFactoryNew(t *testing.T) {
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
 			}
-			if err == nil && m.Info().System != machine.SystemGB {
-				t.Errorf("wrong system\nwant:%v\ngot :%v", machine.SystemGB, m.Info().System)
+			if err != nil {
+				return
+			}
+			// 4194304 ÷ 70224 ≒ 59.7275
+			want := machine.Info{System: machine.SystemGB, FPS: 4194304.0 / 70224.0}
+			if got := m.Info(); got != want {
+				t.Errorf("wrong info\nwant:%#v\ngot :%#v", want, got)
 			}
 		})
 	}
@@ -107,8 +116,12 @@ func TestRunFrame(t *testing.T) {
 			if got := out.Frame.Bounds().Size(); got.X != screenWidth || got.Y != screenHeight {
 				t.Errorf("wrong frame size\nwant:%dx%d\ngot :%dx%d", screenWidth, screenHeight, got.X, got.Y)
 			}
-			if got := out.Frame.RGBAAt(screenWidth-1, screenHeight-1); got != shade0 {
-				t.Errorf("wrong color\nwant:%#v\ngot :%#v", shade0, got)
+			for y := range screenHeight {
+				for x := range screenWidth {
+					if got := out.Frame.RGBAAt(x, y); got != shade0 {
+						t.Fatalf("wrong color; x: %d, y: %d\nwant:%#v\ngot :%#v", x, y, shade0, got)
+					}
+				}
 			}
 		})
 	}
@@ -117,15 +130,31 @@ func TestRunFrame(t *testing.T) {
 func TestState(t *testing.T) {
 	t.Parallel()
 
-	m, err := Factory{}.New(buildROM(t, 0x8000, cartridgeROMOnly, 0x00, 0x00), machine.Options{})
-	if err != nil {
-		t.Fatalf("failed to create GB: %v", err)
+	tests := []struct {
+		name string
+		run  func(m machine.Machine) error
+	}{
+		{name: "when saving state, return not supported", run: func(m machine.Machine) error {
+			_, err := m.SaveState()
+			return err
+		}},
+		{name: "when loading state, return not supported", run: func(m machine.Machine) error {
+			return m.LoadState([]byte("{}"))
+		}},
 	}
-	if _, err := m.SaveState(); !errors.Is(err, errStateNotSupported) {
-		t.Errorf("wrong error of SaveState\nwant:%v\ngot :%v", errStateNotSupported, err)
-	}
-	if err := m.LoadState([]byte("{}")); !errors.Is(err, errStateNotSupported) {
-		t.Errorf("wrong error of LoadState\nwant:%v\ngot :%v", errStateNotSupported, err)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			m, err := Factory{}.New(buildROM(t, 0x8000, cartridgeROMOnly, 0x00, 0x00), machine.Options{})
+			if err != nil {
+				t.Fatalf("failed to create GB: %v", err)
+			}
+			if err := tt.run(m); !errors.Is(err, errStateNotSupported) {
+				t.Errorf("wrong error\nwant:%v\ngot :%v", errStateNotSupported, err)
+			}
+		})
 	}
 }
 
