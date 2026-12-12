@@ -37,7 +37,11 @@ func TestBus(t *testing.T) {
 		{name: "when writing start of unusable area, ignore it and read $00", writeAddr: 0xFEA0, readAddr: 0xFEA0, want: 0x00},
 		{name: "when writing end of unusable area, ignore it and read $00", writeAddr: 0xFEFF, readAddr: 0xFEFF, want: 0x00},
 		{name: "when writing start of I/O not made yet, ignore it and read open bus", writeAddr: 0xFF00, readAddr: 0xFF00, want: openBus},
+		{name: "when writing I/O between timer and IF not made yet, ignore it and read open bus", writeAddr: 0xFF08, readAddr: 0xFF08, want: openBus},
 		{name: "when writing end of I/O not made yet, ignore it and read open bus", writeAddr: 0xFF7F, readAddr: 0xFF7F, want: openBus},
+		{name: "when writing TMA, read it back", writeAddr: 0xFF06, readAddr: 0xFF06, want: 0x5A},
+		{name: "when writing IF, read it back with unused bits 1", writeAddr: 0xFF0F, readAddr: 0xFF0F, want: 0xFA},
+		{name: "when writing DMA register, read it back", writeAddr: 0xFF46, readAddr: 0xFF46, want: 0x5A},
 		{name: "when writing start of HRAM, read it back", writeAddr: 0xFF80, readAddr: 0xFF80, want: 0x5A},
 		{name: "when writing end of HRAM, read it back", writeAddr: 0xFFFE, readAddr: 0xFFFE, want: 0x5A},
 		{name: "when writing IE, read it back", writeAddr: 0xFFFF, readAddr: 0xFFFF, want: 0x5A},
@@ -55,6 +59,35 @@ func TestBus(t *testing.T) {
 			}
 			if got := cart.mem[tt.writeAddr] == 0x5A; got != tt.wantCart {
 				t.Errorf("wrong cartridge write; addr: %#04x\nwant:%v\ngot :%v", tt.writeAddr, tt.wantCart, got)
+			}
+		})
+	}
+}
+
+// TestBusPowerOnIO は、電源投入時の I/O レジスタのうち作ってあるものの値を確かめる。
+func TestBusPowerOnIO(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		addr uint16
+		want byte
+	}{
+		{name: "when power is on, DIV is $AB", addr: divAddr, want: 0xAB},
+		{name: "when power is on, TIMA is $00", addr: timaAddr, want: 0x00},
+		{name: "when power is on, TMA is $00", addr: tmaAddr, want: 0x00},
+		{name: "when power is on, TAC is $F8", addr: tacAddr, want: 0xF8},
+		{name: "when power is on, IF is $E1", addr: ifAddr, want: 0xE1},
+		{name: "when power is on, DMA is $FF", addr: dmaAddr, want: 0xFF},
+		{name: "when power is on, IE is $00", addr: ieAddr, want: 0x00},
+	}
+	b := newBus(&fakeCartridge{})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := b.read(tt.addr); got != tt.want {
+				t.Errorf("wrong value\nwant:%#02x\ngot :%#02x", tt.want, got)
 			}
 		})
 	}

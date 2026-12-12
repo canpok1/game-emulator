@@ -76,3 +76,103 @@ func TestCPUSequence(t *testing.T) {
 		})
 	}
 }
+
+// TestCPUInterrupt は割り込みの受け付けと、HALT から起きる処理・HALT のバグを確かめる。
+func TestCPUInterrupt(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		program []byte
+		ime     bool
+		ie, ifl byte
+		// raiseAt が 1 以上なら、raiseAt 回目の step の前に IF に raise を立てる
+		raiseAt int
+		raise   byte
+		steps   int
+
+		wantPC     uint16
+		wantIF     byte
+		wantA      byte
+		wantCycles int    // steps 回の step で進んだ M サイクル数
+		wantReturn uint16 // wantPushed が true のとき、スタックに積まれた戻り先
+		wantPushed bool
+	}{
+		{
+			name:    "when IME is 1 and interrupt is pending, CPU jumps to vector in 5 M cycles",
+			program: []byte{0x00}, ime: true, ie: intTimer, ifl: intTimer, steps: 1,
+			wantPC: 0x0050, wantIF: 0, wantCycles: 5, wantReturn: 0x0000, wantPushed: true,
+		},
+		{
+			name:    "when two interrupts are pending, VBlank is taken first and other stays requested",
+			program: []byte{0x00}, ime: true, ie: intVBlank | intTimer, ifl: intVBlank | intTimer, steps: 1,
+			wantPC: 0x0040, wantIF: intTimer, wantCycles: 5, wantReturn: 0x0000, wantPushed: true,
+		},
+		{
+			name:    "when interrupt is requested but not enabled in IE, CPU does not jump",
+			program: []byte{0x00}, ime: true, ie: intVBlank, ifl: intTimer, steps: 1,
+			wantPC: 0x0001, wantIF: intTimer, wantCycles: 1,
+		},
+		{
+			name:    "when IME is 0, CPU does not jump",
+			program: []byte{0x00}, ie: intTimer, ifl: intTimer, steps: 1,
+			wantPC: 0x0001, wantIF: intTimer, wantCycles: 1,
+		},
+		{
+			name:    "when interrupt comes during HALT with IME 1, CPU wakes and jumps",
+			program: []byte{0x76, 0x00}, ime: true, ie: intTimer, raiseAt: 3, raise: intTimer, steps: 3,
+			wantPC: 0x0050, wantIF: 0, wantCycles: 1 + 1 + 5, wantReturn: 0x0001, wantPushed: true,
+		},
+		{
+			name:    "when interrupt comes during HALT with IME 0, CPU wakes and runs next instruction",
+			program: []byte{0x76, 0x3C}, ie: intTimer, raiseAt: 3, raise: intTimer, steps: 3,
+			wantPC: 0x0002, wantIF: intTimer, wantA: 1, wantCycles: 1 + 1 + 1,
+		},
+		{
+			name:    "when HALT is executed with IME 0 and interrupt pending, next byte is read twice",
+			program: []byte{0x76, 0x3C, 0x00}, ie: intTimer, ifl: intTimer, steps: 3,
+			wantPC: 0x0002, wantIF: intTimer, wantA: 2, wantCycles: 3,
+		},
+		{
+			name:    "when HALT bug happens just after EI, interrupt returns to HALT",
+			program: []byte{0xFB, 0x76, 0x00}, ie: intTimer, ifl: intTimer, steps: 3,
+			wantPC: 0x0050, wantIF: 0, wantCycles: 1 + 1 + 5, wantReturn: 0x0001, wantPushed: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			bus := &recordingBus{ie: tt.ie, ifl: tt.ifl}
+			copy(bus.mem[:], tt.program)
+			c := &cpu{sp: 0xC000, ime: tt.ime, bus: bus}
+			for i := 1; i <= tt.steps; i++ {
+				if i == tt.raiseAt {
+					bus.ifl |= tt.raise
+				}
+				c.step()
+			}
+			if c.pc != tt.wantPC {
+				t.Errorf("wrong PC\nwant:%#04x\ngot :%#04x", tt.wantPC, c.pc)
+			}
+			if bus.ifl != tt.wantIF {
+				t.Errorf("wrong IF\nwant:%#02x\ngot :%#02x", tt.wantIF, bus.ifl)
+			}
+			if c.a != tt.wantA {
+				t.Errorf("wrong A\nwant:%#02x\ngot :%#02x", tt.wantA, c.a)
+			}
+			if got := len(bus.cycles); got != tt.wantCycles {
+				t.Errorf("wrong number of M cycles\nwant:%d\ngot :%d", tt.wantCycles, got)
+			}
+			if tt.wantPushed {
+				if c.ime {
+					t.Error("wrong IME, want 0 after interrupt")
+				}
+				if got := uint16(bus.mem[0xBFFF])<<8 | uint16(bus.mem[0xBFFE]); c.sp != 0xBFFE || got != tt.wantReturn {
+					t.Errorf("wrong return address on stack\nwant:%#04x (SP $BFFE)\ngot :%#04x (SP %#04x)", tt.wantReturn, got, c.sp)
+				}
+			}
+		})
+	}
+}

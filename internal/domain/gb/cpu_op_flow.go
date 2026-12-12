@@ -74,9 +74,13 @@ func (c *cpu) ei() {
 	}
 }
 
-// halt は HALT。CPU を止める。割り込みの要求で起きる処理と、IME = 0 で要求があるときに PC が進まない「HALT のバグ」
-// （docs/spec/gb/cpu.md の HALT）は、割り込みを作るときに足す。
+// halt は HALT。割り込みの要求が来るまで CPU を止める（起きるのは step）。
+// IME = 0 で要求がすでにあるときは止まらず、次の取り出しで PC が進まない（HALT のバグ。docs/spec/gb/cpu.md の HALT）。
 func (c *cpu) halt() {
+	if !c.ime && c.bus.pendingInterrupts() != 0 {
+		c.haltBug = true
+		return
+	}
 	c.halted = true
 }
 

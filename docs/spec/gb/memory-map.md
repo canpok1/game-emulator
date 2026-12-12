@@ -64,6 +64,8 @@ DMG にあるもの。
 
 - 転送は 160 M サイクル（640 ドット）かかる
 - DMG では、転送中に CPU が読み書きできるのは HRAM（`$FF80`〜`$FFFE`）だけ。このためゲームは、DMA を始めて待つ短い処理を HRAM に写して実行する
+  - Pan Docs は HRAM だけと書くが、I/O レジスタ（`$FF00`〜`$FF7F`）と IE（`$FFFF`）も使える。mooneye-test-suite の `acceptance/oam_dma/reg_read` は、転送中に `$FF46` を読んで書いた値が返ることを確かめている
+- 転送は、`$FF46` に書いた M サイクルの次の M サイクルから始まる（Pan Docs の例の「書いた命令のすぐあとに始まる」）。転送中に書き直すと、新しい転送で始め直す
 - 転送中は PPU も OAM を正しく読めない。モード 2 で転送中だと、ほとんどの PPU のリビジョンでは、そのラインのスプライトをすべて画面外として扱う
 
 出典: [OAM DMA Transfer](https://gbdev.io/pandocs/OAM_DMA_Transfer.html)
