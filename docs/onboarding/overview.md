@@ -54,6 +54,7 @@
 2. （目標 1）次を動かし、できた `frame000060.png` を開く
 
    ```bash
+   mkdir -p /tmp/ob
    go run ./cmd/game-emulator headless -stop-frame 60 -screenshot-frames 60 -screenshot-dir /tmp/ob test/roms/accuracycoin/AccuracyCoin.nes
    ```
 
@@ -362,7 +363,7 @@ flowchart LR
 <details><summary>答え合わせ</summary>
 
 1. どちらも `make check`（golangci-lint）。文脈の無い書式は gocritic の ruleguard（`tools/ruleguard/rules.go`）、`fmt.Print*` は forbidigo（contributing.md の「開発ルールを強制するツール」）。CI の `test.yml` でも同じく止まる
-2. `pr-title.yml` が「種別：内容」の形でないとして失敗する。チェックが残っていれば `pr-checklist.yml` が失敗する（review.md の「ルール」）
+2. `pr-title.yml` が「種別：内容」の形でないとして失敗する。チェックが残っていれば `pr-checklist.yml` が失敗する（タイトルは contributing.md の「CI」「PR のタイトルとコミットの件名」、チェックリストは review.md の「ルール」）
 3. 作業ブランチを切る → 変更して `make check`・`make test` → ドラフトの PR（タイトルは「種別：内容」）→ 自己レビュー（`/code-review` とレビューのエージェント）と指摘への対応 → チェックリストをすべてチェック → ドラフトを解除 → CI（`test`・`title`・`checklist`）が通る → main へスカッシュマージ
 
 </details>

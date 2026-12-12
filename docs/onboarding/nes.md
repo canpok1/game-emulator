@@ -20,7 +20,7 @@
 
 ## 対象の読み手
 
-中級: Go は書ける。概要のコースを終えている。6502 のような 8 ビット CPU やメモリマップの一般的な考え方は知っているが、NES の PPU・APU の細部は知らない。NES の部品は各段階の頭に短く説明し、確認課題は「なぜ」「変えたら何が起きるか」まで聞く。
+中級: Go は書ける。計算機の一般的な仕組み（CPU・メモリ・割り込み）は知っているが、ファミコンやエミュレータの作りは詳しくない。このコースでは、さらに概要のコースを終えているものとする。NES の部品は各段階の頭に短く説明し、確認課題は「なぜ」「変えたら何が起きるか」まで聞く。
 
 全体の目安は 7〜8 時間。
 
@@ -60,6 +60,7 @@
 1. （目標 8）最初の 2 フレームの命令ごとの実行ログを取り、先頭の 2 行を見る
 
    ```bash
+   mkdir -p /tmp/ob
    go run ./cmd/game-emulator headless -stop-frame 2 -trace-file /tmp/ob/trace.log -trace-instructions test/roms/accuracycoin/AccuracyCoin.nes
    head -3 /tmp/ob/trace.log
    ```
@@ -282,7 +283,7 @@ flowchart LR
 
 1. 三角波は CPU 1 サイクルごと、矩形波は APU サイクル（CPU 2 サイクル）ごと。`apu.run` の `a.cycles%2 == 1` のところ
 2. 48000 ÷ 60.0988 ≒ 799 サンプル。サンプルレートは `internal/infra/desktop/audio.go` の `SampleRate`、FPS は `internal/domain/nes/machine.go` の `fps`
-3. `apuSampler` を作らないので `takeAudio` が nil を返し、音が出ない（`newNES` のコメント、`apu.takeAudio`）。ウィンドウ版の `-disable-sound`（`cmd/game-emulator/window.go`）
+3. `apuSampler` を作らないので `takeAudio` が nil を返し、音が出ない（`newNES` のコメント、`apu.takeAudio`）。ウィンドウ版の `-disable-sound`（フラグは `cmd/game-emulator/main.go`、効くのは `window.go` の `runWindow`）と、`-video-file` を付けない画面なしの実行（`cmd/game-emulator/headless.go`。動画を作るときだけ `VideoSampleRate` にする）
 
 </details>
 
