@@ -154,6 +154,11 @@ func TestPPUBackground(t *testing.T) {
 			x: 0, y: 0, want: white,
 		},
 		{
+			name: "when LCDC bit 0 is 0 and BGP maps color 0 to black, background is still white",
+			lcdc: 0x90, setup: func(p *ppu) { p.bgp = 0xFF },
+			x: 0, y: 0, want: white,
+		},
+		{
 			name: "when LCDC bit 5 is 0, window is not drawn",
 			lcdc: 0xD1, setup: func(p *ppu) { setSolidTile(p, 0x0010); p.vram[tileMapHigh] = 1; p.wy, p.wx = 0, 7 },
 			x: 0, y: 0, want: white,
@@ -193,6 +198,7 @@ func TestPPUDrawLength(t *testing.T) {
 		{name: "when SCX is 7, mode 3 is 7 dots longer", lcdc: 0x91, scx: 7, wantN: 179},
 		{name: "when window starts in line, mode 3 is 6 dots longer", lcdc: 0xB1, wx: 87, wantN: 178},
 		{name: "when LCDC bit 0 is 0, window is not switched and mode 3 is not longer", lcdc: 0xB0, wx: 87, wantN: 172},
+		{name: "when WX is 7 and SCX is 3, both add to mode 3", lcdc: 0xB1, wx: 7, scx: 3, wantN: 181},
 	}
 
 	for _, tt := range tests {

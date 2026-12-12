@@ -91,6 +91,8 @@ func TestDMACopy(t *testing.T) {
 // newDMATestGB は、WRAM の $C000〜$C1FF に 1, 2, 3, … を、HRAM の先頭に $77 を入れた GB を作る。
 func newDMATestGB() *gb {
 	g := newGB(&fakeCartridge{}, 0, 0)
+	// PPU に VRAM・OAM を塞がれないように LCD を切る（DMA で塞がれるかだけを見る）
+	g.bus.ppu.writeLCDC(0)
 	for i := range 0x200 {
 		g.bus.wram[i] = byte(i + 1)
 	}

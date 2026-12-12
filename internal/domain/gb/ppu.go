@@ -292,7 +292,8 @@ func (p *ppu) startDraw() {
 
 // drawDot はモード 3 を 1 ドット進める。画素を 1 つ出し（出せれば）、タイルの取得を進める。160 画素を出したらモード 0 に入る。
 func (p *ppu) drawDot() {
-	if p.wx >= windowXOffset && p.x+windowXOffset == int(p.wx) {
+	// WX が 7 以上なら、背景の SCX % 8 を捨て終えたあと、画面の X が WX − 7 の画素を出す前に切り替える
+	if p.wx >= windowXOffset && p.discard == 0 && p.x+windowXOffset == int(p.wx) {
 		p.checkWindow()
 	}
 	if p.bgLen > 0 {
@@ -336,12 +337,13 @@ func (p *ppu) outputPixel() {
 		p.discard--
 		return
 	}
-	if p.lcdc&lcdcBGEnable == 0 {
-		c = 0
-	}
 	if !p.hideFrame {
-		// BGP は色番号 n の階調を bit 2n+1〜2n に持つ
-		p.frame.SetRGBA(p.x, p.line, shades[(p.bgp>>(c*2))&3])
+		// BGP は色番号 n の階調を bit 2n+1〜2n に持つ。LCDC の bit 0 が 0 なら、背景もウィンドウも白
+		shade := (p.bgp >> (c * 2)) & 3
+		if p.lcdc&lcdcBGEnable == 0 {
+			shade = 0
+		}
+		p.frame.SetRGBA(p.x, p.line, shades[shade])
 	}
 	p.x++
 }
