@@ -21,7 +21,8 @@ type Session struct {
 	script      *Script // 再生中の自動操作スクリプト。nil なら再生していない
 	scriptFrame int     // 次の Step で使うスクリプトのフレーム番号
 	scriptDelay int     // スクリプトを使い始めるまでに手の入力で進める Step の数
-	// scriptButtons は、最後の Step でスクリプトが入れたボタン。スクリプトの入力を使わなかった Step のあとは 0
+	// scriptButtons は、最後の Step でスクリプトが入れたボタン。スクリプトの入力を使わなかった Step のあとと、
+	// 再生を始めた・止めたときは 0。最後のフレームで再生を終えたあとは残るが、Playing が false なので使わない
 	scriptButtons machine.Buttons
 }
 
@@ -62,6 +63,7 @@ func (s *Session) Step(hand machine.Buttons) machine.Output {
 // nes-go と同じに効く。
 func (s *Session) PlayScript(script *Script) {
 	s.script = script
+	s.scriptButtons = 0
 	s.scriptFrame = 0
 	s.scriptDelay = 0
 	if s.poweredOn {

@@ -49,7 +49,8 @@ type App struct {
 	// メニューを開いているときだけ意味を持つ。false なら AI（MCP）が開いて、人はまだ触っていない。AI は人のメニューを閉じられない（checkNotPersonMenu）
 	menuByPerson bool
 	// scriptByRemote は、再生している自動操作スクリプトを外から（AI が MCP で）始めたか。再生しているときだけ意味を持つ。
-	// AI が始めた再生では、画面の下に「再生中」の案内を出さない（AI の様子は帯に出す。RemoteScript）
+	// AI が始めた再生では、画面の下に「再生中」の案内を出さない（AI の様子は帯に出す。PlayingRemoteScript）。人が始める再生（playScript）は false に、
+	// AI が始める再生（Remote の PlayScript・PlayScriptText・LoadState）は始めたあとで true にする
 	scriptByRemote bool
 	quit           bool
 	err            error   // メニューの操作で起きた、ログに出すエラー。TakeError で取り出す

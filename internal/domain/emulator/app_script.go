@@ -66,9 +66,9 @@ func (a *App) playScript(script *Script, fromPowerOn bool) error {
 	return nil
 }
 
-// RemoteScript は、AI（MCP）が始めた自動操作スクリプトを再生しているかを返す。
+// PlayingRemoteScript は、AI（MCP）が始めた自動操作スクリプトを再生しているかを返す。
 // このあいだは、画面の下に「再生中」の案内を出さず、AI の帯にスクリプトが入れているボタンを出す。
-func (a *App) RemoteScript() bool {
+func (a *App) PlayingRemoteScript() bool {
 	return a.session != nil && a.session.Playing() && a.scriptByRemote
 }
 
@@ -76,7 +76,7 @@ func (a *App) RemoteScript() bool {
 // AI が始めた自動操作スクリプトが最後のフレームで入れたボタンを合わせる。
 func (a *App) RemoteButtons() machine.Buttons {
 	bs := a.remote.Buttons()
-	if a.RemoteScript() {
+	if a.PlayingRemoteScript() {
 		bs |= a.session.ScriptButtons()
 	}
 	return bs

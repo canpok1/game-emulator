@@ -136,7 +136,7 @@ type Remote struct {
 	personMenu atomic.Bool
 	// playing は自動操作スクリプトを再生しているか（Session.Playing）。RunRemote のたびに更新する
 	playing atomic.Bool
-	// remoteScript は AI が始めた自動操作スクリプトを再生しているか（App.RemoteScript）。RunRemote のたびに更新する
+	// remoteScript は AI が始めた自動操作スクリプトを再生しているか（App.PlayingRemoteScript）。RunRemote のたびに更新する
 	remoteScript atomic.Bool
 	closed       atomic.Bool   // ウィンドウを閉じたか
 	closedCh     chan struct{} // ウィンドウを閉じたら閉じる（待っている依頼を断るため）
@@ -189,7 +189,7 @@ func (r *Remote) updateState() {
 	r.running.Store(r.app.Running())
 	r.personMenu.Store(r.app.personMenuOpen())
 	r.playing.Store(r.app.session != nil && r.app.session.Playing())
-	r.remoteScript.Store(r.app.RemoteScript())
+	r.remoteScript.Store(r.app.PlayingRemoteScript())
 }
 
 // Step は開いている ROM を 1 フレーム進める。1P には、手の入力 hand と外から押しているボタンの両方を入れる（どちらかが押していれば押す。
@@ -321,11 +321,12 @@ func (r *Remote) reset() {
 	r.resets++
 }
 
-// Active は外から使われているか（ボタンを押しているか、AI が始めた自動操作スクリプトを再生しているか、最後に画面を見られるか頼まれてから RemoteActiveDuration が経っていないか）を返す。
+// Active は外から使われているか（ボタンを押しているか、AI が始めた自動操作スクリプトを再生してゲームを進めているか、最後に画面を見られるか頼まれてから RemoteActiveDuration が経っていないか）を返す。
 // ウィンドウに「AI 操作中」と出すのに使う。
 func (r *Remote) Active() bool {
-	// AI が始めたスクリプトを再生しているあいだも、AI が操作している
-	if r.Buttons() != 0 || r.remoteScript.Load() {
+	// AI が始めたスクリプトを再生している（ゲームを進めている）あいだも、AI が操作している。
+	// メニューで止めているあいだは、最後に頼まれた時刻で決める（AI がいなくなったまま出し続けないため）
+	if r.Buttons() != 0 || (r.remoteScript.Load() && r.running.Load()) {
 		return true
 	}
 	last := r.lastCall.Load()

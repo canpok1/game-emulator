@@ -1209,7 +1209,7 @@ func TestRemoteStatusKeepsMenuView(t *testing.T) {
 	}
 }
 
-func TestRemoteScriptByWhom(t *testing.T) {
+func TestRemoteScriptStartedByAIOrPerson(t *testing.T) {
 	t.Parallel()
 
 	// 人がメニューから再生するのと同じことを、ゲームループで行う
@@ -1280,7 +1280,7 @@ func TestRemoteScriptByWhom(t *testing.T) {
 			var gotRemote bool
 			var gotButtons machine.Buttons
 			if err := r.do(t.Context(), func(a *App) error {
-				gotRemote, gotButtons = a.RemoteScript(), a.RemoteButtons()
+				gotRemote, gotButtons = a.PlayingRemoteScript(), a.RemoteButtons()
 				return nil
 			}); err != nil {
 				t.Fatalf("failed to read app: %v", err)
@@ -1313,5 +1313,13 @@ func TestRemoteActiveWhileRemoteScriptPlays(t *testing.T) {
 	setClock(clock, clock.now.Add(RemoteActiveDuration))
 	if !r.Active() {
 		t.Error("wrong active long after call while AI's script is playing\nwant:true\ngot :false")
+	}
+	// メニューで止めているあいだは、最後に頼まれた時刻で決める
+	if err := r.do(t.Context(), func(a *App) error { a.OpenMenu(); return nil }); err != nil {
+		t.Fatalf("failed to open menu: %v", err)
+	}
+	setClock(clock, clock.now.Add(RemoteActiveDuration))
+	if r.Active() {
+		t.Error("wrong active long after call while game is paused\nwant:false\ngot :true")
 	}
 }

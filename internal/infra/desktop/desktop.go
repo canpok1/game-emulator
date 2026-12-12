@@ -240,8 +240,9 @@ func (g *game) Draw(screen *ebiten.Image) {
 	case s == nil:
 	case g.noticeLeft > 0:
 		g.drawHint(screen, g.notice)
-	case s.Playing() && !g.app.RemoteScript():
-		// AI が始めた再生は、AI の帯に「AI 操作中」と入れているボタンを出すので、案内は出さない
+	case s.Playing() && !g.app.PlayingRemoteScript():
+		// AI が始めた再生では案内を出さない。AI の帯に「AI 操作中」と、スクリプトが入れているボタンを出すため
+		// （Draw は Update と同じ goroutine で呼ばれるので、App を直接読んでよい）
 		g.drawHint(screen, playingText)
 	case g.hintLeft > 0:
 		g.drawHint(screen, hintText)
