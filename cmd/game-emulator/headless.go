@@ -28,7 +28,7 @@ func runHeadless(st emulator.Storage, args []string, stdout, stderr io.Writer) e
 		_, _ = fmt.Fprintln(fs.Output(), "使い方: game-emulator headless [フラグ] <ROM>")
 		fs.PrintDefaults()
 	}
-	stopFrame := fs.Int("stop-frame", 0, "このフレームまで動かして止める（0 なら自動操作スクリプトの長さ + 1。-autoplay が無く -save-state があれば、動かさずに保存する）")
+	stopFrame := fs.Int("stop-frame", 0, "このフレームまで動かして止める（0 なら自動操作スクリプトを使い終えたフレーム＝電源投入からは長さ + 1、-load-state からは長さ。-autoplay が無く -save-state があれば、動かさずに保存する）")
 	autoplay := fs.String("autoplay", "", "自動操作スクリプトのパス（書式は docs/usage/autoplay-script.md）。-load-state があれば読み込んだ直後のフレームから効く")
 	loadSav := fs.String("load-battery-sav", "", "電池付き RAM をこのファイル（ROM名.sav）から読む（読むだけで書かない。省略すると .sav を読まない）")
 	loadState := fs.String("load-state", "", "電源を入れる代わりに、この状態のファイル（.state）から始める")
@@ -112,7 +112,11 @@ func runHeadless(st emulator.Storage, args []string, stdout, stderr io.Writer) e
 		}
 		session.PlayScript(script)
 		if opts.Frames == 0 {
-			opts.Frames = script.TotalFrames() + 1
+			// スクリプトの最後のフレームを使い終えたところで止める。電源投入からなら長さ + 1、ステートの読み込みからなら長さ
+			// （電源投入の最初のフレームでは入力を読まないため。Session.PlayScript）。こうすると、止めたところで保存したステートから
+			// 続きのスクリプトを再生すれば、2 つをつないだスクリプトを電源投入から再生したのと同じになる。
+			// 中身の無いスクリプト（コメントだけなど）は 0 になるが、Frames の 0 は「動かさずに保存」の意味なので 1 フレーム動かす
+			opts.Frames = max(session.ScriptStepsLeft(), 1)
 		}
 	}
 	if err := opts.Validate(); err != nil {

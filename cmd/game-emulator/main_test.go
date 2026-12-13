@@ -25,6 +25,11 @@ func TestRun(t *testing.T) {
 	t.Parallel()
 
 	emptyDir := t.TempDir() // ROM の無いフォルダ
+	// コメントだけで、押すフレームの無い自動操作スクリプト
+	emptyScript := filepath.Join(t.TempDir(), "empty.txt")
+	if err := os.WriteFile(emptyScript, []byte("# no frames\n"), 0o644); err != nil {
+		t.Fatalf("failed to write script: %v", err)
+	}
 
 	tests := []struct {
 		name       string
@@ -49,6 +54,12 @@ func TestRun(t *testing.T) {
 			args:       []string{"headless", "-stop-frame", "3"},
 			wantCode:   2,
 			wantStdout: "",
+		},
+		{
+			name:       "when headless autoplay script has no frames, run 1 frame",
+			args:       []string{"headless", "-autoplay", emptyScript, testROM},
+			wantCode:   0,
+			wantStdout: "frame 1: done\n",
 		},
 		{
 			name:       "when headless has neither stop-frame nor autoplay, fail",
@@ -353,6 +364,71 @@ func TestRunHeadlessFiles(t *testing.T) {
 				t.Errorf("wrong files; case: %v\nwant:%v exists\ngot :%v", tt.name, f, err)
 			}
 		}
+	}
+}
+
+// TestRunHeadlessScriptChain は、スクリプトを 2 つに分けて「電源投入から 1 つ目を再生して保存」「そのステートから 2 つ目を
+// 再生」したときと、2 つをつないだスクリプトを電源投入から再生したときとで、最後の状態が同じになるかを確かめる。
+// -stop-frame を省いたときに、どちらもスクリプトを使い終えたフレームで止めることを見る。
+func TestRunHeadlessScriptChain(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	first, second := "120 -\n5 START\n", "10 -\n3 DOWN\n7 -\n"
+	whole := first + second
+	write := func(name, body string) string {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatalf("failed to write file: %v", err)
+		}
+		return p
+	}
+	firstPath, secondPath, wholePath := write("first.txt", first), write("second.txt", second), write("whole.txt", whole)
+	mid, chained, direct := filepath.Join(dir, "mid.state"), filepath.Join(dir, "chained.state"), filepath.Join(dir, "direct.state")
+
+	steps := []struct {
+		name       string
+		args       []string
+		wantStdout string // 最後の行
+	}{
+		{
+			// 電源投入からは、最初のフレームで入力を読まないので、スクリプトの長さ（125）+ 1 で止める
+			name:       "when first script is played from power-on, stop at its length + 1",
+			args:       []string{"headless", "-autoplay", firstPath, "-save-state", mid, testROM},
+			wantStdout: "frame 126: done",
+		},
+		{
+			name:       "when second script is played from state, stop at its length",
+			args:       []string{"headless", "-load-state", mid, "-autoplay", secondPath, "-save-state", chained, testROM},
+			wantStdout: "frame 20: done",
+		},
+		{
+			name:       "when joined script is played from power-on, stop at its length + 1",
+			args:       []string{"headless", "-autoplay", wholePath, "-save-state", direct, testROM},
+			wantStdout: "frame 146: done",
+		},
+	}
+	for _, st := range steps {
+		var stdout, stderr bytes.Buffer
+		if code := run(st.args, &stdout, &stderr); code != 0 {
+			t.Fatalf("wrong exit code; case: %v\nwant:0\ngot :%d\nstderr:%s", st.name, code, stderr.String())
+		}
+		lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
+		if got := lines[len(lines)-1]; got != st.wantStdout {
+			t.Errorf("wrong last line; case: %v\nwant:%q\ngot :%q", st.name, st.wantStdout, got)
+		}
+	}
+	got, err := os.ReadFile(chained)
+	if err != nil {
+		t.Fatalf("failed to read state: %v", err)
+	}
+	want, err := os.ReadFile(direct)
+	if err != nil {
+		t.Fatalf("failed to read state: %v", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("wrong chained state\nwant:same as %v\ngot :differs (%d bytes, %d bytes)", direct, len(got), len(want))
 	}
 }
 

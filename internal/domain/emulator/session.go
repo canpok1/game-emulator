@@ -99,6 +99,16 @@ func (s *Session) ScriptProgress() (playing bool, frame, total int) {
 	return true, s.scriptFrame, s.script.TotalFrames()
 }
 
+// ScriptStepsLeft は、再生中の自動操作スクリプトを最後のフレームまで使い切るのに要る Step の回数を返す。
+// 電源を入れた直後に PlayScript したときは、最初の Step では入力を読まない（PlayScript）ので、スクリプトの長さ + 1 になる。
+// ステートの読み込み直後ならスクリプトの長さ。Step したぶんだけ減り、再生中でない（使い切った・中身が無い）なら 0。
+func (s *Session) ScriptStepsLeft() int {
+	if s.script == nil {
+		return 0
+	}
+	return s.scriptDelay + s.script.TotalFrames() - s.scriptFrame
+}
+
 // Frames は電源投入（またはステートの読み込み）から Step を呼んだ回数を返す。
 func (s *Session) Frames() int {
 	return s.frames

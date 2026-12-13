@@ -74,6 +74,54 @@ func TestSessionScriptButtons(t *testing.T) {
 	}
 }
 
+func TestSessionScriptStepsLeft(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		loadState bool // PlayScript の前にステートを読み込むか
+		script    string
+		steps     int // PlayScript のあとに Step する回数
+		want      int
+	}{
+		{name: "when script is played from power-on, return its length + 1", script: "2 A\n1 -\n", want: 4},
+		{name: "when script is played after loading state, return its length", loadState: true, script: "2 A\n1 -\n", want: 3},
+		{name: "when some steps are done, return the rest", script: "2 A\n1 -\n", steps: 2, want: 2},
+		{name: "when script is used up, return 0", script: "2 A\n1 -\n", steps: 4, want: 0},
+		{name: "when no script, return 0", want: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := NewSession(&fakeMachine{}, testROM)
+			if tt.loadState {
+				data, err := s.SaveState()
+				if err != nil {
+					t.Fatalf("failed to save state: %v", err)
+				}
+				if err := s.LoadState(data); err != nil {
+					t.Fatalf("failed to load state: %v", err)
+				}
+			}
+			if tt.script != "" {
+				script, err := ParseScript(strings.NewReader(tt.script))
+				if err != nil {
+					t.Fatalf("failed to parse script: %v", err)
+				}
+				s.PlayScript(script)
+			}
+			for range tt.steps {
+				s.Step(0)
+			}
+			if got := s.ScriptStepsLeft(); got != tt.want {
+				t.Errorf("wrong steps left\nwant:%d\ngot :%d", tt.want, got)
+			}
+		})
+	}
+}
+
 func TestSessionStep(t *testing.T) {
 	t.Parallel()
 
