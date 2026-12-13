@@ -109,7 +109,9 @@ func (a *App) LoadState(path string) error {
 	return nil
 }
 
-// states は開いている ROM のステートのファイル名を、新しい順に返す。
+// states は開いている ROM と同じフォルダにある、拡張子が .state（大文字・小文字は問わない）のファイル名を返す。
+// 先にその ROM の名前で保存したもの（ROM名-日時.state）を新しい順に、そのあとに残り（手で名前を付けたものや、
+// 別の ROM のもの）を名前の順に並べる。別の ROM のステートは、読み込もうとしたときに理由を出して断る。
 func (a *App) states() ([]string, error) {
 	entries, err := a.st.ReadDir(filepath.Dir(a.romPath))
 	if err != nil {
@@ -121,27 +123,30 @@ func (a *App) states() ([]string, error) {
 		at   time.Time
 		n    int
 	}
-	var found []stateName
+	var dated []stateName
+	var others []string // ReadDir が名前の順に返すので、並べ替えずに名前の順になる
 	for _, e := range entries {
-		if e.IsDir {
+		if e.IsDir || !strings.EqualFold(filepath.Ext(e.Name), stateExt) {
 			continue
 		}
 		if at, n, ok := parseStateName(e.Name, prefix); ok {
-			found = append(found, stateName{name: e.Name, at: at, n: n})
+			dated = append(dated, stateName{name: e.Name, at: at, n: n})
+		} else {
+			others = append(others, e.Name)
 		}
 	}
 	// 日時が新しい順、同じ日時なら番号の大きい（後で保存した）順
-	slices.SortFunc(found, func(x, y stateName) int {
+	slices.SortFunc(dated, func(x, y stateName) int {
 		if c := y.at.Compare(x.at); c != 0 {
 			return c
 		}
 		return y.n - x.n
 	})
-	names := make([]string, len(found))
-	for i, f := range found {
-		names[i] = f.name
+	names := make([]string, 0, len(dated)+len(others))
+	for _, d := range dated {
+		names = append(names, d.name)
 	}
-	return names, nil
+	return append(names, others...), nil
 }
 
 // parseStateName は name が prefix（ROM名-）で始まるステートのファイル名（ROM名-日時.state か ROM名-日時-番号.state）なら、
@@ -183,7 +188,7 @@ func (a *App) saveStateAction() {
 	a.message = "ステートを保存しました: " + filepath.Base(path)
 }
 
-// statesPage は開いている ROM のステートの一覧（新しい順）。選ぶと読み込むかを確かめる。
+// statesPage は ROM と同じフォルダのステートの一覧（states の順）。選ぶと読み込むかを確かめる。
 func (a *App) statesPage() *menuPage {
 	return &menuPage{title: "ステートを読み込む", build: func(p *menuPage) {
 		names, err := a.states()

@@ -128,6 +128,8 @@ func TestAppLoadState(t *testing.T) {
 		"/r/fake-20261211-090000-2.state": "broken",
 		"/r/fake-20261201-000000.state":   string(other),
 		"/r/fake-b-20261211-090000.state": string(saved), // 別の ROM（fake-b.nes）のステート
+		"/r/a-saved-by-hand.STATE":        string(saved), // 手で名前を付けたステート（拡張子の大文字・小文字は問わない）
+		"/r/fake.state.txt":               "",            // 拡張子が .state でないもの
 		"/r/fake.sav":                     "",
 	}
 	newer, err := SaveState(&fakeMachine{frames: 1}, []byte("rom"))
@@ -138,7 +140,8 @@ func TestAppLoadState(t *testing.T) {
 	files["/r/fake-20261111-000000.state"] = string(newer)
 	listItems := []string{
 		"fake-20261211-090000-2.state", "fake-20261211-090000.state", "fake-20261210-090000.state",
-		"fake-20261201-000000.state", "fake-20261111-000000.state", "戻る",
+		"fake-20261201-000000.state", "fake-20261111-000000.state",
+		"a-saved-by-hand.STATE", "fake-b-20261211-090000.state", "戻る",
 	}
 
 	tests := []struct {
@@ -151,7 +154,7 @@ func TestAppLoadState(t *testing.T) {
 		wantFrames  int // ハードの RunFrame の回数（読み込めば 1 に戻る）
 	}{
 		{
-			name:       "when states exist, list this ROM's states newest first",
+			name:       "when states exist, list this ROM's dated states newest first, then others by name",
 			files:      files,
 			wantItems:  listItems,
 			wantFrames: 3,
@@ -173,6 +176,12 @@ func TestAppLoadState(t *testing.T) {
 			name:       "when loading is confirmed, load state and close menu",
 			files:      files,
 			keys:       []MenuKey{MenuKeyDown, MenuKeyEnter, MenuKeyEnter},
+			wantFrames: 1,
+		},
+		{
+			name:       "when state named by hand is confirmed, load it",
+			files:      files,
+			keys:       []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyEnter},
 			wantFrames: 1,
 		},
 		{
