@@ -356,6 +356,59 @@ func TestRunHeadlessFiles(t *testing.T) {
 	}
 }
 
+// TestRunHeadlessScriptChain は、スクリプトを 2 つに分けて「電源投入から 1 つ目を再生して保存」「そのステートから 2 つ目を
+// 再生」したときと、2 つをつないだスクリプトを電源投入から再生したときとで、最後の状態が同じになるかを確かめる。
+// -stop-frame を省いたときに、どちらもスクリプトを使い終えたフレームで止めることを見る。
+func TestRunHeadlessScriptChain(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	first, second := "120 -\n5 START\n", "10 -\n3 DOWN\n7 -\n"
+	whole := first + second
+	write := func(name, body string) string {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatalf("failed to write file: %v", err)
+		}
+		return p
+	}
+	firstPath, secondPath, wholePath := write("first.txt", first), write("second.txt", second), write("whole.txt", whole)
+	mid, chained, direct := filepath.Join(dir, "mid.state"), filepath.Join(dir, "chained.state"), filepath.Join(dir, "direct.state")
+
+	steps := []struct {
+		args       []string
+		wantStdout string // 最後の行
+	}{
+		// 電源投入からは、最初のフレームで入力を読まないので、スクリプトの長さ + 1 で止める
+		{args: []string{"headless", "-autoplay", firstPath, "-save-state", mid, testROM}, wantStdout: "frame 126: done"},
+		// ステートからは、スクリプトの長さで止める
+		{args: []string{"headless", "-load-state", mid, "-autoplay", secondPath, "-save-state", chained, testROM}, wantStdout: "frame 20: done"},
+		{args: []string{"headless", "-autoplay", wholePath, "-save-state", direct, testROM}, wantStdout: "frame 146: done"},
+	}
+	for _, st := range steps {
+		var stdout, stderr bytes.Buffer
+		if code := run(st.args, &stdout, &stderr); code != 0 {
+			t.Fatalf("wrong exit code; args: %v\nwant:0\ngot :%d\nstderr:%s", st.args, code, stderr.String())
+		}
+		lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
+		if got := lines[len(lines)-1]; got != st.wantStdout {
+			t.Errorf("wrong last line; args: %v\nwant:%q\ngot :%q", st.args, st.wantStdout, got)
+		}
+	}
+	got, err := os.ReadFile(chained)
+	if err != nil {
+		t.Fatalf("failed to read state: %v", err)
+	}
+	want, err := os.ReadFile(direct)
+	if err != nil {
+		t.Fatalf("failed to read state: %v", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("wrong chained state\nwant:same as %v\ngot :differs (%d bytes, %d bytes)", direct, len(got), len(want))
+	}
+}
+
 func TestParseAddrRanges(t *testing.T) {
 	t.Parallel()
 
