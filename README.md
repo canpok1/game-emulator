@@ -100,7 +100,7 @@ make test
 
 市販ゲームの ROM はリポジトリにも配布物にも含めない。リポジトリに置く ROM は、ライセンスを明記したテスト用の ROM（`test/roms/`）と自作のものだけ。
 
-ステート（`.state`）は ROM そのものを含まないが、ゲームの RAM や、ROM から写した絵（NES の CHR-RAM のカートリッジと GB）を含む。市販ゲームのステートも ROM と同じく、公開・配布しない（[state-format.md](docs/development/state-format.md#中身と扱い)）。
+ステート（`.state`）は ROM そのものを含まないが、ゲームの RAM や、ROM から写した絵（NES の CHR-RAM のカートリッジと、GB の VRAM）を含む。市販ゲームの ROM で作ったステートも ROM と同じく、リポジトリに置かず、公開・配布もしない（[state-format.md](docs/development/state-format.md#中身と扱い)）。
 
 ## 謝辞
 

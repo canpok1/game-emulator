@@ -77,7 +77,9 @@ GB は十字・A・B・START・SELECT だけを使う（X・Y・L・R は無視�
 1. その ROM の名前で保存したもの（`ROM名-日時.state`）を、新しい順に
 2. そのほか（手で名前を付けたもの・別の ROM のもの）を、名前の順に
 
-別の ROM のステートを選ぶと、「別の ROM のステートです」と出して読み込まない。ファイルの形式は [state-format.md](../development/state-format.md)。ステートは ROM そのものを含まないが、ROM から写した絵などを含むことがあるので、市販ゲームのものは公開・配布しない（[中身と扱い](../development/state-format.md#中身と扱い)）。
+別の ROM のステートを選ぶと、「別の ROM のステートです」と出して読み込まない。ファイルの形式は [state-format.md](../development/state-format.md)。
+
+ステートは ROM そのものを含まないが、ゲームの RAM や ROM から写した絵を含む。市販ゲームの ROM で作ったステートは、ROM と同じく公開・配布しない（[中身と扱い](../development/state-format.md#中身と扱い)）。
 
 ### 自動操作スクリプトの再生
 
