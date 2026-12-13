@@ -174,11 +174,11 @@ func (n *nes) takeAudio() []machine.StereoSample {
 	return n.audio
 }
 
-// visibleRect はウィンドウに出す（残す）範囲。PPU の出力 256 × 240 から左右 8 ドットずつを除いた 240 × 240。
+// visibleRect はウィンドウに出す（残す）範囲。PPU の出力 256 × 240 から左右 8 ドットずつと上下 8 ラインずつを除いた 240 × 224。
 // 左端 8 ドットを PPUMASK で背景色にするゲームがあり、背景が黒い場面では左だけに黒い帯ができて画面が右に寄って見えるため、
-// 左右対称に切る。8 ドットは、テレビで映らないことの多い範囲（docs/spec/nes/ppu.md の「画面の端」）のうち狭いほうの値。
-// 上下は、左右のように片側だけに帯が出ることがないので切らない。PPU の出力そのものは変えない。
-var visibleRect = image.Rect(8, 0, screenWidth-8, screenHeight)
+// 左右対称に切る。上下の端には、スクロールに合わせて書き換えている途中の行が映ってちらつくゲームがあるため切る。
+// どちらも、テレビで映らないことの多い範囲（docs/spec/nes/ppu.md の「画面の端」）のうち狭いほうに近い値。PPU の出力そのものは変えない。
+var visibleRect = image.Rect(8, 8, screenWidth-8, screenHeight-8)
 
 // Info は NES の情報を返す。
 func (n *nes) Info() machine.Info {

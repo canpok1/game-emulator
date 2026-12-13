@@ -20,11 +20,11 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
-// 最初のフレームを描くまでの画面の大きさ（NES のウィンドウに出す、左右 8 ドットずつを切った画面）。最初のフレームからは App.Step が返す画面の大きさに合わせる。
+// 最初のフレームを描くまでの画面の大きさ（NES のウィンドウに出す、左右 8 ドットずつと上下 8 ラインずつを切った画面）。最初のフレームからは App.Step が返す画面の大きさに合わせる。
 // NES の ROM を開いたときにウィンドウの大きさが変わらないよう、NES に合わせておく。
 const (
 	defaultScreenWidth  = 240
-	defaultScreenHeight = 240
+	defaultScreenHeight = 224
 )
 
 // Options はウィンドウの開き方。

@@ -460,7 +460,7 @@ func (h *handlers) loadState(ctx context.Context, _ *sdk.CallToolRequest, in loa
 	return textResult("loaded: %v", in.Path), nil, nil
 }
 
-// maxScale は返す画面を大きくする倍率（scale）の上限。返す画像を重くしすぎないよう 3 倍（NES で 720 × 720、GB で 480 × 432）まで。
+// maxScale は返す画面を大きくする倍率（scale）の上限。返す画像を重くしすぎないよう 3 倍（NES で 720 × 672、GB で 480 × 432）まで。
 const maxScale = 3
 
 // errScale は倍率（scale）が範囲の外のときのエラー。
