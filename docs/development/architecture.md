@@ -21,7 +21,7 @@
 | `internal/infra/headless` | 画面なしで全速で動かし、画面を PNG に、画面と音を MP4 に（`emulator.VideoEncoder` を通す）、状態をファイルに、実行ログ（`machine.Tracer`）をファイルに書く。自動操作スクリプトの解析と再生は `emulator` |
 | `internal/infra/ffmpeg` | ffmpeg を外部のコマンドとして動かし、画面と音を MP4 に書く。`emulator.VideoEncoder` の実装で、ウィンドウ版の録画と画面なしの `-video-file` が使う |
 | `internal/infra/storage` | ファイルの読み書き（ROM・ステート・自動操作スクリプトの読み込みと、設定の読み書き。フォルダの一覧と、パスがフォルダかの判定。電池付き RAM とステートの書き込みも、作るときにここを通す）。`emulator.Storage` の実装。書き込みは一時ファイルに書いてから名前を変えて置き換える。設定のファイルは OS の設定フォルダの `game-emulator/config.json` |
-| `internal/infra/mcp` | MCP の SDK を包む（AI が人と同じ操作をする）。ツールは `emulator.Remote` の操作を呼ぶだけ（返す画面の PNG への変換と、操作のあいだに撮った画面を 1 枚に並べるのはここで行う）。HTTP で待ち受けるのは `cmd/`（`-mcp-listen-addr`） |
+| `internal/infra/mcp` | MCP の SDK を包む（AI が人と同じ操作をする）。ツールは `emulator.Remote` の操作を呼ぶだけ（返す画面の PNG への変換（`scale` 倍への拡大を含む）と、操作のあいだに撮った画面を 1 枚に並べるのはここで行う）。HTTP で待ち受けるのは `cmd/`（`-mcp-listen-addr`） |
 | `internal/domain/machine` | ハードに共通の interface（`Machine`・`Factory`、任意の `Battery`・`MemoryReader`・`Tracer`）と入出力の型 |
 | `internal/domain/nes` | NES。CPU・PPU・APU・カートリッジはファイルで分ける |
 | `internal/domain/gb` | GB（白黒）。同じくファイルで分ける |

@@ -1,10 +1,12 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"image"
 	"image/color"
+	"image/png"
 	"net/http/httptest"
 	"reflect"
 	"strings"
@@ -136,6 +138,22 @@ func resultText(res *sdk.CallToolResult) (text string, images int) {
 	return strings.Join(parts, "\n"), images
 }
 
+// imageSizes は結果の画像それぞれの大きさを返す。
+func imageSizes(t *testing.T, res *sdk.CallToolResult) []image.Point {
+	t.Helper()
+	var sizes []image.Point
+	for _, c := range res.Content {
+		if c, ok := c.(*sdk.ImageContent); ok {
+			img, err := png.Decode(bytes.NewReader(c.Data))
+			if err != nil {
+				t.Fatalf("failed to decode image: %v", err)
+			}
+			sizes = append(sizes, img.Bounds().Size())
+		}
+	}
+	return sizes
+}
+
 func TestTools(t *testing.T) {
 	t.Parallel()
 
@@ -151,6 +169,7 @@ func TestTools(t *testing.T) {
 		wantCalls  []string
 		wantText   string
 		wantImages int
+		wantSizes  []image.Point // nil でなければ、画像それぞれの大きさも確かめる（fakeController の画面は 2x2）
 		wantError  bool
 	}{
 		{
@@ -159,6 +178,38 @@ func TestTools(t *testing.T) {
 			status:     running,
 			wantText:   "ROM: /r/a.nes\ngame: running",
 			wantImages: 1,
+		},
+		{
+			name:       "when screenshot with scale 1, return screen as it is",
+			tool:       "screenshot",
+			args:       map[string]any{"scale": 1},
+			status:     running,
+			wantText:   "ROM: /r/a.nes\ngame: running",
+			wantImages: 1,
+			wantSizes:  []image.Point{{2, 2}},
+		},
+		{
+			name:       "when screenshot with scale, return larger screen",
+			tool:       "screenshot",
+			args:       map[string]any{"scale": 3},
+			status:     running,
+			wantText:   "ROM: /r/a.nes\ngame: running",
+			wantImages: 1,
+			wantSizes:  []image.Point{{6, 6}},
+		},
+		{
+			name:      "when screenshot with scale over 3, return error",
+			tool:      "screenshot",
+			args:      map[string]any{"scale": 4},
+			status:    running,
+			wantError: true,
+		},
+		{
+			name:      "when screenshot with negative scale, return error",
+			tool:      "screenshot",
+			args:      map[string]any{"scale": -1},
+			status:    running,
+			wantError: true,
 		},
 		{
 			name:     "when screenshot without ROM, return status only",
@@ -191,6 +242,23 @@ func TestTools(t *testing.T) {
 			wantCalls:  []string{"start snapshots 500ms", "press A 500ms", "take snapshots"},
 			wantText:   "ROM: /r/a.nes\ngame: running\nscreens while operating (the image above, 4 per row, left to right then top to bottom), frames since start: 30, 60",
 			wantImages: 2,
+		},
+		{
+			name:       "when press_buttons has scale and snapshot interval, enlarge only screen after releasing",
+			tool:       "press_buttons",
+			args:       map[string]any{"buttons": []string{"A"}, "duration_ms": 500, "snapshot_interval_ms": 500, "scale": 2},
+			status:     running,
+			wantCalls:  []string{"start snapshots 500ms", "press A 500ms", "take snapshots"},
+			wantText:   "ROM: /r/a.nes\ngame: running\nscreens while operating (the image above, 4 per row, left to right then top to bottom), frames since start: 30, 60",
+			wantImages: 2,
+			wantSizes:  []image.Point{{4, 4}, {2*2 + snapshotGap, 2}}, // 並べた画面は 1 倍のまま（幅 2 の画面 2 枚とあいだ）
+		},
+		{
+			name:      "when press_buttons has scale out of range, fail without pressing",
+			tool:      "press_buttons",
+			args:      map[string]any{"buttons": []string{"A"}, "duration_ms": 500, "thought": "進む", "scale": 4},
+			status:    running,
+			wantError: true,
 		},
 		{
 			name:      "when press_buttons has snapshot interval and is refused, stop snapshots and return error",
@@ -330,6 +398,28 @@ func TestTools(t *testing.T) {
 			wantImages: 2,
 		},
 		{
+			name:       "when play_script with wait and scale, return larger screen",
+			tool:       "play_script",
+			args:       map[string]any{"script": "2 A", "wait": true, "scale": 2},
+			status:     running,
+			wantCalls:  []string{"play text 2 A", "wait script"},
+			wantText:   "ROM: /r/a.nes\ngame: running",
+			wantImages: 1,
+			wantSizes:  []image.Point{{4, 4}},
+		},
+		{
+			name:      "when play_script has scale without wait, fail without playing",
+			tool:      "play_script",
+			args:      map[string]any{"script": "2 A", "scale": 2},
+			wantError: true,
+		},
+		{
+			name:      "when play_script has scale out of range, fail without playing",
+			tool:      "play_script",
+			args:      map[string]any{"script": "2 A", "wait": true, "scale": 4},
+			wantError: true,
+		},
+		{
 			name:      "when play_script has snapshot interval without wait, fail without playing",
 			tool:      "play_script",
 			args:      map[string]any{"script": "2 A", "snapshot_interval_ms": 500},
@@ -428,6 +518,11 @@ func TestTools(t *testing.T) {
 			text, images := resultText(res)
 			if text != tt.wantText || images != tt.wantImages {
 				t.Errorf("wrong result\nwant:%q (%v images)\ngot :%q (%v images)", tt.wantText, tt.wantImages, text, images)
+			}
+			if tt.wantSizes != nil {
+				if got := imageSizes(t, res); !reflect.DeepEqual(got, tt.wantSizes) {
+					t.Errorf("wrong image sizes\nwant:%v\ngot :%v", tt.wantSizes, got)
+				}
 			}
 		})
 	}
@@ -576,6 +671,73 @@ func TestSnapshotSheet(t *testing.T) {
 			for p, want := range tt.pixels {
 				if got := sheet.RGBAAt(p.X, p.Y); got != want {
 					t.Errorf("wrong pixel at %v\nwant:%v\ngot :%v", p, want, got)
+				}
+			}
+		})
+	}
+}
+
+func TestScaleImage(t *testing.T) {
+	t.Parallel()
+
+	red := color.RGBA{R: 0xFF, A: 0xFF}
+	blue := color.RGBA{B: 0xFF, A: 0xFF}
+	// 左が赤、右が青の 2x1 の画面
+	twoDots := func() *image.RGBA {
+		img := rgbaFilled(2, 1, red)
+		img.SetRGBA(1, 0, blue)
+		return img
+	}
+	// 3x1 の画面の右 2 ドット（左上が (0,0) でない画面）
+	shifted := func() *image.RGBA {
+		img := rgbaFilled(3, 1, red)
+		img.SetRGBA(2, 0, blue)
+		return img.SubImage(image.Rect(1, 0, 3, 1)).(*image.RGBA)
+	}
+	tests := []struct {
+		name   string
+		img    *image.RGBA
+		n      int
+		want   image.Rectangle
+		pixels map[image.Point]color.RGBA
+	}{
+		{
+			name:   "when scale is 1, return same size",
+			img:    twoDots(),
+			n:      1,
+			want:   image.Rect(0, 0, 2, 1),
+			pixels: map[image.Point]color.RGBA{{0, 0}: red, {1, 0}: blue},
+		},
+		{
+			name: "when scale is 3, make each dot 3x3 without blurring",
+			img:  twoDots(),
+			n:    3,
+			want: image.Rect(0, 0, 6, 3),
+			pixels: map[image.Point]color.RGBA{
+				{0, 0}: red, {2, 2}: red, // 左のドット
+				{3, 0}: blue, {5, 2}: blue, // 右のドット
+			},
+		},
+		{
+			name:   "when image does not start at origin, scale its own dots",
+			img:    shifted(),
+			n:      2,
+			want:   image.Rect(0, 0, 4, 2),
+			pixels: map[image.Point]color.RGBA{{0, 0}: red, {1, 1}: red, {2, 0}: blue, {3, 1}: blue},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := scaleImage(tt.img, tt.n)
+			if got.Bounds() != tt.want {
+				t.Fatalf("wrong size\nwant:%v\ngot :%v", tt.want, got.Bounds())
+			}
+			for p, want := range tt.pixels {
+				if c := got.RGBAAt(p.X, p.Y); c != want {
+					t.Errorf("wrong pixel at %v\nwant:%v\ngot :%v", p, want, c)
 				}
 			}
 		})
