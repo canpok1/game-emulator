@@ -90,6 +90,21 @@ func (f *fakeController) LoadState(_ context.Context, path, scriptPath string) e
 	return f.record("load " + path + " " + scriptPath)
 }
 
+// StartSnapshots は呼ばれたことを覚える。操作の失敗を確かめるため、err は返さない。
+func (f *fakeController) StartSnapshots(_ context.Context, interval time.Duration) error {
+	f.calls = append(f.calls, "start snapshots "+interval.String())
+	return nil
+}
+
+// TakeSnapshots は 30・60 フレーム目に撮った 2x2 の画面を返す。
+func (f *fakeController) TakeSnapshots() []emulator.Snapshot {
+	_ = f.record("take snapshots")
+	return []emulator.Snapshot{
+		{Frame: 30, Image: image.NewRGBA(image.Rect(0, 0, 2, 2))},
+		{Frame: 60, Image: image.NewRGBA(image.Rect(0, 0, 2, 2))},
+	}
+}
+
 // connect は c を操作するサーバーに、メモリの上でつないだクライアントのセッションを返す。
 func connect(t *testing.T, c Controller) *sdk.ClientSession {
 	t.Helper()
@@ -164,6 +179,23 @@ func TestTools(t *testing.T) {
 			wantCalls:  []string{"thought 穴を飛び越える", "press A 500ms"},
 			wantText:   "ROM: /r/a.nes\ngame: running",
 			wantImages: 1,
+		},
+		{
+			name:       "when press_buttons has snapshot interval, return screens while pressing",
+			tool:       "press_buttons",
+			args:       map[string]any{"buttons": []string{"A"}, "duration_ms": 500, "snapshot_interval_ms": 500},
+			status:     running,
+			wantCalls:  []string{"start snapshots 500ms", "press A 500ms", "take snapshots"},
+			wantText:   "ROM: /r/a.nes\ngame: running\nscreens while operating (the image above, 4 per row, left to right then top to bottom), frames since start: 30, 60",
+			wantImages: 2,
+		},
+		{
+			name:      "when press_buttons has snapshot interval and is refused, stop snapshots and return error",
+			tool:      "press_buttons",
+			args:      map[string]any{"buttons": []string{"A"}, "duration_ms": 500, "snapshot_interval_ms": 500},
+			err:       errFake,
+			wantCalls: []string{"start snapshots 500ms", "press A 500ms", "take snapshots"},
+			wantError: true,
 		},
 		{
 			name:      "when press_buttons has unknown button, fail without pressing",
@@ -276,6 +308,29 @@ func TestTools(t *testing.T) {
 			wantCalls:  []string{"play /r/a.txt", "wait script"},
 			wantText:   "ROM: /r/a.nes\ngame: running",
 			wantImages: 1,
+		},
+		{
+			name:       "when play_script with wait and snapshot interval, return screens while playing too",
+			tool:       "play_script",
+			args:       map[string]any{"script": "2 A", "wait": true, "snapshot_interval_ms": 500},
+			status:     running,
+			wantCalls:  []string{"start snapshots 500ms", "play text 2 A", "wait script", "take snapshots"},
+			wantText:   "ROM: /r/a.nes\ngame: running\nscreens while operating (the image above, 4 per row, left to right then top to bottom), frames since start: 30, 60",
+			wantImages: 2,
+		},
+		{
+			name:      "when play_script has snapshot interval without wait, fail without playing",
+			tool:      "play_script",
+			args:      map[string]any{"script": "2 A", "snapshot_interval_ms": 500},
+			wantError: true,
+		},
+		{
+			name:      "when play_script wait fails with snapshot interval, stop taking snapshots and return error",
+			tool:      "play_script",
+			args:      map[string]any{"script": "2 A", "wait": true, "snapshot_interval_ms": 500},
+			waitErr:   errFake,
+			wantCalls: []string{"start snapshots 500ms", "play text 2 A", "wait script", "take snapshots"},
+			wantError: true,
 		},
 		{
 			name:      "when play_script wait fails, return error",

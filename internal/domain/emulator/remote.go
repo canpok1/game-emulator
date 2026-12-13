@@ -143,11 +143,12 @@ type Remote struct {
 	capture      atomic.Bool   // 画面を写すか（Enable）。外から操作しないときに、毎フレーム写さないため
 
 	mu        sync.Mutex
-	frames    uint64      // 描いたフレームの数（mu で守る）
-	releaseAt uint64      // Press で押したボタンを、frames がこれになったら離す。0 なら離す予定は無い（mu で守る）
-	resets    uint64      // reset した回数。Press のあいだに離されたかを見分ける（mu で守る）
-	screen    *image.RGBA // 最後に描いた画面の写し。まだ無ければ nil（mu で守る）
-	thought   string      // AI が考えていること（SetThought）。空なら無い（mu で守る）
+	frames    uint64            // 描いたフレームの数（mu で守る）
+	releaseAt uint64            // Press で押したボタンを、frames がこれになったら離す。0 なら離す予定は無い（mu で守る）
+	resets    uint64            // reset した回数。Press のあいだに離されたかを見分ける（mu で守る）
+	screen    *image.RGBA       // 最後に描いた画面の写し。まだ無ければ nil（mu で守る）
+	thought   string            // AI が考えていること（SetThought）。空なら無い（mu で守る）
+	snaps     *snapshotRecorder // StartSnapshots で撮り始めた画面。撮っていなければ nil（mu で守る）
 }
 
 func newRemote(a *App) *Remote {
@@ -490,6 +491,9 @@ func (r *Remote) frame(img *image.RGBA) {
 		}
 	}
 	r.frames++
+	if r.snaps != nil {
+		r.snaps.add(r.screen)
+	}
 	if r.releaseAt != 0 && r.frames >= r.releaseAt {
 		r.releaseAt = 0
 		r.buttons.Store(0)
