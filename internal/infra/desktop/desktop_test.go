@@ -191,7 +191,7 @@ func TestAIPanelHeight(t *testing.T) {
 		h    int
 		want int
 	}{
-		{name: "when NES screen, panel is 72", h: 240, want: 72},
+		{name: "when NES screen, round up to 68", h: 224, want: 68},
 		{name: "when GB screen, round up to 44", h: 144, want: 44},
 	}
 
