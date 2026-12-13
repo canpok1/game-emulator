@@ -65,22 +65,23 @@ func runWindow(st emulator.Storage, path string, wo windowOptions, logger *slog.
 	}
 
 	// MCP のサーバーを立てるときは、AI の様子（操作しているか・押している入力・考えていること）を画面の下の帯に出す
-	opts := desktop.Options{Title: "game-emulator", DisableSound: wo.disableSound, AIPanel: wo.mcpAddr != "", Quit: quitOnSignal(logger)}
+	opts := desktop.Options{Title: "game-emulator", DisableSound: wo.disableSound, AIPanel: wo.mcpAddr != "", Quit: quitSignal(logger)}
 	if err := desktop.Run(app, opts); err != nil {
 		return fmt.Errorf("failed to run window: %w", err)
 	}
 	return nil
 }
 
-// quitOnSignal は、終了のシグナル（Ctrl+C の SIGINT・kill の SIGTERM）を受けたら閉じるチャネルを返す。
-// ウィンドウを閉じたときと同じように .sav を書き、録画を保存してから終わるために使う。
-// 1 度受けたらシグナルの扱いを元に戻すので、保存が終わらないときは、もう 1 度送ればすぐに終わる。
-func quitOnSignal(logger *slog.Logger) <-chan struct{} {
+// quitSignal は、終了のシグナル（Ctrl+C の SIGINT・kill の SIGTERM）を受けたら close されるチャネルを返す。
+// 自分では終わらせない。desktop.Options.Quit に渡し、ウィンドウを閉じたときと同じように .sav を書き、録画を保存してから終わる。
+// 1 度受けたら stop でシグナルの扱いを Go の既定（受けたらすぐプロセスを終える）に戻すので、保存が終わらないときは、
+// もう 1 度送ればすぐに終わる。
+func quitSignal(logger *slog.Logger) <-chan struct{} {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	go func() {
 		<-ctx.Done()
 		stop()
-		logger.Info("quit signal received, saving before exit")
+		logger.Info("quit signal received, exiting after saving battery and recording")
 	}()
 	return ctx.Done()
 }

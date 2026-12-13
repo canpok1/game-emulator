@@ -9,8 +9,9 @@ import (
 	"time"
 )
 
-// 自分のプロセスにシグナルを送るので、ほかのテストと並べて動かさない。Windows はシグナルを送れないので確かめない。
-func TestQuitOnSignal(t *testing.T) { //nolint:paralleltest // プロセス全体のシグナルを扱う
+// 自分のプロセスにシグナルを送るので、ほかのテストと並べて動かさない。サブテストも順に動かし、前のケースの stop の
+// あとで次のケースが改めてシグナルを受けるようにする。Windows はシグナルを送れないので確かめない。
+func TestQuitSignal(t *testing.T) { //nolint:paralleltest // プロセス全体のシグナルを扱う
 	tests := []struct {
 		name string
 		sig  syscall.Signal
@@ -20,10 +21,10 @@ func TestQuitOnSignal(t *testing.T) { //nolint:paralleltest // プロセス全�
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			quit := quitOnSignal(slog.New(slog.DiscardHandler))
+			quit := quitSignal(slog.New(slog.DiscardHandler))
 			select {
 			case <-quit:
-				t.Fatal("quit is closed before signal")
+				t.Fatalf("wrong quit state before signal\nwant:%v\ngot :%v", "open", "closed")
 			default:
 			}
 			if err := syscall.Kill(syscall.Getpid(), tt.sig); err != nil {
@@ -32,7 +33,7 @@ func TestQuitOnSignal(t *testing.T) { //nolint:paralleltest // プロセス全�
 			select {
 			case <-quit:
 			case <-time.After(5 * time.Second):
-				t.Fatal("quit is not closed after signal")
+				t.Fatalf("wrong quit state after signal\nwant:%v\ngot :%v", "closed", "open (5s)")
 			}
 		})
 	}

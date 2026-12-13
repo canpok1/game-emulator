@@ -231,7 +231,7 @@ func TestMaxWindowScale(t *testing.T) {
 	}
 }
 
-func TestClosed(t *testing.T) {
+func TestIsClosed(t *testing.T) {
 	t.Parallel()
 
 	done := make(chan struct{})
@@ -250,8 +250,8 @@ func TestClosed(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			if got := closed(tt.c); got != tt.want {
-				t.Errorf("closed() = %v, want %v", got, tt.want)
+			if got := isClosed(tt.c); got != tt.want {
+				t.Errorf("wrong result\nwant:%v\ngot :%v", tt.want, got)
 			}
 		})
 	}

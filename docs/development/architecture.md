@@ -16,7 +16,7 @@
 
 | パッケージ | 中身 |
 |---|---|
-| `cmd/game-emulator` | バイナリは1つ。`main.go`（引数の振り分け・ハードの登録・ROM を開く処理）・`window.go`（ウィンドウの起動。ROM を選んで開くのは `emulator.App`）・`mcp.go`（`-mcp-listen-addr` で MCP のサーバーを HTTP で待ち受ける）・`headless.go`（`game-emulator headless`、画面なし）。`main` は `run()` を呼ぶだけにし、`main_test.go` から通しで動かす |
+| `cmd/game-emulator` | バイナリは1つ。`main.go`（引数の振り分け・ハードの登録・ROM を開く処理）・`window.go`（ウィンドウの起動と、終了のシグナルを受けて終わらせるチャネル。ROM を選んで開くのは `emulator.App`）・`mcp.go`（`-mcp-listen-addr` で MCP のサーバーを HTTP で待ち受ける）・`headless.go`（`game-emulator headless`、画面なし）。`main` は `run()` を呼ぶだけにし、`main_test.go` から通しで動かす |
 | `internal/infra/desktop` | ebiten を包む。ウィンドウへの描画・入力・音・メニューの描画・録画に入れる画面（AI の様子を出す帯を足す）を作る（日本語のフォント M PLUS 1p を `fonts/` に同梱、OFL）。名前はライブラリ名と重ねない |
 | `internal/infra/headless` | 画面なしで全速で動かし、画面を PNG に、画面と音を MP4 に（`emulator.VideoEncoder` を通す）、状態をファイルに、実行ログ（`machine.Tracer`）をファイルに書く。自動操作スクリプトの解析と再生は `emulator` |
 | `internal/infra/ffmpeg` | ffmpeg を外部のコマンドとして動かし、画面と音を MP4 に書く。`emulator.VideoEncoder` の実装で、ウィンドウ版の録画と画面なしの `-video-file` が使う |
