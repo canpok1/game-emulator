@@ -2,6 +2,20 @@
 
 `game-emulator -mcp-listen-addr localhost:8765 [ROM かフォルダ]` で起動すると、AI（Claude など）が MCP（Model Context Protocol、Streamable HTTP）でウィンドウを操作できる。MCP のクライアントには `http://localhost:8765/` を登録する。待ち受けるのは自分の PC の中（`localhost`・`127.0.0.1`・`::1`）だけ。フラグは ROM やフォルダより前に書く。
 
+## Claude Code からつなぐ
+
+このリポジトリの直下にある `.mcp.json` に、Claude Code 用の接続先（`game-emulator`、`http://localhost:8765/`）を書いてある。このリポジトリで Claude Code を開くと読み込まれるので、自分で登録しなくてよい。
+
+1. エミュレータを MCP つきで起動する（ソースからなら `go run ./cmd/game-emulator -mcp-listen-addr localhost:8765 [ROM かフォルダ]`）
+2. このリポジトリで Claude Code を開く。初めてのときは、`.mcp.json` の MCP サーバーを使ってよいかを聞かれるので許可する（選び直すときは `claude mcp reset-project-choices`）
+3. `/mcp` で `game-emulator` がつながっているかを確かめる。エミュレータより先に Claude Code を開いたときは、エミュレータを起動してから `/mcp` でつなぎ直す
+
+- エミュレータを起動していないあいだは接続に失敗するだけで、ほかの作業には響かない
+- 8765 とは別のポートで待ち受けるときは、Claude Code を開く前に環境変数 `GAME_EMULATOR_MCP_PORT` にそのポートを入れる（例: `GAME_EMULATOR_MCP_PORT=9000 claude`。エミュレータは `-mcp-listen-addr localhost:9000`）
+- ほかの MCP のクライアントでは、`http://localhost:8765/` を Streamable HTTP の接続先として登録する
+
+## できる操作
+
 AI ができるのは、人がウィンドウを見てキーボードやメニューでするのと同じ操作だけ。メモリを読む・1 フレームずつ進める・速さを変えるといった人にできない操作と、ウィンドウを閉じる操作・表示の設定・[録画](window.md#録画)は出さない（調べものは[画面なしで動かす](headless.md)で行う）。ゲームは AI が考えているあいだも進む。
 
 | ツール | すること |

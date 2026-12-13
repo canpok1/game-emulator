@@ -72,7 +72,7 @@ ROM は同梱していない。自分で用意する。画面と音を MP4 に�
 | [ウィンドウで動かす](docs/usage/window.md) | ROM の選び方・キーボードとゲームパッドの割り当て・メニュー・設定・ステート・録画・電池付き RAM・設定のファイルの場所 |
 | [画面なしで動かす](docs/usage/headless.md) | フラグの一覧と例（PNG・MP4・ステート・実行ログ） |
 | [自動操作スクリプト](docs/usage/autoplay-script.md) | 書式とフレームの数え方 |
-| [AI に操作させる（MCP）](docs/usage/mcp.md) | 起動のしかた・MCP のクライアントに登録する URL・AI が使えるツールの一覧 |
+| [AI に操作させる（MCP）](docs/usage/mcp.md) | 起動のしかた・MCP のクライアントに登録する URL（Claude Code 用の `.mcp.json` は同梱）・AI が使えるツールの一覧 |
 | [状態のファイルの形式](docs/development/state-format.md) | `.state` の中身 |
 
 ## 開発
