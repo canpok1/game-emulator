@@ -32,7 +32,7 @@ game-emulator は Go で書く、複数のゲーム機に対応したエミュ�
 
 ## 守ること
 
-- 市販ゲームの ROM はリポジトリに入れない。テストやドキュメントにも中身を貼らない。ROM を置いてよいのは `test/roms/` の下の、ライセンスを明記したものと自作のものだけ（`make test` で確かめる）
+- 市販ゲームの ROM はリポジトリに入れない。テストやドキュメントにも中身を貼らない。ROM を置いてよいのは `test/roms/` の下の、ライセンスを明記したものと自作のものだけ（`make test` で確かめる）。市販ゲームのステート（`.state`）も ROM から写したデータを含むので、同じく入れない（[state-format.md](../docs/development/state-format.md#中身と扱い)）
 - PR・コミット・コード・ドキュメントに市販ゲームの作品名を書かない（「マッパー0の市販 ROM」のように書く）
 - エミュレーションの振る舞いを実装・修正するときは、[docs/spec/](../docs/spec/README.md) のハードごとの仕様要約に従う。要約に無いことは出典（NES は NESdev Wiki、GB は Pan Docs）で確かめ、記憶だけで実装しない
 - `.go` を変更したら、コミット前に `make check` と `make test` を通す（[contributing.md](../docs/development/contributing.md)）。層の依存の向きや使ってはいけない関数は golangci-lint で検査している
