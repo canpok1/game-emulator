@@ -230,3 +230,29 @@ func TestMaxWindowScale(t *testing.T) {
 		})
 	}
 }
+
+func TestIsClosed(t *testing.T) {
+	t.Parallel()
+
+	done := make(chan struct{})
+	close(done)
+
+	tests := []struct {
+		name string
+		c    <-chan struct{}
+		want bool
+	}{
+		{name: "when channel is nil, return false", c: nil, want: false},
+		{name: "when channel is open, return false", c: make(chan struct{}), want: false},
+		{name: "when channel is closed, return true", c: done, want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := isClosed(tt.c); got != tt.want {
+				t.Errorf("wrong result\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
+	}
+}
