@@ -107,7 +107,7 @@ func NewServer(c Controller, version string) *sdk.Server {
 	sdk.AddTool(s, &sdk.Tool{Name: "play_script", Description: "Play an autoplay script from a file (path) or given as text (script), for a series of inputs such as menu selections in one call. After it ends, the controller goes back to manual input."}, h.playScript)
 	sdk.AddTool(s, &sdk.Tool{Name: "stop_script", Description: "Stop playing the autoplay script."}, h.stopScript)
 	sdk.AddTool(s, &sdk.Tool{Name: "save_state", Description: "Save the game state to a file next to the ROM. Returns the path."}, h.saveState)
-	sdk.AddTool(s, &sdk.Tool{Name: "list_states", Description: "List the state files of the running ROM, newest first."}, h.listStates)
+	sdk.AddTool(s, &sdk.Tool{Name: "list_states", Description: "List the state files (.state) in the folder of the running ROM: first the ones saved for this ROM, newest first, then the others (named by hand or for another ROM) by name."}, h.listStates)
 	sdk.AddTool(s, &sdk.Tool{Name: "load_state", Description: "Load a state file and continue the game, optionally playing an autoplay script right after loading."}, h.loadState)
 	return s
 }

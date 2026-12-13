@@ -577,11 +577,19 @@ func TestRemoteOperations(t *testing.T) {
 			wantErr: errRemoteNoStateClock,
 		},
 		{
-			name:  "when list states, return paths newest first",
-			setup: saveStates(2),
+			name: "when list states, return this ROM's dated states newest first, then others by name",
+			setup: func(t *testing.T, a *App) {
+				t.Helper()
+				saveStates(2)(t, a)
+				for _, p := range []string{"/r/b.state", "/r/a.state", "/r/fake.txt"} {
+					if err := a.st.WriteFile(p, nil); err != nil {
+						t.Fatalf("failed to write file: %v", err)
+					}
+				}
+			},
 			op: func(ctx context.Context, r *Remote) error {
 				paths, err := r.ListStates(ctx)
-				if want := []string{"/r/fake-20261211-120304-2.state", "/r/fake-20261211-120304.state"}; err == nil && !reflect.DeepEqual(paths, want) {
+				if want := []string{"/r/fake-20261211-120304-2.state", "/r/fake-20261211-120304.state", "/r/a.state", "/r/b.state"}; err == nil && !reflect.DeepEqual(paths, want) {
 					return fmt.Errorf("wrong paths: %#v: %w", paths, errWrongResult)
 				}
 				return err
