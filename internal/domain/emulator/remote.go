@@ -780,7 +780,8 @@ func (r *Remote) SaveState(ctx context.Context) (string, error) {
 	return path, err
 }
 
-// ListStates は開いている ROM と同じフォルダのステートのファイルのパスを返す（並びはメニューの一覧と同じ。App.states）。
+// ListStates は開いている ROM と同じフォルダの、拡張子が .state のファイルのパスを返す。並びはメニューの一覧と同じで、
+// その ROM の名前で保存したものを新しい順に、そのあとに残りを名前の順にする（App.states）。
 func (r *Remote) ListStates(ctx context.Context) ([]string, error) {
 	var paths []string
 	err := r.do(ctx, func(a *App) error {

@@ -111,7 +111,7 @@ func (a *App) LoadState(path string) error {
 
 // states は開いている ROM と同じフォルダにある、拡張子が .state（大文字・小文字は問わない）のファイル名を返す。
 // 先にその ROM の名前で保存したもの（ROM名-日時.state）を新しい順に、そのあとに残り（手で名前を付けたものや、
-// 別の ROM のもの）を名前の順に並べる。別の ROM のステートは、読み込もうとしたときに理由を出して断る。
+// 別の ROM のもの）を名前の順（Storage.ReadDir が返す順）に並べる。別の ROM のステートは、読み込もうとしたときに理由を出して断る。
 func (a *App) states() ([]string, error) {
 	entries, err := a.st.ReadDir(filepath.Dir(a.romPath))
 	if err != nil {
@@ -123,8 +123,8 @@ func (a *App) states() ([]string, error) {
 		at   time.Time
 		n    int
 	}
-	var dated []stateName
-	var others []string // ReadDir が名前の順に返すので、並べ替えずに名前の順になる
+	var dated []stateName // ROM名-日時.state
+	var others []string   // ReadDir が名前の順に返すので、並べ替えずに名前の順になる
 	for _, e := range entries {
 		if e.IsDir || !strings.EqualFold(filepath.Ext(e.Name), stateExt) {
 			continue
@@ -157,8 +157,12 @@ func parseStateName(name, prefix string) (at time.Time, n int, ok bool) {
 	if !ok {
 		return time.Time{}, 0, false
 	}
-	rest, ok = strings.CutSuffix(rest, stateExt)
-	if !ok || len(rest) < len(stateTimeLayout) {
+	ext := filepath.Ext(rest)
+	if !strings.EqualFold(ext, stateExt) {
+		return time.Time{}, 0, false
+	}
+	rest = strings.TrimSuffix(rest, ext)
+	if len(rest) < len(stateTimeLayout) {
 		return time.Time{}, 0, false
 	}
 	at, err := time.Parse(stateTimeLayout, rest[:len(stateTimeLayout)])
