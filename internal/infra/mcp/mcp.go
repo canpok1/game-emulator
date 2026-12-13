@@ -53,10 +53,10 @@ type noInput struct{}
 
 // pressInput は press_buttons の引数。
 type pressInput struct {
-	Buttons  []string `json:"buttons" jsonschema:"buttons to press together. button names: UP, DOWN, LEFT, RIGHT, A, B, X, Y, L, R, START, SELECT"`
-	Duration int      `json:"duration_ms" jsonschema:"how long to keep the buttons pressed in milliseconds (1 to 10000)"`
-	Thought  string   `json:"thought,omitempty" jsonschema:"optional short note on what you are thinking, shown to the person watching below the game screen until the next thought. omit to keep the current thought"`
-	Snapshot int      `json:"snapshot_interval_ms,omitempty" jsonschema:"optional: also return the screens while pressing, taken every this many milliseconds (50 to 10000; 500 is a good start), as one image. omit for only the screen after releasing"`
+	Buttons            []string `json:"buttons" jsonschema:"buttons to press together. button names: UP, DOWN, LEFT, RIGHT, A, B, X, Y, L, R, START, SELECT"`
+	Duration           int      `json:"duration_ms" jsonschema:"how long to keep the buttons pressed in milliseconds (1 to 10000)"`
+	Thought            string   `json:"thought,omitempty" jsonschema:"optional short note on what you are thinking, shown to the person watching below the game screen until the next thought. omit to keep the current thought"`
+	SnapshotIntervalMs int      `json:"snapshot_interval_ms,omitempty" jsonschema:"optional: also return the screens while pressing, taken every this many milliseconds (50 to 10000; 500 is a good start), as one image. omit for only the screen after releasing"`
 }
 
 // holdInput は hold_buttons の引数。
@@ -77,11 +77,11 @@ type pathInput struct {
 
 // scriptInput は play_script の引数。
 type scriptInput struct {
-	Path        string `json:"path,omitempty" jsonschema:"path of the autoplay script (.txt) on this computer. give either path or script"`
-	Script      string `json:"script,omitempty" jsonschema:"the autoplay script itself, in the same format as the file: one line per step, 'FRAMES BUTTON...' or 'FRAMES -' for no button (for example the lines '2 A', '20 -', '2 DOWN' separated by newlines). at most 1000 lines including comments, 100 KB and 600 seconds. give either path or script"`
-	FromPowerOn bool   `json:"from_power_on,omitempty" jsonschema:"true to turn the ROM off and on and play from power-on, false to play from the current game"`
-	Wait        bool   `json:"wait,omitempty" jsonschema:"true to wait until the script ends or is stopped (at most about 10 minutes) and return the screen after it, false to return right after it starts"`
-	Snapshot    int    `json:"snapshot_interval_ms,omitempty" jsonschema:"optional, only with wait: also return the screens while playing, taken every this many milliseconds (50 to 10000; 500 is a good start), as one image. omit for only the screen after it"`
+	Path               string `json:"path,omitempty" jsonschema:"path of the autoplay script (.txt) on this computer. give either path or script"`
+	Script             string `json:"script,omitempty" jsonschema:"the autoplay script itself, in the same format as the file: one line per step, 'FRAMES BUTTON...' or 'FRAMES -' for no button (for example the lines '2 A', '20 -', '2 DOWN' separated by newlines). at most 1000 lines including comments, 100 KB and 600 seconds. give either path or script"`
+	FromPowerOn        bool   `json:"from_power_on,omitempty" jsonschema:"true to turn the ROM off and on and play from power-on, false to play from the current game"`
+	Wait               bool   `json:"wait,omitempty" jsonschema:"true to wait until the script ends or is stopped (at most about 10 minutes) and return the screen after it, false to return right after it starts"`
+	SnapshotIntervalMs int    `json:"snapshot_interval_ms,omitempty" jsonschema:"optional, only with wait: also return the screens while playing, taken every this many milliseconds (50 to 10000; 500 is a good start), as one image. omit for only the screen after it"`
 }
 
 // loadStateInput は load_state の引数。
@@ -192,14 +192,14 @@ func (h *handlers) press(ctx context.Context, _ *sdk.CallToolRequest, in pressIn
 		return nil, nil, fmt.Errorf("failed to run tool; tool: press_buttons: %w", err)
 	}
 	h.showIfGiven(in.Thought)
-	if err := h.startSnapshots(ctx, in.Snapshot); err != nil {
+	if err := h.startSnapshots(ctx, in.SnapshotIntervalMs); err != nil {
 		return nil, nil, fmt.Errorf("failed to run tool; tool: press_buttons: %w", err)
 	}
 	if err := h.c.Press(ctx, bs, time.Duration(in.Duration)*time.Millisecond); err != nil {
-		h.stopSnapshots(in.Snapshot)
+		h.stopSnapshots(in.SnapshotIntervalMs)
 		return nil, nil, fmt.Errorf("failed to run tool; tool: press_buttons: %w", err)
 	}
-	return h.resultWithSnapshots(ctx, in.Snapshot)
+	return h.resultWithSnapshots(ctx, in.SnapshotIntervalMs)
 }
 
 // errSnapshotWithoutWait は play_script に wait を付けずに snapshot_interval_ms を渡したときのエラー。
@@ -211,7 +211,8 @@ const snapshotColumns = 4
 // snapshotGap は並べた画面のあいだの幅（ドット）。
 const snapshotGap = 2
 
-// startSnapshots は interval（ミリ秒）が 0 でなければ、操作のあいだの画面を撮り始める。
+// startSnapshots は interval（ミリ秒、snapshot_interval_ms）が 0 でなければ、操作のあいだの画面を撮り始める。
+// 0 は「撮らない」（引数を省いたとき）。stopSnapshots・resultWithSnapshots も同じ interval を受け取り、0 なら何もしない。
 func (h *handlers) startSnapshots(ctx context.Context, interval int) error {
 	if interval == 0 {
 		return nil
@@ -370,10 +371,10 @@ func (h *handlers) playScript(ctx context.Context, _ *sdk.CallToolRequest, in sc
 	if (in.Path == "") == (in.Script == "") {
 		return nil, nil, fmt.Errorf("failed to run tool; tool: play_script: %w", errScriptSource)
 	}
-	if in.Snapshot != 0 && !in.Wait {
+	if in.SnapshotIntervalMs != 0 && !in.Wait {
 		return nil, nil, fmt.Errorf("failed to run tool; tool: play_script: %w", errSnapshotWithoutWait)
 	}
-	if err := h.startSnapshots(ctx, in.Snapshot); err != nil {
+	if err := h.startSnapshots(ctx, in.SnapshotIntervalMs); err != nil {
 		return nil, nil, fmt.Errorf("failed to run tool; tool: play_script: %w", err)
 	}
 	var err error
@@ -383,7 +384,7 @@ func (h *handlers) playScript(ctx context.Context, _ *sdk.CallToolRequest, in sc
 		err = h.c.PlayScript(ctx, in.Path, in.FromPowerOn)
 	}
 	if err != nil {
-		h.stopSnapshots(in.Snapshot)
+		h.stopSnapshots(in.SnapshotIntervalMs)
 		return nil, nil, fmt.Errorf("failed to run tool; tool: play_script: %w", err)
 	}
 	if !in.Wait {
@@ -393,10 +394,10 @@ func (h *handlers) playScript(ctx context.Context, _ *sdk.CallToolRequest, in sc
 		return textResult("playing: %v", in.Path), nil, nil
 	}
 	if err := h.c.WaitScript(ctx); err != nil {
-		h.stopSnapshots(in.Snapshot)
+		h.stopSnapshots(in.SnapshotIntervalMs)
 		return nil, nil, fmt.Errorf("failed to run tool; tool: play_script: %w", err)
 	}
-	return h.resultWithSnapshots(ctx, in.Snapshot)
+	return h.resultWithSnapshots(ctx, in.SnapshotIntervalMs)
 }
 
 func (h *handlers) stopScript(ctx context.Context, _ *sdk.CallToolRequest, _ noInput) (*sdk.CallToolResult, any, error) {

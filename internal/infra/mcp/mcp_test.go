@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"image/color"
 	"net/http/httptest"
 	"reflect"
 	"strings"
@@ -25,6 +26,7 @@ type fakeController struct {
 	calls   []string
 	err     error // あれば操作で返す
 	waitErr error // あれば WaitScript で返す
+	snapErr error // あれば StartSnapshots で返す
 }
 
 func (f *fakeController) record(call string) error {
@@ -90,10 +92,10 @@ func (f *fakeController) LoadState(_ context.Context, path, scriptPath string) e
 	return f.record("load " + path + " " + scriptPath)
 }
 
-// StartSnapshots は呼ばれたことを覚える。操作の失敗を確かめるため、err は返さない。
+// StartSnapshots は呼ばれたことを覚え、snapErr を返す（err は操作の失敗を確かめるのに使うので返さない）。
 func (f *fakeController) StartSnapshots(_ context.Context, interval time.Duration) error {
 	f.calls = append(f.calls, "start snapshots "+interval.String())
-	return nil
+	return f.snapErr
 }
 
 // TakeSnapshots は 30・60 フレーム目に撮った 2x2 の画面を返す。
@@ -145,6 +147,7 @@ func TestTools(t *testing.T) {
 		status     emulator.WindowStatus
 		err        error
 		waitErr    error
+		snapErr    error
 		wantCalls  []string
 		wantText   string
 		wantImages int
@@ -195,6 +198,14 @@ func TestTools(t *testing.T) {
 			args:      map[string]any{"buttons": []string{"A"}, "duration_ms": 500, "snapshot_interval_ms": 500},
 			err:       errFake,
 			wantCalls: []string{"start snapshots 500ms", "press A 500ms", "take snapshots"},
+			wantError: true,
+		},
+		{
+			name:      "when press_buttons cannot start snapshots, fail without pressing",
+			tool:      "press_buttons",
+			args:      map[string]any{"buttons": []string{"A"}, "duration_ms": 500, "snapshot_interval_ms": 10},
+			snapErr:   errFake,
+			wantCalls: []string{"start snapshots 10ms"},
 			wantError: true,
 		},
 		{
@@ -333,6 +344,22 @@ func TestTools(t *testing.T) {
 			wantError: true,
 		},
 		{
+			name:      "when play_script fails to play with snapshot interval, stop taking snapshots and return error",
+			tool:      "play_script",
+			args:      map[string]any{"script": "2 A", "wait": true, "snapshot_interval_ms": 500},
+			err:       errFake,
+			wantCalls: []string{"start snapshots 500ms", "play text 2 A", "take snapshots"},
+			wantError: true,
+		},
+		{
+			name:      "when play_script cannot start snapshots, fail without playing",
+			tool:      "play_script",
+			args:      map[string]any{"script": "2 A", "wait": true, "snapshot_interval_ms": 10},
+			snapErr:   errFake,
+			wantCalls: []string{"start snapshots 10ms"},
+			wantError: true,
+		},
+		{
 			name:      "when play_script wait fails, return error",
 			tool:      "play_script",
 			args:      map[string]any{"script": "2 A", "wait": true},
@@ -383,7 +410,7 @@ func TestTools(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			c := &fakeController{status: tt.status, err: tt.err, waitErr: tt.waitErr}
+			c := &fakeController{status: tt.status, err: tt.err, waitErr: tt.waitErr, snapErr: tt.snapErr}
 			cs := connect(t, c)
 			res, err := cs.CallTool(t.Context(), &sdk.CallToolParams{Name: tt.tool, Arguments: tt.args})
 			if err != nil {
@@ -481,5 +508,76 @@ func TestHandler(t *testing.T) {
 	}
 	if want := []string{"pause"}; !reflect.DeepEqual(c.calls, want) {
 		t.Errorf("wrong calls\nwant:%#v\ngot :%#v", want, c.calls)
+	}
+}
+
+// rgbaFilled は w×h の、c で塗った画面を作る。
+func rgbaFilled(w, h int, c color.RGBA) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			img.SetRGBA(x, y, c)
+		}
+	}
+	return img
+}
+
+func TestSnapshotSheet(t *testing.T) {
+	t.Parallel()
+
+	red := color.RGBA{R: 0xFF, A: 0xFF}
+	white := color.RGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
+	black := color.RGBA{A: 0xFF}
+	shotsOf := func(sizes ...int) []emulator.Snapshot {
+		shots := make([]emulator.Snapshot, len(sizes))
+		for i, n := range sizes {
+			shots[i] = emulator.Snapshot{Frame: i + 1, Image: rgbaFilled(n, n, red)}
+		}
+		return shots
+	}
+	tests := []struct {
+		name   string
+		shots  []emulator.Snapshot
+		want   image.Rectangle
+		pixels map[image.Point]color.RGBA
+	}{
+		{
+			name:   "when one screen, return it without gap",
+			shots:  shotsOf(4),
+			want:   image.Rect(0, 0, 4, 4),
+			pixels: map[image.Point]color.RGBA{{0, 0}: red, {3, 3}: red},
+		},
+		{
+			name:  "when five screens, wrap after four with white gap",
+			shots: shotsOf(4, 4, 4, 4, 4),
+			want:  image.Rect(0, 0, 4*4+3*2, 4*2+2),
+			pixels: map[image.Point]color.RGBA{
+				{4, 0}: white, {6, 0}: red, // 1 枚目と 2 枚目のあいだ
+				{0, 4}: white, {0, 6}: red, // 1 行目と 2 行目のあいだ
+				{6, 6}: white, // 2 行目の空いたマス
+			},
+		},
+		{
+			name:   "when sizes differ, fit cells to largest and fill rest with black",
+			shots:  shotsOf(4, 2),
+			want:   image.Rect(0, 0, 4*2+2, 4),
+			pixels: map[image.Point]color.RGBA{{6, 1}: red, {8, 3}: black},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			sheet := snapshotSheet(tt.shots)
+			if sheet.Rect != tt.want {
+				t.Fatalf("wrong size\nwant:%v\ngot :%v", tt.want, sheet.Rect)
+			}
+			for p, want := range tt.pixels {
+				if got := sheet.RGBAAt(p.X, p.Y); got != want {
+					t.Errorf("wrong pixel at %v\nwant:%v\ngot :%v", p, want, got)
+				}
+			}
+		})
 	}
 }

@@ -39,7 +39,9 @@ type snapshotRecorder struct {
 	shots []Snapshot
 }
 
-// add は 1 フレーム描いたことを数え、撮るフレームなら img の写しを覚える。
+// add は 1 フレーム描いたことを数え、撮るフレームなら img（Remote が写した最新の画面）の写しを覚える。
+// img が nil（画面を写していない・リセットした直後）のフレームは数えるだけにする。フレームは撮り始めから数えた番号のまま
+// 覚えるので、間隔を 2 倍にしても Frame%every で残すものを選べる。
 func (s *snapshotRecorder) add(img *image.RGBA) {
 	s.count++
 	if img == nil || s.count%s.every != 0 {
@@ -89,7 +91,8 @@ func (r *Remote) StartSnapshots(ctx context.Context, interval time.Duration) err
 }
 
 // TakeSnapshots は撮るのをやめ、StartSnapshots から撮った画面を古い順に返す。MaxSnapshots 枚を超えるときは均等に選ぶ。
-// 最後の 1 枚は、いちばん最後に描いた画面にする（撮るフレームでなくても足す）。撮り始めていなければ nil を返す。
+// 最後の 1 枚は、いちばん最後に描いた画面にする（撮るフレームでなくても足す。画面をまだ写していなければ足さない）。
+// 撮り始めていなければ nil を返す。操作が失敗したときは、戻り値を捨てて撮るのをやめるためにも呼ぶ。
 func (r *Remote) TakeSnapshots() []Snapshot {
 	r.mu.Lock()
 	defer r.mu.Unlock()

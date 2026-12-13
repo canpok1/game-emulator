@@ -14,20 +14,23 @@ func TestRemoteStartSnapshots(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
-		open     bool
-		interval time.Duration
-		wantErr  error
+		name      string
+		open      bool
+		interval  time.Duration
+		wantErr   error
+		wantEvery int // 偽のハードは 60 fps
 	}{
 		{
-			name:     "when interval is shortest, start",
-			open:     true,
-			interval: MinSnapshotInterval,
+			name:      "when interval is shortest, take every 3 frames",
+			open:      true,
+			interval:  MinSnapshotInterval,
+			wantEvery: 3,
 		},
 		{
-			name:     "when interval is longest, start",
-			open:     true,
-			interval: MaxSnapshotInterval,
+			name:      "when interval is longest, take every 600 frames",
+			open:      true,
+			interval:  MaxSnapshotInterval,
+			wantEvery: 600,
 		},
 		{
 			name:     "when interval is too short, fail",
@@ -57,13 +60,23 @@ func TestRemoteStartSnapshots(t *testing.T) {
 			err := app.Remote().StartSnapshots(t.Context(), tt.interval)
 			stop()
 			if !errors.Is(err, tt.wantErr) {
-				t.Errorf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
+				t.Fatalf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
+			}
+			r := app.Remote()
+			if tt.wantErr != nil {
+				if r.snaps != nil {
+					t.Errorf("wrong recorder\nwant:not started\ngot :%+v", r.snaps)
+				}
+				return
+			}
+			if r.snaps == nil || r.snaps.every != tt.wantEvery {
+				t.Errorf("wrong recorder\nwant:every %v\ngot :%+v", tt.wantEvery, r.snaps)
 			}
 		})
 	}
 }
 
-func TestRemoteTakeSnapshots(t *testing.T) {
+func TestRemoteSnapshotsWhilePressing(t *testing.T) {
 	t.Parallel()
 
 	app := newTestApp(t, true)
@@ -78,8 +91,10 @@ func TestRemoteTakeSnapshots(t *testing.T) {
 		t.Fatalf("failed to press: %v", err)
 	}
 	stop()
+	screen := r.Screenshot()
 	shots := r.TakeSnapshots()
 
+	// 撮り始めてから押し終わるまでに 12 フレーム以上描くので、6・12 フレーム目と最後の画面がある
 	if len(shots) < 2 {
 		t.Fatalf("wrong snapshots\nwant:at least 2\ngot :%v", len(shots))
 	}
@@ -89,11 +104,108 @@ func TestRemoteTakeSnapshots(t *testing.T) {
 		}
 	}
 	last := shots[len(shots)-1]
-	if last.Frame < 12 || !reflect.DeepEqual(last.Image, r.Screenshot()) {
-		t.Errorf("wrong last snapshot\nwant:latest screen after frame 12\ngot :frame %v, latest screen %v", last.Frame, reflect.DeepEqual(last.Image, r.Screenshot()))
+	if last.Frame < 12 {
+		t.Errorf("wrong frame of last snapshot\nwant:12 or later\ngot :%v", last.Frame)
+	}
+	if !reflect.DeepEqual(last.Image, screen) {
+		t.Errorf("wrong image of last snapshot\nwant:%v\ngot :%v", screen.Pix, last.Image.Pix)
 	}
 	if again := r.TakeSnapshots(); again != nil {
 		t.Errorf("wrong snapshots after taken\nwant:nil\ngot :%v", len(again))
+	}
+}
+
+func TestRemoteTakeSnapshots(t *testing.T) {
+	t.Parallel()
+
+	screen := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	many := make([]int, keptSnapshots)
+	for i := range many {
+		many[i] = i + 1
+	}
+	tests := []struct {
+		name   string
+		snaps  *snapshotRecorder
+		screen *image.RGBA
+		want   []int // nil なら撮り始めていない
+	}{
+		{
+			name:   "when not started, return nil",
+			screen: screen,
+		},
+		{
+			name:   "when last frame was taken, do not add it again",
+			snaps:  &snapshotRecorder{every: 2, count: 4, shots: shotsAt(2, 4)},
+			screen: screen,
+			want:   []int{2, 4},
+		},
+		{
+			name:   "when last frame was not taken, add latest screen",
+			snaps:  &snapshotRecorder{every: 2, count: 5, shots: shotsAt(2, 4)},
+			screen: screen,
+			want:   []int{2, 4, 5},
+		},
+		{
+			name:   "when nothing was taken, return latest screen only",
+			snaps:  &snapshotRecorder{every: 6, count: 3},
+			screen: screen,
+			want:   []int{3},
+		},
+		{
+			name:  "when no screen, return taken shots only",
+			snaps: &snapshotRecorder{every: 2, count: 5, shots: shotsAt(2, 4)},
+			want:  []int{2, 4},
+		},
+		{
+			name:   "when no frame was drawn, return empty",
+			snaps:  &snapshotRecorder{every: 2},
+			screen: screen,
+			want:   []int{},
+		},
+		{
+			name:   "when shots are more than max, pick max with first and last",
+			snaps:  &snapshotRecorder{every: 1, count: keptSnapshots, shots: shotsAt(many...)},
+			screen: screen,
+			want:   framesOf(pickEvenly(shotsAt(many...), MaxSnapshots)),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r := newTestApp(t, false).Remote()
+			r.snaps = tt.snaps
+			r.screen = tt.screen
+			shots := r.TakeSnapshots()
+			if tt.want == nil {
+				if shots != nil {
+					t.Errorf("wrong snapshots\nwant:nil\ngot :%v", framesOf(shots))
+				}
+				return
+			}
+			if got := framesOf(shots); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("wrong frames\nwant:%v\ngot :%v", tt.want, got)
+			}
+			if len(shots) > MaxSnapshots {
+				t.Errorf("wrong number of snapshots\nwant:%v or fewer\ngot :%v", MaxSnapshots, len(shots))
+			}
+			if r.snaps != nil {
+				t.Errorf("wrong recorder after taken\nwant:stopped\ngot :still taking")
+			}
+		})
+	}
+}
+
+func TestRemoteResetDropsSnapshots(t *testing.T) {
+	t.Parallel()
+
+	r := newTestApp(t, false).Remote()
+	r.snaps = &snapshotRecorder{every: 2, count: 4, shots: shotsAt(2, 4)}
+	r.reset()
+	r.frame(image.NewRGBA(image.Rect(0, 0, 1, 1))) // 撮っていない（Enable していない）ので画面は写さない
+	if r.snaps == nil || len(r.snaps.shots) != 0 || r.snaps.count != 5 {
+		t.Errorf("wrong recorder after reset\nwant:no shots, count 5\ngot :%+v", r.snaps)
 	}
 }
 

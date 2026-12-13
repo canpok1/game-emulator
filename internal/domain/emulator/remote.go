@@ -312,13 +312,17 @@ func (r *Remote) close() {
 }
 
 // reset は外から押しているボタンを離し、前の画面を忘れる。電源を入れ直したときと、ステートを読み込んだときに呼ぶ
-// （前のゲームの画面を新しいゲームの画面として返さないように）。
+// （前のゲームの画面を新しいゲームの画面として返さないように）。操作のあいだの画面を撮っていれば、それまでに撮ったものも捨てる
+// （電源を入れてから再生する play_script で、入れ直す前の画面を混ぜないように。フレームは撮り始めから数えたまま）。
 func (r *Remote) reset() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.releaseAt = 0
 	r.buttons.Store(0)
 	r.screen = nil
+	if r.snaps != nil {
+		r.snaps.shots = nil
+	}
 	r.resets++
 }
 
