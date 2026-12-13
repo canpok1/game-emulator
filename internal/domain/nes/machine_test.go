@@ -196,7 +196,7 @@ func TestNESOutput(t *testing.T) {
 func TestNESInfo(t *testing.T) {
 	t.Parallel()
 
-	want := machine.Info{System: machine.SystemNES, FPS: 60.0988, Visible: image.Rect(8, 0, 248, 240)}
+	want := machine.Info{System: machine.SystemNES, FPS: 60.0988, Visible: image.Rect(8, 8, 248, 232)}
 	checkEqual(t, "info", want, newTestNES(t, 0).Info())
 }
 
