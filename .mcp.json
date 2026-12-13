@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "game-emulator": {
+      "type": "http",
+      "url": "http://localhost:${GAME_EMULATOR_MCP_PORT:-8765}/"
+    }
+  }
+}
