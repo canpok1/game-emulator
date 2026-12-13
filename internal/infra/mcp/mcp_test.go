@@ -180,8 +180,9 @@ func TestTools(t *testing.T) {
 			wantImages: 1,
 		},
 		{
-			name:       "when screenshot without scale, return screen as it is",
+			name:       "when screenshot with scale 1, return screen as it is",
 			tool:       "screenshot",
+			args:       map[string]any{"scale": 1},
 			status:     running,
 			wantText:   "ROM: /r/a.nes\ngame: running",
 			wantImages: 1,
@@ -250,7 +251,7 @@ func TestTools(t *testing.T) {
 			wantCalls:  []string{"start snapshots 500ms", "press A 500ms", "take snapshots"},
 			wantText:   "ROM: /r/a.nes\ngame: running\nscreens while operating (the image above, 4 per row, left to right then top to bottom), frames since start: 30, 60",
 			wantImages: 2,
-			wantSizes:  []image.Point{{4, 4}, {2*2 + 2, 2}},
+			wantSizes:  []image.Point{{4, 4}, {2*2 + snapshotGap, 2}}, // 並べた画面は 1 倍のまま（幅 2 の画面 2 枚とあいだ）
 		},
 		{
 			name:      "when press_buttons has scale out of range, fail without pressing",

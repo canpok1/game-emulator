@@ -88,7 +88,7 @@ type scriptInput struct {
 	FromPowerOn        bool   `json:"from_power_on,omitempty" jsonschema:"true to turn the ROM off and on and play from power-on, false to play from the current game"`
 	Wait               bool   `json:"wait,omitempty" jsonschema:"true to wait until the script ends or is stopped (at most about 10 minutes) and return the screen after it, false to return right after it starts"`
 	SnapshotIntervalMs int    `json:"snapshot_interval_ms,omitempty" jsonschema:"optional, only with wait: also return the screens while playing, taken every this many milliseconds (50 to 10000; 500 is a good start), as one image. omit for only the screen after it"`
-	Scale              int    `json:"scale,omitempty" jsonschema:"optional: make the returned screen this many times larger without blurring (1 to 3; omit for 1). 2 makes small text such as Japanese kana easier to read, only with wait. only the screen after it gets larger; the screens while playing stay 1"`
+	Scale              int    `json:"scale,omitempty" jsonschema:"optional, only with wait: make the returned screen this many times larger without blurring (1 to 3; omit for 1). 2 makes small text such as Japanese kana easier to read. only the screen after it gets larger; the screens while playing stay 1"`
 }
 
 // loadStateInput は load_state の引数。
@@ -108,7 +108,7 @@ func NewServer(c Controller, version string) *sdk.Server {
 	})
 	h := &handlers{c: c}
 	sdk.AddTool(s, &sdk.Tool{Name: "screenshot", Description: "Look at the window: the current game screen (PNG; with scale, made larger) and what the window shows (ROM, paused or not, menu items, message, autoplay script progress)."}, h.screenshot)
-	sdk.AddTool(s, &sdk.Tool{Name: "press_buttons", Description: "Press controller buttons together for a while, then release them. The duration is converted to frames of the console (about 16.7 ms per frame on NES; at least 1 frame) and the buttons are pressed for exactly that many frames. Optionally shows what you are thinking (thought) before pressing. Returns the screen after releasing; with snapshot_interval_ms, also the screens while pressing. Fails while the game is paused or an autoplay script is playing."}, h.press)
+	sdk.AddTool(s, &sdk.Tool{Name: "press_buttons", Description: "Press controller buttons together for a while, then release them. The duration is converted to frames of the console (about 16.7 ms per frame on NES; at least 1 frame) and the buttons are pressed for exactly that many frames. Optionally shows what you are thinking (thought) before pressing. Returns the screen after releasing (with scale, made larger); with snapshot_interval_ms, also the screens while pressing. Fails while the game is paused or an autoplay script is playing."}, h.press)
 	sdk.AddTool(s, &sdk.Tool{Name: "hold_buttons", Description: "Keep controller buttons pressed until the next hold_buttons or press_buttons. An empty list releases all buttons. Optionally shows what you are thinking (thought)."}, h.hold)
 	sdk.AddTool(s, &sdk.Tool{Name: "show_thought", Description: "Show what you are thinking to the person watching, below the game screen, without pressing buttons. It stays until the next thought. press_buttons and hold_buttons can also show a thought."}, h.showThought)
 	sdk.AddTool(s, &sdk.Tool{Name: "pause", Description: "Open the menu and pause the game (same as pressing Esc while the menu is closed)."}, h.pause)
@@ -116,7 +116,7 @@ func NewServer(c Controller, version string) *sdk.Server {
 	sdk.AddTool(s, &sdk.Tool{Name: "open_rom", Description: "Open a ROM file and run it from power-on, or open a folder of ROMs (same as dropping it on the window)."}, h.openROM)
 	sdk.AddTool(s, &sdk.Tool{Name: "list_roms", Description: "List the recently used ROMs and the ROMs in the ROM folder, as the menu shows them."}, h.listROMs)
 	sdk.AddTool(s, &sdk.Tool{Name: "power_cycle", Description: "Turn the running ROM off and on again."}, h.powerCycle)
-	sdk.AddTool(s, &sdk.Tool{Name: "play_script", Description: "Play an autoplay script from a file (path) or given as text (script), for a series of inputs such as menu selections in one call. With wait and snapshot_interval_ms, also returns the screens while playing, to see what happened on the way (a battle that started, a wall that stopped you, messages that are gone). After it ends, the controller goes back to manual input."}, h.playScript)
+	sdk.AddTool(s, &sdk.Tool{Name: "play_script", Description: "Play an autoplay script from a file (path) or given as text (script), for a series of inputs such as menu selections in one call. With wait, returns the screen after it (with scale, made larger). With wait and snapshot_interval_ms, also returns the screens while playing, to see what happened on the way (a battle that started, a wall that stopped you, messages that are gone). After it ends, the controller goes back to manual input."}, h.playScript)
 	sdk.AddTool(s, &sdk.Tool{Name: "stop_script", Description: "Stop playing the autoplay script."}, h.stopScript)
 	sdk.AddTool(s, &sdk.Tool{Name: "save_state", Description: "Save the game state to a file next to the ROM. Returns the path."}, h.saveState)
 	sdk.AddTool(s, &sdk.Tool{Name: "list_states", Description: "List the state files (.state) in the folder of the running ROM: first the ones saved for this ROM, newest first, then the others (named by hand or for another ROM) by name."}, h.listStates)
@@ -389,15 +389,15 @@ func (h *handlers) playScript(ctx context.Context, _ *sdk.CallToolRequest, in sc
 	if (in.Path == "") == (in.Script == "") {
 		return nil, nil, fmt.Errorf("failed to run tool; tool: play_script: %w", errScriptSource)
 	}
+	scale, err := screenScale(in.Scale)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to run tool; tool: play_script: %w", err)
+	}
 	if in.SnapshotIntervalMs != 0 && !in.Wait {
 		return nil, nil, fmt.Errorf("failed to run tool; tool: play_script: %w", errSnapshotWithoutWait)
 	}
 	if in.Scale != 0 && !in.Wait {
 		return nil, nil, fmt.Errorf("failed to run tool; tool: play_script: %w", errScaleWithoutWait)
-	}
-	scale, err := screenScale(in.Scale)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to run tool; tool: play_script: %w", err)
 	}
 	if err := h.startSnapshots(ctx, in.SnapshotIntervalMs); err != nil {
 		return nil, nil, fmt.Errorf("failed to run tool; tool: play_script: %w", err)
@@ -460,13 +460,13 @@ func (h *handlers) loadState(ctx context.Context, _ *sdk.CallToolRequest, in loa
 	return textResult("loaded: %v", in.Path), nil, nil
 }
 
-// maxScale は返す画面を大きくする倍率（scale）の上限。返す画像を重くしすぎないよう 3 倍（NES で 720 × 720）まで。
+// maxScale は返す画面を大きくする倍率（scale）の上限。返す画像を重くしすぎないよう 3 倍（NES で 720 × 720、GB で 480 × 432）まで。
 const maxScale = 3
 
 // errScale は倍率（scale）が範囲の外のときのエラー。
 var errScale = fmt.Errorf("scale must be 1 to %v", maxScale)
 
-// screenScale は scale の引数を倍率にする。省いたとき（0）は 1。
+// screenScale は scale の引数を確かめて倍率にする（大きくするのは scaleImage）。省いたとき（0。JSON では省いたのと区別できない）は 1。
 func screenScale(scale int) (int, error) {
 	switch {
 	case scale == 0:
@@ -478,6 +478,7 @@ func screenScale(scale int) (int, error) {
 }
 
 // scaleImage は img の 1 ドットをそのまま n × n にして大きくする（ぼかさない）。n が 1 なら img をそのまま返す。
+// 1 行ずつ、元の行の各ドット（4 バイト）を横に n 回並べた行を作り、それを下の n-1 行に写す。
 func scaleImage(img *image.RGBA, n int) *image.RGBA {
 	if n == 1 {
 		return img
