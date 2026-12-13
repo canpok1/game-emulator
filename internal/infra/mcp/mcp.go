@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/draw"
 	"image/png"
 	"net/http"
 	"strings"
@@ -40,6 +41,8 @@ type Controller interface {
 	ListStates(ctx context.Context) ([]string, error)
 	LoadState(ctx context.Context, path, scriptPath string) error
 	SetThought(thought string)
+	StartSnapshots(ctx context.Context, interval time.Duration) error
+	TakeSnapshots() []emulator.Snapshot
 }
 
 // buttonsSchema はボタンの引数の説明。
@@ -50,9 +53,10 @@ type noInput struct{}
 
 // pressInput は press_buttons の引数。
 type pressInput struct {
-	Buttons  []string `json:"buttons" jsonschema:"buttons to press together. button names: UP, DOWN, LEFT, RIGHT, A, B, X, Y, L, R, START, SELECT"`
-	Duration int      `json:"duration_ms" jsonschema:"how long to keep the buttons pressed in milliseconds (1 to 10000)"`
-	Thought  string   `json:"thought,omitempty" jsonschema:"optional short note on what you are thinking, shown to the person watching below the game screen until the next thought. omit to keep the current thought"`
+	Buttons            []string `json:"buttons" jsonschema:"buttons to press together. button names: UP, DOWN, LEFT, RIGHT, A, B, X, Y, L, R, START, SELECT"`
+	Duration           int      `json:"duration_ms" jsonschema:"how long to keep the buttons pressed in milliseconds (1 to 10000)"`
+	Thought            string   `json:"thought,omitempty" jsonschema:"optional short note on what you are thinking, shown to the person watching below the game screen until the next thought. omit to keep the current thought"`
+	SnapshotIntervalMs int      `json:"snapshot_interval_ms,omitempty" jsonschema:"optional: also return the screens while pressing, taken every this many milliseconds (50 to 10000; 500 is a good start), as one image. omit for only the screen after releasing"`
 }
 
 // holdInput は hold_buttons の引数。
@@ -73,10 +77,11 @@ type pathInput struct {
 
 // scriptInput は play_script の引数。
 type scriptInput struct {
-	Path        string `json:"path,omitempty" jsonschema:"path of the autoplay script (.txt) on this computer. give either path or script"`
-	Script      string `json:"script,omitempty" jsonschema:"the autoplay script itself, in the same format as the file: one line per step, 'FRAMES BUTTON...' or 'FRAMES -' for no button (for example the lines '2 A', '20 -', '2 DOWN' separated by newlines). at most 1000 lines including comments, 100 KB and 600 seconds. give either path or script"`
-	FromPowerOn bool   `json:"from_power_on,omitempty" jsonschema:"true to turn the ROM off and on and play from power-on, false to play from the current game"`
-	Wait        bool   `json:"wait,omitempty" jsonschema:"true to wait until the script ends or is stopped (at most about 10 minutes) and return the screen after it, false to return right after it starts"`
+	Path               string `json:"path,omitempty" jsonschema:"path of the autoplay script (.txt) on this computer. give either path or script"`
+	Script             string `json:"script,omitempty" jsonschema:"the autoplay script itself, in the same format as the file: one line per step, 'FRAMES BUTTON...' or 'FRAMES -' for no button (for example the lines '2 A', '20 -', '2 DOWN' separated by newlines). at most 1000 lines including comments, 100 KB and 600 seconds. give either path or script"`
+	FromPowerOn        bool   `json:"from_power_on,omitempty" jsonschema:"true to turn the ROM off and on and play from power-on, false to play from the current game"`
+	Wait               bool   `json:"wait,omitempty" jsonschema:"true to wait until the script ends or is stopped (at most about 10 minutes) and return the screen after it, false to return right after it starts"`
+	SnapshotIntervalMs int    `json:"snapshot_interval_ms,omitempty" jsonschema:"optional, only with wait: also return the screens while playing, taken every this many milliseconds (50 to 10000; 500 is a good start), as one image. omit for only the screen after it"`
 }
 
 // loadStateInput は load_state の引数。
@@ -96,7 +101,7 @@ func NewServer(c Controller, version string) *sdk.Server {
 	})
 	h := &handlers{c: c}
 	sdk.AddTool(s, &sdk.Tool{Name: "screenshot", Description: "Look at the window: the current game screen (PNG) and what the window shows (ROM, paused or not, menu items, message, autoplay script progress)."}, h.screenshot)
-	sdk.AddTool(s, &sdk.Tool{Name: "press_buttons", Description: "Press controller buttons together for a while, then release them. The duration is converted to frames of the console (about 16.7 ms per frame on NES; at least 1 frame) and the buttons are pressed for exactly that many frames. Optionally shows what you are thinking (thought) before pressing. Returns the screen after releasing. Fails while the game is paused or an autoplay script is playing."}, h.press)
+	sdk.AddTool(s, &sdk.Tool{Name: "press_buttons", Description: "Press controller buttons together for a while, then release them. The duration is converted to frames of the console (about 16.7 ms per frame on NES; at least 1 frame) and the buttons are pressed for exactly that many frames. Optionally shows what you are thinking (thought) before pressing. Returns the screen after releasing; with snapshot_interval_ms, also the screens while pressing. Fails while the game is paused or an autoplay script is playing."}, h.press)
 	sdk.AddTool(s, &sdk.Tool{Name: "hold_buttons", Description: "Keep controller buttons pressed until the next hold_buttons or press_buttons. An empty list releases all buttons. Optionally shows what you are thinking (thought)."}, h.hold)
 	sdk.AddTool(s, &sdk.Tool{Name: "show_thought", Description: "Show what you are thinking to the person watching, below the game screen, without pressing buttons. It stays until the next thought. press_buttons and hold_buttons can also show a thought."}, h.showThought)
 	sdk.AddTool(s, &sdk.Tool{Name: "pause", Description: "Open the menu and pause the game (same as pressing Esc while the menu is closed)."}, h.pause)
@@ -104,7 +109,7 @@ func NewServer(c Controller, version string) *sdk.Server {
 	sdk.AddTool(s, &sdk.Tool{Name: "open_rom", Description: "Open a ROM file and run it from power-on, or open a folder of ROMs (same as dropping it on the window)."}, h.openROM)
 	sdk.AddTool(s, &sdk.Tool{Name: "list_roms", Description: "List the recently used ROMs and the ROMs in the ROM folder, as the menu shows them."}, h.listROMs)
 	sdk.AddTool(s, &sdk.Tool{Name: "power_cycle", Description: "Turn the running ROM off and on again."}, h.powerCycle)
-	sdk.AddTool(s, &sdk.Tool{Name: "play_script", Description: "Play an autoplay script from a file (path) or given as text (script), for a series of inputs such as menu selections in one call. After it ends, the controller goes back to manual input."}, h.playScript)
+	sdk.AddTool(s, &sdk.Tool{Name: "play_script", Description: "Play an autoplay script from a file (path) or given as text (script), for a series of inputs such as menu selections in one call. With wait and snapshot_interval_ms, also returns the screens while playing, to see what happened on the way (a battle that started, a wall that stopped you, messages that are gone). After it ends, the controller goes back to manual input."}, h.playScript)
 	sdk.AddTool(s, &sdk.Tool{Name: "stop_script", Description: "Stop playing the autoplay script."}, h.stopScript)
 	sdk.AddTool(s, &sdk.Tool{Name: "save_state", Description: "Save the game state to a file next to the ROM. Returns the path."}, h.saveState)
 	sdk.AddTool(s, &sdk.Tool{Name: "list_states", Description: "List the state files (.state) in the folder of the running ROM: first the ones saved for this ROM, newest first, then the others (named by hand or for another ROM) by name."}, h.listStates)
@@ -187,11 +192,90 @@ func (h *handlers) press(ctx context.Context, _ *sdk.CallToolRequest, in pressIn
 		return nil, nil, fmt.Errorf("failed to run tool; tool: press_buttons: %w", err)
 	}
 	h.showIfGiven(in.Thought)
-	if err := h.c.Press(ctx, bs, time.Duration(in.Duration)*time.Millisecond); err != nil {
+	if err := h.startSnapshots(ctx, in.SnapshotIntervalMs); err != nil {
 		return nil, nil, fmt.Errorf("failed to run tool; tool: press_buttons: %w", err)
 	}
+	if err := h.c.Press(ctx, bs, time.Duration(in.Duration)*time.Millisecond); err != nil {
+		h.stopSnapshots(in.SnapshotIntervalMs)
+		return nil, nil, fmt.Errorf("failed to run tool; tool: press_buttons: %w", err)
+	}
+	return h.resultWithSnapshots(ctx, in.SnapshotIntervalMs)
+}
+
+// errSnapshotWithoutWait は play_script に wait を付けずに snapshot_interval_ms を渡したときのエラー。
+var errSnapshotWithoutWait = errors.New("snapshot_interval_ms needs wait")
+
+// snapshotColumns は操作のあいだに撮った画面を並べる 1 行の枚数。
+const snapshotColumns = 4
+
+// snapshotGap は並べた画面のあいだの幅（ドット）。
+const snapshotGap = 2
+
+// startSnapshots は interval（ミリ秒、snapshot_interval_ms）が 0 でなければ、操作のあいだの画面を撮り始める。
+// 0 は「撮らない」（引数を省いたとき）。stopSnapshots・resultWithSnapshots も同じ interval を受け取り、0 なら何もしない。
+func (h *handlers) startSnapshots(ctx context.Context, interval int) error {
+	if interval == 0 {
+		return nil
+	}
+	if err := h.c.StartSnapshots(ctx, time.Duration(interval)*time.Millisecond); err != nil {
+		return fmt.Errorf("failed to start snapshots: %w", err)
+	}
+	return nil
+}
+
+// stopSnapshots は、操作が失敗したときに、interval（ミリ秒）が 0 でなければ撮るのをやめる（撮った画面は捨てる）。
+func (h *handlers) stopSnapshots(interval int) {
+	if interval != 0 {
+		h.c.TakeSnapshots()
+	}
+}
+
+// resultWithSnapshots は、終わったあとの画面とウィンドウの様子に、interval が 0 でなければ操作のあいだに撮った画面を並べた 1 枚と、
+// それぞれが何フレーム目かを足して返す。
+func (h *handlers) resultWithSnapshots(ctx context.Context, interval int) (*sdk.CallToolResult, any, error) {
+	var shots []emulator.Snapshot
+	if interval != 0 {
+		shots = h.c.TakeSnapshots()
+	}
 	res, err := h.screenResult(ctx)
-	return res, nil, err
+	if err != nil || len(shots) == 0 {
+		return res, nil, err
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, snapshotSheet(shots)); err != nil {
+		return nil, nil, fmt.Errorf("failed to encode snapshots: %w", err)
+	}
+	frames := make([]string, len(shots))
+	for i, sh := range shots {
+		frames[i] = fmt.Sprint(sh.Frame)
+	}
+	res.Content = append(res.Content,
+		&sdk.ImageContent{Data: buf.Bytes(), MIMEType: "image/png"},
+		&sdk.TextContent{Text: fmt.Sprintf("screens while operating (the image above, %v per row, left to right then top to bottom), frames since start: %v",
+			snapshotColumns, strings.Join(frames, ", "))})
+	return res, nil, nil
+}
+
+// snapshotSheet は shots の画面を、1 行に snapshotColumns 枚ずつ、あいだを snapshotGap ドットあけて並べた 1 枚にする。
+// マスの大きさはいちばん大きい画面に合わせる（途中で別のハードの ROM を開いたときのため）。
+func snapshotSheet(shots []emulator.Snapshot) *image.RGBA {
+	cw, ch := 0, 0
+	for _, sh := range shots {
+		cw = max(cw, sh.Image.Rect.Dx())
+		ch = max(ch, sh.Image.Rect.Dy())
+	}
+	cols := min(snapshotColumns, len(shots))
+	rows := (len(shots) + snapshotColumns - 1) / snapshotColumns
+	sheet := image.NewRGBA(image.Rect(0, 0, cols*cw+(cols-1)*snapshotGap, rows*ch+(rows-1)*snapshotGap))
+	for i := range sheet.Pix {
+		sheet.Pix[i] = 0xFF // あいだは白
+	}
+	for i, sh := range shots {
+		x, y := (i%snapshotColumns)*(cw+snapshotGap), (i/snapshotColumns)*(ch+snapshotGap)
+		draw.Draw(sheet, image.Rect(x, y, x+cw, y+ch), image.Black, image.Point{}, draw.Src)
+		draw.Draw(sheet, sh.Image.Rect.Add(image.Pt(x, y)), sh.Image, sh.Image.Rect.Min, draw.Src)
+	}
+	return sheet
 }
 
 func (h *handlers) hold(ctx context.Context, _ *sdk.CallToolRequest, in holdInput) (*sdk.CallToolResult, any, error) {
@@ -287,6 +371,12 @@ func (h *handlers) playScript(ctx context.Context, _ *sdk.CallToolRequest, in sc
 	if (in.Path == "") == (in.Script == "") {
 		return nil, nil, fmt.Errorf("failed to run tool; tool: play_script: %w", errScriptSource)
 	}
+	if in.SnapshotIntervalMs != 0 && !in.Wait {
+		return nil, nil, fmt.Errorf("failed to run tool; tool: play_script: %w", errSnapshotWithoutWait)
+	}
+	if err := h.startSnapshots(ctx, in.SnapshotIntervalMs); err != nil {
+		return nil, nil, fmt.Errorf("failed to run tool; tool: play_script: %w", err)
+	}
 	var err error
 	if in.Script != "" {
 		err = h.c.PlayScriptText(ctx, in.Script, in.FromPowerOn)
@@ -294,6 +384,7 @@ func (h *handlers) playScript(ctx context.Context, _ *sdk.CallToolRequest, in sc
 		err = h.c.PlayScript(ctx, in.Path, in.FromPowerOn)
 	}
 	if err != nil {
+		h.stopSnapshots(in.SnapshotIntervalMs)
 		return nil, nil, fmt.Errorf("failed to run tool; tool: play_script: %w", err)
 	}
 	if !in.Wait {
@@ -303,10 +394,10 @@ func (h *handlers) playScript(ctx context.Context, _ *sdk.CallToolRequest, in sc
 		return textResult("playing: %v", in.Path), nil, nil
 	}
 	if err := h.c.WaitScript(ctx); err != nil {
+		h.stopSnapshots(in.SnapshotIntervalMs)
 		return nil, nil, fmt.Errorf("failed to run tool; tool: play_script: %w", err)
 	}
-	res, err := h.screenResult(ctx)
-	return res, nil, err
+	return h.resultWithSnapshots(ctx, in.SnapshotIntervalMs)
 }
 
 func (h *handlers) stopScript(ctx context.Context, _ *sdk.CallToolRequest, _ noInput) (*sdk.CallToolResult, any, error) {

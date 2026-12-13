@@ -143,11 +143,12 @@ type Remote struct {
 	capture      atomic.Bool   // 画面を写すか（Enable）。外から操作しないときに、毎フレーム写さないため
 
 	mu        sync.Mutex
-	frames    uint64      // 描いたフレームの数（mu で守る）
-	releaseAt uint64      // Press で押したボタンを、frames がこれになったら離す。0 なら離す予定は無い（mu で守る）
-	resets    uint64      // reset した回数。Press のあいだに離されたかを見分ける（mu で守る）
-	screen    *image.RGBA // 最後に描いた画面の写し。まだ無ければ nil（mu で守る）
-	thought   string      // AI が考えていること（SetThought）。空なら無い（mu で守る）
+	frames    uint64            // 描いたフレームの数（mu で守る）
+	releaseAt uint64            // Press で押したボタンを、frames がこれになったら離す。0 なら離す予定は無い（mu で守る）
+	resets    uint64            // reset した回数。Press のあいだに離されたかを見分ける（mu で守る）
+	screen    *image.RGBA       // 最後に描いた画面の写し。まだ無ければ nil（mu で守る）
+	thought   string            // AI が考えていること（SetThought）。空なら無い（mu で守る）
+	snaps     *snapshotRecorder // StartSnapshots で撮り始めた画面。撮っていなければ nil（mu で守る）
 }
 
 func newRemote(a *App) *Remote {
@@ -311,13 +312,17 @@ func (r *Remote) close() {
 }
 
 // reset は外から押しているボタンを離し、前の画面を忘れる。電源を入れ直したときと、ステートを読み込んだときに呼ぶ
-// （前のゲームの画面を新しいゲームの画面として返さないように）。
+// （前のゲームの画面を新しいゲームの画面として返さないように）。操作のあいだの画面を撮っていれば、それまでに撮ったものも捨てる
+// （電源を入れてから再生する play_script で、入れ直す前の画面を混ぜないように。フレームは撮り始めから数えたまま）。
 func (r *Remote) reset() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.releaseAt = 0
 	r.buttons.Store(0)
 	r.screen = nil
+	if r.snaps != nil {
+		r.snaps.shots = nil
+	}
 	r.resets++
 }
 
@@ -490,6 +495,9 @@ func (r *Remote) frame(img *image.RGBA) {
 		}
 	}
 	r.frames++
+	if r.snaps != nil {
+		r.snaps.add(r.screen)
+	}
 	if r.releaseAt != 0 && r.frames >= r.releaseAt {
 		r.releaseAt = 0
 		r.buttons.Store(0)
