@@ -122,12 +122,19 @@ func TestAppLoadState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to make state: %v", err)
 	}
+	// 手で名前を付けたステートは、どれを読み込んだか分かるようにフレーム数を変える
+	byHand, err := SaveState(&fakeMachine{frames: 7}, []byte("rom"))
+	if err != nil {
+		t.Fatalf("failed to make state: %v", err)
+	}
 	files := map[string]string{
 		"/r/fake-20261210-090000.state":   string(saved),
 		"/r/fake-20261211-090000.state":   string(saved),
 		"/r/fake-20261211-090000-2.state": "broken",
 		"/r/fake-20261201-000000.state":   string(other),
-		"/r/fake-b-20261211-090000.state": string(saved), // 別の ROM（fake-b.nes）のステート
+		"/r/fake-b-20261211-090000.state": string(other),  // 別の ROM（fake-b.nes）のステート
+		"/r/my-save.STATE":                string(byHand), // 手で名前を付けたステート（拡張子の大文字・小文字は問わない）
+		"/r/fake.state.txt":               "",             // 拡張子が .state でないもの
 		"/r/fake.sav":                     "",
 	}
 	newer, err := SaveState(&fakeMachine{frames: 1}, []byte("rom"))
@@ -138,7 +145,8 @@ func TestAppLoadState(t *testing.T) {
 	files["/r/fake-20261111-000000.state"] = string(newer)
 	listItems := []string{
 		"fake-20261211-090000-2.state", "fake-20261211-090000.state", "fake-20261210-090000.state",
-		"fake-20261201-000000.state", "fake-20261111-000000.state", "戻る",
+		"fake-20261201-000000.state", "fake-20261111-000000.state",
+		"fake-b-20261211-090000.state", "my-save.STATE", "戻る",
 	}
 
 	tests := []struct {
@@ -151,7 +159,7 @@ func TestAppLoadState(t *testing.T) {
 		wantFrames  int // ハードの RunFrame の回数（読み込めば 1 に戻る）
 	}{
 		{
-			name:       "when states exist, list this ROM's states newest first",
+			name:       "when states exist, list this ROM's dated states newest first, then others by name",
 			files:      files,
 			wantItems:  listItems,
 			wantFrames: 3,
@@ -174,6 +182,22 @@ func TestAppLoadState(t *testing.T) {
 			files:      files,
 			keys:       []MenuKey{MenuKeyDown, MenuKeyEnter, MenuKeyEnter},
 			wantFrames: 1,
+		},
+		{
+			name:  "when state named by hand is confirmed, load it",
+			files: files,
+			// 7 番目（0 から数えて 6）の my-save.STATE を選んで読み込む
+			keys:       []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyEnter},
+			wantFrames: 7,
+		},
+		{
+			name:  "when state named for another ROM is chosen, show reason and keep game",
+			files: files,
+			// 6 番目（0 から数えて 5）の fake-b-20261211-090000.state を選ぶ
+			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyEnter},
+			wantItems:   []string{"いまの進み具合は消えます", "読み込む", "やめる"},
+			wantMessage: "fake-b-20261211-090000.state を読み込めません: 別の ROM のステートです",
+			wantFrames:  3,
 		},
 		{
 			name:       "when loading is cancelled, go back to list",
@@ -250,6 +274,7 @@ func TestParseStateName(t *testing.T) {
 	}{
 		{name: "when name has ROM name and date, return date and 1", file: "a-20261211-120304.state", wantAt: at, wantN: 1, wantOK: true},
 		{name: "when name has number after date, return it", file: "a-20261211-120304-12.state", wantAt: at, wantN: 12, wantOK: true},
+		{name: "when extension is upper case, return date and 1", file: "a-20261211-120304.STATE", wantAt: at, wantN: 1, wantOK: true},
 		{name: "when name is for another ROM with hyphen, not ok", file: "a-b-20261211-120304.state"},
 		{name: "when date is broken, not ok", file: "a-20261399-120304.state"},
 		{name: "when extension differs, not ok", file: "a-20261211-120304.sav"},

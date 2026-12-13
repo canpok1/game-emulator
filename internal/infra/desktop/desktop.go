@@ -37,6 +37,10 @@ type Options struct {
 	// AIPanel が true なら、ゲームの画面の下に、AI（MCP）が操作しているか・押している入力・考えていることを出す帯を足す
 	// （ウィンドウがそのぶん縦に伸びる）。MCP のサーバーを立てるときに使う。
 	AIPanel bool
+	// Quit は終わらせたいときに close されるチャネル。Update（1 秒に 60 回）ごとに close されたかを見て、されていれば
+	// ウィンドウを閉じたときと同じように、.sav を書き、録画を保存してから終わる。cmd/ が終了のシグナル（Ctrl+C・kill）を
+	// 受けたときに close する。nil なら使わない。
+	Quit <-chan struct{}
 }
 
 // Run はウィンドウを開いて app を回し、ウィンドウが閉じられるか、メニューで「終了する」を選ぶまで戻らない。
@@ -56,6 +60,7 @@ func Run(app *emulator.App, opts Options) error {
 		height:  defaultScreenHeight,
 		face:    face,
 		aiPanel: opts.AIPanel,
+		quit:    opts.Quit,
 	}
 	g.setMaxWindowScale()
 	if opts.AIPanel {
@@ -122,6 +127,8 @@ type game struct {
 	// holdUntilRelease はメニューを閉じたあと、ボタンをすべて離すまでゲームに入力を渡さないか。
 	// メニューで「ゲームに戻る」を選んだ A ボタンが、そのままゲームに入らないようにする
 	holdUntilRelease bool
+
+	quit <-chan struct{} // close されたら終わる（Options.Quit）
 }
 
 func (g *game) Update() error {
@@ -142,8 +149,8 @@ func (g *game) Update() error {
 	g.app.RunRemote()
 	g.applyDisplay()
 	g.app.SaveBattery()
-	if g.app.QuitRequested() || ebiten.IsWindowBeingClosed() {
-		// 終わる前に、書き換わった電池付き RAM を .sav に書く
+	if g.app.QuitRequested() || ebiten.IsWindowBeingClosed() || isClosed(g.quit) {
+		// 終わる前に、書き換わった電池付き RAM を .sav に書き、録画を保存する
 		g.app.Close()
 		g.logError()
 		return ebiten.Termination
@@ -416,4 +423,14 @@ func droppedPaths(dropped fs.FS) []string {
 		_ = f.Close()
 	}
 	return paths
+}
+
+// isClosed はチャネル c が close されていれば true を返す（待たずにすぐ返す）。c が nil なら false。
+func isClosed(c <-chan struct{}) bool {
+	select {
+	case <-c:
+		return true
+	default:
+		return false
+	}
 }
