@@ -159,11 +159,10 @@ func TestPPUCGBBackground(t *testing.T) {
 }
 
 // TestPPUCGBPriority は、GBC で背景とスプライトが重なったときの優先を確かめる。
-// 背景はタイル 2（色番号 3、赤）、スプライトはタイル 1（色番号 3）を (0, 0) に置き、OBP0=$E4 で黒に出す。
+// 背景はタイル 2（色番号 3、赤）、スプライトはタイル 1（色番号 3、青）を (0, 0) に置く。
 func TestPPUCGBPriority(t *testing.T) {
 	t.Parallel()
 
-	black := shades[3]
 	tests := []struct {
 		name    string
 		lcdc    byte
@@ -172,11 +171,11 @@ func TestPPUCGBPriority(t *testing.T) {
 		bgTile  byte // 背景のタイル番号（0 なら色番号 0 のタイル）
 		want    color.RGBA
 	}{
-		{name: "when neither has priority, sprite is on top", lcdc: 0x93, bgTile: 2, want: black},
+		{name: "when neither has priority, sprite is on top", lcdc: 0x93, bgTile: 2, want: rgbBlue},
 		{name: "when background attribute has priority, background is on top", lcdc: 0x93, bgAttr: bgAttrPriority, bgTile: 2, want: rgbRed},
 		{name: "when sprite attribute has priority, background is on top", lcdc: 0x93, objAttr: objAttrPriority, bgTile: 2, want: rgbRed},
-		{name: "when background color is 0, sprite is on top despite priority", lcdc: 0x93, bgAttr: bgAttrPriority, want: black},
-		{name: "when LCDC bit 0 is 0, sprite is on top despite priority", lcdc: 0x92, bgAttr: bgAttrPriority, bgTile: 2, want: black},
+		{name: "when background color is 0, sprite is on top despite priority", lcdc: 0x93, bgAttr: bgAttrPriority, want: rgbBlue},
+		{name: "when LCDC bit 0 is 0, sprite is on top despite priority", lcdc: 0x92, bgAttr: bgAttrPriority, bgTile: 2, want: rgbBlue},
 		{name: "when LCDC bit 1 is 0, sprite is not drawn", lcdc: 0x91, bgTile: 2, want: rgbRed},
 	}
 	for _, tt := range tests {
@@ -189,12 +188,90 @@ func TestPPUCGBPriority(t *testing.T) {
 				p.vram[tileMapLow] = tt.bgTile
 				p.vram[vramBankSize+tileMapLow] = tt.bgAttr
 				setColor(&p.bgPalette, 0, 3, cgbRed)
-				p.obp0 = 0xE4
+				setColor(&p.objPalette, 0, 3, cgbBlue)
 				setObj(p, 0, 16, 8, 1, tt.objAttr)
 			})
 			runToVBlank(p)
 			if got := p.frame.RGBAAt(0, 0); got != tt.want {
 				t.Errorf("wrong color\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
+	}
+}
+
+// TestPPUCGBSprite は、GBC のスプライトが属性のパレット・バンクで描かれ、重なったときは OAM で先のものが手前になることを確かめる。
+// スプライトのパレット 0 の色 3 は青、パレット 2 の色 3 は赤。背景は色番号 0（白）。
+func TestPPUCGBSprite(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		setup func(p *ppu)
+		x     int
+		want  color.RGBA
+	}{
+		{
+			name:  "when attribute selects palette 2, use its color",
+			setup: func(p *ppu) { setSolidTile(p, 0x0010); setObj(p, 0, 16, 8, 1, 2) },
+			want:  rgbRed,
+		},
+		{
+			name:  "when attribute bit 4 is set, ignore it (it is DMG palette bit)",
+			setup: func(p *ppu) { setSolidTile(p, 0x0010); setObj(p, 0, 16, 8, 1, objAttrPalette) },
+			want:  rgbBlue,
+		},
+		{
+			name:  "when attribute selects bank 1, take tile from VRAM bank 1",
+			setup: func(p *ppu) { setSolidTile(p, vramBankSize+0x0010); setObj(p, 0, 16, 8, 1, objAttrBank) },
+			want:  rgbBlue,
+		},
+		{
+			name:  "when attribute selects bank 0, ignore tile in VRAM bank 1",
+			setup: func(p *ppu) { setSolidTile(p, vramBankSize+0x0010); setObj(p, 0, 16, 8, 1, 0) },
+			want:  rgbWhite,
+		},
+		{
+			name: "when sprites overlap, earlier OAM entry is on top even if its X is larger",
+			setup: func(p *ppu) {
+				setSolidTile(p, 0x0010)
+				setObj(p, 0, 16, 12, 1, 2) // 赤、X が大きい
+				setObj(p, 1, 16, 8, 1, 0)  // 青、X が小さい
+			},
+			x: 5, want: rgbRed,
+		},
+		{
+			name: "when sprites overlap, later OAM entry shows where earlier one is not",
+			setup: func(p *ppu) {
+				setSolidTile(p, 0x0010)
+				setObj(p, 0, 16, 12, 1, 2)
+				setObj(p, 1, 16, 8, 1, 0)
+			},
+			x: 3, want: rgbBlue,
+		},
+		{
+			name: "when earlier OAM entry is transparent there, later one shows",
+			setup: func(p *ppu) {
+				setSolidTile(p, 0x0010)
+				setLeftHalfTile(p, 0x0020)
+				setColor(&p.objPalette, 2, 1, cgbRed)
+				setObj(p, 0, 16, 8, 2, 2) // 左半分だけ赤
+				setObj(p, 1, 16, 8, 1, 0) // 全部青
+			},
+			x: 5, want: rgbBlue,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p := newTestCGBPPU(0x93, func(p *ppu) {
+				setColor(&p.objPalette, 0, 3, cgbBlue)
+				setColor(&p.objPalette, 2, 3, cgbRed)
+				tt.setup(p)
+			})
+			runToVBlank(p)
+			if got := p.frame.RGBAAt(tt.x, 0); got != tt.want {
+				t.Errorf("wrong color at x %v\nwant:%v\ngot :%v", tt.x, tt.want, got)
 			}
 		})
 	}

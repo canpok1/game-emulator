@@ -56,7 +56,7 @@ func TestFactoryNew(t *testing.T) {
 		{name: "when ROM only, create GB", rom: buildROM(t, 0x8000, cartridgeROMOnly, 0x00, 0x00), wantModel: modelDMG},
 		{name: "when CGB only, create GBC", rom: buildROM(t, 0x8000, cartridgeROMOnly, 0x00, cgbOnly), wantModel: modelCGB},
 		// 白黒でも動くソフトは、GBC の画面ができるまで白黒の GB で動かす（modelOf）
-		{name: "when CGB flag is $80, create GB", rom: buildROM(t, 0x8000, cartridgeROMOnly, 0x00, 0x80), wantModel: modelDMG},
+		{name: "when CGB flag is $80, create GBC", rom: buildROM(t, 0x8000, cartridgeROMOnly, 0x00, 0x80), wantModel: modelCGB},
 		{name: "when header checksum differs, return error", rom: brokenChecksum, wantErr: errHeaderChecksum},
 	}
 
@@ -94,8 +94,9 @@ func TestModelOf(t *testing.T) {
 		{name: "when flag is $00, run as DMG", cgbFlag: 0x00, want: modelDMG},
 		{name: "when flag is $C0 (CGB only), run as CGB", cgbFlag: 0xC0, want: modelCGB},
 		// 白黒でも動くソフトは、GBC の画面ができるまで白黒の GB で動かす（実機は bit 7 が 1 なら CGB モード）
-		{name: "when flag is $80, run as DMG for now", cgbFlag: 0x80, want: modelDMG},
-		{name: "when flag is $C1, run as DMG for now", cgbFlag: 0xC1, want: modelDMG},
+		{name: "when flag is $80 (works on both), run as CGB", cgbFlag: 0x80, want: modelCGB},
+		{name: "when flag is $C1, run as CGB by bit 7", cgbFlag: 0xC1, want: modelCGB},
+		{name: "when flag is $40, run as DMG", cgbFlag: 0x40, want: modelDMG},
 	}
 
 	for _, tt := range tests {

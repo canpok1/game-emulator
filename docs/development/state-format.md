@@ -221,7 +221,7 @@ NES と同じく、バイト列の大きさが違うとき・値が範囲外の�
 | `bg_fifo`・`bg_head`・`bg_len` | 背景の FIFO（16 画素。bit 0〜1 が色番号。GBC では bit 2〜4 が背景のパレットの番号、bit 7 が優先）・先頭の位置・入っている数 |
 | `fetcher` | タイルの取得。`step`（0〜3）・`dots`・`tile_x`・`window`・`tile`・`attr`（GBC の背景マップの属性。白黒の GB では 0）・`row`（0〜7）・`low`・`high` |
 | `objs` | モード 2 で選んだスプライト（10 個まで）。それぞれ `x`・`y`・`tile`・`attr`・`fetched` |
-| `obj_fifo` | スプライト用の FIFO（8 画素）。それぞれ `color`・`palette`・`priority` |
+| `obj_fifo` | スプライト用の FIFO（8 画素）。それぞれ `color`・`palette`（白黒の GB では OBP0 か OBP1 の値、GBC ではスプライトのカラーパレットの番号 0〜7）・`priority`・`order`（そのスプライトの、いまのラインで選んだ中での順 0〜9。GBC で重なったときの優先に使う） |
 | `obj_tile`・`obj_tile_window`・`obj_tile_used` | スプライトが背景の取得の終わりを待ったタイル |
 | `dma_active`・`oam_blocked` | OAM DMA の転送中か・このラインのモード 2 で OAM を読めなかったか |
 | `hide_frame`・`first_line` | LCD を入れた最初のフレームを出さないか・LCD を入れた直後のライン 0 か |

@@ -98,6 +98,7 @@ type objPixelState struct {
 	Color    byte `json:"color"`
 	Palette  byte `json:"palette"`
 	Priority bool `json:"priority"`
+	Order    byte `json:"order"` // スプライトの OAM の中の順（いまのラインで選んだ中での順、0〜9）
 }
 
 // 状態の値の範囲。
@@ -136,7 +137,7 @@ func (p *ppu) state() ppuState {
 		s.Objs[i] = lineObjState{X: o.x, Y: o.y, Tile: o.tile, Attr: o.attr, Fetched: o.fetched}
 	}
 	for i, px := range p.objFIFO {
-		s.ObjFIFO[i] = objPixelState{Color: px.color, Palette: px.palette, Priority: px.priority}
+		s.ObjFIFO[i] = objPixelState{Color: px.color, Palette: px.palette, Priority: px.priority, Order: px.order}
 	}
 	return s
 }
@@ -192,7 +193,13 @@ func (s *ppuState) validate(m model) error {
 		errs = append(errs, checkStateRange(fmt.Sprintf("ppu.bg_fifo[%v]", i), int(c&^attrBits), maxColor))
 	}
 	for i, px := range s.ObjFIFO {
-		errs = append(errs, checkStateRange(fmt.Sprintf("ppu.obj_fifo[%v].color", i), int(px.Color), maxColor))
+		errs = append(errs,
+			checkStateRange(fmt.Sprintf("ppu.obj_fifo[%v].color", i), int(px.Color), maxColor),
+			checkStateRange(fmt.Sprintf("ppu.obj_fifo[%v].order", i), int(px.Order), objsPerLine-1))
+		if m == modelCGB {
+			// GBC ではカラーパレットの番号
+			errs = append(errs, checkStateRange(fmt.Sprintf("ppu.obj_fifo[%v].palette", i), int(px.Palette), objAttrCGBPalette))
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -216,7 +223,7 @@ func (p *ppu) setState(s ppuState) {
 		p.objs = append(p.objs, lineObj{x: o.X, y: o.Y, tile: o.Tile, attr: o.Attr, fetched: o.Fetched})
 	}
 	for i, px := range s.ObjFIFO {
-		p.objFIFO[i] = objPixel{color: px.Color, palette: px.Palette, priority: px.Priority}
+		p.objFIFO[i] = objPixel{color: px.Color, palette: px.Palette, priority: px.Priority, order: px.Order}
 	}
 	p.objTile, p.objTileWindow, p.objTileUsed = s.ObjTile, s.ObjTileWindow, s.ObjTileUsed
 	p.dmaActive, p.oamBlocked = s.DMAActive, s.OAMBlocked

@@ -73,10 +73,10 @@ const (
 )
 
 // modelOf は、ヘッダの GBC のフラグ（$0143）から動かすハードを決める（docs/spec/gb/cgb.md の「CGB モードと互換モード」）。
-// 実機の GBC は bit 7 が 1 なら CGB モードにし、それ以外は互換モードで動かす。互換モードは作らず、白黒の GB で動かす（docs/development/roadmap.md）。
-// GBC の画面（カラーパレットと属性）ができるまでは、白黒でも動くソフト（$80）は白黒の GB で動かし、GBC 専用のソフト（$C0）だけを GBC で動かす。
+// 実機の GBC と同じく bit 7 が 1 なら CGB モードにする。それ以外は、GBC なら互換モードで動かすが、互換モードは作らず白黒の GB で動かす
+// （docs/development/roadmap.md）。
 func modelOf(cgbFlag byte) model {
-	if cgbFlag == cgbOnly {
+	if cgbFlag&cgbFlagCGB != 0 {
 		return modelCGB
 	}
 	return modelDMG

@@ -24,6 +24,8 @@ const (
 const (
 	// cgbOnly は GBC のフラグのうち、GBC 専用のソフトの値。
 	cgbOnly = 0xC0
+	// cgbFlagCGB は GBC のフラグの、GBC の機能を使うソフトのビット（bit 7。$80 は白黒でも動く、$C0 は GBC 専用）。
+	cgbFlagCGB = 0x80
 	// romBankSize は ROM の 1 バンクの大きさ。ROM の大きさは romBankSize × 2 × 2^($0148 の値)。
 	romBankSize = 0x4000
 	// maxROMSizeCode は $0148 の値の最大（8MB）。これより大きい値（$52〜$54 など）は非公式の資料にしか無く、使われていないので断る。
