@@ -121,11 +121,9 @@ type fetcher struct {
 // ppu は画面。1 ドットずつ（tick）進める。
 type ppu struct {
 	// vram は VRAM。白黒の GB は先頭の 1 バンク（8KB）だけを使う。GBC は 2 バンク（16KB）で、CPU から見えるバンクを vbk で選ぶ
-	vram [2 * vramBankSize]byte
+	vram [vramSizeCGB]byte
 	vbk  byte // VRAM のバンク（GBC の VBK の bit 0）
-	// model は動かしているハードの種類（白黒の GB か GBC か）
-	model model
-	oam   [unusableStart - oamStart]byte
+	oam  [unusableStart - oamStart]byte
 
 	lcdc, stat, scy, scx, lyc, bgp, obp0, obp1, wy, wx byte
 
@@ -172,7 +170,9 @@ type ppu struct {
 	// firstLine は、LCD を入れた直後のライン 0 のモード 3 の前。このあいだはモード 2 に入らずモード 0 のまま
 	firstLine bool
 
-	intr *interrupts
+	// model は動かしているハードの種類（白黒の GB か GBC か）
+	model model
+	intr  *interrupts
 }
 
 // 電源投入（起動 ROM のあと）の画面のレジスタ（docs/spec/gb/memory-map.md の「電源投入時の I/O レジスタ」）。

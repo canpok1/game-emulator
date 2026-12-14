@@ -158,6 +158,14 @@ func (b *bus) state() busState {
 	}
 }
 
+// wramBankMax は m の WBK の最大値。白黒の GB には WBK が無いので 0。
+func wramBankMax(m model) int {
+	if m == modelCGB {
+		return wbkMask
+	}
+	return 0
+}
+
 // wramSize は m の WRAM の大きさ。
 func wramSize(m model) int {
 	if m == modelCGB {
@@ -169,7 +177,7 @@ func wramSize(m model) int {
 func (s *busState) validate(m model) error {
 	return errors.Join(
 		checkStateSize("bus.wram", len(s.WRAM), wramSize(m)),
-		checkStateRange("bus.wram_bank", int(s.WRAMBank), wbkMask),
+		checkStateRange("bus.wram_bank", int(s.WRAMBank), wramBankMax(m)),
 		checkStateSize("bus.undocumented", len(s.Undocumented), len(cgbRegs{}.undocumented)),
 		checkStateSize("bus.hram", len(s.HRAM), ieAddr-hramStart),
 		checkStateRange("bus.timer.counter", int(s.Timer.Counter), systemCounterMask),
@@ -192,6 +200,7 @@ func (b *bus) setState(s busState) {
 	b.serial.sb, b.serial.sc, b.serial.clockHigh, b.serial.count = s.Serial.SB, s.Serial.SC&^b.serial.unused(), s.Serial.ClockHigh, s.Serial.Count
 	d := s.DMA
 	b.dma.reg, b.dma.starting, b.dma.pendingSrc, b.dma.active, b.dma.src, b.dma.index = d.Register, d.Starting, d.PendingSrc, d.Active, d.Src, d.Index
+	// RP・OPRI・$FF75 は、レジスタに書いたときと同じく書けるビットだけを残す（範囲の検査はしない）
 	b.cgb.wbk, b.cgb.rp, b.cgb.opri = s.WRAMBank, s.RP&rpWritable, s.OPRI&opriMask
 	copy(b.cgb.undocumented[:], s.Undocumented)
 	b.cgb.undocumented[ff75Addr-ff72Addr] &= ff75Mask

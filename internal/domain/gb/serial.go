@@ -43,7 +43,8 @@ const (
 type serial struct {
 	sb byte
 	sc byte
-	// clockHigh は内部クロックの高低。serialEdgeBit が 1 から 0 になるたびに入れ替わり（256 ドットごと）、低くなるたびに 1 ビット送る（512 ドットで 1 ビット）
+	// clockHigh は内部クロックの高低。serialEdgeBit が 1 から 0 になるたびに入れ替わり（256 ドットごと）、低くなるたびに 1 ビット送る（512 ドットで 1 ビット）。
+	// GBC で速いクロックを選んでいるときは、serialFastEdgeBit で入れ替わる（fastEdge）
 	clockHigh bool
 	count     int // この転送で送ったビット数。SC に書くと 0 に戻る
 	// cgb は GBC（CGB モード）か。GBC だけ SC の bit 1 で速いクロックを選べる

@@ -121,18 +121,26 @@ func (p *ppu) state() ppuState {
 	return s
 }
 
+// vramBankMax は m の VBK の最大値。白黒の GB には VBK が無いので 0。
+func vramBankMax(m model) int {
+	if m == modelCGB {
+		return vbkMask
+	}
+	return 0
+}
+
 // vramSize は m の VRAM の大きさ。
 func vramSize(m model) int {
 	if m == modelCGB {
-		return 2 * vramBankSize
+		return vramSizeCGB
 	}
-	return vramBankSize
+	return vramSizeDMG
 }
 
 func (s *ppuState) validate(m model) error {
 	errs := []error{
 		checkStateSize("ppu.vram", len(s.VRAM), vramSize(m)),
-		checkStateRange("ppu.vram_bank", int(s.VRAMBank), vbkMask),
+		checkStateRange("ppu.vram_bank", int(s.VRAMBank), vramBankMax(m)),
 		checkStateSize("ppu.oam", len(s.OAM), unusableStart-oamStart),
 		checkStateRange("ppu.line", s.Line, linesPerFrame-1),
 		checkStateRange("ppu.dot", s.Dot, dotsPerLine-1),

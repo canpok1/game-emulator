@@ -134,7 +134,7 @@ func (b *bus) writeIO(addr uint16, data byte) {
 	case addr >= nr10Addr && addr < apuEnd:
 		b.apu.write(addr, data)
 	default:
-		b.writeCGBIO(addr, data)
+		b.writeCGBIO(addr, data) // 白黒の GB や、どの部品にも無いレジスタへの書き込みは無視される
 	}
 }
 

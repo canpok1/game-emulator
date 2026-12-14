@@ -109,7 +109,8 @@ func fillState(t *testing.T, g *gb, value int) {
 	if g.model != modelCGB {
 		// 白黒の GB では使わないバンク。状態に入れないので 0 のままにする
 		clear(g.bus.wram[wramSizeDMG:])
-		clear(g.bus.ppu.vram[vramBankSize:])
+		clear(g.bus.ppu.vram[vramSizeDMG:])
+		g.bus.cgb.wbk, g.bus.ppu.vbk = 0, 0
 	}
 	g.bus.ppu.objs = []lineObj{{x: byte(value), y: byte(value), tile: byte(value), attr: byte(value), fetched: true}}
 }
@@ -351,8 +352,13 @@ func TestGBLoadStatePartialCGB(t *testing.T) {
 	if g.cpu.a != 0x11 {
 		t.Errorf("wrong A\nwant:%#02x\ngot :%#02x", 0x11, g.cpu.a)
 	}
-	if got := g.bus.read(scAddr); got != 0x7F {
-		t.Errorf("wrong SC\nwant:%#02x\ngot :%#02x", 0x7F, got)
+	for _, r := range []struct {
+		addr uint16
+		want byte
+	}{{scAddr, 0x7F}, {vbkAddr, 0xFE}, {rpAddr, 0x3E}, {wbkAddr, 0xF8}} {
+		if got := g.bus.read(r.addr); got != r.want {
+			t.Errorf("wrong value of $%04X\nwant:%#02x\ngot :%#02x", r.addr, r.want, got)
+		}
 	}
 }
 
@@ -362,6 +368,7 @@ func TestGBLoadStateError(t *testing.T) {
 	tests := []struct {
 		name     string
 		cartType byte
+		cgbFlag  byte
 		data     string
 		wantErr  error
 		wantMsg  string // エラーの文言に含まれる、どのキーかの手がかり
@@ -373,6 +380,13 @@ func TestGBLoadStateError(t *testing.T) {
 		{name: "when hex string is broken, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"bus":{"hram":"zz"}}`, wantErr: errStateFormat},
 		{name: "when EI delay is out of range, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"cpu":{"ei_delay":3}}`, wantErr: errStateFormat, wantMsg: "cpu.ei_delay"},
 		{name: "when WRAM size is wrong, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"bus":{"wram":"00"}}`, wantErr: errStateFormat, wantMsg: "bus.wram"},
+		{name: "when DMG state has WRAM bank, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"bus":{"wram_bank":1}}`, wantErr: errStateFormat, wantMsg: "bus.wram_bank"},
+		{name: "when DMG state has VRAM bank, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"ppu":{"vram_bank":1}}`, wantErr: errStateFormat, wantMsg: "ppu.vram_bank"},
+		{name: "when GBC gets DMG-sized WRAM, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"bus":{"wram":"` + strings.Repeat("00", wramSizeDMG) + `"}}`, wantErr: errStateFormat, wantMsg: "bus.wram"},
+		{name: "when GBC gets DMG-sized VRAM, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"ppu":{"vram":"` + strings.Repeat("00", vramSizeDMG) + `"}}`, wantErr: errStateFormat, wantMsg: "ppu.vram"},
+		{name: "when GBC WRAM bank is out of range, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"bus":{"wram_bank":8}}`, wantErr: errStateFormat, wantMsg: "bus.wram_bank"},
+		{name: "when GBC VRAM bank is out of range, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"ppu":{"vram_bank":2}}`, wantErr: errStateFormat, wantMsg: "ppu.vram_bank"},
+		{name: "when undocumented registers size is wrong, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"bus":{"undocumented":"00"}}`, wantErr: errStateFormat, wantMsg: "bus.undocumented"},
 		{name: "when DMA index is past the end, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"bus":{"dma":{"index":161}}}`, wantErr: errStateFormat, wantMsg: "bus.dma.index"},
 		{name: "when PPU line is out of range, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"ppu":{"line":154}}`, wantErr: errStateFormat, wantMsg: "ppu.line"},
 		{name: "when too many sprites, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"ppu":{"objs":[{},{},{},{},{},{},{},{},{},{},{}]}}`, wantErr: errStateFormat, wantMsg: "ppu.objs"},
@@ -393,7 +407,10 @@ func TestGBLoadStateError(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			g := newStateTestGB(t, stateTestROM(t, tt.cartType, ramCodeOf(tt.cartType)), 0)
+			rom := stateTestROM(t, tt.cartType, ramCodeOf(tt.cartType))
+			rom[headerCGBFlag] = tt.cgbFlag
+			rom[headerChecksum] = headerChecksumOf(rom)
+			g := newStateTestGB(t, rom, 0)
 			g.RunFrame(machine.Input{})
 			before, _ := g.SaveState()
 			err := g.LoadState([]byte(tt.data))

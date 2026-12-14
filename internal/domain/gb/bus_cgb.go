@@ -24,8 +24,11 @@ const (
 	wramSizeCGB = 8 * wramBankSize
 	// wbkMask は WBK の読み書きできるビット（bit 0〜2）。
 	wbkMask = 0x07
-	// vramBankSize は VRAM の 1 バンクの大きさ（8KB）。白黒の GB は 1 バンク、GBC は 2 バンク。
+	// vramBankSize は VRAM の 1 バンクの大きさ（8KB）。
 	vramBankSize = extRAMStart - vramStart
+	// vramSizeDMG・vramSizeCGB は VRAM の大きさ。白黒の GB は 1 バンク（8KB）、GBC は 2 バンク（16KB）。
+	vramSizeDMG = vramBankSize
+	vramSizeCGB = 2 * vramBankSize
 	// vbkMask は VBK の読み書きできるビット（bit 0）。
 	vbkMask = 0x01
 	// rpWritable は RP の書けるビット（bit 0 = LED、bit 6〜7 = 受け取りを有効にする）。
@@ -42,9 +45,11 @@ const (
 // cgbRegs は GBC（CGB モード）で増える、ほかの部品に属さないレジスタ。
 // 電源投入時はすべて 0（WBK・RP はそれぞれ $F8・$3E で読める。docs/spec/gb/cgb.md の「電源投入」）。
 type cgbRegs struct {
-	wbk          byte    // WRAM のバンク（bit 0〜2）
-	rp           byte    // 赤外線（書けるビットだけ）
-	opri         byte    // スプライトの重なりの優先（bit 0）。電源投入時は 0（GBC の決め方）。描き方への効き目は Pan Docs で調べ中なので、値を持つだけ
+	wbk byte // WRAM のバンク（bit 0〜2）
+	rp  byte // 赤外線（書けるビットだけ）
+	// opri はスプライトの重なりの優先（bit 0。0 = OAM の順で決める GBC の決め方、1 = X 座標で決める白黒の GB の決め方）。
+	// 電源投入時は 0。この部品では値を持つだけで、描き方には使わない
+	opri         byte
 	undocumented [4]byte // $FF72〜$FF75（用途の分からないレジスタ）
 }
 
