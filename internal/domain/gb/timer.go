@@ -43,6 +43,8 @@ type timer struct {
 	divAPU func()
 	// serialEdge はシステムカウンタの serialEdgeBit が 1 から 0 になったときに呼ぶ（シリアルの内部クロック）。nil なら呼ばない
 	serialEdge func()
+	// serialFastEdge はシステムカウンタの serialFastEdgeBit が 1 から 0 になったときに呼ぶ（GBC のシリアルの速い内部クロック）。nil なら呼ばない
+	serialFastEdge func()
 }
 
 // tick は 1 M サイクル進める。前の M サイクルにあふれていれば TMA を入れて割り込みを要求し、システムカウンタを 1 進める。
@@ -75,6 +77,9 @@ func (t *timer) setCounter(v uint16) {
 	t.fallingEdge(before)
 	if falls(old, t.counter, serialEdgeBit) && t.serialEdge != nil {
 		t.serialEdge()
+	}
+	if falls(old, t.counter, serialFastEdgeBit) && t.serialFastEdge != nil {
+		t.serialFastEdge()
 	}
 	if falls(old, t.counter, divAPUBit) && t.divAPU != nil {
 		t.divAPU()

@@ -99,6 +99,11 @@ type busState struct {
 	Timer           timerState  `json:"timer"`
 	Serial          serialState `json:"serial"`
 	DMA             dmaState    `json:"dma"`
+	// GBC で増えるレジスタ（白黒の GB ではすべて 0）
+	WRAMBank     byte     `json:"wram_bank"`
+	RP           byte     `json:"rp"`
+	OPRI         byte     `json:"opri"`
+	Undocumented hexBytes `json:"undocumented"` // $FF72〜$FF75
 }
 
 // timerState はタイマー。
@@ -134,7 +139,7 @@ const dmaStartingMax = 1
 
 func (b *bus) state() busState {
 	return busState{
-		WRAM:            hexBytes(b.wram[:]),
+		WRAM:            hexBytes(b.wram[:wramSize(b.model)]),
 		HRAM:            hexBytes(b.hram[:]),
 		InterruptFlag:   b.intr.flag,
 		InterruptEnable: b.intr.enable,
@@ -149,12 +154,31 @@ func (b *bus) state() busState {
 			Register: b.dma.reg, Starting: b.dma.starting, PendingSrc: b.dma.pendingSrc,
 			Active: b.dma.active, Src: b.dma.src, Index: b.dma.index,
 		},
+		WRAMBank: b.cgb.wbk, RP: b.cgb.rp, OPRI: b.cgb.opri, Undocumented: hexBytes(b.cgb.undocumented[:]),
 	}
 }
 
-func (s *busState) validate() error {
+// wramBankMax は m の WBK の最大値。白黒の GB には WBK が無いので 0。
+func wramBankMax(m model) int {
+	if m == modelCGB {
+		return wbkMask
+	}
+	return 0
+}
+
+// wramSize は m の WRAM の大きさ。
+func wramSize(m model) int {
+	if m == modelCGB {
+		return wramSizeCGB
+	}
+	return wramSizeDMG
+}
+
+func (s *busState) validate(m model) error {
 	return errors.Join(
-		checkStateSize("bus.wram", len(s.WRAM), echoStart-wramStart),
+		checkStateSize("bus.wram", len(s.WRAM), wramSize(m)),
+		checkStateRange("bus.wram_bank", int(s.WRAMBank), wramBankMax(m)),
+		checkStateSize("bus.undocumented", len(s.Undocumented), len(cgbRegs{}.undocumented)),
 		checkStateSize("bus.hram", len(s.HRAM), ieAddr-hramStart),
 		checkStateRange("bus.timer.counter", int(s.Timer.Counter), systemCounterMask),
 		checkStateRange("bus.serial.count", s.Serial.Count, serialBits-1),
@@ -173,9 +197,13 @@ func (b *bus) setState(s busState) {
 	t := s.Timer
 	b.timer.counter, b.timer.tima, b.timer.tma, b.timer.tac = t.Counter, t.TIMA, t.TMA, t.TAC&^tacUnused
 	b.timer.overflowed, b.timer.reloading = t.Overflowed, t.Reloading
-	b.serial.sb, b.serial.sc, b.serial.clockHigh, b.serial.count = s.Serial.SB, s.Serial.SC&^scUnused, s.Serial.ClockHigh, s.Serial.Count
+	b.serial.sb, b.serial.sc, b.serial.clockHigh, b.serial.count = s.Serial.SB, s.Serial.SC&^b.serial.unused(), s.Serial.ClockHigh, s.Serial.Count
 	d := s.DMA
 	b.dma.reg, b.dma.starting, b.dma.pendingSrc, b.dma.active, b.dma.src, b.dma.index = d.Register, d.Starting, d.PendingSrc, d.Active, d.Src, d.Index
+	// RP・OPRI・$FF75 は、レジスタに書いたときと同じく書けるビットだけを残す（範囲の検査はしない）
+	b.cgb.wbk, b.cgb.rp, b.cgb.opri = s.WRAMBank, s.RP&rpWritable, s.OPRI&opriMask
+	copy(b.cgb.undocumented[:], s.Undocumented)
+	b.cgb.undocumented[ff75Addr-ff72Addr] &= ff75Mask
 }
 
 func (g *gb) state() gbState {
@@ -218,7 +246,7 @@ func (g *gb) LoadState(data []byte) error {
 	if err := json.Unmarshal(data, &s); err != nil {
 		return fmt.Errorf("failed to load GB state: %w: %w", errStateFormat, err)
 	}
-	if err := errors.Join(checkStateRange("cpu.ei_delay", s.CPU.EIDelay, eiDelayMax), s.Bus.validate(), s.PPU.validate(), s.APU.validate(), g.bus.cart.validateState(s.Cartridge)); err != nil {
+	if err := errors.Join(checkStateRange("cpu.ei_delay", s.CPU.EIDelay, eiDelayMax), s.Bus.validate(g.model), s.PPU.validate(g.model), s.APU.validate(), g.bus.cart.validateState(s.Cartridge)); err != nil {
 		return fmt.Errorf("failed to load GB state: %w: %w", errStateFormat, err)
 	}
 

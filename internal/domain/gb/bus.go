@@ -18,7 +18,8 @@ const (
 // bus は CPU から見た 16 ビットのアドレス空間。アドレスごとに読み書きの行き先を振り分ける。
 type bus struct {
 	cart cartridge
-	wram [echoStart - wramStart]byte
+	// wram は WRAM。白黒の GB は先頭の 2 バンク（8KB）だけを使う。GBC は 8 バンク（32KB）で、$D000〜$DFFF のバンクを WBK で選ぶ
+	wram [wramSizeCGB]byte
 	hram [ieAddr - hramStart]byte
 
 	intr   interrupts
@@ -28,6 +29,7 @@ type bus struct {
 	dma    dma
 	ppu    *ppu // VRAM・OAM も持つ
 	apu    *apu
+	cgb    cgbRegs // GBC で増えるレジスタ（白黒の GB では使わない）
 
 	// model は動かしているハードの種類（白黒の GB か GBC か）
 	model model
@@ -56,11 +58,14 @@ func newBus(cart cartridge, sampleRate int, m model) *bus {
 	if m == modelCGB {
 		sc, dmaReg = powerOnSCCGB, powerOnDMACGB
 	}
-	b.serial = serial{sc: sc, clockHigh: powerOnSerialClock, intr: &b.intr} // timer より先に作る（timer に b.serial.edge を渡すため）
-	b.timer = timer{counter: powerOnSystemCounter, intr: &b.intr, divAPU: b.apu.divEvent, serialEdge: b.serial.edge}
+	b.serial = serial{sc: sc, clockHigh: powerOnSerialClock, cgb: m == modelCGB, intr: &b.intr} // timer より先に作る（timer に b.serial.edge を渡すため）
+	b.timer = timer{
+		counter: powerOnSystemCounter, intr: &b.intr, divAPU: b.apu.divEvent,
+		serialEdge: b.serial.edge, serialFastEdge: b.serial.fastEdge,
+	}
 	b.dma.reg = dmaReg
 	b.joypad = joypad{sel: powerOnJOYPSelect, intr: &b.intr}
-	b.ppu = newPPU(&b.intr)
+	b.ppu = newPPU(&b.intr, m)
 	return b
 }
 
@@ -104,9 +109,11 @@ func (b *bus) readIO(addr uint16) byte {
 		return b.ppu.read(addr)
 	case addr >= nr10Addr && addr < apuEnd:
 		return b.apu.read(addr)
-	default:
-		return openBus
 	}
+	if v, ok := b.readCGBIO(addr); ok {
+		return v
+	}
+	return openBus
 }
 
 // writeIO は I/O レジスタ addr（$FF00〜$FF7F）に書く。まだ作っていない部品と表に無いアドレスへの書き込みは無視する。
@@ -126,6 +133,8 @@ func (b *bus) writeIO(addr uint16, data byte) {
 		b.ppu.write(addr, data)
 	case addr >= nr10Addr && addr < apuEnd:
 		b.apu.write(addr, data)
+	default:
+		b.writeCGBIO(addr, data) // 白黒の GB や、どの部品にも無いレジスタへの書き込みは無視される
 	}
 }
 
@@ -156,13 +165,13 @@ func (b *bus) peek(addr uint16) byte {
 	case addr < vramStart:
 		return b.cart.read(addr)
 	case addr < extRAMStart:
-		return b.ppu.vram[addr-vramStart]
+		return b.ppu.vram[b.vramOffset(addr)]
 	case addr < wramStart:
 		return b.cart.read(addr)
 	case addr < echoStart:
-		return b.wram[addr-wramStart]
+		return b.wram[b.wramOffset(addr-wramStart)]
 	case addr < oamStart:
-		return b.wram[addr-echoStart]
+		return b.wram[b.wramOffset(addr-echoStart)]
 	case addr < unusableStart:
 		return b.ppu.oam[addr-oamStart]
 	case addr < ioStart:
@@ -185,14 +194,14 @@ func (b *bus) write(addr uint16, data byte) {
 		b.cart.write(addr, data)
 	case addr < extRAMStart:
 		if b.ppu.cpuCanAccessVRAM() {
-			b.ppu.vram[addr-vramStart] = data
+			b.ppu.vram[b.vramOffset(addr)] = data
 		}
 	case addr < wramStart:
 		b.cart.write(addr, data)
 	case addr < echoStart:
-		b.wram[addr-wramStart] = data
+		b.wram[b.wramOffset(addr-wramStart)] = data
 	case addr < oamStart:
-		b.wram[addr-echoStart] = data
+		b.wram[b.wramOffset(addr-echoStart)] = data
 	case addr < unusableStart:
 		if b.ppu.cpuCanAccessOAM() {
 			b.ppu.oam[addr-oamStart] = data

@@ -7,8 +7,9 @@ import (
 
 // ppuState は画面の状態（docs/development/state-format.md の「GB」の ppu）。描いている途中の画面は入れない。
 type ppuState struct {
-	VRAM hexBytes `json:"vram"`
-	OAM  hexBytes `json:"oam"`
+	VRAM     hexBytes `json:"vram"`
+	VRAMBank byte     `json:"vram_bank"` // GBC の VBK（白黒の GB では 0）
+	OAM      hexBytes `json:"oam"`
 
 	LCDC byte `json:"lcdc"`
 	STAT byte `json:"stat"`
@@ -92,7 +93,7 @@ const (
 
 func (p *ppu) state() ppuState {
 	s := ppuState{
-		VRAM: hexBytes(p.vram[:]), OAM: hexBytes(p.oam[:]),
+		VRAM: hexBytes(p.vram[:vramSize(p.model)]), VRAMBank: p.vbk, OAM: hexBytes(p.oam[:]),
 		LCDC: p.lcdc, STAT: p.stat, SCY: p.scy, SCX: p.scx, LYC: p.lyc, BGP: p.bgp, OBP0: p.obp0, OBP1: p.obp1, WY: p.wy, WX: p.wx,
 		Line: p.line, Dot: p.dot, LY: p.ly, Mode: p.mode, STATLine: p.statLine, LYCEqual: p.lycEqual,
 		WindowY: p.windowY, WindowLine: p.windowLine, WindowActive: p.windowActive,
@@ -120,9 +121,26 @@ func (p *ppu) state() ppuState {
 	return s
 }
 
-func (s *ppuState) validate() error {
+// vramBankMax は m の VBK の最大値。白黒の GB には VBK が無いので 0。
+func vramBankMax(m model) int {
+	if m == modelCGB {
+		return vbkMask
+	}
+	return 0
+}
+
+// vramSize は m の VRAM の大きさ。
+func vramSize(m model) int {
+	if m == modelCGB {
+		return vramSizeCGB
+	}
+	return vramSizeDMG
+}
+
+func (s *ppuState) validate(m model) error {
 	errs := []error{
-		checkStateSize("ppu.vram", len(s.VRAM), extRAMStart-vramStart),
+		checkStateSize("ppu.vram", len(s.VRAM), vramSize(m)),
+		checkStateRange("ppu.vram_bank", int(s.VRAMBank), vramBankMax(m)),
 		checkStateSize("ppu.oam", len(s.OAM), unusableStart-oamStart),
 		checkStateRange("ppu.line", s.Line, linesPerFrame-1),
 		checkStateRange("ppu.dot", s.Dot, dotsPerLine-1),
@@ -152,6 +170,7 @@ func (s *ppuState) validate() error {
 
 func (p *ppu) setState(s ppuState) {
 	copy(p.vram[:], s.VRAM)
+	p.vbk = s.VRAMBank
 	copy(p.oam[:], s.OAM)
 	p.lcdc, p.stat, p.scy, p.scx, p.lyc, p.bgp, p.obp0, p.obp1, p.wy, p.wx = s.LCDC, s.STAT&statSelect, s.SCY, s.SCX, s.LYC, s.BGP, s.OBP0, s.OBP1, s.WY, s.WX
 	p.line, p.dot, p.ly, p.mode, p.statLine, p.lycEqual = s.Line, s.Dot, s.LY, s.Mode, s.STATLine, s.LYCEqual

@@ -189,6 +189,8 @@ CGB モードでは SC（`$FF02`）の bit 1 で内部クロックを速くで�
 | 0 | 8192 Hz | 16384 Hz |
 | 1 | 262144 Hz | 524288 Hz |
 
+速いクロックを作るシステムカウンタのビットと、遅いクロックと内部クロックの高低を分けるかは出典に無い。この実装では周波数が合うビット（M サイクルで数えて bit 0）を使い、内部クロックの高低は遅いクロックと共に使う（推測）。
+
 出典: [Serial Data Transfer](https://gbdev.io/pandocs/Serial_Data_Transfer_(Link_Cable).html)
 
 ## 赤外線（RP `$FF56`）

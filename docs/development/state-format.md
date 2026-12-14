@@ -195,19 +195,21 @@
 
 | キー | 値 |
 |---|---|
-| `wram`・`hram` | WRAM（8KB）・HRAM（127 バイト） |
+| `wram`・`hram` | WRAM（白黒の GB は 8KB、GBC（CGB モード）は 8 バンクの 32KB）・HRAM（127 バイト） |
 | `interrupt_flag`・`interrupt_enable` | IF（bit 0〜4）・IE |
 | `stopped` | STOP でシステムカウンタと画面を止めている |
 | `joypad_select` | JOYP の bit 4・5。押しているボタンは入れない（読み込んだ次の `RunFrame` で入れ直す） |
 | `timer` | `counter`（14 ビットのシステムカウンタ。DIV はその上位 8 ビット）・`tima`・`tma`・`tac`・`overflowed`（TIMA があふれた次の M サイクルで TMA を入れる）・`reloading`（TMA を入れた M サイクル） |
 | `serial` | `sb`・`sc`・`clock_high`（内部クロックの高低）・`count`（この転送で送ったビット数、0〜7） |
 | `dma` | OAM DMA。`register`（$FF46 に書いた値）・`starting`（始めるまでの残り M サイクル、0〜1）・`pending_src`・`active`・`src`・`index`（次に写すバイト、0〜160。160 は写し終えたあと） |
+| `wram_bank`・`rp`・`opri`・`undocumented` | GBC で増えるレジスタ。WBK（0〜7）・RP（書けるビットだけ）・OPRI・$FF72〜$FF75（4 バイト）。白黒の GB では使わない |
 
 ### `ppu`
 
 | キー | 値 |
 |---|---|
-| `vram`・`oam` | VRAM（8KB）・OAM（160 バイト） |
+| `vram`・`oam` | VRAM（白黒の GB は 8KB、GBC（CGB モード）は 2 バンクの 16KB）・OAM（160 バイト） |
+| `vram_bank` | GBC の VBK（0〜1）。白黒の GB では 0 |
 | `lcdc`・`stat`・`scy`・`scx`・`lyc`・`bgp`・`obp0`・`obp1`・`wy`・`wx` | レジスタ。`stat` は割り込みの条件のビット（bit 3〜6）だけ |
 | `line`・`dot`・`ly`・`mode` | いまのライン（0〜153）・ラインの中のドット（0〜455）・LY で見える値・モード（0〜3） |
 | `stat_line`・`lyc_equal` | STAT 割り込みの線・LYC = LY の比べた結果 |
