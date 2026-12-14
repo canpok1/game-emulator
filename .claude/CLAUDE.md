@@ -2,7 +2,7 @@
 
 ## プロジェクト概要
 
-game-emulator は Go で書く、複数のゲーム機に対応したエミュレータ。最初に NES（ファミコン）、次に GB（ゲームボーイ、白黒）を動かす。NES は [canpok1/nes-go](https://github.com/canpok1/nes-go) から移植する。
+game-emulator は Go で書く、複数のゲーム機に対応したエミュレータ。NES（ファミコン）と GB（ゲームボーイ、白黒とカラー）を動かす。NES は [canpok1/nes-go](https://github.com/canpok1/nes-go) から移植する。
 進め方は [docs/development/roadmap.md](../docs/development/roadmap.md) を参照する。
 
 ## CLAUDE.md の方針
