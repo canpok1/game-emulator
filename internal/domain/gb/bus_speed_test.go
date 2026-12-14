@@ -1,6 +1,10 @@
 package gb
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/canpok1/game-emulator/internal/domain/machine"
+)
 
 // speedSwitchProgram は、SPD の bit 0 に 1 を書いて STOP を実行し（$0100 から）、そのあと NOP を続けるプログラム。
 var speedSwitchProgram = []byte{
@@ -64,7 +68,7 @@ func TestSpeedSwitchBack(t *testing.T) {
 	g := newGB(&fakeCartridge{}, 0, modelCGB, 0)
 	for range 2 {
 		g.bus.write(spdAddr, spdPrepare)
-		g.bus.stop()
+		g.bus.stop(false)
 	}
 	if got := g.bus.read(spdAddr); got != spdUnused {
 		t.Errorf("wrong SPD\nwant:%#02x\ngot :%#02x", spdUnused, got)
@@ -97,7 +101,7 @@ func TestSPDWrite(t *testing.T) {
 			if got := b.read(spdAddr); got != tt.wantSPD {
 				t.Errorf("wrong SPD\nwant:%#02x\ngot :%#02x", tt.wantSPD, got)
 			}
-			b.stop()
+			b.stop(false)
 			if b.stopped != tt.wantStopped {
 				t.Errorf("wrong stopped\nwant:%v\ngot :%v", tt.wantStopped, b.stopped)
 			}
@@ -139,7 +143,7 @@ func TestDoubleSpeedTick(t *testing.T) {
 			b := newBus(cart, 0, modelCGB)
 			if tt.double {
 				b.write(spdAddr, spdPrepare)
-				b.stop()
+				b.stop(false)
 				b.cgb.switchWait = 0
 			}
 			pos := func() int { return b.ppu.line*dotsPerLine + b.ppu.dot }
@@ -185,6 +189,95 @@ func TestDoubleSpeedDIVAPU(t *testing.T) {
 			}
 			if n != tt.want {
 				t.Errorf("wrong DIV-APU steps\nwant:%v\ngot :%v", tt.want, n)
+			}
+		})
+	}
+}
+
+// TestSpeedSwitchInterrupt は、割り込みが待っているときの速さの切り替え（CPU を止めない）と、
+// 止まっているあいだに割り込みが待つようになると CPU が動き出すことを確かめる。
+func TestSpeedSwitchInterrupt(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		pendingAt int    // 1 以上なら、STOP のあと pendingAt 回目の step の前に割り込みを要求する（0 なら STOP の前から待っている）
+		steps     int    // STOP のあとの step の回数
+		wantPC    uint16 // speedSwitchProgram の STOP（$0104〜$0105）のあとの NOP を何個実行したか
+	}{
+		{name: "when interrupt is pending before STOP, CPU does not wait and STOP is 1 byte", pendingAt: 0, steps: 2, wantPC: 0x0107},
+		{name: "when interrupt becomes pending while waiting, CPU stops waiting", pendingAt: 10, steps: 11, wantPC: 0x0107},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			g := newSpeedTestGB(modelCGB)
+			g.bus.intr.enable = intVBlank
+			g.bus.intr.flag = 0 // 電源投入時の IF は VBlank が立っているので消す
+			if tt.pendingAt == 0 {
+				g.bus.intr.flag = intVBlank
+			}
+			for range 3 { // LD A・LDH・STOP
+				g.cpu.step()
+			}
+			for i := range tt.steps {
+				if i+1 == tt.pendingAt && g.cpu.pc != 0x0106 {
+					t.Errorf("wrong PC before interrupt (CPU should be waiting)\nwant:0x0106\ngot :%#04x", g.cpu.pc)
+				}
+				if i+1 == tt.pendingAt {
+					g.bus.intr.flag = intVBlank
+				}
+				g.cpu.step()
+			}
+			if !g.bus.cgb.doubleSpeed {
+				t.Error("wrong speed\nwant:double\ngot :normal")
+			}
+			if g.bus.cgb.switchWait != 0 {
+				t.Errorf("wrong switch wait\nwant:0\ngot :%v", g.bus.cgb.switchWait)
+			}
+			if g.cpu.pc != tt.wantPC {
+				t.Errorf("wrong PC\nwant:%#04x\ngot :%#04x", tt.wantPC, g.cpu.pc)
+			}
+		})
+	}
+}
+
+// TestStopButtonHeld は、選んでいるボタンが押されているときの STOP が、止まらずに HALT になり、DIV を 0 にせず、
+// GBC でも速さを切り替えないことを、本物のバスで確かめる。
+func TestStopButtonHeld(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		model model
+	}{
+		{name: "when DMG holds button, STOP enters HALT", model: modelDMG},
+		{name: "when CGB holds button, STOP enters HALT without switching speed", model: modelCGB},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			m := tt.model
+			g := newSpeedTestGB(m)
+			g.bus.intr.enable, g.bus.intr.flag = 0, 0
+			g.bus.write(joypAddr, joypSelectDpad) // ボタン（A・B など）の側を選ぶ
+			g.bus.joypad.setButtons(machine.Buttons(0).With(machine.ButtonA))
+			for range 3 { // LD A・LDH・STOP
+				g.cpu.step()
+			}
+			if !g.cpu.halted || g.bus.stopped {
+				t.Errorf("wrong state\nwant:halted, bus not stopped\ngot :halted=%v, bus stopped=%v", g.cpu.halted, g.bus.stopped)
+			}
+			if g.cpu.pc != 0x0106 {
+				t.Errorf("wrong PC\nwant:0x0106\ngot :%#04x", g.cpu.pc)
+			}
+			if g.bus.timer.counter == 0 {
+				t.Error("wrong system counter\nwant:not reset\ngot :0")
+			}
+			if g.bus.cgb.doubleSpeed || g.bus.cgb.switchWait != 0 || g.bus.cgb.prepare != (m == modelCGB) {
+				t.Errorf("wrong speed\nwant:normal, no wait, prepare kept on CGB\ngot :double=%v, wait=%v, prepare=%v", g.bus.cgb.doubleSpeed, g.bus.cgb.switchWait, g.bus.cgb.prepare)
 			}
 		})
 	}

@@ -145,7 +145,18 @@ Pan Docs に無い細かい点は、mooneye-test-suite（白黒の GB の実機�
 
 `STOP`（`$10`）は CPU と画面を止めて電力を下げる命令。ふつうは 2 バイト（2 バイト目は無視）として扱われるが、状態によって動きが変わる。JOYP の bit 0〜3 のどれかが 0 になると抜ける。DIV は STOP のあいだ 0 のまま止まる（[timer.md](./timer.md)）。白黒の GB 用の市販ソフトは使わない（GBC の速度切り替えでだけ使われる。[cgb.md](./cgb.md#倍速モードspd-ff4d)）。
 
-出典: [Reducing Power Consumption](https://gbdev.io/pandocs/Reducing_Power_Consumption.html#using-the-stop-instruction)、[Timer and Divider Registers](https://gbdev.io/pandocs/Timer_and_Divider_Registers.html)
+`STOP` を実行したときの動きは、JOYP で選んでいるボタンが押されているかと、割り込みが待っているか（IE & IF ≠ 0）で決まる。
+
+| ボタン | 割り込み | 命令の長さ | 動き | DIV |
+|---|---|---|---|---|
+| 押されている | 待っていない | 2 バイト | HALT になる | そのまま |
+| 押されている | 待っている | 1 バイト | 何もしない | そのまま |
+| 押されていない | 待っていない | 2 バイト | STOP で止まる | 0 にする |
+| 押されていない | 待っている | 1 バイト（止まり、抜けてから 2 バイト目を実行する） | STOP で止まる | 0 にする |
+
+GBC で速さの切り替えを準備していたときは、ボタンが押されていなければ STOP で止まる代わりに速さを切り替える（[cgb.md](./cgb.md#倍速モードspd-ff4d)）。出典の図には、IME が 1 で割り込みが待っているときに、CPU が決まらない動きをする場合もある。
+
+出典: [Reducing Power Consumption](https://gbdev.io/pandocs/Reducing_Power_Consumption.html#using-the-stop-instruction)（`STOP` の動きの図）、[Timer and Divider Registers](https://gbdev.io/pandocs/Timer_and_Divider_Registers.html)
 
 ## 電源投入（起動 ROM のあと）
 

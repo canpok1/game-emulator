@@ -29,6 +29,8 @@ type recordingBus struct {
 	cycles  []string // M サイクルごとに "r-m addr val"・"-wm addr val"・"---"
 	// stopping は STOP で止まっている（stop で true になる。テストが false にするとボタンが押されたことになる）
 	stopping bool
+	// held は、JOYP で選んでいるボタンが押されているか（STOP の動きが変わる）
+	held bool
 }
 
 func (b *recordingBus) read(addr uint16) byte {
@@ -54,7 +56,11 @@ func (b *recordingBus) acknowledgeInterrupt(kind byte) {
 	b.ifl &^= kind
 }
 
-func (b *recordingBus) stop() {
+func (b *recordingBus) buttonHeld() bool {
+	return b.held
+}
+
+func (b *recordingBus) stop(_ bool) {
 	b.stopping = true
 }
 

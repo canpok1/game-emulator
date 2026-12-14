@@ -84,9 +84,25 @@ func (c *cpu) halt() {
 	c.halted = true
 }
 
-// stop は STOP。2 バイト目を読み飛ばして CPU を止め、バスに止めさせる（bus.stop）。ジョイパッドのボタンが押されると step が続きを実行する。
+// stop は STOP。ボタンと割り込みの状態で動きが変わる（docs/spec/gb/cpu.md の STOP）。
+//   - 選んでいるボタンが押されている: 止まらず DIV も 0 にしない。割り込みが待っていれば 1 バイトの命令（何もしない）、
+//     待っていなければ 2 バイト目を読み飛ばして HALT になる
+//   - 押されていない: バスに止めさせる（bus.stop。DIV を 0 にし、GBC で準備していれば速さを切り替える）。
+//     割り込みが待っていれば 1 バイトの命令（2 バイト目は動き出してから実行する）、待っていなければ 2 バイト目を読み飛ばす
+//
+// 止まったら、バスが止まっていると答えるあいだ step は何もしない（ボタンが押されるか、速さの切り替えの待ちが終わるまで）。
 func (c *cpu) stop() {
-	c.fetch()
+	pending := c.bus.pendingInterrupts() != 0
+	if c.bus.buttonHeld() {
+		if !pending {
+			c.fetch()
+			c.halted = true
+		}
+		return
+	}
+	if !pending {
+		c.fetch()
+	}
 	c.stopped = true
-	c.bus.stop()
+	c.bus.stop(pending)
 }

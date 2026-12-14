@@ -78,7 +78,11 @@ func (b *bus) tick() {
 	if b.stopped && b.joypad.pressed() {
 		b.stopped = false
 	}
-	// GBC で速さを切り替えたあと CPU が止まっているあいだは、DIV も進めない（止めるのは DIV だけで、音・画面は進める）
+	// GBC で速さを切り替えたあと CPU が止まっているあいだは、DIV も進めない（止めるのは DIV だけで、音・画面は進める）。
+	// 割り込みが待つようになったら、HALT と同じく CPU を動かす
+	if b.cgb.switchWait > 0 && b.intr.pending() != 0 {
+		b.cgb.switchWait = 0
+	}
 	frozen := b.cgb.switchWait > 0
 	if frozen {
 		b.cgb.switchWait--
@@ -232,18 +236,22 @@ func (b *bus) write(addr uint16, data byte) {
 	}
 }
 
-// stop は STOP で止める。システムカウンタ（DIV）を 0 にし（docs/spec/gb/timer.md）、ジョイパッドのボタンが押されるまで
-// システムカウンタと画面を止める。すでに押されていれば、次の tick で抜ける（状態による STOP の動きの違いは真似ない。docs/spec/gb/cpu.md の STOP）。
+// stop は STOP で止める（CPU が、選んでいるボタンが押されていないのを確かめてから呼ぶ）。システムカウンタ（DIV）を 0 にし、
+// ジョイパッドのボタンが押されるまでシステムカウンタと画面を止める（docs/spec/gb/cpu.md の STOP）。
 //
-// GBC で SPD の切り替えの準備をしていれば、止めずに速さを入れ替え、CPU を speedSwitchMCycles M サイクル止める（docs/spec/gb/cgb.md の「倍速モード」）。
-func (b *bus) stop() {
+// GBC で SPD の切り替えの準備をしていれば、止めずに速さを入れ替える。割り込みが待っていなければ（pending が false）、
+// CPU を speedSwitchMCycles M サイクル止める。止めているあいだに割り込みが待つようになれば、そこで止めるのをやめる（tick）。
+// 割り込みが待っていれば止めない（docs/spec/gb/cgb.md の「倍速モード」）。
+func (b *bus) stop(pending bool) {
 	b.timer.setCounter(0)
 	if b.model == modelCGB && b.cgb.prepare {
 		b.cgb.prepare = false
 		b.cgb.doubleSpeed = !b.cgb.doubleSpeed
 		b.cgb.oddCycle = false
 		b.timer.doubleSpeed = b.cgb.doubleSpeed
-		b.cgb.switchWait = speedSwitchMCycles
+		if !pending {
+			b.cgb.switchWait = speedSwitchMCycles
+		}
 		return
 	}
 	b.stopped = true

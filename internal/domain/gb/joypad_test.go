@@ -168,7 +168,7 @@ func TestStopTimerReload(t *testing.T) {
 	b.timer.counter = 0x0002 // bit 1 が 1。0 にすると立ち下がりで TIMA が進む
 	b.timer.tima, b.timer.tma = 0xFF, 0x42
 	b.intr.flag = 0
-	b.stop()
+	b.stop(false)
 	b.tick()
 	if b.timer.tima != 0x42 || b.intr.flag&intTimer == 0 {
 		t.Errorf("wrong timer after STOP\nwant:TIMA=0x42, timer interrupt requested\ngot :TIMA=%#02x, IF=%#02x", b.timer.tima, b.intr.flag)

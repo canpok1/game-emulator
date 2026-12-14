@@ -158,9 +158,14 @@ func (g *gb) acknowledgeInterrupt(kind byte) {
 	g.bus.intr.flag &^= kind
 }
 
+// buttonHeld は、JOYP で選んでいるボタンのどれかが押されているかを返す（cpuBus）。
+func (g *gb) buttonHeld() bool {
+	return g.bus.joypad.pressed()
+}
+
 // stop は STOP でハードを止める（cpuBus）。
-func (g *gb) stop() {
-	g.bus.stop()
+func (g *gb) stop(pending bool) {
+	g.bus.stop(pending)
 }
 
 // stopped は STOP で止まったままか、GBC で速さを切り替えたあと CPU が止まっているかを返す（cpuBus）。

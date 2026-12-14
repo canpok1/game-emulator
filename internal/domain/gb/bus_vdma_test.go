@@ -61,7 +61,7 @@ func TestVDMAGeneral(t *testing.T) {
 			g.bus.write(vbkAddr, tt.vbk)
 			if tt.double {
 				g.bus.write(spdAddr, spdPrepare)
-				g.bus.stop()
+				g.bus.stop(false)
 				g.bus.cgb.switchWait = 0
 			}
 			before := g.frameDots
