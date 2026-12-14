@@ -68,11 +68,11 @@ $0442	UnofficialOps_ISC	$F3 ISC (Indirect)	PASS
 $0443	UnofficialOps_ISC	$F7 ISC ZeroPage	PASS
 $0444	UnofficialOps_ISC	$FB ISC Absolute	PASS
 $0445	UnofficialOps_ISC	$FF ISC Absolute	PASS
-$0446	UnofficialOps_SH_	$93 SHA (Indirect)	FAIL(7)
-$0447	UnofficialOps_SH_	$9F SHA Absolute	FAIL(7)
-$0448	UnofficialOps_SH_	$9B SHS Absolute	FAIL(7)
-$0449	UnofficialOps_SH_	$9C SHY Absolute	FAIL(7)
-$044A	UnofficialOps_SH_	$9E SHX Absolute	FAIL(7)
+$0446	UnofficialOps_SH_	$93 SHA (Indirect)	PASS
+$0447	UnofficialOps_SH_	$9F SHA Absolute	PASS
+$0448	UnofficialOps_SH_	$9B SHS Absolute	PASS
+$0449	UnofficialOps_SH_	$9C SHY Absolute	PASS
+$044A	UnofficialOps_SH_	$9E SHX Absolute	PASS
 $044B	UnofficialOps_SH_	$BB LAE Absolute	PASS
 $0410	UnofficialOps_Immediates	$0B ANC #Immediate	PASS
 $0411	UnofficialOps_Immediates	$2B ANC #Immediate	PASS

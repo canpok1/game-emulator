@@ -19,6 +19,8 @@ var stateSkipFields = map[string]string{
 	"nes.audio":                     "RunFrame が返す音の置き場所",
 	"nes.cpu.trace":                 "実行ログ",
 	"nes.cpu.cycles":                "命令の中で数えるサイクル数。状態は命令の切れ目で保存する",
+	"nes.cpu.dmaCycles":             "命令の中で数えるサイクル数。状態は命令の切れ目で保存する",
+	"nes.cpu.lastReadHalted":        "命令の中で、書き込みの直前の読み出しを見るだけ。次の読み出しで決め直す",
 	"nes.cpu.pollPrev":              "命令の中の割り込みの判定。命令の終わりで pending にまとめる",
 	"nes.cpu.pollCur":               "命令の中の割り込みの判定。命令の終わりで pending にまとめる",
 	"nes.cpu.pollFirst":             "命令の中の割り込みの判定。命令の終わりで pending にまとめる",

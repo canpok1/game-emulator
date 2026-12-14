@@ -15,6 +15,11 @@ type fakeCPUBus struct {
 	// raiseAt 回目の読み書きのあとで raise を呼ぶ（命令の途中のサイクルで割り込みの線を上げるテスト用）。0 なら呼ばない
 	raiseAt int
 	raise   func()
+
+	// haltAtRead 回目の読み出し（RESET の読み出しから数える）の前に、DMA で 1 サイクル止まったことにする。
+	// 読み出しのあとの takeDMACycles が 1 を返す。0 なら止めない
+	haltAtRead int
+	dmaCycles  int
 }
 
 // accessed は読み書きを 1 回数え、raiseAt 回目なら raise を呼ぶ。
@@ -32,6 +37,9 @@ type busAccess struct {
 
 func (b *fakeCPUBus) read(addr uint16) byte {
 	b.reads = append(b.reads, addr)
+	if b.haltAtRead != 0 && len(b.reads) == b.haltAtRead {
+		b.dmaCycles++
+	}
 	b.accessed()
 	return b.mem[addr]
 }
@@ -42,8 +50,12 @@ func (b *fakeCPUBus) write(addr uint16, data byte) {
 }
 func (b *fakeCPUBus) dummyWrite(addr uint16, data byte) { b.write(addr, data) }
 func (b *fakeCPUBus) peek(addr uint16) byte             { return b.mem[addr] }
-func (b *fakeCPUBus) takeDMACycles() int                { return 0 }
-func (b *fakeCPUBus) idle()                             { b.idles++ }
+func (b *fakeCPUBus) takeDMACycles() int {
+	c := b.dmaCycles
+	b.dmaCycles = 0
+	return c
+}
+func (b *fakeCPUBus) idle() { b.idles++ }
 
 // interruptCycles は割り込み（RESET・NMI・IRQ）の受け付けにかかるサイクル数。
 const interruptCycles = 7

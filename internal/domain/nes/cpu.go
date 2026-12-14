@@ -40,7 +40,8 @@ type cpuBus interface {
 	dummyWrite(addr uint16, data byte)
 	// peek は addr の値を、状態を変えずに返す（実行ログ用。PPU のレジスタは 0）。
 	peek(addr uint16) byte
-	// takeDMACycles は、CPU の読み出しの前に DMA で止まっていたサイクル数を返し、0 に戻す（時間はもう進んでいる）。
+	// takeDMACycles は、CPU の読み出し（と STP の idle）の前に DMA で止まっていたサイクル数を返し、0 に戻す（時間はもう進んでいる）。
+	// CPU は読み出しのたびに受け取り、命令の終わりに残り（idle の前のぶん）を受け取る。
 	takeDMACycles() int
 	// idle はバスに触らずに 1 サイクル進める（STP で止まっているサイクル）。
 	idle()
@@ -74,7 +75,11 @@ type cpu struct {
 
 	jammed bool // STP で止まっている。RESET まで何も受け付けない
 
-	cycles int // いま実行している命令（または割り込みの受け付け）で、ここまでに進めたサイクル数
+	cycles    int // いま実行している命令（または割り込みの受け付け）で、ここまでに進めたサイクル数
+	dmaCycles int // いま実行している命令の読み出しの前に、DMA で止まっていたサイクル数
+
+	// lastReadHalted は、直前の読み出しの前に DMA で止まっていたか（SHA・SHX・SHY・TAS が書く値が変わる）
+	lastReadHalted bool
 
 	// resetPC があれば、RESET でベクタを読まずにここから始める（nestest の自動実行用）。
 	resetPC    uint16
@@ -100,6 +105,7 @@ func (c *cpu) step() int {
 		c.trace.begin(c)
 	}
 	c.cycles = 0
+	c.dmaCycles = 0
 
 	switch {
 	case c.shouldReset:
@@ -109,7 +115,8 @@ func (c *cpu) step() int {
 	default:
 		c.execute()
 	}
-	return c.cycles + c.bus.takeDMACycles()
+	// 読み出しの前のぶんは read で受け取り済み。残りは idle（STP）の前に止まったぶん
+	return c.cycles + c.dmaCycles + c.bus.takeDMACycles()
 }
 
 // interruptPoll は、あるサイクルの終わりに割り込みを判定した結果。
@@ -203,6 +210,9 @@ func (c *cpu) endCycle() {
 func (c *cpu) read(addr uint16) byte {
 	c.cycles++
 	b := c.bus.read(addr)
+	dma := c.bus.takeDMACycles()
+	c.dmaCycles += dma
+	c.lastReadHalted = dma > 0
 	c.endCycle()
 	return b
 }
