@@ -206,6 +206,7 @@ func TestPPUCGBSprite(t *testing.T) {
 
 	tests := []struct {
 		name  string
+		lcdc  byte // 0 なら $93（8×8 のスプライト）
 		setup func(p *ppu)
 		x     int
 		want  color.RGBA
@@ -224,6 +225,15 @@ func TestPPUCGBSprite(t *testing.T) {
 			name:  "when attribute selects bank 1, take tile from VRAM bank 1",
 			setup: func(p *ppu) { setSolidTile(p, vramBankSize+0x0010); setObj(p, 0, 16, 8, 1, objAttrBank) },
 			want:  rgbBlue,
+		},
+		{
+			name: "when 8x16 sprite selects bank 1, take lower tile from VRAM bank 1",
+			lcdc: 0x97,
+			setup: func(p *ppu) {
+				setSolidTile(p, vramBankSize+0x0030)
+				setObj(p, 0, 8, 8, 2, objAttrBank) // 上のタイル 2 は画面の上にはみ出し、ライン 0 は下のタイル 3 の 1 行目
+			},
+			want: rgbBlue,
 		},
 		{
 			name:  "when attribute selects bank 0, ignore tile in VRAM bank 1",
@@ -264,7 +274,11 @@ func TestPPUCGBSprite(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			p := newTestCGBPPU(0x93, func(p *ppu) {
+			lcdc := tt.lcdc
+			if lcdc == 0 {
+				lcdc = 0x93
+			}
+			p := newTestCGBPPU(lcdc, func(p *ppu) {
 				setColor(&p.objPalette, 0, 3, cgbBlue)
 				setColor(&p.objPalette, 2, 3, cgbRed)
 				tt.setup(p)

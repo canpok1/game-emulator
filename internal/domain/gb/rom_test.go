@@ -138,7 +138,8 @@ var sameSuitePassing = []string{
 	"ppu/blocking_bgpi_increase.gb",
 }
 
-// TestSameSuiteROMs は SameSuite のうち、いま作ってある部品で動くものを GBC（CGB モード）で動かし、合格を知らせたかを確かめる。
+// TestSameSuiteROMs は SameSuite のうち、いま作ってある部品で動くものを動かし、合格を知らせたかを確かめる。
+// 同梱した ROM はどれもヘッダの GBC のフラグが $80 なので、GBC（CGB モード）で動く。
 func TestSameSuiteROMs(t *testing.T) {
 	t.Parallel()
 

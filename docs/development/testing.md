@@ -79,7 +79,8 @@ GB のテスト用 ROM として、ライセンスを確かめて（各リポジ
 - mooneye の `acceptance/` で、白黒の GB 向けなのにまだ通らないもの（直すときの手がかりに残す）: `boot_hwio-dmgABCmgb`（電源投入のあと最初に読む STAT が、期待はモード 0（`$80`）なのにモード 3（`$83`）。電源投入時の画面の位置が合っていない）、`ppu/intr_2_mode0_timing_sprites`（スプライトでモード 3 が長くなるドット数。Pan Docs の計算どおりにしたが、テストの最初の項目（X = 0 のスプライト 1 つ）で 1 M サイクルずれる。X = 0 のスプライトが、同じタイルの 2 つ目以降を待たせない「見たタイル」に数えられるかも Pan Docs に無く、確かめていない）、`ppu/lcdon_timing-GS`・`ppu/lcdon_write_timing-GS`（LCD を入れた直後のライン 0 のドット単位の位置）、`di_timing-GS`・`halt_ime1_timing2-GS`（HALT から起きるときの細かいタイミング）。`emulator-only/` では `mbc1/multicart_rom_8Mb`（複数のゲームをまとめたカートリッジ MBC1M は見分けない）
 - mooneye は名前の末尾で対象の機種を分けている（`-dmgABC`・`-dmg0`・`-mgb`・`-S`・`-C` など）。白黒の DMG（`dmgABC`）向けと、機種を問わないものだけを動かす
 - AccuracyCoin と同じく、不合格の項目も含めて今の結果を期待値のファイルに固定し、結果が変わったら PR に差分を書く。実装の途中で不合格が多いうちも、この形で進める
-- dmg-acid2 は `rom_test.go` の `TestDMGAcid2` が 30 フレーム動かしてから、画面を参照画像と 1 ドットずつ比べる
+- dmg-acid2・cgb-acid2 は `rom_test.go` の `TestDMGAcid2`・`TestCGBAcid2` が 30 フレーム動かしてから、画面を参照画像と 1 ドットずつ比べる
+- SameSuite は mooneye と同じく、合格することを確かめる ROM を `rom_test.go` の `sameSuitePassing` に並べ、部品を作る PR で足す（いまはカラーパレットの `ppu/blocking_bgpi_increase` だけ。`dma/` の 4 本は VRAM への DMA の部品で足す）
 - dmg-acid2・mealybug-tearoom-tests の画面と比べるときは、DMG の階調 0〜3 を RGB のグレー `$FF`・`$AA`・`$55`・`$00` で出す（両方の README）
 
 - GBC のテスト ROM は、ヘッダの GBC のフラグ（`$0143`）の bit 7 が 1 のものだけが CGB モードで動く（[docs/spec/gb/cgb.md](../spec/gb/cgb.md#cgb-モードと互換モード)）。mooneye-test-suite の `misc/` の GBC 向け（`-C`・`-cgb`）と、mealybug-tearoom-tests の GBC の参照画像（`expected/CPU CGB C`・`CPU CGB D`）は、どちらもフラグが `$00` で、GBC の互換モードで動かした結果を期待している。このエミュレータは互換モードを作らない（[roadmap.md](./roadmap.md)）ので同梱しない

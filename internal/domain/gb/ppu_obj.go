@@ -46,7 +46,8 @@ type objPixel struct {
 	color    byte
 	palette  byte // 白黒の GB では OBP0 か OBP1 の値、GBC ではスプライトのカラーパレットの番号
 	priority bool // 背景とウィンドウの色番号 1〜3 を手前にする
-	// order は、この画素のスプライトの OAM の中の順（いまのラインで選んだ中での順）。GBC で重なったときの優先に使う
+	// order は、この画素のスプライトの、いまのラインで選んだ中（p.objs）での添字。scanOAM が OAM の先頭から選ぶので OAM の順と同じ。
+	// GBC でスプライトどうしが重なったときに小さいほうを手前にする（背景との優先は priority）
 	order byte
 }
 
