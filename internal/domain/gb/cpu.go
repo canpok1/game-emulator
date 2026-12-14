@@ -51,9 +51,20 @@ type cpu struct {
 	bus cpuBus
 }
 
-// newCPU は起動 ROM が終わった直後（DMG、PC = $0100）の状態の CPU を作る。
-// F の H・C は、ヘッダのチェックサム checksum（$014D の値）が $00 なら 0、それ以外なら 1（docs/spec/gb/cpu.md の「電源投入」）。
-func newCPU(bus cpuBus, checksum byte) *cpu {
+// newCPU は起動 ROM が終わった直後（PC = $0100）の状態の CPU を作る。m は動かすハードの種類で、レジスタの値が違う。
+// 白黒の GB の F の H・C は、ヘッダのチェックサム checksum（$014D の値）が $00 なら 0、それ以外なら 1（docs/spec/gb/cpu.md の「電源投入」）。
+// GBC（CGB モード）は A が $11 で、GBC で動いているかをソフトが見分けるのに使う（docs/spec/gb/cgb.md の「電源投入」）。
+func newCPU(bus cpuBus, checksum byte, m model) *cpu {
+	if m == modelCGB {
+		return &cpu{
+			a: 0x11, f: flagZ,
+			b: 0x00, c: 0x00,
+			d: 0xFF, e: 0x56,
+			h: 0x00, l: 0x0D,
+			sp: 0xFFFE, pc: 0x0100,
+			bus: bus,
+		}
+	}
 	f := flagZ
 	if checksum != 0 {
 		f |= flagH | flagC

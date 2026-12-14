@@ -22,7 +22,7 @@ Go で書く、複数のゲーム機に対応したエミュレータ。いま�
 | ハード | 状況 | 備考 |
 |---|---|---|
 | NES（ファミコン） | 動く | マッパー0（NROM）とマッパー1（MMC1、PRG-ROM 512KB の SUROM を含む）。NES の精度を確かめるテスト ROM の AccuracyCoin は 147 項目中 128 項目が合格（上の画像）。実機とのずれは[既知の課題](docs/development/roadmap.md#既知の課題) |
-| GB（ゲームボーイ、白黒） | 動く | `.gb` を開くと GB と判定する。MBC1・MBC3（時計も）・MBC5 のカートリッジと電池付き RAM（`.sav`）、音、ステートに対応。シリアル転送は相手のいない形だけ。精度を確かめるテスト ROM の mooneye-test-suite で通らない項目と、実機とのずれは [testing.md](docs/development/testing.md#gb-のテスト用-rom) と[既知の課題](docs/development/roadmap.md#gb-の既知の課題)。カラーは将来 |
+| GB（ゲームボーイ、白黒） | 動く | `.gb` を開くと GB と判定する。MBC1・MBC3（時計も）・MBC5 のカートリッジと電池付き RAM（`.sav`）、音、ステートに対応。シリアル転送は相手のいない形だけ。精度を確かめるテスト ROM の mooneye-test-suite で通らない項目と、実機とのずれは [testing.md](docs/development/testing.md#gb-のテスト用-rom) と[既知の課題](docs/development/roadmap.md#gb-の既知の課題)。GBC（カラー）は作っている途中で、GBC 専用の ROM（`.gbc`）も開けるが、まだ正しく動かない（[roadmap](docs/development/roadmap.md) の 6） |
 
 | OS | 配っているもの |
 |---|---|

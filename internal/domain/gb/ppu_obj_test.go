@@ -279,7 +279,7 @@ func TestPPUOAMScanDuringDMA(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			b := newBus(&fakeCartridge{}, 0)
+			b := newBus(&fakeCartridge{}, 0, modelDMG)
 			b.ppu.writeLCDC(0)
 			setObj(b.ppu, 0, 10+objYOffset, 8, 0, 0)
 			copy(b.wram[:], b.ppu.oam[:objBytes])

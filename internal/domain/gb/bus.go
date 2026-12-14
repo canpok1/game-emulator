@@ -29,6 +29,9 @@ type bus struct {
 	ppu    *ppu // VRAM・OAM も持つ
 	apu    *apu
 
+	// model は動かしているハードの種類。GBC（CGB モード）でだけ使えるレジスタとメモリを切り替える
+	model model
+
 	// stopped は STOP で止まっている（システムカウンタと画面を進めない）。tick が、ジョイパッドのボタンが押されたのを見て抜ける
 	stopped bool
 }
@@ -40,15 +43,22 @@ const (
 	powerOnSystemCounter = 0x2AF2
 	powerOnIF            = 0x01 // 読むと $E1
 	powerOnDMA           = 0xFF
+	// GBC（CGB モード）で白黒の GB と違う値（docs/spec/gb/cgb.md の「電源投入」）。
+	// DIV・STAT・LY は起動 ROM の長さがヘッダで変わるので決まっておらず、白黒の GB と同じにする。
+	powerOnDMACGB = 0x00
 )
 
-// newBus は cart を差したバスを作る。RAM の中身は 0 で始め、I/O レジスタは電源投入時の値にする。
-func newBus(cart cartridge, sampleRate int) *bus {
-	b := &bus{cart: cart, apu: newAPU(sampleRate)}
+// newBus は cart を差したバスを作る。RAM の中身は 0 で始め、I/O レジスタは m（動かすハードの種類）の電源投入時の値にする。
+func newBus(cart cartridge, sampleRate int, m model) *bus {
+	b := &bus{cart: cart, apu: newAPU(sampleRate), model: m}
 	b.intr.flag = powerOnIF
-	b.serial = serial{sc: powerOnSC, clockHigh: powerOnSerialClock, intr: &b.intr} // timer より先に作る（timer に b.serial.edge を渡すため）
+	sc, dmaReg := byte(powerOnSC), byte(powerOnDMA)
+	if m == modelCGB {
+		sc, dmaReg = powerOnSCCGB, powerOnDMACGB
+	}
+	b.serial = serial{sc: sc, clockHigh: powerOnSerialClock, intr: &b.intr} // timer より先に作る（timer に b.serial.edge を渡すため）
 	b.timer = timer{counter: powerOnSystemCounter, intr: &b.intr, divAPU: b.apu.divEvent, serialEdge: b.serial.edge}
-	b.dma.reg = powerOnDMA
+	b.dma.reg = dmaReg
 	b.joypad = joypad{sel: powerOnJOYPSelect, intr: &b.intr}
 	b.ppu = newPPU(&b.intr)
 	return b

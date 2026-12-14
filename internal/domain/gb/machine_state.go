@@ -234,7 +234,7 @@ func (g *gb) LoadState(data []byte) error {
 
 // powerOnState は、いまのカートリッジと同じ種類のカートリッジを差して電源を入れた直後の状態を返す。
 func (g *gb) powerOnState() gbState {
-	return newGB(g.bus.cart.powerOnCopy(), g.checksum, 0).state()
+	return newGB(g.bus.cart.powerOnCopy(), g.checksum, g.model, 0).state()
 }
 
 // checkStateRange は状態の値が 0〜maxValue に入っているかを確かめる。範囲外の値をそのまま使うと、表を引くところで範囲外になる。

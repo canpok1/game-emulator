@@ -56,7 +56,7 @@ func TestSerialFromTimer(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			b := newBus(&fakeCartridge{}, 0)
+			b := newBus(&fakeCartridge{}, 0, modelDMG)
 			b.write(scAddr, 0x81)
 			for range tt.mCycles {
 				b.tick()
@@ -106,7 +106,7 @@ func TestSerialBus(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			b := newBus(&fakeCartridge{}, 0)
+			b := newBus(&fakeCartridge{}, 0, modelDMG)
 			if tt.write != nil {
 				b.write(tt.write.addr, tt.write.v)
 			}

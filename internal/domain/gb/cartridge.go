@@ -22,7 +22,7 @@ const (
 )
 
 const (
-	// cgbOnly は GBC のフラグのうち、GBC 専用のソフトの値。白黒の GB では動かないので断る。
+	// cgbOnly は GBC のフラグのうち、GBC 専用のソフトの値。
 	cgbOnly = 0xC0
 	// romBankSize は ROM の 1 バンクの大きさ。ROM の大きさは romBankSize × 2 × 2^($0148 の値)。
 	romBankSize = 0x4000
@@ -41,8 +41,6 @@ var (
 	errROMTooShort = errors.New("ROM is shorter than header")
 	// errHeaderChecksum はヘッダのチェックサムが合わないときのエラー。
 	errHeaderChecksum = errors.New("header checksum mismatch")
-	// errCGBOnly は GBC 専用のソフトのときのエラー。
-	errCGBOnly = errors.New("ROM is for Game Boy Color only")
 	// errROMSize は ROM の大きさの値が使えないか、ファイルの大きさと合わないときのエラー。
 	errROMSize = errors.New("invalid ROM size")
 	// errUnsupportedCartridge はカートリッジの種類（MBC）に対応していないときのエラー。
@@ -51,7 +49,6 @@ var (
 
 // cartridgeHeader はヘッダのうち使うもの。
 type cartridgeHeader struct {
-	cgbFlag       byte // $0143
 	cartridgeType byte // $0147
 	romSizeCode   byte // $0148
 	ramSizeCode   byte // $0149（外部 RAM の大きさ）
@@ -155,7 +152,7 @@ func batteryOf(ram *extRAM) batteryStore {
 	return nil
 }
 
-// parseHeader は ROM のヘッダを読み、白黒の GB で動かせる ROM かを確かめる。
+// parseHeader は ROM のヘッダを読み、動かせる ROM かを確かめる。
 func parseHeader(rom []byte) (cartridgeHeader, error) {
 	if len(rom) < headerEnd {
 		return cartridgeHeader{}, fmt.Errorf("failed to read cartridge header; size: %d: %w", len(rom), errROMTooShort)
@@ -164,13 +161,9 @@ func parseHeader(rom []byte) (cartridgeHeader, error) {
 		return cartridgeHeader{}, fmt.Errorf("failed to read cartridge header; checksum: %#02x, computed: %#02x: %w", got, want, errHeaderChecksum)
 	}
 	h := cartridgeHeader{
-		cgbFlag:       rom[headerCGBFlag],
 		cartridgeType: rom[headerCartridgeType],
 		romSizeCode:   rom[headerROMSize],
 		ramSizeCode:   rom[headerRAMSize],
-	}
-	if h.cgbFlag == cgbOnly {
-		return cartridgeHeader{}, fmt.Errorf("failed to read cartridge header; cgb flag: %#02x: %w", h.cgbFlag, errCGBOnly)
 	}
 	if h.romSizeCode > maxROMSizeCode {
 		return cartridgeHeader{}, fmt.Errorf("failed to read cartridge header; rom size code: %#02x: %w", h.romSizeCode, errROMSize)

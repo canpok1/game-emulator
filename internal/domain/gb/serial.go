@@ -21,6 +21,8 @@ const (
 	serialBits = 8
 	// powerOnSC は電源投入時の SC（読むと $7E）。
 	powerOnSC = 0x00
+	// powerOnSCCGB は GBC（CGB モード）の電源投入時の SC（読むと $7F。内部クロックを選んでいる）。
+	powerOnSCCGB = 0x01
 	// powerOnSerialClock は電源投入時の内部クロックの高低（clockHigh）。Pan Docs に無いので、mooneye-test-suite の boot_sclk_align に合わせた。
 	powerOnSerialClock = true
 )

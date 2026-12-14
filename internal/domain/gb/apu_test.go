@@ -358,7 +358,7 @@ func TestDIVAPUFromTimer(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			b := newBus(&fakeCartridge{}, 0)
+			b := newBus(&fakeCartridge{}, 0, modelDMG)
 			b.timer.counter = tt.counter
 			b.apu.divAPU = 0
 			if tt.write {
@@ -580,7 +580,7 @@ func TestBusAPU(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			b := newBus(&fakeCartridge{}, 0)
+			b := newBus(&fakeCartridge{}, 0, modelDMG)
 			for _, w := range tt.writes {
 				b.write(w.addr, w.v)
 			}
@@ -615,7 +615,7 @@ func TestAPUWhileStopped(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			b := newBus(&fakeCartridge{}, 48000)
+			b := newBus(&fakeCartridge{}, 48000, modelDMG)
 			for _, w := range []apuWrite{{nr22Addr, 0xF0}, {nr23Addr, 0x00}, {nr24Addr, 0x80}} {
 				b.write(w.addr, w.v)
 			}

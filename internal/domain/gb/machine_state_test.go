@@ -17,6 +17,8 @@ import (
 var stateSkipFields = map[string]string{
 	"gb.frameCycles":            "RunFrame の中だけ数える。RunFrame から返るときは 0",
 	"gb.checksum":               "ROM の中身",
+	"gb.model":                  "ROM のヘッダ（GBC のフラグ）で決まる",
+	"gb.bus.model":              "ROM のヘッダ（GBC のフラグ）で決まる",
 	"gb.bus.ppu.frame":          "描いている画面。読み込んだ次のフレームで描き直される",
 	"gb.bus.ppu.frameReady":     "RunFrame の中だけ立つ。RunFrame から返るときは下ろしている",
 	"gb.bus.apu.sampler":        "音を間引く途中経過。読み込んだあとも鳴らしている続きのまま使う",

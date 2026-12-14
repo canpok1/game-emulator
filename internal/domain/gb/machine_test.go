@@ -48,12 +48,15 @@ func TestFactoryNew(t *testing.T) {
 	brokenChecksum[headerChecksum]++
 
 	tests := []struct {
-		name    string
-		rom     []byte
-		wantErr error
+		name      string
+		rom       []byte
+		wantModel model
+		wantErr   error
 	}{
-		{name: "when ROM only, create GB", rom: buildROM(t, 0x8000, cartridgeROMOnly, 0x00, 0x00)},
-		{name: "when CGB only, return error", rom: buildROM(t, 0x8000, cartridgeROMOnly, 0x00, cgbOnly), wantErr: errCGBOnly},
+		{name: "when ROM only, create GB", rom: buildROM(t, 0x8000, cartridgeROMOnly, 0x00, 0x00), wantModel: modelDMG},
+		{name: "when CGB only, create GBC", rom: buildROM(t, 0x8000, cartridgeROMOnly, 0x00, cgbOnly), wantModel: modelCGB},
+		// 白黒でも動くソフトは、GBC の画面ができるまで白黒の GB で動かす（modelOf）
+		{name: "when CGB flag is $80, create GB", rom: buildROM(t, 0x8000, cartridgeROMOnly, 0x00, 0x80), wantModel: modelDMG},
 		{name: "when header checksum differs, return error", rom: brokenChecksum, wantErr: errHeaderChecksum},
 	}
 
@@ -72,6 +75,9 @@ func TestFactoryNew(t *testing.T) {
 			want := machine.Info{System: machine.SystemGB, FPS: 4194304.0 / 70224.0}
 			if got := m.Info(); got != want {
 				t.Errorf("wrong info\nwant:%#v\ngot :%#v", want, got)
+			}
+			if got := m.(*gb).model; got != tt.wantModel {
+				t.Errorf("wrong model\nwant:%v\ngot :%v", tt.wantModel, got)
 			}
 		})
 	}
@@ -143,7 +149,7 @@ func TestAudioSampleCount(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			b := newBus(&fakeCartridge{}, tt.sampleRate)
+			b := newBus(&fakeCartridge{}, tt.sampleRate, modelDMG)
 			total := 0
 			for range tt.frames {
 				for range mCyclesPerFrame {
