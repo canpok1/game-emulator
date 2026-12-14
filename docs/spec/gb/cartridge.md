@@ -29,6 +29,8 @@ GB の ROM ファイル（`.gb`）は、カートリッジの ROM の中身を�
 | `$C0` | GBC 専用のソフト。GBC のハードから見ると bit 6 は無視されるので `$80` と同じ扱いになる。白黒の GB で動くようには作られていない |
 | それ以外 | 古いカートリッジではタイトルの一部（白黒の GB 用） |
 
+GBC がこのフラグでどう動きを変えるかは [cgb.md](./cgb.md#cgb-モードと互換モード)。
+
 出典: [The Cartridge Header](https://gbdev.io/pandocs/The_Cartridge_Header.html#0143--cgb-flag)
 
 ### カートリッジの種類（`$0147`）

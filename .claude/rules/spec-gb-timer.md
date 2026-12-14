@@ -11,3 +11,4 @@ paths:
 
 - DIV が音を進める DIV-APU は [docs/spec/gb/apu.md](../../docs/spec/gb/apu.md#div-apu) にある
 - システムカウンタが作るシリアル転送のクロックは [docs/spec/gb/memory-map.md](../../docs/spec/gb/memory-map.md#シリアル転送) にある
+- 倍速モード（DIV・TIMA が倍になる、切り替えで DIV が 0 になる）は [docs/spec/gb/cgb.md](../../docs/spec/gb/cgb.md#倍速モードspd-ff4d) にある

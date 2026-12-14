@@ -42,7 +42,7 @@ DMG にあるもの。
 | `$FF50` | 起動 ROM を外す | 起動 ROM が最後に書く。起動 ROM が外れたあとは意味が無い（[cpu.md](./cpu.md#電源投入起動-rom-のあと)） |
 
 - **表に無いアドレスを読むと `$FF`、書いても無視される。** レジスタの使われていないビットは 1 で読め、書けない
-- GBC のレジスタ（`$FF4C`〜`$FF4D`・`$FF4F`・`$FF51`〜`$FF56`・`$FF68`〜`$FF6C`・`$FF70`・`$FF72`〜`$FF75`。VRAM・WRAM のバンク、カラーパレット、速度切り替えなど）は DMG には無い
+- GBC のレジスタ（`$FF4C`〜`$FF4D`・`$FF4F`・`$FF51`〜`$FF56`・`$FF68`〜`$FF6C`・`$FF70`・`$FF72`〜`$FF75`。VRAM・WRAM のバンク、カラーパレット、速度切り替えなど）は DMG には無い（[cgb.md](./cgb.md#増える-io-レジスタ)）
 
 出典: [Memory Map](https://gbdev.io/pandocs/Memory_Map.html#io-registers)、[Hardware Registers](https://gbdev.io/pandocs/Hardware_Reg_List.html)
 
