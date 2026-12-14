@@ -83,6 +83,8 @@ func (b *bus) readCGBIO(addr uint16) (v byte, ok bool) {
 		return b.cgb.rp | ^byte(rpWritable), true
 	case bgpiAddr, bgpdAddr, obpiAddr, obpdAddr:
 		return b.ppu.readPalette(addr)
+	case vdmaSrcHighAddr, vdmaSrcLowAddr, vdmaDstHighAddr, vdmaDstLowAddr, vdmaLenAddr:
+		return b.vdma.read(addr), true
 	case opriAddr:
 		return b.cgb.opri | ^byte(opriMask), true
 	case wbkAddr:
@@ -111,6 +113,9 @@ func (b *bus) writeCGBIO(addr uint16, v byte) {
 		b.cgb.rp = v & rpWritable
 	case bgpiAddr, bgpdAddr, obpiAddr, obpdAddr:
 		b.ppu.writePalette(addr, v)
+	case vdmaSrcHighAddr, vdmaSrcLowAddr, vdmaDstHighAddr, vdmaDstLowAddr, vdmaLenAddr:
+		// LCD が切れているときは HBlank と同じく、HDMA をすぐ始める
+		b.vdma.write(addr, v, b.ppu.lcdc&lcdcEnable == 0 || b.ppu.mode == modeHBlank)
 	case opriAddr:
 		b.cgb.opri = v & opriMask
 	case wbkAddr:

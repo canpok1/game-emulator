@@ -30,6 +30,7 @@ type bus struct {
 	ppu    *ppu // VRAM・OAM も持つ
 	apu    *apu
 	cgb    cgbRegs // GBC で増えるレジスタ（白黒の GB では使わない）
+	vdma   vdma    // GBC の VRAM への DMA（白黒の GB では使わない）
 
 	// model は動かしているハードの種類（白黒の GB か GBC か）
 	model model
@@ -87,6 +88,10 @@ func (b *bus) tick() {
 	if !b.stopped {
 		for range dotsPerMCycle {
 			b.ppu.tick()
+		}
+		if b.ppu.hblankStarted {
+			b.ppu.hblankStarted = false
+			b.vdma.hblankEdge = true
 		}
 	}
 	b.dma.tick(b.peek, &b.ppu.oam)

@@ -142,7 +142,7 @@ GBC の液晶は、同じ RGB 値でも PC の画面と色の見え方が違う�
 ROM・外部 RAM・WRAM から VRAM へ、16 バイト単位で CPU より速く写す。まとめて写す **GDMA** と、HBlank ごとに 16 バイトずつ写す **HDMA** がある。
 
 - 写し元（`$FF51` 上位・`$FF52` 下位）と写し先（`$FF53` 上位・`$FF54` 下位）は書くだけのレジスタ。どちらも下位 4 ビットは 0 として扱う
-  - 写し元は `$0000`〜`$7FF0` か `$A000`〜`$DFF0`。VRAM を写し元にするとでたらめな値が写る。バンクのある範囲は、写すときに選ばれているバンクから読む
+  - 写し元は `$0000`〜`$7FF0` か `$A000`〜`$DFF0`。VRAM を写し元にするとでたらめな値が写る。バンクのある範囲は、写すときに選ばれているバンクから読む。`$E000` 以上を写し元にしたときは Pan Docs に記述が無い。SameBoy は `$F000` 以上とみなし、VRAM と同じく読まずに直前のバスの値を写す（実機の個体によって違うとしている）
   - 写し先は VRAM の中（`$8000`〜`$9FF0`）。写すときに VBK で選ばれているバンクへ書く。上位 4 ビットは転送のあいだ無視されるが数え続け、あふれると転送が止まる（そのときのレジスタの状態は出典でも調べ中）
   - 内部の写し元・写し先の番地は、転送しながら進み、転送が終わってもそのまま残る（次の転送で書き直さなくてよい）
 - VDMA_LEN（`$FF55`）に**書くと転送が始まる**
@@ -153,10 +153,10 @@ ROM・外部 RAM・WRAM から VRAM へ、16 バイト単位で CPU より速く
   - HBlank のあいだに始めると、すぐ最初の 16 バイトを写す
   - LCD が切れているときに始めると、すぐ 16 バイト写し、LCD を入れ直すまで次を写さない
   - CPU が HALT で止まっているあいだは写さず、CPU が動き出してから続ける
-  - HDMA が進んでいるあいだに VDMA_LEN へ bit 7 = 0 の値を書くと、止まる。そのあと読むと、bit 7 = 1 と残りの長さ
+  - HDMA が進んでいるあいだに VDMA_LEN へ bit 7 = 0 の値を書くと、止まる。そのあと読むと bit 7 = 1。下位 7 ビットは、Pan Docs は残りの長さと書くが、実機で確かめたテストの SameSuite `dma/hdma_lcd_off` は書いた値を期待する
 - **時間**：16 バイトあたり 8 µs で、CPU の速さによらない。通常の速さで 8 M サイクル、倍速モードで 16 M サイクル
 
-出典: [VRAM DMA Transfer](https://gbdev.io/pandocs/VDMA.html)
+出典: [VRAM DMA Transfer](https://gbdev.io/pandocs/VDMA.html)、[SameSuite の dma/hdma_lcd_off.asm](https://github.com/LIJI32/SameSuite/blob/master/dma/hdma_lcd_off.asm)、[SameBoy の Core/memory.c](https://github.com/LIJI32/SameBoy/blob/master/Core/memory.c)（`GB_hdma_run`）
 
 ## 倍速モード（SPD `$FF4D`）
 

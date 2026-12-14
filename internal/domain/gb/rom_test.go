@@ -135,6 +135,10 @@ const (
 
 // sameSuitePassing は、合格することを確かめる SameSuite の ROM（sameSuiteDir からのパス）。
 var sameSuitePassing = []string{
+	"dma/gbc_dma_cont.gb",
+	"dma/gdma_addr_mask.gb",
+	"dma/hdma_lcd_off.gb",
+	"dma/hdma_mode0.gb",
 	"ppu/blocking_bgpi_increase.gb",
 }
 

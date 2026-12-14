@@ -100,10 +100,22 @@ type busState struct {
 	Serial          serialState `json:"serial"`
 	DMA             dmaState    `json:"dma"`
 	// GBC で増えるレジスタ（白黒の GB ではすべて 0）
-	WRAMBank     byte     `json:"wram_bank"`
-	RP           byte     `json:"rp"`
-	OPRI         byte     `json:"opri"`
-	Undocumented hexBytes `json:"undocumented"` // $FF72〜$FF75
+	WRAMBank     byte      `json:"wram_bank"`
+	RP           byte      `json:"rp"`
+	OPRI         byte      `json:"opri"`
+	Undocumented hexBytes  `json:"undocumented"` // $FF72〜$FF75
+	VDMA         vdmaState `json:"vdma"`
+}
+
+// vdmaState は GBC の VRAM への DMA。
+type vdmaState struct {
+	Src        uint16 `json:"src"`
+	Dst        uint16 `json:"dst"`
+	Blocks     int    `json:"blocks"`
+	HBlank     bool   `json:"hblank"`
+	Running    bool   `json:"running"`
+	HBlankEdge bool   `json:"hblank_edge"`
+	Missed     bool   `json:"missed"`
 }
 
 // timerState はタイマー。
@@ -155,6 +167,10 @@ func (b *bus) state() busState {
 			Active: b.dma.active, Src: b.dma.src, Index: b.dma.index,
 		},
 		WRAMBank: b.cgb.wbk, RP: b.cgb.rp, OPRI: b.cgb.opri, Undocumented: hexBytes(b.cgb.undocumented[:]),
+		VDMA: vdmaState{
+			Src: b.vdma.src, Dst: b.vdma.dst, Blocks: b.vdma.blocks, HBlank: b.vdma.hblank, Running: b.vdma.running,
+			HBlankEdge: b.vdma.hblankEdge, Missed: b.vdma.missed,
+		},
 	}
 }
 
@@ -162,6 +178,30 @@ func (b *bus) state() busState {
 func wramBankMax(m model) int {
 	if m == modelCGB {
 		return wbkMask
+	}
+	return 0
+}
+
+// vdmaFlagMax は、m で VRAM への DMA の running・hblank が真でよいか（1）。白黒の GB には無いので 0（偽だけ）。
+func vdmaFlagMax(m model) int {
+	if m == modelCGB {
+		return 1
+	}
+	return 0
+}
+
+// checkVDMABlocks は、VRAM への DMA が進んでいる（running か hblank）のに残りが 0 でないかを確かめる。
+func checkVDMABlocks(v vdmaState) error {
+	if (v.Running || v.HBlank) && v.Blocks == 0 {
+		return fmt.Errorf("failed to validate GB state, VRAM DMA is running with no blocks; key: bus.vdma.blocks")
+	}
+	return nil
+}
+
+// boolInt は b を 0 か 1 にする（範囲の検査に使う）。
+func boolInt(b bool) int {
+	if b {
+		return 1
 	}
 	return 0
 }
@@ -179,6 +219,10 @@ func (s *busState) validate(m model) error {
 		checkStateSize("bus.wram", len(s.WRAM), wramSize(m)),
 		checkStateRange("bus.wram_bank", int(s.WRAMBank), wramBankMax(m)),
 		checkStateSize("bus.undocumented", len(s.Undocumented), len(cgbRegs{}.undocumented)),
+		checkStateRange("bus.vdma.blocks", s.VDMA.Blocks, vdmaLenMask+1),
+		checkVDMABlocks(s.VDMA),
+		checkStateRange("bus.vdma.running", boolInt(s.VDMA.Running), vdmaFlagMax(m)),
+		checkStateRange("bus.vdma.hblank", boolInt(s.VDMA.HBlank), vdmaFlagMax(m)),
 		checkStateSize("bus.hram", len(s.HRAM), ieAddr-hramStart),
 		checkStateRange("bus.timer.counter", int(s.Timer.Counter), systemCounterMask),
 		checkStateRange("bus.serial.count", s.Serial.Count, serialBits-1),
@@ -204,6 +248,8 @@ func (b *bus) setState(s busState) {
 	b.cgb.wbk, b.cgb.rp, b.cgb.opri = s.WRAMBank, s.RP&rpWritable, s.OPRI&opriMask
 	copy(b.cgb.undocumented[:], s.Undocumented)
 	b.cgb.undocumented[ff75Addr-ff72Addr] &= ff75Mask
+	v := s.VDMA
+	b.vdma = vdma{src: v.Src, dst: v.Dst, blocks: v.Blocks, hblank: v.HBlank, running: v.Running, hblankEdge: v.HBlankEdge, missed: v.Missed}
 }
 
 func (g *gb) state() gbState {

@@ -170,6 +170,8 @@ type ppu struct {
 	// hideFrame は、LCD を入れた最初のフレームを画面に出さないこと
 	hideFrame  bool
 	frameReady bool // VBlank に入った（1 フレーム描き終えた）
+	// hblankStarted は、ライン 0〜143 でモード 3 を終えて HBlank に入った（GBC の HDMA に知らせる）。バスが毎 M サイクル見て下ろす
+	hblankStarted bool
 	// firstLine は、LCD を入れた直後のライン 0 のモード 3 の前。このあいだはモード 2 に入らずモード 0 のまま
 	firstLine bool
 
@@ -337,6 +339,7 @@ func (p *ppu) drawDot() {
 	p.fetchDot()
 	if p.x == screenWidth {
 		p.mode = modeHBlank
+		p.hblankStarted = true
 	}
 }
 

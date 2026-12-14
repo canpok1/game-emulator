@@ -204,6 +204,7 @@ NES と同じく、バイト列の大きさが違うとき・値が範囲外の�
 | `timer` | `counter`（14 ビットのシステムカウンタ。DIV はその上位 8 ビット）・`tima`・`tma`・`tac`・`overflowed`（TIMA があふれた次の M サイクルで TMA を入れる）・`reloading`（TMA を入れた M サイクル） |
 | `serial` | `sb`・`sc`・`clock_high`（内部クロックの高低）・`count`（この転送で送ったビット数、0〜7） |
 | `dma` | OAM DMA。`register`（$FF46 に書いた値）・`starting`（始めるまでの残り M サイクル、0〜1）・`pending_src`・`active`・`src`・`index`（次に写すバイト、0〜160。160 は写し終えたあと） |
+| `vdma` | GBC の VRAM への DMA。`src`・`dst`（次に読む・書く番地。`dst` は VRAM の中の位置が下位 13 ビット）・`blocks`（残りの 16 バイトの数、0〜128）・`hblank`（HDMA が進んでいる）・`running`（いま写している）・`hblank_edge`（HBlank に入ったのをまだ見ていない）・`missed`（HALT のあいだに HBlank を逃した）。白黒の GB では `hblank`・`running` は偽 |
 | `wram_bank`・`rp`・`opri`・`undocumented` | GBC で増えるレジスタ。WBK（0〜7）・RP（書けるビットだけ）・OPRI・$FF72〜$FF75（4 バイト）。白黒の GB では使わない |
 
 ### `ppu`

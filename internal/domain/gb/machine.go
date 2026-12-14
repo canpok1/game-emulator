@@ -108,7 +108,9 @@ func newGB(cart cartridge, checksum byte, m model, sampleRate int) *gb {
 // OAM DMA の転送中は $FF00〜$FFFF（I/O レジスタ・HRAM・IE）しか読めず、ほかは openBus を返す。
 //
 // 塞がれるかは、進める前の状態で決める。$FF46 に書いた次の M サイクルはまだ使え、その次から 160 M サイクル（転送する M サイクル）が塞がれる。
+// GBC の VRAM への DMA で写すものがあれば、先に写す（runVDMA。write・idle も同じ）。
 func (g *gb) read(addr uint16) byte {
+	g.runVDMA()
 	blocked := g.dmaBlocks(addr)
 	g.tick()
 	if blocked {
@@ -119,6 +121,7 @@ func (g *gb) read(addr uint16) byte {
 
 // write は CPU の書き込み（cpuBus）。1 M サイクル進めてから書く。OAM DMA の転送中は $FF00〜$FFFF にしか書けず、ほかは無視する。
 func (g *gb) write(addr uint16, data byte) {
+	g.runVDMA()
 	blocked := g.dmaBlocks(addr)
 	g.tick()
 	if blocked {
@@ -167,6 +170,7 @@ func (g *gb) stopped() bool {
 
 // idle は CPU がバスを使わない 1 M サイクル（cpuBus）。
 func (g *gb) idle() {
+	g.runVDMA()
 	g.tick()
 }
 
