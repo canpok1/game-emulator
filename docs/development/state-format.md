@@ -210,13 +210,14 @@
 |---|---|
 | `vram`・`oam` | VRAM（白黒の GB は 8KB、GBC（CGB モード）は 2 バンクの 16KB）・OAM（160 バイト） |
 | `vram_bank` | GBC の VBK（0〜1）。白黒の GB では 0 |
+| `bg_palette`・`obj_palette` | GBC の背景・スプライトのカラーパレット。`ram`（64 バイト）・`index`（BGPI・OBPI の番地と自動加算）。白黒の GB では使わない |
 | `lcdc`・`stat`・`scy`・`scx`・`lyc`・`bgp`・`obp0`・`obp1`・`wy`・`wx` | レジスタ。`stat` は割り込みの条件のビット（bit 3〜6）だけ |
 | `line`・`dot`・`ly`・`mode` | いまのライン（0〜153）・ラインの中のドット（0〜455）・LY で見える値・モード（0〜3） |
 | `stat_line`・`lyc_equal` | STAT 割り込みの線・LYC = LY の比べた結果 |
 | `window_y`・`window_line`・`window_active` | ウィンドウの Y 条件・ウィンドウのライン番号・このラインでウィンドウに切り替えたか |
 | `x`・`discard`・`stall` | モード 3 の、次に出す画素の X・ラインの初めに捨てる画素の数・止まるドット数 |
-| `bg_fifo`・`bg_head`・`bg_len` | 背景の FIFO（16 画素の色番号）・先頭の位置・入っている数 |
-| `fetcher` | タイルの取得。`step`（0〜3）・`dots`・`tile_x`・`window`・`tile`・`row`（0〜7）・`low`・`high` |
+| `bg_fifo`・`bg_head`・`bg_len` | 背景の FIFO（16 画素。bit 0〜1 が色番号。GBC では bit 2〜4 が背景のパレットの番号、bit 7 が優先）・先頭の位置・入っている数 |
+| `fetcher` | タイルの取得。`step`（0〜3）・`dots`・`tile_x`・`window`・`tile`・`attr`（GBC の背景マップの属性。白黒の GB では 0）・`row`（0〜7）・`low`・`high` |
 | `objs` | モード 2 で選んだスプライト（10 個まで）。それぞれ `x`・`y`・`tile`・`attr`・`fetched` |
 | `obj_fifo` | スプライト用の FIFO（8 画素）。それぞれ `color`・`palette`・`priority` |
 | `obj_tile`・`obj_tile_window`・`obj_tile_used` | スプライトが背景の取得の終わりを待ったタイル |

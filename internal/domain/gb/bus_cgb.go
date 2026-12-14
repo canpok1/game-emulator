@@ -81,6 +81,8 @@ func (b *bus) readCGBIO(addr uint16) (v byte, ok bool) {
 		return b.ppu.vbk | ^byte(vbkMask), true
 	case rpAddr:
 		return b.cgb.rp | ^byte(rpWritable), true
+	case bgpiAddr, bgpdAddr, obpiAddr, obpdAddr:
+		return b.ppu.readPalette(addr)
 	case opriAddr:
 		return b.cgb.opri | ^byte(opriMask), true
 	case wbkAddr:
@@ -107,6 +109,8 @@ func (b *bus) writeCGBIO(addr uint16, v byte) {
 		b.ppu.vbk = v & vbkMask
 	case rpAddr:
 		b.cgb.rp = v & rpWritable
+	case bgpiAddr, bgpdAddr, obpiAddr, obpdAddr:
+		b.ppu.writePalette(addr, v)
 	case opriAddr:
 		b.cgb.opri = v & opriMask
 	case wbkAddr:

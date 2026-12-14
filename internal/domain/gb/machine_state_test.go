@@ -110,7 +110,7 @@ func fillState(t *testing.T, g *gb, value int) {
 		// 白黒の GB では使わないバンク。状態に入れないので 0 のままにする
 		clear(g.bus.wram[wramSizeDMG:])
 		clear(g.bus.ppu.vram[vramSizeDMG:])
-		g.bus.cgb.wbk, g.bus.ppu.vbk = 0, 0
+		g.bus.cgb.wbk, g.bus.ppu.vbk, g.bus.ppu.fetch.attr = 0, 0, 0
 	}
 	g.bus.ppu.objs = []lineObj{{x: byte(value), y: byte(value), tile: byte(value), attr: byte(value), fetched: true}}
 }
