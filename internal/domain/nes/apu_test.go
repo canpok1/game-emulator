@@ -645,6 +645,44 @@ func TestAPUTakeAudio(t *testing.T) {
 	}
 }
 
+func TestAPUDMCLoadDelay(t *testing.T) {
+	t.Parallel()
+
+	// $4015 で始めてからロード DMA を頼むまでの CPU サイクル数。put サイクルから get サイクルへ移る区切りを、
+	// 書いたサイクルの終わりから数えて 2 回待つ（TriCNES の DMCDMADelay と同じ）
+	tests := []struct {
+		name       string
+		startCycle uint64 // $4015 を書く CPU サイクル（偶数が get）
+		want       int    // 書いてから、DMA を頼むまでに進める CPU サイクル数
+	}{
+		{name: "when $4015 is written on a get cycle, request the load DMA after 3 CPU cycles", startCycle: 100, want: 3},
+		{name: "when $4015 is written on a put cycle, request the load DMA after 2 CPU cycles", startCycle: 101, want: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := newAPU(&fakeAPUBus{}, 0)
+			// バスは読み書きの前に APU を 1 サイクル進めるので、書き込みのときの cycles は書き込みのサイクルの次の番号
+			a.cycles = tt.startCycle + 1
+			a.writeRegister(0x4015, 0x10)
+			got := 0
+			for {
+				if _, ok := a.dmcRequest(); ok {
+					break
+				}
+				if got > dmcLoadDelay*2 {
+					t.Fatalf("failed to request the load DMA within %d cycles", got)
+				}
+				a.run(1)
+				got++
+			}
+			checkEqual(t, "cycles until the load DMA", tt.want, got)
+		})
+	}
+}
+
 func TestAPUDMC(t *testing.T) {
 	t.Parallel()
 
@@ -655,7 +693,7 @@ func TestAPUDMC(t *testing.T) {
 		wantStatus byte     // 最後に読む $4015
 	}{
 		{
-			// $4015 で始めるとすぐサンプルバッファを埋める（ロード DMA。CPU を止めるサイクルはバスが数える）
+			// $4015 で始めると、APU サイクルの区切りを 2 回待ってからサンプルバッファを埋める（ロード DMA。CPU を止めるサイクルはバスが数える）
 			name: "when DMC is enabled, read first byte from bus",
 			operate: func(t *testing.T, a *apu) {
 				t.Helper()
@@ -663,7 +701,7 @@ func TestAPUDMC(t *testing.T) {
 				a.writeRegister(0x4012, 0x01) // $C040
 				a.writeRegister(0x4013, 0x01) // 17 バイト
 				a.writeRegister(0x4015, 0x10)
-				runAPUWithDMC(t, a, 1)
+				runAPUWithDMC(t, a, dmcLoadCycles)
 			},
 			wantCalls:  []string{"read $C040"},
 			wantStatus: 0x10,
@@ -691,7 +729,7 @@ func TestAPUDMC(t *testing.T) {
 				a.writeRegister(0x4010, 0x8F)
 				a.writeRegister(0x4013, 0x00) // 1 バイト
 				a.writeRegister(0x4015, 0x10)
-				runAPUWithDMC(t, a, 1)
+				runAPUWithDMC(t, a, dmcLoadCycles)
 				a.readStatus()
 			},
 			wantCalls:  []string{"read $C000", "irq true"},
@@ -706,7 +744,7 @@ func TestAPUDMC(t *testing.T) {
 				a.writeRegister(0x4010, 0x8F)
 				a.writeRegister(0x4013, 0x00)
 				a.writeRegister(0x4015, 0x10)
-				runAPUWithDMC(t, a, 1)
+				runAPUWithDMC(t, a, dmcLoadCycles)
 				a.writeRegister(0x4015, 0x00)
 			},
 			wantCalls:  []string{"read $C000", "irq true", "irq false"},
@@ -721,7 +759,7 @@ func TestAPUDMC(t *testing.T) {
 				a.writeRegister(0x4010, 0x8F)
 				a.writeRegister(0x4013, 0x00)
 				a.writeRegister(0x4015, 0x10)
-				runAPUWithDMC(t, a, 1)
+				runAPUWithDMC(t, a, dmcLoadCycles)
 				a.writeRegister(0x4010, 0x0F)
 			},
 			wantCalls:  []string{"read $C000", "irq true", "irq false"},
@@ -737,9 +775,9 @@ func TestAPUDMC(t *testing.T) {
 				a.writeRegister(0x4010, 0x0F)
 				a.writeRegister(0x4013, 0x00) // 1 バイト
 				a.writeRegister(0x4015, 0x10)
-				runAPUWithDMC(t, a, 1)        // 1 バイト目を読んで終わる（バッファには残っている）
-				a.writeRegister(0x4015, 0x10) // 始め直す
-				runAPUWithDMC(t, a, 54*7)     // 8 刻み目でバッファが空になり、読む（1 バイトなのでまた終わる）
+				runAPUWithDMC(t, a, dmcLoadCycles) // 1 バイト目を読んで終わる（バッファには残っている）
+				a.writeRegister(0x4015, 0x10)      // 始め直す
+				runAPUWithDMC(t, a, 54*7)          // 8 刻み目でバッファが空になり、読む（1 バイトなのでまた終わる）
 			},
 			wantCalls:  []string{"read $C000", "read $C000"},
 			wantStatus: 0x00,

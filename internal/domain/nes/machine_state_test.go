@@ -427,6 +427,7 @@ func TestNESLoadStateError(t *testing.T) {
 		{name: "when pulse timer is over 11 bits, fail", data: `{"version":2,"apu":{"pulse2":{"timer_period":2048}}}`, wantErr: errStateFormat, wantMsg: "apu.pulse2.timer_period"},
 		{name: "when DMC output level is over 127, fail", data: `{"version":2,"apu":{"dmc":{"output_level":128}}}`, wantErr: errStateFormat, wantMsg: "apu.dmc.output_level"},
 		{name: "when DMC bits remaining is over 8, fail", data: `{"version":2,"apu":{"dmc":{"bits_remaining":9}}}`, wantErr: errStateFormat, wantMsg: "apu.dmc.bits_remaining"},
+		{name: "when DMC load delay is over 2, fail", data: `{"version":2,"apu":{"dmc":{"load_delay":3}}}`, wantErr: errStateFormat, wantMsg: "apu.dmc.load_delay"},
 		{name: "when noise shift is over 15 bits, fail", data: `{"version":2,"apu":{"noise":{"shift":32768}}}`, wantErr: errStateFormat, wantMsg: "apu.noise.shift"},
 		{name: "when $4017 write delay is over 4, fail", data: `{"version":2,"apu":{"frame_counter":{"write_delay":5}}}`, wantErr: errStateFormat, wantMsg: "write_delay"},
 		{name: "when name table has wrong size, fail", data: `{"version":2,"bus":{"name_tables":["","","",""]}}`, wantErr: errStateFormat, wantMsg: "name_tables[0]"},

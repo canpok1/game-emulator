@@ -104,6 +104,11 @@ func (a *apu) writeRegister(addr uint16, data byte) {
 			l.setEnabled((data>>i)&0x01 == 0x01)
 		}
 		a.dmc.setEnabled(data&0x10 == 0x10)
+		if isGetCycle(a.cycles) {
+			// 書いたサイクル（a.cycles - 1）が put サイクル。その終わりの put → get の区切りは、
+			// バスが書き込みの前に APU を進めたときに過ぎているので、ここで数える
+			a.dmc.clockLoadDelay()
+		}
 		a.updateIRQ()
 	case 0x4017:
 		// バスは書き込みの前に APU を 1 サイクル進めるので、書き込んだサイクルは a.cycles - 1
@@ -170,6 +175,10 @@ func (a *apu) run(cpuCycles int) {
 			a.sampler.add(mixAPU(a.pulse1.output(), a.pulse2.output(), a.triangle.output(), a.noise.output(), a.dmc.output()))
 		}
 		a.cycles++
+		if isGetCycle(a.cycles) {
+			// put サイクルから get サイクルへ移る区切り
+			a.dmc.clockLoadDelay()
+		}
 	}
 	a.updateIRQ()
 }
