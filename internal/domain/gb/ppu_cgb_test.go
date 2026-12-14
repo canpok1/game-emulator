@@ -124,6 +124,17 @@ func TestPPUCGBBackground(t *testing.T) {
 			x: 0, y: 0, want: rgbRed,
 		},
 		{
+			name: "when window attribute selects palette 1, use its color",
+			lcdc: 0xF1, setup: func(p *ppu) {
+				setSolidTile(p, 0x0010)
+				p.vram[tileMapHigh] = 1
+				p.vram[vramBankSize+tileMapHigh] = 1
+				p.wx = windowXOffset
+				setColor(&p.bgPalette, 1, 3, cgbRed)
+			},
+			x: 0, y: 0, want: rgbRed,
+		},
+		{
 			name: "when LCDC bit 0 is 0, window is still drawn",
 			lcdc: 0xF0, setup: func(p *ppu) {
 				setSolidTile(p, 0x0010)
@@ -240,6 +251,9 @@ func TestBusColorPalette(t *testing.T) {
 		{name: "when OBPD is written with auto increment, OBPI goes up", model: modelCGB, writes: []cgbWrite{{obpiAddr, 0x80}, {obpdAddr, 0x34}}, addr: obpiAddr, want: 0xC1},
 		{name: "when BGPD is read in mode 3, read $FF", model: modelCGB, mode3: true, writes: []cgbWrite{{bgpiAddr, 0x00}}, addr: bgpdAddr, want: 0xFF},
 		{name: "when BGPD is written in mode 3, index still goes up", model: modelCGB, mode3: true, writes: []cgbWrite{{bgpiAddr, 0x80}, {bgpdAddr, 0x00}}, addr: bgpiAddr, want: 0xC1},
+		{name: "when OBPD is read in mode 3, read $FF", model: modelCGB, mode3: true, writes: []cgbWrite{{obpiAddr, 0x00}}, addr: obpdAddr, want: 0xFF},
+		{name: "when OBPD is written in mode 3, index still goes up", model: modelCGB, mode3: true, writes: []cgbWrite{{obpiAddr, 0x80}, {obpdAddr, 0x00}}, addr: obpiAddr, want: 0xC1},
+		{name: "when power is on, sprite palette is $00", model: modelCGB, writes: []cgbWrite{{obpiAddr, 0x01}}, addr: obpdAddr, want: 0x00},
 		{name: "when DMG reads BGPI, read open bus", writes: []cgbWrite{{bgpiAddr, 0x00}}, addr: bgpiAddr, want: 0xFF},
 	}
 	for _, tt := range tests {
@@ -263,15 +277,31 @@ func TestBusColorPalette(t *testing.T) {
 	}
 }
 
-// TestPPUCGBBlockedPaletteWrite は、モード 3 で BGPD に書いても色が変わらないことを確かめる。
+// TestPPUCGBBlockedPaletteWrite は、モード 3 でデータのレジスタに書いても色が変わらないことを確かめる。
 func TestPPUCGBBlockedPaletteWrite(t *testing.T) {
 	t.Parallel()
 
-	b := newBus(&fakeCartridge{}, 0, modelCGB)
-	b.ppu.mode = modeDraw
-	b.write(bgpiAddr, 0x00)
-	b.write(bgpdAddr, 0x00)
-	if got := b.ppu.bgPalette.ram[0]; got != 0xFF {
-		t.Errorf("wrong palette byte\nwant:%#02x\ngot :%#02x", 0xFF, got)
+	tests := []struct {
+		name      string
+		indexAddr uint16
+		dataAddr  uint16
+		palette   func(p *ppu) *colorPalette
+		want      byte // 書く前の値
+	}{
+		{name: "when BGPD is written in mode 3, keep background color", indexAddr: bgpiAddr, dataAddr: bgpdAddr, palette: func(p *ppu) *colorPalette { return &p.bgPalette }, want: 0xFF},
+		{name: "when OBPD is written in mode 3, keep sprite color", indexAddr: obpiAddr, dataAddr: obpdAddr, palette: func(p *ppu) *colorPalette { return &p.objPalette }, want: 0x00},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := newBus(&fakeCartridge{}, 0, modelCGB)
+			b.ppu.mode = modeDraw
+			b.write(tt.indexAddr, 0x00)
+			b.write(tt.dataAddr, 0x5A)
+			if got := tt.palette(b.ppu).ram[0]; got != tt.want {
+				t.Errorf("wrong palette byte\nwant:%#02x\ngot :%#02x", tt.want, got)
+			}
+		})
 	}
 }

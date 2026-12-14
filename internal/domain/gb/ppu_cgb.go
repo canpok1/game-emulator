@@ -47,6 +47,8 @@ const (
 	colorChannelMask = 1<<colorChannelBits - 1
 	// powerOnBGColor は電源投入時の背景のパレットの色（白、$7FFF）。起動 ROM がすべて白にする。
 	powerOnBGColor = 0x7FFF
+	// colorBytes は 1 色のバイト数（下位バイトが先）。
+	colorBytes = 2
 )
 
 // colorPalette は GBC のパレットのメモリ（CRAM）と、それを読み書きする番地のレジスタ（BGPI か OBPI）。
@@ -80,14 +82,14 @@ func (c *colorPalette) writeData(v byte, blocked bool) {
 		c.ram[i] = v
 	}
 	if c.index&cramAutoIncrement != 0 {
-		c.index = cramAutoIncrement | (i+1)&cramIndexMask
+		c.index = cramAutoIncrement | ((i + 1) & cramIndexMask)
 	}
 }
 
 // rgba はパレット palette の色 n を、画面の色にする。5 ビットの各色を 8 ビットに広げる（(x << 3) | (x >> 2)）。
 // GBC の液晶の色の見え方には合わせない（docs/spec/gb/cgb.md の「カラーパレット」）。
 func (c *colorPalette) rgba(palette, n byte) color.RGBA {
-	i := int(palette)*paletteBytes + int(n)*2
+	i := int(palette)*paletteBytes + int(n)*colorBytes
 	v := uint16(c.ram[i]) | uint16(c.ram[i+1])<<8
 	expand := func(x uint16) uint8 {
 		x &= colorChannelMask
@@ -99,8 +101,9 @@ func (c *colorPalette) rgba(palette, n byte) color.RGBA {
 // newBGPalette は電源投入時（起動 ROM のあと）の背景のパレット。すべての色が白。
 func newBGPalette() colorPalette {
 	var c colorPalette
-	for i := 0; i < cramSize; i += 2 {
-		c.ram[i], c.ram[i+1] = powerOnBGColor&0xFF, powerOnBGColor>>8
+	white := uint16(powerOnBGColor)
+	for i := 0; i < cramSize; i += colorBytes {
+		c.ram[i], c.ram[i+1] = byte(white), byte(white>>8)
 	}
 	return c
 }
@@ -141,16 +144,17 @@ func (p *ppu) writePalette(addr uint16, v byte) {
 	}
 }
 
-// fetchAttr は、GBC で、タイルマップの位置 i（VRAM の中の位置）の背景マップの属性を VRAM バンク 1 から取る。白黒の GB では 0。
-func (p *ppu) fetchAttr(i int) byte {
+// fetchAttr は、GBC で、タイルマップの位置 mapOffset（VRAM バンク 0 の中の位置）に対応する背景マップの属性を VRAM バンク 1 から取る。
+// 白黒の GB では 0。
+func (p *ppu) fetchAttr(mapOffset int) byte {
 	if p.model != modelCGB {
 		return 0
 	}
-	return p.vram[vramBankSize+i]
+	return p.vram[vramBankSize+mapOffset]
 }
 
 // cgbPixel は、GBC で背景の画素 bg とスプライトの画素 obj を重ねた画面の色を返す（docs/spec/gb/cgb.md の「背景とスプライトの優先」）。
-// LCDC の bit 0 は背景を消さず、0 ならスプライトがいつも手前になる。
+// 白黒の GB（pixel）との違い: LCDC の bit 0 は背景を消さず、0 ならスプライトがいつも手前になる。背景マップの属性の優先も見る。
 // スプライトの色は、スプライトの色と優先の部品を足すまで白黒の GB と同じく OBP0・OBP1 の階調で出す。
 func (p *ppu) cgbPixel(bg byte, obj objPixel) color.RGBA {
 	c := bg & bgPixelColor
