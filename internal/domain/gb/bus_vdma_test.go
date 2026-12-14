@@ -240,3 +240,28 @@ func TestVDMASource(t *testing.T) {
 		})
 	}
 }
+
+// TestVDMASpeedSwitchWait は、速さを切り替えたあと CPU が止まっているあいだの HBlank では HDMA が写さず、
+// CPU が動き出したあとの HBlank で写すことを確かめる（SameBoy と同じ。docs/spec/gb/cgb.md の「VRAM への DMA」）。
+func TestVDMASpeedSwitchWait(t *testing.T) {
+	t.Parallel()
+
+	g := newVDMATestGB(t)
+	g.write(vdmaLenAddr, 0x80)
+	g.write(spdAddr, spdPrepare)
+	g.cpu.stop()
+	// 止まっている 2050 M サイクル（倍速で約 4100 ドット）のあいだに HBlank が何度も来る
+	for g.cpu.stopped {
+		g.cpu.step()
+	}
+	if n := copiedBlocks(g, 0); n != 0 {
+		t.Errorf("wrong copied blocks while waiting for speed switch\nwant:0\ngot :%v", n)
+	}
+	// 動き出した時点で HBlank なら写すので、次の行の HBlank が終わるまで進める
+	for range 2 * dotsPerLine / g.bus.dotsPerCycle() {
+		g.idle()
+	}
+	if n := copiedBlocks(g, 0); n == 0 {
+		t.Errorf("wrong copied blocks after speed switch\nwant:>0\ngot :%v", n)
+	}
+}

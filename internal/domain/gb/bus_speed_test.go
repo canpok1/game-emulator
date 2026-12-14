@@ -51,7 +51,7 @@ func TestSpeedSwitch(t *testing.T) {
 				t.Errorf("wrong DIV\nwant:%#02x\ngot :%#02x", tt.wantDIV, got)
 			}
 			if g.bus.cgb.doubleSpeed != tt.wantDouble {
-				t.Errorf("wrong speed\nwant double:%v\ngot :%v", tt.wantDouble, g.bus.cgb.doubleSpeed)
+				t.Errorf("wrong double speed\nwant:%v\ngot :%v", tt.wantDouble, g.bus.cgb.doubleSpeed)
 			}
 		})
 	}
@@ -66,8 +66,45 @@ func TestSpeedSwitchBack(t *testing.T) {
 		g.bus.write(spdAddr, spdPrepare)
 		g.bus.stop()
 	}
-	if got := g.bus.read(spdAddr); got != 0x7E {
-		t.Errorf("wrong SPD\nwant:%#02x\ngot :%#02x", 0x7E, got)
+	if got := g.bus.read(spdAddr); got != spdUnused {
+		t.Errorf("wrong SPD\nwant:%#02x\ngot :%#02x", spdUnused, got)
+	}
+	if g.bus.cgb.doubleSpeed || g.bus.timer.doubleSpeed || g.bus.cgb.oddCycle {
+		t.Errorf("wrong speed flags\nwant:false false false\ngot :%v %v %v", g.bus.cgb.doubleSpeed, g.bus.timer.doubleSpeed, g.bus.cgb.oddCycle)
+	}
+}
+
+// TestSPDWrite は、SPD に書いた値と、そのあとの STOP の動きを確かめる。
+func TestSPDWrite(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		write       byte
+		wantSPD     byte // STOP の前に読んだ値
+		wantStopped bool // STOP で止まったか（止まらなければ速さを切り替えた）
+	}{
+		{name: "when bit 0 is written, SPD reads prepare bit", write: 0x01, wantSPD: 0x7F, wantStopped: false},
+		{name: "when only bit 7 is written, it is ignored and STOP stops", write: 0x80, wantSPD: 0x7E, wantStopped: true},
+		{name: "when not prepared, STOP stops like DMG", write: 0x00, wantSPD: 0x7E, wantStopped: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := newBus(&fakeCartridge{}, 0, modelCGB)
+			b.write(spdAddr, tt.write)
+			if got := b.read(spdAddr); got != tt.wantSPD {
+				t.Errorf("wrong SPD\nwant:%#02x\ngot :%#02x", tt.wantSPD, got)
+			}
+			b.stop()
+			if b.stopped != tt.wantStopped {
+				t.Errorf("wrong stopped\nwant:%v\ngot :%v", tt.wantStopped, b.stopped)
+			}
+			if b.cgb.doubleSpeed == tt.wantStopped {
+				t.Errorf("wrong double speed\nwant:%v\ngot :%v", !tt.wantStopped, b.cgb.doubleSpeed)
+			}
+		})
 	}
 }
 

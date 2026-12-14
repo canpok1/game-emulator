@@ -78,7 +78,7 @@ func (b *bus) tick() {
 	if b.stopped && b.joypad.pressed() {
 		b.stopped = false
 	}
-	// GBC で速さを切り替えたあと CPU が止まっているあいだは、DIV も進めない
+	// GBC で速さを切り替えたあと CPU が止まっているあいだは、DIV も進めない（止めるのは DIV だけで、音・画面は進める）
 	frozen := b.cgb.switchWait > 0
 	if frozen {
 		b.cgb.switchWait--

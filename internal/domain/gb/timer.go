@@ -43,10 +43,10 @@ type timer struct {
 	divAPU func()
 	// serialEdge はシステムカウンタの serialEdgeBit が 1 から 0 になったときに呼ぶ（シリアルの内部クロック）。nil なら呼ばない
 	serialEdge func()
-	// doubleSpeed は GBC の倍速モード（DIV-APU を進めるビットが変わる）。バスの倍速モードと同じ値にする
-	doubleSpeed bool
 	// serialFastEdge はシステムカウンタの serialFastEdgeBit が 1 から 0 になったときに呼ぶ（GBC のシリアルの速い内部クロック）。nil なら呼ばない
 	serialFastEdge func()
+	// doubleSpeed は GBC の倍速モード（DIV-APU を進めるビットが変わる）。バスの倍速モードと同じ値にする
+	doubleSpeed bool
 }
 
 // tick は 1 M サイクル進める。前の M サイクルにあふれていれば TMA を入れて割り込みを要求し、システムカウンタを 1 進める。

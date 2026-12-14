@@ -44,7 +44,8 @@ const (
 	// spdDouble・spdPrepare は SPD の今の速さ（bit 7、読むだけ）と切り替えの準備（bit 0）。ほかのビットは 1 で読める。
 	spdDouble  = 0x80
 	spdPrepare = 0x01
-	spdUnused  = 0x7E
+	// spdUnused は SPD の使わないビット（bit 1〜6）。読むと 1
+	spdUnused = 0x7E
 	// speedSwitchMCycles は、STOP で速さを切り替えたあと CPU が止まる M サイクル数（8200 T サイクル）。そのあいだ DIV は進まない。
 	speedSwitchMCycles = 2050
 )
@@ -62,8 +63,11 @@ type cgbRegs struct {
 	// 倍速モード（docs/spec/gb/cgb.md の「倍速モード」）
 	doubleSpeed bool // 倍速で動いている（SPD の bit 7）
 	prepare     bool // 切り替えの準備（SPD の bit 0）
-	switchWait  int  // 速さを切り替えたあと CPU が止まっている残りの M サイクル数
-	// oddCycle は、倍速モードで、ふつうの速さの 1 M サイクルの前半か。倍速では CPU の 2 M サイクルで、音とカートリッジの時計を 1 回進める
+	// switchWait は、速さを切り替えたあと CPU が止まっている残りの M サイクル数（切り替えたあとの速さの M サイクルで数える。
+	// 出典には単位の記述が無く、SameBoy に合わせた）。0 でなければ CPU は STOP と同じく命令を実行しない
+	switchWait int
+	// oddCycle は、倍速モードで、音とカートリッジの時計を進めない側の M サイクルか（倍速では CPU の 2 M サイクルが
+	// ふつうの速さの 1 M サイクルにあたり、そのうち 2 回目だけで進める）
 	oddCycle bool
 }
 

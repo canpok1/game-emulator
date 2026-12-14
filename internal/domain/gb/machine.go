@@ -163,7 +163,7 @@ func (g *gb) stop() {
 	g.bus.stop()
 }
 
-// stopped は STOP で止まったままかを返す（cpuBus）。
+// stopped は STOP で止まったままか、GBC で速さを切り替えたあと CPU が止まっているかを返す（cpuBus）。
 func (g *gb) stopped() bool {
 	return g.bus.stopped || g.bus.cgb.switchWait > 0
 }
