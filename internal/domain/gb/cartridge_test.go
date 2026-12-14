@@ -47,7 +47,7 @@ func TestNewCartridge(t *testing.T) {
 		{name: "when CGB flag is $80, create cartridge", rom: buildROM(t, 0x8000, cartridgeROMOnly, 0x00, 0x80)},
 		{name: "when ROM is shorter than header, return error", rom: make([]byte, headerEnd-1), wantErr: errROMTooShort},
 		{name: "when header checksum differs, return error", rom: brokenChecksum, wantErr: errHeaderChecksum},
-		{name: "when CGB only, return error", rom: buildROM(t, 0x8000, cartridgeROMOnly, 0x00, cgbOnly), wantErr: errCGBOnly},
+		{name: "when CGB only, create cartridge", rom: buildROM(t, 0x8000, cartridgeROMOnly, 0x00, cgbOnly)},
 		{name: "when ROM size code is unknown, return error", rom: buildROM(t, 0x8000, cartridgeROMOnly, 0x52, 0x00), wantErr: errROMSize},
 		{name: "when ROM size code is the largest $08, accept it", rom: buildROM(t, 0x800000, cartridgeROMOnly, maxROMSizeCode, 0x00)},
 		{name: "when ROM size code is $09, return error", rom: buildROM(t, 0x800000, cartridgeROMOnly, maxROMSizeCode+1, 0x00), wantErr: errROMSize},

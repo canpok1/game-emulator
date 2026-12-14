@@ -17,6 +17,8 @@ import (
 var stateSkipFields = map[string]string{
 	"gb.frameCycles":            "RunFrame の中だけ数える。RunFrame から返るときは 0",
 	"gb.checksum":               "ROM の中身",
+	"gb.model":                  "ROM のヘッダ（GBC のフラグ）で決まる",
+	"gb.bus.model":              "ROM のヘッダ（GBC のフラグ）で決まる",
 	"gb.bus.ppu.frame":          "描いている画面。読み込んだ次のフレームで描き直される",
 	"gb.bus.ppu.frameReady":     "RunFrame の中だけ立つ。RunFrame から返るときは下ろしている",
 	"gb.bus.apu.sampler":        "音を間引く途中経過。読み込んだあとも鳴らしている続きのまま使う",
@@ -321,6 +323,24 @@ func TestGBLoadStatePartial(t *testing.T) {
 				t.Errorf("wrong state after load\nwant:%s\ngot :%s", wantState, gotState)
 			}
 		})
+	}
+}
+
+// TestGBLoadStatePartialCGB は、GBC で省いたキーが GBC の電源投入時の値になることを確かめる（白黒の GB の値にならない）。
+func TestGBLoadStatePartialCGB(t *testing.T) {
+	t.Parallel()
+
+	rom := buildROM(t, 0x8000, cartridgeROMOnly, 0x00, cgbOnly)
+	g := newStateTestGB(t, rom, 0)
+	g.RunFrame(machine.Input{})
+	if err := g.LoadState([]byte(`{"version":1}`)); err != nil {
+		t.Fatalf("failed to load state: %v", err)
+	}
+	if g.cpu.a != 0x11 {
+		t.Errorf("wrong A\nwant:%#02x\ngot :%#02x", 0x11, g.cpu.a)
+	}
+	if got := g.bus.read(scAddr); got != 0x7F {
+		t.Errorf("wrong SC\nwant:%#02x\ngot :%#02x", 0x7F, got)
 	}
 }
 

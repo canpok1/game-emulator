@@ -8,21 +8,23 @@ func TestNewCPU(t *testing.T) {
 	tests := []struct {
 		name     string
 		checksum byte
-		wantF    byte
+		model    model
+		// want は A F B C D E H L SP PC
+		want [10]uint16
 	}{
-		{name: "when header checksum is $00, H and C are 0", checksum: 0x00, wantF: flagZ},
-		{name: "when header checksum is not $00, H and C are 1", checksum: 0xE7, wantF: flagZ | flagH | flagC},
+		{name: "when DMG and header checksum is $00, H and C are 0", checksum: 0x00, model: modelDMG, want: [10]uint16{0x01, uint16(flagZ), 0x00, 0x13, 0x00, 0xD8, 0x01, 0x4D, 0xFFFE, 0x0100}},
+		{name: "when DMG and header checksum is not $00, H and C are 1", checksum: 0xE7, model: modelDMG, want: [10]uint16{0x01, uint16(flagZ | flagH | flagC), 0x00, 0x13, 0x00, 0xD8, 0x01, 0x4D, 0xFFFE, 0x0100}},
+		{name: "when CGB, A is $11 regardless of header checksum", checksum: 0xE7, model: modelCGB, want: [10]uint16{0x11, uint16(flagZ), 0x00, 0x00, 0xFF, 0x56, 0x00, 0x0D, 0xFFFE, 0x0100}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			c := newCPU(&recordingBus{}, tt.checksum)
+			c := newCPU(&recordingBus{}, tt.checksum, tt.model)
 			got := [10]uint16{uint16(c.a), uint16(c.f), uint16(c.b), uint16(c.c), uint16(c.d), uint16(c.e), uint16(c.h), uint16(c.l), c.sp, c.pc}
-			want := [10]uint16{0x01, uint16(tt.wantF), 0x00, 0x13, 0x00, 0xD8, 0x01, 0x4D, 0xFFFE, 0x0100}
-			if got != want {
-				t.Errorf("wrong registers (A F B C D E H L SP PC)\nwant:%#v\ngot :%#v", want, got)
+			if got != tt.want {
+				t.Errorf("wrong registers (A F B C D E H L SP PC)\nwant:%#v\ngot :%#v", tt.want, got)
 			}
 			if c.ime {
 				t.Error("wrong IME, want 0 at $0100")

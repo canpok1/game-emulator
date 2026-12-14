@@ -41,13 +41,13 @@ func (Factory) System() machine.System {
 	return machine.SystemGB
 }
 
-// Extensions は GB の ROM の拡張子を返す。.gbc は白黒でも動くカラー対応のソフトのため（カラー専用は New で断る）。
+// Extensions は GB の ROM の拡張子を返す。.gbc は GBC（カラー）のソフト。
 func (Factory) Extensions() []string {
 	return []string{".gb", ".gbc"}
 }
 
 // Detect は、拡張子が GB のもので、ヘッダがあるだけの長さがあれば GB の ROM と判定する。
-// GB の ROM には iNES のような目印が無いので、拡張子で決める。ヘッダの中身（チェックサム・GBC 専用か・MBC）は New で確かめ、
+// GB の ROM には iNES のような目印が無いので、拡張子で決める。ヘッダの中身（チェックサム・MBC）は New で確かめ、
 // 動かせないときは理由のエラーを返す（ROM の一覧に理由を出すため）。実機の起動 ROM が確かめる任天堂のロゴは見ない（データを持たないため）。
 func (f Factory) Detect(name string, rom []byte) bool {
 	return slices.Contains(f.Extensions(), strings.ToLower(filepath.Ext(name))) && len(rom) >= headerEnd
@@ -59,7 +59,27 @@ func (Factory) New(rom []byte, opts machine.Options) (machine.Machine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to create GB: %w", err)
 	}
-	return newGB(cart, rom[headerChecksum], opts.SampleRate), nil
+	return newGB(cart, rom[headerChecksum], modelOf(rom[headerCGBFlag]), opts.SampleRate), nil
+}
+
+// model は動かすハードの種類。GBC のソフトは GBC（CGB モード）で動かす。
+type model int
+
+const (
+	// modelDMG は白黒の GB（DMG）。
+	modelDMG model = iota
+	// modelCGB は GBC の CGB モード（docs/spec/gb/cgb.md）。
+	modelCGB
+)
+
+// modelOf は、ヘッダの GBC のフラグ（$0143）から動かすハードを決める（docs/spec/gb/cgb.md の「CGB モードと互換モード」）。
+// 実機の GBC は bit 7 が 1 なら CGB モードにし、それ以外は互換モードで動かす。互換モードは作らず、白黒の GB で動かす（docs/development/roadmap.md）。
+// GBC の画面（カラーパレットと属性）ができるまでは、白黒でも動くソフト（$80）は白黒の GB で動かし、GBC 専用のソフト（$C0）だけを GBC で動かす。
+func modelOf(cgbFlag byte) model {
+	if cgbFlag == cgbOnly {
+		return modelCGB
+	}
+	return modelDMG
 }
 
 // gb は電源が入った GB。CPU を 1 命令ずつ進める。
@@ -72,13 +92,15 @@ type gb struct {
 	frameCycles int
 	// checksum はヘッダのチェックサム（電源投入時の F を決める。ステートを読み込むときに電源を入れた直後の状態を作るのに使う）
 	checksum byte
+	// model は動かしているハードの種類（ステートを読み込むときに電源を入れた直後の状態を作るのに使う）
+	model model
 }
 
-// newGB は cart を差して電源を入れた GB を作る。checksum はヘッダのチェックサム（$014D の値。電源投入時の F が変わる）。
-// sampleRate が 0 以下なら音のサンプルを作らない。
-func newGB(cart cartridge, checksum byte, sampleRate int) *gb {
-	g := &gb{bus: newBus(cart, sampleRate), checksum: checksum}
-	g.cpu = newCPU(g, checksum)
+// newGB は cart を差して電源を入れた GB を作る。checksum はヘッダのチェックサム（$014D の値。白黒の GB の電源投入時の F が変わる）。
+// m は動かすハードの種類。sampleRate が 0 以下なら音のサンプルを作らない。
+func newGB(cart cartridge, checksum byte, m model, sampleRate int) *gb {
+	g := &gb{bus: newBus(cart, sampleRate, m), checksum: checksum, model: m}
+	g.cpu = newCPU(g, checksum, m)
 	return g
 }
 

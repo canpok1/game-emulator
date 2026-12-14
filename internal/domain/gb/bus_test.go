@@ -67,7 +67,7 @@ func TestBus(t *testing.T) {
 			t.Parallel()
 
 			cart := &fakeCartridge{}
-			b := newBus(cart, 0)
+			b := newBus(cart, 0, modelDMG)
 			b.write(tt.writeAddr, 0x5A)
 			if got := b.read(tt.readAddr); got != tt.want {
 				t.Errorf("wrong value; write: %#04x, read: %#04x\nwant:%#02x\ngot :%#02x", tt.writeAddr, tt.readAddr, tt.want, got)
@@ -84,9 +84,10 @@ func TestBusPowerOnIO(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
-		addr uint16
-		want byte
+		name  string
+		model model // 0 なら白黒の GB
+		addr  uint16
+		want  byte
 	}{
 		{name: "when power is on, JOYP is $CF", addr: joypAddr, want: 0xCF},
 		{name: "when power is on, DIV is $AB", addr: divAddr, want: 0xAB},
@@ -96,12 +97,16 @@ func TestBusPowerOnIO(t *testing.T) {
 		{name: "when power is on, IF is $E1", addr: ifAddr, want: 0xE1},
 		{name: "when power is on, DMA is $FF", addr: dmaAddr, want: 0xFF},
 		{name: "when power is on, IE is $00", addr: ieAddr, want: 0x00},
+		{name: "when power is on, SC is $7E", addr: scAddr, want: 0x7E},
+		{name: "when GBC power is on, SC is $7F", model: modelCGB, addr: scAddr, want: 0x7F},
+		{name: "when GBC power is on, DMA is $00", model: modelCGB, addr: dmaAddr, want: 0x00},
+		{name: "when GBC power is on, DIV is $AB like DMG", model: modelCGB, addr: divAddr, want: 0xAB},
 	}
-	b := newBus(&fakeCartridge{}, 0)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			b := newBus(&fakeCartridge{}, 0, tt.model)
 			if got := b.read(tt.addr); got != tt.want {
 				t.Errorf("wrong value\nwant:%#02x\ngot :%#02x", tt.want, got)
 			}
@@ -134,7 +139,7 @@ func TestBusPPUAccess(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			b := newBus(&fakeCartridge{}, 0)
+			b := newBus(&fakeCartridge{}, 0, modelDMG)
 			b.ppu.vram[0] = 0x11
 			b.ppu.oam[0] = 0x11
 			line := tt.line
