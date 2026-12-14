@@ -2,7 +2,7 @@
 
 GB（白黒のゲームボーイ、DMG）を実装・レビューするときに参照する仕様の要約。一次情報は [Pan Docs](https://gbdev.io/pandocs/) で、各節の「出典」に元のページを書いてある。命令ごとの細かい動きは [gbz80(7)](https://rgbds.gbdev.io/docs/gbz80.7) と [opcode の表](https://gbdev.io/gb-opcodes/optables/) も使う。
 
-白黒の GB 用の市販ソフトを動かすのに要る点に絞っている。GBC（カラー）・SGB の機能は書いていない。網羅はしていないので、ここに無いこと・ここの記述で判断がつかないことは出典のページを読む。書き方のルールは [docs/spec/README.md](../README.md#書き方のルール) にある。
+白黒の GB 用の市販ソフトを動かすのに要る点に絞っている。GBC（カラー）で増えるものは [cgb.md](./cgb.md) にまとめ、部品ごとの要約には DMG のことだけを書く。SGB の機能は書いていない。網羅はしていないので、ここに無いこと・ここの記述で判断がつかないことは出典のページを読む。書き方のルールは [docs/spec/README.md](../README.md#書き方のルール) にある。
 
 ## 部品ごとの要約
 
@@ -15,10 +15,13 @@ GB（白黒のゲームボーイ、DMG）を実装・レビューするときに
 | [joypad.md](./joypad.md) | ジョイパッド：JOYP、ジョイパッド割り込み | `internal/domain/gb/joypad*.go` |
 | [memory-map.md](./memory-map.md) | アドレス空間、I/O レジスタ、シリアル転送、OAM DMA、VRAM・OAM を読み書きできる時間、電源投入時の I/O レジスタ | `internal/domain/gb/bus*.go`・`serial*.go` |
 | [cartridge.md](./cartridge.md) | ヘッダ、GBC 専用の見分け方、ROM だけ・MBC1・MBC3（時計）・MBC5 | `internal/domain/gb/cartridge*.go` |
+| [cgb.md](./cgb.md) | GBC で増えるもの：CGB モードと互換モード、WRAM・VRAM のバンク、背景とスプライトの属性と優先、カラーパレット、VRAM への DMA、倍速モード、増えるレジスタ、電源投入時の値 | 上の部品のうち GBC の部分（`bus*.go`・`ppu*.go`・`cpu*.go`・`timer*.go`・`machine*.go` など） |
 
 本体（`machine*.go`）は CPU・PPU・APU・タイマーを M サイクル単位で同期させ、割り込みと入力を配線する。開くと cpu.md・ppu.md・apu.md・timer.md・joypad.md・memory-map.md の関係する節を読むよう指示される（`.claude/rules/spec-gb-machine.md`）。
 
 `.claude/rules/spec-gb-*.md` の `paths` は、GB の実装のファイル名（`internal/domain/gb/<部品>*.go`。まだ無い部品は、置く予定の名前）に合わせてある。
+
+GBC の部分は部品をまたぐので、各部品のルールが cgb.md の関係する節を示す。
 
 バスはアドレスごとに複数の要約にまたがる。`bus*.go` を開いたときは memory-map.md を読むよう指示され、そこから触るアドレスに応じた要約へ案内する（`.claude/rules/spec-gb-memory-map.md`）。
 

@@ -143,7 +143,7 @@ Pan Docs に無い細かい点は、mooneye-test-suite（白黒の GB の実機�
 
 ## STOP
 
-`STOP`（`$10`）は CPU と画面を止めて電力を下げる命令。ふつうは 2 バイト（2 バイト目は無視）として扱われるが、状態によって動きが変わる。JOYP の bit 0〜3 のどれかが 0 になると抜ける。DIV は STOP のあいだ 0 のまま止まる（[timer.md](./timer.md)）。白黒の GB 用の市販ソフトは使わない（GBC の速度切り替えでだけ使われる）。
+`STOP`（`$10`）は CPU と画面を止めて電力を下げる命令。ふつうは 2 バイト（2 バイト目は無視）として扱われるが、状態によって動きが変わる。JOYP の bit 0〜3 のどれかが 0 になると抜ける。DIV は STOP のあいだ 0 のまま止まる（[timer.md](./timer.md)）。白黒の GB 用の市販ソフトは使わない（GBC の速度切り替えでだけ使われる。[cgb.md](./cgb.md#倍速モードspd-ff4d)）。
 
 出典: [Reducing Power Consumption](https://gbdev.io/pandocs/Reducing_Power_Consumption.html#using-the-stop-instruction)、[Timer and Divider Registers](https://gbdev.io/pandocs/Timer_and_Divider_Registers.html)
 

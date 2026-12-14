@@ -18,3 +18,4 @@ paths:
 - `$FF04`〜`$FF07`（タイマー。SB・SC のクロックのもとにもなる）：[docs/spec/gb/timer.md](../../docs/spec/gb/timer.md)
 - `$FF0F`（IF）・`$FFFF`（IE）：[docs/spec/gb/cpu.md](../../docs/spec/gb/cpu.md#割り込み)
 - `$FF10`〜`$FF3F`（音・波形 RAM）：[docs/spec/gb/apu.md](../../docs/spec/gb/apu.md)
+- `$FF4C`〜`$FF77` の GBC のレジスタ（WRAM・VRAM のバンク、VRAM への DMA、倍速モード、パレット、赤外線など）・`$D000`〜`$DFFF`（WRAM のバンク）・シリアル転送の速さ（SC bit 1）：[docs/spec/gb/cgb.md](../../docs/spec/gb/cgb.md)

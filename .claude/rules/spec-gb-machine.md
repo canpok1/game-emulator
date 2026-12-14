@@ -15,3 +15,4 @@ CPU・PPU・APU・タイマーを進める順番、割り込みの配線、ジ�
 - [docs/spec/gb/apu.md](../../docs/spec/gb/apu.md#div-apu)（APU を進める単位、DIV-APU）
 - [docs/spec/gb/joypad.md](../../docs/spec/gb/joypad.md)（ジョイパッド）
 - [docs/spec/gb/memory-map.md](../../docs/spec/gb/memory-map.md#電源投入時の-io-レジスタ)（電源投入時の I/O レジスタ）
+- GBC（CGB モード）の判定、倍速モードで部品ごとに進む速さ、GBC の電源投入時の値：[docs/spec/gb/cgb.md](../../docs/spec/gb/cgb.md)
