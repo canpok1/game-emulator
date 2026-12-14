@@ -170,6 +170,10 @@ func (a *apu) run(cpuCycles int) {
 			a.sampler.add(mixAPU(a.pulse1.output(), a.pulse2.output(), a.triangle.output(), a.noise.output(), a.dmc.output()))
 		}
 		a.cycles++
+		if isGetCycle(a.cycles) {
+			// put サイクルから get サイクルへ移る区切り
+			a.dmc.clockLoadDelay()
+		}
 	}
 	a.updateIRQ()
 }

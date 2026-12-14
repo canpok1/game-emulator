@@ -91,6 +91,7 @@ type apuDMCState struct {
 	BitsRemaining  byte   `json:"bits_remaining"`
 	Silence        bool   `json:"silence"`
 	OutputLevel    byte   `json:"output_level"`
+	LoadDelay      byte   `json:"load_delay"` // $4015 で始めてからロード DMA を頼むまでの残りの APU サイクル（0〜2）
 }
 
 func (a *apu) state() apuState {
@@ -119,6 +120,7 @@ func (a *apu) state() apuState {
 			CurrentAddress: a.dmc.currentAddress, BytesRemaining: a.dmc.bytesRemaining,
 			SampleBuffer: a.dmc.sampleBuffer, BufferFilled: a.dmc.bufferFilled,
 			Shift: a.dmc.shift, BitsRemaining: a.dmc.bitsRemaining, Silence: a.dmc.silence, OutputLevel: a.dmc.outputLevel,
+			LoadDelay: a.dmc.loadDelay,
 		},
 		Cycles:    a.cycles,
 		IRQActive: a.irqActive,
@@ -157,6 +159,7 @@ func (s *apuState) validate() error {
 		s.Noise.Envelope.validate("apu.noise.envelope"),
 		checkStateRange("apu.dmc.output_level", int(s.DMC.OutputLevel), 0x7F),
 		checkStateRange("apu.dmc.bits_remaining", int(s.DMC.BitsRemaining), 8),
+		checkStateRange("apu.dmc.load_delay", int(s.DMC.LoadDelay), dmcLoadDelay),
 	}
 	if len(s.LengthCounters) != apuLengthChannels {
 		errs = append(errs, fmt.Errorf("failed to validate NES state, length counter count mismatch; key: apu.length_counters, want: %v, got: %v", apuLengthChannels, len(s.LengthCounters)))
@@ -210,6 +213,7 @@ func (a *apu) setState(s apuState) {
 		currentAddress: d.CurrentAddress, bytesRemaining: d.BytesRemaining,
 		sampleBuffer: d.SampleBuffer, bufferFilled: d.BufferFilled,
 		shift: d.Shift, bitsRemaining: d.BitsRemaining, silence: d.Silence, outputLevel: d.OutputLevel,
+		loadDelay: d.LoadDelay,
 	}
 	a.cycles = s.Cycles
 	a.irqActive = s.IRQActive

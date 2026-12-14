@@ -129,7 +129,7 @@
 | `pulse1`・`pulse2` | `duty`・`step`・`timer_period`・`timer_value`・`envelope`・`sweep_enabled`・`sweep_period`・`sweep_negate`・`sweep_shift`・`sweep_divider`・`sweep_reload` |
 | `triangle` | `step`・`timer_period`・`timer_value`・`control`・`linear_reload`・`linear_value`・`reload_flag` |
 | `noise` | `mode`・`timer_period`・`timer_value`・`shift`（15 ビットの LFSR）・`envelope` |
-| `dmc` | `irq_enabled`・`loop`・`irq_flag`・`timer_period`・`timer_value`・`sample_address`・`sample_length`・`current_address`・`bytes_remaining`・`sample_buffer`・`buffer_filled`・`shift`・`bits_remaining`・`silence`・`output_level` |
+| `dmc` | `irq_enabled`・`loop`・`irq_flag`・`timer_period`・`timer_value`・`sample_address`・`sample_length`・`current_address`・`bytes_remaining`・`sample_buffer`・`buffer_filled`・`shift`・`bits_remaining`・`silence`・`output_level`・`load_delay`（`$4015` で始めてからロード DMA を頼むまでの残りの APU サイクルの区切り、0〜2） |
 | `cpu_cycles` | 電源を入れてからの CPU サイクル数（get / put サイクルの区別に使う） |
 | `irq_line` | APU が CPU へ出している IRQ の状態 |
 

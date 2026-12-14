@@ -86,7 +86,7 @@ $0461	CPUInterrupts	Interrupt flag latency	PASS
 $0462	CPUInterrupts	NMI Overlap BRK	PASS
 $0463	CPUInterrupts	NMI Overlap IRQ	PASS
 $046C	DMATests	DMA + Open Bus	PASS
-$0488	DMATests	DMA + $2002 Read	FAIL(2)
+$0488	DMATests	DMA + $2002 Read	PASS
 $044C	DMATests	DMA + $2007 Read	PASS
 $044F	DMATests	DMA + $2007 Write	PASS
 $045D	DMATests	DMA + $4015 Read	PASS
@@ -100,7 +100,7 @@ $0466	APUTiming	Length Table	PASS
 $0467	APUTiming	Frame Counter IRQ	FAIL(7)
 $0468	APUTiming	Frame Counter 4-step	PASS
 $0469	APUTiming	Frame Counter 5-step	PASS
-$046A	APUTiming	Delta Modulation Channel	FAIL(21)
+$046A	APUTiming	Delta Modulation Channel	PASS
 $045C	APUTiming	APU Register Activation	FAIL(4)
 $045F	APUTiming	Controller Strobing	PASS
 $047A	APUTiming	Controller Clocking	PASS
@@ -109,7 +109,7 @@ $046D	CPUBehavior2	Implied Dummy Reads	PASS
 $048B	CPUBehavior2	Branch Dummy Reads	PASS
 $047C	CPUBehavior2	JSR Edge Cases	PASS
 $0490	CPUBehavior2	Internal Data Bus	PASS
-$0496	CPUBehavior2	DMA Landing on Write	FAIL(7)
+$0496	CPUBehavior2	DMA Landing on Write	PASS
 $0497	CPUBehavior2	DMC Reload Timing	PASS
 $0498	CPUBehavior2	DMC Playback Rate	PASS
 $0485	PPUBehavior	CHR ROM is not writable	PASS

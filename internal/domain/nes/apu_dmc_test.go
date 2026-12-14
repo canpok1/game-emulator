@@ -20,13 +20,20 @@ func (m *dmcMemory) fetch(d *apuDMC) {
 	}
 }
 
-// runDMC は CPU サイクル cycles 回ぶん、タイマーを進めて必要なら読む（APU.Run と同じ順）
+// runDMC は CPU サイクル cycles 回ぶん、タイマーを進めて必要なら読む（APU.Run と同じ順）。
+// 偶数サイクル（get サイクル）から始まるとみなし、奇数サイクルの終わり（put から get へ移る区切り）でロード DMA の待ちを減らす
 func runDMC(d *apuDMC, m *dmcMemory, cycles int) {
 	for i := 0; i < cycles; i++ {
 		d.clockTimer()
+		if i%2 == 1 {
+			d.clockLoadDelay()
+		}
 		m.fetch(d)
 	}
 }
+
+// dmcLoadCycles は、$4015 で始めてからロード DMA で読むまでに進める CPU サイクル数（get サイクルから始めたとき）。
+const dmcLoadCycles = dmcLoadDelay * 2
 
 // newTestDMC は、レート $F（54 サイクル）・開始 $C000・長さ length バイトにした DMC を返す
 func newTestDMC(control byte, lengthReg byte) *apuDMC {
@@ -237,7 +244,7 @@ func TestAPUDMCEnableAndIRQ(t *testing.T) {
 				t.Helper()
 				d.writeSampleLength(0x01)
 				d.setEnabled(true)
-				m.fetch(d)
+				runDMC(d, m, dmcLoadCycles) // ロード DMA で 1 バイト目を読む
 				d.setEnabled(true)
 				if _, ok := d.needsFetch(); ok {
 					// サンプルバッファが埋まっているあいだは読まない
@@ -252,7 +259,7 @@ func TestAPUDMCEnableAndIRQ(t *testing.T) {
 			operate: func(t *testing.T, d *apuDMC, m *dmcMemory) {
 				t.Helper()
 				d.setEnabled(true)
-				m.fetch(d)
+				runDMC(d, m, dmcLoadCycles) // ロード DMA で 1 バイト目を読む
 				d.setEnabled(false)
 			},
 			wantIRQ: false,
@@ -263,7 +270,7 @@ func TestAPUDMCEnableAndIRQ(t *testing.T) {
 			operate: func(t *testing.T, d *apuDMC, m *dmcMemory) {
 				t.Helper()
 				d.setEnabled(true)
-				m.fetch(d)
+				runDMC(d, m, dmcLoadCycles) // ロード DMA で 1 バイト目を読む
 				d.writeControl(0x0F)
 			},
 			wantIRQ: false,
@@ -274,7 +281,7 @@ func TestAPUDMCEnableAndIRQ(t *testing.T) {
 			operate: func(t *testing.T, d *apuDMC, m *dmcMemory) {
 				t.Helper()
 				d.setEnabled(true)
-				m.fetch(d)
+				runDMC(d, m, dmcLoadCycles) // ロード DMA で 1 バイト目を読む
 				d.writeControl(0x8F)
 			},
 			wantIRQ: true,
