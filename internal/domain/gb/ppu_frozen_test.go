@@ -40,11 +40,14 @@ func TestFreezeAccess(t *testing.T) {
 func TestFrozenPixel(t *testing.T) {
 	t.Parallel()
 
-	p := newPPU(&interrupts{}, modelCGB)
-	setColor(&p.bgPalette, 0, 1, 0x001F)  // 背景の色 1 = 赤
-	setColor(&p.objPalette, 0, 1, 0x7C00) // スプライトの色 1 = 青
+	newColorPPU := func() *ppu {
+		p := newPPU(&interrupts{}, modelCGB)
+		setColor(&p.bgPalette, 0, 1, 0x001F)  // 背景の色 1 = 赤
+		setColor(&p.objPalette, 0, 1, 0x7C00) // スプライトの色 1 = 青
+		return p
+	}
 	obj := objPixel{color: 1}
-	red, blue := p.pixel(1, objPixel{}), p.pixel(1, obj)
+	red, blue := newColorPPU().pixel(1, objPixel{}), newColorPPU().pixel(1, obj)
 
 	tests := []struct {
 		name   string
@@ -59,7 +62,7 @@ func TestFrozenPixel(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			q := *p
+			q := newColorPPU()
 			q.frozenAccess = tt.access
 			if got := q.frozenPixel(1, obj); got != tt.want {
 				t.Errorf("wrong pixel\nwant:%v\ngot :%v", tt.want, got)
@@ -76,11 +79,14 @@ func TestStopScreen(t *testing.T) {
 	tests := []struct {
 		name      string
 		model     model
+		mode      byte // STOP を実行するときのモード
 		wantMoved bool // 止まっているあいだに画面のラインが進んだか
 		wantBlack bool // 止まっているあいだに描いたラインが黒いか
 	}{
-		{name: "when DMG stops, screen stops", model: modelDMG},
-		{name: "when CGB stops in HBlank, screen goes on and draws black", model: modelCGB, wantMoved: true, wantBlack: true},
+		{name: "when DMG stops, screen stops", model: modelDMG, mode: modeHBlank},
+		{name: "when CGB stops in HBlank, screen goes on and draws black", model: modelCGB, mode: modeHBlank, wantMoved: true, wantBlack: true},
+		{name: "when CGB stops in OAM scan, screen goes on and draws black", model: modelCGB, mode: modeOAM, wantMoved: true, wantBlack: true},
+		{name: "when CGB stops in drawing, screen goes on as usual", model: modelCGB, mode: modeDraw, wantMoved: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -88,7 +94,7 @@ func TestStopScreen(t *testing.T) {
 
 			b := newBus(&fakeCartridge{}, 0, tt.model)
 			b.ppu.bgp = 0x00 // 白黒の GB でも黒くならないように、背景を白にする
-			for b.ppu.line != 10 || b.ppu.mode != modeHBlank {
+			for b.ppu.line != 10 || b.ppu.mode != tt.mode {
 				b.tick()
 			}
 			b.stop(false)
@@ -111,23 +117,78 @@ func TestStopScreen(t *testing.T) {
 	}
 }
 
-// TestSpeedSwitchFrozenAccess は、速さの切り替えのあとの待ちのあいだ画面が使えるものが固まり、待ちが終わると戻ることを確かめる。
+// TestSpeedSwitchFrozenAccess は、速さの切り替えのあとの待ちのあいだ画面が使えるものが止まり始めたときのモードで固まり、
+// 待ちが終わるか割り込みが待つようになると戻ることを確かめる。
 func TestSpeedSwitchFrozenAccess(t *testing.T) {
 	t.Parallel()
 
-	b := newBus(&fakeCartridge{}, 0, modelCGB)
-	for b.ppu.mode != modeOAM {
-		b.tick()
+	tests := []struct {
+		name       string
+		mode       byte // 切り替えるときのモード
+		interrupt  bool // 待ちの途中で割り込みを要求する（偽なら待ちが終わるまで進める）
+		wantFrozen byte
+	}{
+		{name: "when switch starts in HBlank, nothing is usable until wait ends", mode: modeHBlank, wantFrozen: accessNone},
+		{name: "when switch starts in OAM scan, OAM is not usable until wait ends", mode: modeOAM, wantFrozen: accessNoOAM},
+		{name: "when switch starts in drawing, everything is usable", mode: modeDraw, wantFrozen: accessAll},
+		{name: "when interrupt ends wait, everything becomes usable", mode: modeHBlank, interrupt: true, wantFrozen: accessNone},
 	}
-	b.write(spdAddr, spdPrepare)
-	b.stop(false)
-	if b.ppu.frozenAccess != accessNoOAM {
-		t.Errorf("wrong frozen access while waiting\nwant:%v\ngot :%v", accessNoOAM, b.ppu.frozenAccess)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := newBus(&fakeCartridge{}, 0, modelCGB)
+			for b.ppu.mode != tt.mode {
+				b.tick()
+			}
+			b.write(spdAddr, spdPrepare)
+			b.stop(false)
+			if b.ppu.frozenAccess != tt.wantFrozen {
+				t.Errorf("wrong frozen access while waiting\nwant:%v\ngot :%v", tt.wantFrozen, b.ppu.frozenAccess)
+			}
+			waits := speedSwitchMCycles
+			if tt.interrupt {
+				b.tick()
+				b.intr.enable, b.intr.flag = intVBlank, intVBlank
+				waits = 1
+			}
+			for range waits {
+				b.tick()
+			}
+			if b.cgb.switchWait != 0 || b.ppu.frozenAccess != accessAll {
+				t.Errorf("wrong state after waiting\nwant:wait 0, full access\ngot :wait %v, access %v", b.cgb.switchWait, b.ppu.frozenAccess)
+			}
+		})
 	}
-	for range speedSwitchMCycles {
-		b.tick()
+}
+
+// TestStopRunFrame は、STOP のあいだ、白黒の GB の RunFrame は 1 フレームぶんの時間で返し、
+// GBC の RunFrame は画面を描き終えたところ（VBlank）で返すことを確かめる。
+func TestStopRunFrame(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		model    model
+		wantLine int // RunFrame が返ったときの画面のライン
+	}{
+		{name: "when DMG stops, RunFrame returns after one frame of time with screen stopped", model: modelDMG, wantLine: 10},
+		{name: "when CGB stops, RunFrame returns at VBlank", model: modelCGB, wantLine: screenHeight},
 	}
-	if b.cgb.switchWait != 0 || b.ppu.frozenAccess != accessAll {
-		t.Errorf("wrong state after waiting\nwant:wait 0, full access\ngot :wait %v, access %v", b.cgb.switchWait, b.ppu.frozenAccess)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			g := newGB(&fakeCartridge{}, 0, tt.model, 0)
+			for g.bus.ppu.line != 10 {
+				g.tick()
+			}
+			g.bus.stop(false)
+			g.cpu.stopped = true
+			g.RunFrame(machine.Input{})
+			if g.bus.ppu.line != tt.wantLine {
+				t.Errorf("wrong line after RunFrame\nwant:%v\ngot :%v", tt.wantLine, g.bus.ppu.line)
+			}
+		})
 	}
 }

@@ -165,7 +165,7 @@ type ppu struct {
 	dmaActive bool
 	// oamBlocked は、このラインのモード 2 のあいだに OAM DMA が動いていた（OAM を正しく読めないので、スプライトを選ばない）
 	oamBlocked bool
-	// frozenAccess は、GBC で CPU が STOP や速さの切り替えで止まっているあいだ、画面が VRAM・OAM を使えるか（accessAll など。freezeAccess）
+	// frozenAccess は、GBC で CPU が STOP や速さの切り替えで止まっているあいだ、画面が VRAM・OAM を使えるか（accessAll・accessNoOAM・accessNone。freezeAccess）
 	frozenAccess byte
 
 	frame *image.RGBA
