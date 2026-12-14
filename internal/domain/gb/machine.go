@@ -48,7 +48,7 @@ func (Factory) Extensions() []string {
 
 // Detect は、拡張子が GB のもので、ヘッダがあるだけの長さがあれば GB の ROM と判定する。
 // GB の ROM には iNES のような目印が無いので、拡張子で決める。ヘッダの中身（チェックサム・MBC）は New で確かめ、
-// 動かせないときは理由のエラーを返す（ROM の一覧に理由を出すため）。白黒の GB と GBC はヘッダの GBC のフラグで見分ける（modelOf）。実機の起動 ROM が確かめる任天堂のロゴは見ない（データを持たないため）。
+// 動かせないときは理由のエラーを返す（ROM の一覧に理由を出すため）。実機の起動 ROM が確かめる任天堂のロゴは見ない（データを持たないため）。
 func (f Factory) Detect(name string, rom []byte) bool {
 	return slices.Contains(f.Extensions(), strings.ToLower(filepath.Ext(name))) && len(rom) >= headerEnd
 }

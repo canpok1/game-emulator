@@ -326,6 +326,24 @@ func TestGBLoadStatePartial(t *testing.T) {
 	}
 }
 
+// TestGBLoadStatePartialCGB は、GBC で省いたキーが GBC の電源投入時の値になることを確かめる（白黒の GB の値にならない）。
+func TestGBLoadStatePartialCGB(t *testing.T) {
+	t.Parallel()
+
+	rom := buildROM(t, 0x8000, cartridgeROMOnly, 0x00, cgbOnly)
+	g := newStateTestGB(t, rom, 0)
+	g.RunFrame(machine.Input{})
+	if err := g.LoadState([]byte(`{"version":1}`)); err != nil {
+		t.Fatalf("failed to load state: %v", err)
+	}
+	if g.cpu.a != 0x11 {
+		t.Errorf("wrong A\nwant:%#02x\ngot :%#02x", 0x11, g.cpu.a)
+	}
+	if got := g.bus.read(scAddr); got != 0x7F {
+		t.Errorf("wrong SC\nwant:%#02x\ngot :%#02x", 0x7F, got)
+	}
+}
+
 func TestGBLoadStateError(t *testing.T) {
 	t.Parallel()
 

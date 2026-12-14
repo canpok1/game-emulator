@@ -232,7 +232,7 @@ func (g *gb) LoadState(data []byte) error {
 	return nil
 }
 
-// powerOnState は、いまのカートリッジと同じ種類のカートリッジを差して電源を入れた直後の状態を返す。
+// powerOnState は、いまのカートリッジと同じ種類のカートリッジを差し、同じハード（白黒の GB か GBC か）で電源を入れた直後の状態を返す。
 func (g *gb) powerOnState() gbState {
 	return newGB(g.bus.cart.powerOnCopy(), g.checksum, g.model, 0).state()
 }

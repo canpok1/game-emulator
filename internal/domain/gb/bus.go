@@ -29,7 +29,7 @@ type bus struct {
 	ppu    *ppu // VRAM・OAM も持つ
 	apu    *apu
 
-	// model は動かしているハードの種類。GBC（CGB モード）でだけ使えるレジスタとメモリを切り替える
+	// model は動かしているハードの種類（白黒の GB か GBC か）
 	model model
 
 	// stopped は STOP で止まっている（システムカウンタと画面を進めない）。tick が、ジョイパッドのボタンが押されたのを見て抜ける

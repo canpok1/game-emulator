@@ -83,6 +83,32 @@ func TestFactoryNew(t *testing.T) {
 	}
 }
 
+func TestModelOf(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		cgbFlag byte
+		want    model
+	}{
+		{name: "when flag is $00, run as DMG", cgbFlag: 0x00, want: modelDMG},
+		{name: "when flag is $C0 (CGB only), run as CGB", cgbFlag: 0xC0, want: modelCGB},
+		// 白黒でも動くソフトは、GBC の画面ができるまで白黒の GB で動かす（実機は bit 7 が 1 なら CGB モード）
+		{name: "when flag is $80, run as DMG for now", cgbFlag: 0x80, want: modelDMG},
+		{name: "when flag is $C1, run as DMG for now", cgbFlag: 0xC1, want: modelDMG},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := modelOf(tt.cgbFlag); got != tt.want {
+				t.Errorf("wrong model\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
+	}
+}
+
 func TestRunFrame(t *testing.T) {
 	t.Parallel()
 
