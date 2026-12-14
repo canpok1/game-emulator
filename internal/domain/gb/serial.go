@@ -13,16 +13,23 @@ const (
 	scTransfer = 0x80
 	// scInternal は SC の「内部クロック」のビット。
 	scInternal = 0x01
+	// scFast は SC の「速いクロック」のビット（GBC だけ。docs/spec/gb/cgb.md の「シリアル転送の速さ」）。
+	scFast = 0x02
 	// scUnused は SC の読むと 1 のビット（bit 6〜1。bit 1 は GBC の速さで、DMG では 1）。
 	scUnused = 0x7E
+	// scUnusedCGB は GBC の SC の読むと 1 のビット（bit 6〜2）。
+	scUnusedCGB = scUnused &^ scFast
 	// serialEdgeBit は、シリアルのクロックを作るシステムカウンタ（M サイクルで数える）のビット。ドットで数えると bit 7 で、256 ドットごとに 1 から 0 になる。
 	serialEdgeBit = 7 - 2
+	// serialFastEdgeBit は、GBC の速いクロックを作るシステムカウンタのビット（M サイクルで数えて bit 0。ドットで数えると bit 2）。
+	// 8 ドットごとに 1 から 0 になり、1 ビット 16 ドットで 262144 Hz（8192 Hz の 32 倍）。どのビットかは Pan Docs に無いので、周波数が合うビットにした。
+	serialFastEdgeBit = 0
 	// serialBits は 1 回の転送のビット数。
 	serialBits = 8
 	// powerOnSC は電源投入時の SC（読むと $7E）。
 	powerOnSC = 0x00
-	// powerOnSCCGB は GBC（CGB モード）の電源投入時の SC。bit 0（内部クロック）が 1 で、読むと $7F（bit 1 は scUnused で 1 に読める）。
-	powerOnSCCGB = 0x01
+	// powerOnSCCGB は GBC（CGB モード）の電源投入時の SC（読むと $7F）。内部クロックと速いクロックを選んでいる。
+	powerOnSCCGB = scInternal | scFast
 	// powerOnSerialClock は電源投入時の内部クロックの高低（clockHigh）。Pan Docs に無いので、mooneye-test-suite の boot_sclk_align に合わせた。
 	powerOnSerialClock = true
 )
@@ -39,6 +46,8 @@ type serial struct {
 	// clockHigh は内部クロックの高低。serialEdgeBit が 1 から 0 になるたびに入れ替わり（256 ドットごと）、低くなるたびに 1 ビット送る（512 ドットで 1 ビット）
 	clockHigh bool
 	count     int // この転送で送ったビット数。SC に書くと 0 に戻る
+	// cgb は GBC（CGB モード）か。GBC だけ SC の bit 1 で速いクロックを選べる
+	cgb bool
 
 	intr *interrupts
 }
@@ -48,7 +57,20 @@ func (s *serial) read(addr uint16) byte {
 	if addr == sbAddr {
 		return s.sb
 	}
-	return s.sc | scUnused
+	return s.sc | s.unused()
+}
+
+// unused は SC の読むと 1 のビット。
+func (s *serial) unused() byte {
+	if s.cgb {
+		return scUnusedCGB
+	}
+	return scUnused
+}
+
+// fast は、GBC の速いクロックを選んでいるとき true を返す。
+func (s *serial) fast() bool {
+	return s.cgb && s.sc&scFast != 0
 }
 
 // write は SB・SC に書く。
@@ -57,12 +79,27 @@ func (s *serial) write(addr uint16, v byte) {
 		s.sb = v
 		return
 	}
-	s.sc = v &^ scUnused
+	s.sc = v &^ s.unused()
 	s.count = 0
 }
 
-// edge はシステムカウンタの serialEdgeBit が 1 から 0 になったとき（タイマーが呼ぶ）。内部クロックを入れ替え、低くなったら 1 ビット送る。
+// edge はシステムカウンタの serialEdgeBit が 1 から 0 になったとき（タイマーが呼ぶ）。速いクロックを選んでいなければ clock を進める。
 func (s *serial) edge() {
+	if !s.fast() {
+		s.clock()
+	}
+}
+
+// fastEdge はシステムカウンタの serialFastEdgeBit が 1 から 0 になったとき（タイマーが呼ぶ）。速いクロックを選んでいれば clock を進める。
+// 遅いクロックと速いクロックで内部クロックの高低（clockHigh）を分けるかは Pan Docs に無いので、1 つを共に使う。
+func (s *serial) fastEdge() {
+	if s.fast() {
+		s.clock()
+	}
+}
+
+// clock は内部クロックを入れ替え、低くなったら 1 ビット送る。
+func (s *serial) clock() {
 	s.clockHigh = !s.clockHigh
 	if s.clockHigh || s.sc&(scTransfer|scInternal) != scTransfer|scInternal {
 		return

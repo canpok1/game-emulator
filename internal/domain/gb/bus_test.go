@@ -101,6 +101,11 @@ func TestBusPowerOnIO(t *testing.T) {
 		{name: "when GBC power is on, SC is $7F", model: modelCGB, addr: scAddr, want: 0x7F},
 		{name: "when GBC power is on, DMA is $00", model: modelCGB, addr: dmaAddr, want: 0x00},
 		{name: "when GBC power is on, DIV is $AB like DMG", model: modelCGB, addr: divAddr, want: 0xAB},
+		{name: "when GBC power is on, VBK is $FE", model: modelCGB, addr: vbkAddr, want: 0xFE},
+		{name: "when GBC power is on, RP is $3E", model: modelCGB, addr: rpAddr, want: 0x3E},
+		{name: "when GBC power is on, WBK is $F8", model: modelCGB, addr: wbkAddr, want: 0xF8},
+		{name: "when DMG power is on, VBK is open bus", addr: vbkAddr, want: 0xFF},
+		{name: "when DMG power is on, WBK is open bus", addr: wbkAddr, want: 0xFF},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

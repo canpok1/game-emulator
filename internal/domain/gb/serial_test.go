@@ -44,20 +44,27 @@ func TestSerialFromTimer(t *testing.T) {
 
 	tests := []struct {
 		name    string
+		model   model // 0 なら白黒の GB
+		sc      byte  // SC に書く値
 		mCycles int
 		wantSC  byte
 	}{
 		// 1 ビットは 128 M サイクル。8 ビットは 1024 M サイクルで、電源投入時の位置によってはそれより 128 M サイクルまで長い
-		{name: "when 896 M cycles pass, transfer is still running", mCycles: 896, wantSC: 0xFF},
-		{name: "when 1152 M cycles pass, transfer has finished", mCycles: 1152, wantSC: 0x7F},
+		{name: "when 896 M cycles pass, transfer is still running", sc: 0x81, mCycles: 896, wantSC: 0xFF},
+		{name: "when 1152 M cycles pass, transfer has finished", sc: 0x81, mCycles: 1152, wantSC: 0x7F},
+		{name: "when DMG selects fast clock, ignore it", sc: 0x83, mCycles: 896, wantSC: 0xFF},
+		{name: "when GBC selects slow clock, transfer is still running after 896 M cycles", model: modelCGB, sc: 0x81, mCycles: 896, wantSC: 0xFD},
+		// 速いクロックは 1 ビット 4 M サイクル。8 ビットは 32 M サイクルで、始める位置によってはそれより 4 M サイクルまで長い
+		{name: "when GBC fast clock runs 28 M cycles, transfer is still running", model: modelCGB, sc: 0x83, mCycles: 28, wantSC: 0xFF},
+		{name: "when GBC fast clock runs 36 M cycles, transfer has finished", model: modelCGB, sc: 0x83, mCycles: 36, wantSC: 0x7F},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			b := newBus(&fakeCartridge{}, 0, modelDMG)
-			b.write(scAddr, 0x81)
+			b := newBus(&fakeCartridge{}, 0, tt.model)
+			b.write(scAddr, tt.sc)
 			for range tt.mCycles {
 				b.tick()
 			}

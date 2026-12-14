@@ -9,7 +9,7 @@ import (
 // （最初のフレームも画面に出す）。
 func newTestPPU(lcdc byte, setup func(p *ppu)) (*ppu, *interrupts) {
 	intr := &interrupts{}
-	p := newPPU(intr)
+	p := newPPU(intr, modelDMG)
 	p.writeLCDC(0)
 	if setup != nil {
 		setup(p)
@@ -368,7 +368,7 @@ func TestPPUHideFrame(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			p := newPPU(&interrupts{})
+			p := newPPU(&interrupts{}, modelDMG)
 			p.writeLCDC(0)
 			p.bgp = 0xE4
 			setSolidTile(p, 0x0010)

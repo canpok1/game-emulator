@@ -19,6 +19,8 @@ var stateSkipFields = map[string]string{
 	"gb.checksum":               "ROM の中身",
 	"gb.model":                  "ROM のヘッダ（GBC のフラグ）で決まる",
 	"gb.bus.model":              "ROM のヘッダ（GBC のフラグ）で決まる",
+	"gb.bus.serial.cgb":         "ROM のヘッダ（GBC のフラグ）で決まる",
+	"gb.bus.ppu.model":          "ROM のヘッダ（GBC のフラグ）で決まる",
 	"gb.bus.ppu.frame":          "描いている画面。読み込んだ次のフレームで描き直される",
 	"gb.bus.ppu.frameReady":     "RunFrame の中だけ立つ。RunFrame から返るときは下ろしている",
 	"gb.bus.apu.sampler":        "音を間引く途中経過。読み込んだあとも鳴らしている続きのまま使う",
@@ -103,6 +105,12 @@ func fillState(t *testing.T, g *gb, value int) {
 	g.bus.timer.tac = byte(value)
 	g.bus.serial.sc = byte(value) & scInternal
 	g.bus.intr.flag = byte(value)
+	g.bus.cgb.undocumented[ff75Addr-ff72Addr] = byte(value) << 4
+	if g.model != modelCGB {
+		// 白黒の GB では使わないバンク。状態に入れないので 0 のままにする
+		clear(g.bus.wram[wramSizeDMG:])
+		clear(g.bus.ppu.vram[vramBankSize:])
+	}
 	g.bus.ppu.objs = []lineObj{{x: byte(value), y: byte(value), tile: byte(value), attr: byte(value), fetched: true}}
 }
 
@@ -149,11 +157,13 @@ func TestGBStateAllFields(t *testing.T) {
 		name     string
 		cartType byte
 		ramCode  byte
+		cgbFlag  byte
 	}{
 		{name: "when ROM only, restore all fields", cartType: cartridgeROMOnly},
 		{name: "when MBC1 with RAM, restore all fields including MBC registers", cartType: cartridgeMBC1RAMBattery, ramCode: 0x02},
 		{name: "when MBC3 with clock, restore all fields including clock", cartType: cartridgeMBC3TimerRAMBattery, ramCode: 0x03},
 		{name: "when MBC5 with RAM, restore all fields including MBC registers", cartType: cartridgeMBC5RAMBattery, ramCode: 0x03},
+		{name: "when CGB only, restore all fields including CGB registers and banks", cartType: cartridgeMBC5RAMBattery, ramCode: 0x03, cgbFlag: cgbOnly},
 	}
 
 	for _, tt := range tests {
@@ -161,6 +171,8 @@ func TestGBStateAllFields(t *testing.T) {
 			t.Parallel()
 
 			rom := stateTestROM(t, tt.cartType, tt.ramCode)
+			rom[headerCGBFlag] = tt.cgbFlag
+			rom[headerChecksum] = headerChecksumOf(rom)
 			// 部品にフィールドを足して状態に入れ忘れると、読み込んだあとにその値が戻らずここで失敗する。
 			// 状態に入れないフィールドは stateSkipFields に理由と一緒に書く
 			src := newStateTestGB(t, rom, 0)

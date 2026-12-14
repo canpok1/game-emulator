@@ -120,8 +120,12 @@ type fetcher struct {
 
 // ppu は画面。1 ドットずつ（tick）進める。
 type ppu struct {
-	vram [extRAMStart - vramStart]byte
-	oam  [unusableStart - oamStart]byte
+	// vram は VRAM。白黒の GB は先頭の 1 バンク（8KB）だけを使う。GBC は 2 バンク（16KB）で、CPU から見えるバンクを vbk で選ぶ
+	vram [2 * vramBankSize]byte
+	vbk  byte // VRAM のバンク（GBC の VBK の bit 0）
+	// model は動かしているハードの種類（白黒の GB か GBC か）
+	model model
+	oam   [unusableStart - oamStart]byte
 
 	lcdc, stat, scy, scx, lyc, bgp, obp0, obp1, wy, wx byte
 
@@ -181,9 +185,10 @@ const (
 )
 
 // newPPU は起動 ROM が終わった直後の PPU を作る。
-func newPPU(intr *interrupts) *ppu {
+func newPPU(intr *interrupts, m model) *ppu {
 	p := &ppu{
-		lcdc: powerOnLCDC, stat: powerOnSTAT, bgp: powerOnBGP,
+		model: m,
+		lcdc:  powerOnLCDC, stat: powerOnSTAT, bgp: powerOnBGP,
 		line: lastLine, dot: powerOnDot, mode: modeVBlank,
 		frame: image.NewRGBA(image.Rect(0, 0, screenWidth, screenHeight)),
 		intr:  intr,
