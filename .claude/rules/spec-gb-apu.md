@@ -10,5 +10,4 @@ paths:
 **作業を始める前に、Read ツールで [docs/spec/gb/apu.md](../../docs/spec/gb/apu.md) を読む。** 一度読んでいれば読み直さなくてよい。
 
 - DIV-APU（長さ・エンベロープ・スイープを進める元）を触るときは [docs/spec/gb/timer.md](../../docs/spec/gb/timer.md#div-と音div-apu) も読む
-
-- GBC の PCM12・PCM34（各チャンネルの出力を読むレジスタ）と、倍速モードでの DIV-APU は [docs/spec/gb/cgb.md](../../docs/spec/gb/cgb.md) にある
+-  GBC の PCM12・PCM34（各チャンネルの出力を読むレジスタ）と、倍速モードでの DIV-APU は [docs/spec/gb/cgb.md](../../docs/spec/gb/cgb.md) にある

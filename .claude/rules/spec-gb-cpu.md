@@ -10,5 +10,4 @@ CPU（命令・フラグ・サイクル数・割り込み・HALT・STOP・電源
 **作業を始める前に、Read ツールで [docs/spec/gb/cpu.md](../../docs/spec/gb/cpu.md) を読む。** 一度読んでいれば読み直さなくてよい。
 
 - 割り込みの発生元を触るときは、[docs/spec/gb/ppu.md](../../docs/spec/gb/ppu.md#stat-割り込み)（VBlank・STAT）、[docs/spec/gb/timer.md](../../docs/spec/gb/timer.md#tima-があふれたとき)（タイマー）、[docs/spec/gb/joypad.md](../../docs/spec/gb/joypad.md#ジョイパッド割り込み)（ジョイパッド）も読む
-
-- 倍速モードの切り替え（SPD と STOP）と、GBC の電源投入時のレジスタは [docs/spec/gb/cgb.md](../../docs/spec/gb/cgb.md) にある
+-  倍速モードの切り替え（SPD と STOP）と、GBC の電源投入時のレジスタは [docs/spec/gb/cgb.md](../../docs/spec/gb/cgb.md) にある
