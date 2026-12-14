@@ -35,7 +35,7 @@ type bus struct {
 	// model は動かしているハードの種類（白黒の GB か GBC か）
 	model model
 
-	// stopped は STOP で止まっている（システムカウンタと画面を進めない）。tick が、ジョイパッドのボタンが押されたのを見て抜ける
+	// stopped は STOP で止まっている（システムカウンタを進めない。白黒の GB は画面も進めない）。tick が、ジョイパッドのボタンが押されたのを見て抜ける
 	stopped bool
 }
 
@@ -72,20 +72,25 @@ func newBus(cart cartridge, sampleRate int, m model) *bus {
 
 // tick は I/O の部品（タイマー（シリアルのクロックはタイマーが進める）・カートリッジの時計・音・画面・OAM DMA）を 1 M サイクル進める。
 // 画面は 1 M サイクル = dotsPerMCycle ドット（GBC の倍速モードでは半分）。
-// STOP で止まっているあいだは、システムカウンタ（DIV）と画面を進めない（docs/spec/gb/cpu.md の STOP）。
+// STOP で止まっているあいだは、システムカウンタ（DIV）を進めない。白黒の GB は画面も進めない（docs/spec/gb/cpu.md の STOP）。
 // STOP の直前に TIMA があふれていれば、TMA を入れて割り込みを要求するところまでは済ませる。
 func (b *bus) tick() {
 	if b.stopped && b.joypad.pressed() {
 		b.stopped = false
+		b.ppu.unfreezeAccess()
 	}
 	// GBC で速さを切り替えたあと CPU が止まっているあいだは、DIV も進めない（止めるのは DIV だけで、音・画面は進める）。
 	// 割り込みが待つようになったら、HALT と同じく CPU を動かす
 	if b.cgb.switchWait > 0 && b.intr.pending() != 0 {
 		b.cgb.switchWait = 0
+		b.ppu.unfreezeAccess()
 	}
 	frozen := b.cgb.switchWait > 0
 	if frozen {
 		b.cgb.switchWait--
+		if b.cgb.switchWait == 0 {
+			b.ppu.unfreezeAccess()
+		}
 	}
 	if b.stopped || frozen {
 		b.timer.reload()
@@ -99,7 +104,7 @@ func (b *bus) tick() {
 		b.apu.tick(!b.stopped)
 	}
 	b.ppu.dmaActive = b.dma.active // PPU を進める前に入れる（モード 2 で OAM を読めるかの判定に使う）
-	if !b.stopped {
+	if !b.ppuStopped() {
 		for range b.dotsPerCycle() {
 			b.ppu.tick()
 		}
@@ -237,7 +242,7 @@ func (b *bus) write(addr uint16, data byte) {
 }
 
 // stop は STOP で止める（CPU が、選んでいるボタンが押されていないのを確かめてから呼ぶ）。システムカウンタ（DIV）を 0 にし、
-// ジョイパッドのボタンが押されるまでシステムカウンタと画面を止める（docs/spec/gb/cpu.md の STOP）。
+// ジョイパッドのボタンが押されるまでシステムカウンタを止める。白黒の GB は画面も止め、GBC は画面を進めたまま VRAM・OAM を使えるかを固める（docs/spec/gb/cpu.md の STOP）。
 //
 // GBC で SPD の切り替えの準備をしていれば、止めずに速さを入れ替える。割り込みが待っていなければ（pending が false）、
 // CPU を speedSwitchMCycles M サイクル止める。止めているあいだに割り込みが待つようになれば、そこで止めるのをやめる（tick）。
@@ -251,8 +256,18 @@ func (b *bus) stop(pending bool) {
 		b.timer.doubleSpeed = b.cgb.doubleSpeed
 		if !pending {
 			b.cgb.switchWait = speedSwitchMCycles
+			b.ppu.freezeAccess(true)
 		}
 		return
 	}
 	b.stopped = true
+	if b.model == modelCGB {
+		b.ppu.freezeAccess(false)
+	}
+}
+
+// ppuStopped は、STOP で画面を止めているかを返す。白黒の GB は STOP のあいだ画面を止め、GBC は画面を進める
+// （VRAM・OAM を使えるかは止まり始めたときのモードで固まる。ppu.freezeAccess）。
+func (b *bus) ppuStopped() bool {
+	return b.stopped && b.model == modelDMG
 }

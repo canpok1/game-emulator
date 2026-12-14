@@ -186,12 +186,12 @@ func (g *gb) tick() {
 }
 
 // RunFrame は、画面が VBlank に入るまで（1 フレーム描き終えるまで）CPU を進める。命令の途中で VBlank に入ったら、
-// その命令を終えてから返す。LCD を切っているあいだと STOP で止まっているあいだは画面が進まないので、1 フレームぶんの時間（dotsPerFrame ドット。ふつうの速さで mCyclesPerFrame M サイクル）で 1 フレームとする。
+// その命令を終えてから返す。LCD を切っているあいだと、白黒の GB が STOP で止まっているあいだは画面が進まないので、1 フレームぶんの時間（dotsPerFrame ドット。ふつうの速さで mCyclesPerFrame M サイクル）で 1 フレームとする。
 // ボタンは 1P（Pads[0]）だけを使う（GB はコントローラが 1 つ）。音は進めた M サイクルぶんのサンプルを返す。
 func (g *gb) RunFrame(in machine.Input) machine.Output {
 	g.bus.joypad.setButtons(in.Pads[0])
 	p := g.bus.ppu
-	for !p.frameReady && ((p.lcdc&lcdcEnable != 0 && !g.bus.stopped) || g.frameDots < dotsPerFrame) {
+	for !p.frameReady && ((p.lcdc&lcdcEnable != 0 && !g.bus.ppuStopped()) || g.frameDots < dotsPerFrame) {
 		g.cpu.step()
 	}
 	p.frameReady = false

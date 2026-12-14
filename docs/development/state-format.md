@@ -199,7 +199,7 @@ NES と同じく、バイト列の大きさが違うとき・値が範囲外の�
 |---|---|
 | `wram`・`hram` | WRAM（白黒の GB は 8KB、GBC（CGB モード）は 8 バンクの 32KB）・HRAM（127 バイト） |
 | `interrupt_flag`・`interrupt_enable` | IF（bit 0〜4）・IE |
-| `stopped` | STOP でシステムカウンタと画面を止めている |
+| `stopped` | STOP でシステムカウンタを止めている（白黒の GB は画面も止める。GBC は画面を進め、`ppu.frozen_access` で VRAM・OAM を使えるかを固める） |
 | `joypad_select` | JOYP の bit 4・5。押しているボタンは入れない（読み込んだ次の `RunFrame` で入れ直す） |
 | `timer` | `counter`（14 ビットのシステムカウンタ。DIV はその上位 8 ビット）・`tima`・`tma`・`tac`・`overflowed`（TIMA があふれた次の M サイクルで TMA を入れる）・`reloading`（TMA を入れた M サイクル） |
 | `serial` | `sb`・`sc`・`clock_high`（内部クロックの高低）・`count`（この転送で送ったビット数、0〜7） |
@@ -226,6 +226,7 @@ NES と同じく、バイト列の大きさが違うとき・値が範囲外の�
 | `obj_fifo` | スプライト用の FIFO（8 画素）。それぞれ `color`・`palette`（白黒の GB では OBP0 か OBP1 の値、GBC ではスプライトのカラーパレットの番号 0〜7）・`priority`・`order`（そのスプライトの、いまのラインで選んだ中での順 0〜9。GBC で重なったときの優先に使う） |
 | `obj_tile`・`obj_tile_window`・`obj_tile_used` | スプライトが背景の取得の終わりを待ったタイル |
 | `dma_active`・`oam_blocked` | OAM DMA の転送中か・このラインのモード 2 で OAM を読めなかったか |
+| `frozen_access` | GBC で CPU が `STOP` や速さの切り替えで止まっているあいだ、画面が VRAM・OAM を使えるか（0 = 使える、1 = OAM だけ使えない、2 = どちらも使えない）。白黒の GB では 0 |
 | `hide_frame`・`first_line` | LCD を入れた最初のフレームを出さないか・LCD を入れた直後のライン 0 か |
 
 描いている途中の画面は入れない（`RunFrame` は VBlank に入ったところで返るので、次のフレームで描き直される）。

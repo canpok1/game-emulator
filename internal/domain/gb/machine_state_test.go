@@ -114,7 +114,7 @@ func fillState(t *testing.T, g *gb, value int) {
 		clear(g.bus.ppu.vram[vramSizeDMG:])
 		g.bus.cgb.wbk, g.bus.ppu.vbk, g.bus.ppu.fetch.attr = 0, 0, 0
 		g.bus.vdma.running, g.bus.vdma.hblank = false, false
-		g.bus.cgb.doubleSpeed, g.bus.cgb.switchWait = false, 0
+		g.bus.cgb.doubleSpeed, g.bus.cgb.switchWait, g.bus.ppu.frozenAccess = false, 0, 0
 	}
 	g.bus.ppu.objs = []lineObj{{x: byte(value), y: byte(value), tile: byte(value), attr: byte(value), fetched: true}}
 }
@@ -421,6 +421,8 @@ func TestGBLoadStateError(t *testing.T) {
 		{name: "when VRAM DMA blocks are out of range, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"bus":{"vdma":{"blocks":129}}}`, wantErr: errStateFormat, wantMsg: "bus.vdma.blocks"},
 		{name: "when DMG state is in double speed, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"bus":{"double_speed":true}}`, wantErr: errStateFormat, wantMsg: "bus.double_speed"},
 		{name: "when speed switch wait is out of range, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"bus":{"speed_switch_wait":2051}}`, wantErr: errStateFormat, wantMsg: "bus.speed_switch_wait"},
+		{name: "when DMG state freezes PPU access, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"ppu":{"frozen_access":1}}`, wantErr: errStateFormat, wantMsg: "ppu.frozen_access"},
+		{name: "when PPU frozen access is out of range, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"ppu":{"frozen_access":3}}`, wantErr: errStateFormat, wantMsg: "ppu.frozen_access"},
 		{name: "when undocumented registers size is wrong, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"bus":{"undocumented":"00"}}`, wantErr: errStateFormat, wantMsg: "bus.undocumented"},
 		{name: "when DMA index is past the end, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"bus":{"dma":{"index":161}}}`, wantErr: errStateFormat, wantMsg: "bus.dma.index"},
 		{name: "when PPU line is out of range, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"ppu":{"line":154}}`, wantErr: errStateFormat, wantMsg: "ppu.line"},

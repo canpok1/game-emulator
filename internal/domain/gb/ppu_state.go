@@ -51,6 +51,7 @@ type ppuState struct {
 	ObjTileUsed   bool            `json:"obj_tile_used"`
 	DMAActive     bool            `json:"dma_active"`
 	OAMBlocked    bool            `json:"oam_blocked"`
+	FrozenAccess  byte            `json:"frozen_access"` // GBC で CPU が止まっているあいだ画面が VRAM・OAM を使えるか（0 = 使える、1 = OAM だけ使えない、2 = どれも使えない）
 
 	HideFrame bool `json:"hide_frame"`
 	FirstLine bool `json:"first_line"`
@@ -130,6 +131,7 @@ func (p *ppu) state() ppuState {
 		ObjTileUsed:   p.objTileUsed,
 		DMAActive:     p.dmaActive,
 		OAMBlocked:    p.oamBlocked,
+		FrozenAccess:  p.frozenAccess,
 		HideFrame:     p.hideFrame,
 		FirstLine:     p.firstLine,
 	}
@@ -186,8 +188,11 @@ func (s *ppuState) validate(m model) error {
 	var attrBits byte
 	if m == modelCGB {
 		attrBits = bgPixelPalette | bgPixelPriority
+		errs = append(errs, checkStateRange("ppu.frozen_access", int(s.FrozenAccess), accessNone))
 	} else {
-		errs = append(errs, checkStateRange("ppu.fetcher.attr", int(s.Fetcher.Attr), 0))
+		errs = append(errs,
+			checkStateRange("ppu.fetcher.attr", int(s.Fetcher.Attr), 0),
+			checkStateRange("ppu.frozen_access", int(s.FrozenAccess), 0))
 	}
 	for i, c := range s.BGFIFO {
 		errs = append(errs, checkStateRange(fmt.Sprintf("ppu.bg_fifo[%v]", i), int(c&^attrBits), maxColor))
@@ -226,7 +231,7 @@ func (p *ppu) setState(s ppuState) {
 		p.objFIFO[i] = objPixel{color: px.Color, palette: px.Palette, priority: px.Priority, order: px.Order}
 	}
 	p.objTile, p.objTileWindow, p.objTileUsed = s.ObjTile, s.ObjTileWindow, s.ObjTileUsed
-	p.dmaActive, p.oamBlocked = s.DMAActive, s.OAMBlocked
+	p.dmaActive, p.oamBlocked, p.frozenAccess = s.DMAActive, s.OAMBlocked, s.FrozenAccess
 	p.hideFrame, p.firstLine = s.HideFrame, s.FirstLine
 	p.frameReady = false
 	// LCD を切っているあいだと、入れた最初のフレームは画面を描かないので、読み込む前の画面が残らないように消す
