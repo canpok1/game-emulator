@@ -409,6 +409,8 @@ func TestGBLoadStateError(t *testing.T) {
 		{name: "when DMG state has background attribute, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"ppu":{"fetcher":{"attr":1}}}`, wantErr: errStateFormat, wantMsg: "ppu.fetcher.attr"},
 		{name: "when DMG background FIFO has palette bits, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"ppu":{"bg_fifo":"04000000000000000000000000000000"}}`, wantErr: errStateFormat, wantMsg: "ppu.bg_fifo[0]"},
 		{name: "when GBC background FIFO has unused bits, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"ppu":{"bg_fifo":"20000000000000000000000000000000"}}`, wantErr: errStateFormat, wantMsg: "ppu.bg_fifo[0]"},
+		{name: "when GBC sprite palette number is out of range, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"ppu":{"obj_fifo":[{"palette":8},{},{},{},{},{},{},{}]}}`, wantErr: errStateFormat, wantMsg: "ppu.obj_fifo[0].palette"},
+		{name: "when sprite order is out of range, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"ppu":{"obj_fifo":[{"order":10},{},{},{},{},{},{},{}]}}`, wantErr: errStateFormat, wantMsg: "ppu.obj_fifo[0].order"},
 		{name: "when undocumented registers size is wrong, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"bus":{"undocumented":"00"}}`, wantErr: errStateFormat, wantMsg: "bus.undocumented"},
 		{name: "when DMA index is past the end, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"bus":{"dma":{"index":161}}}`, wantErr: errStateFormat, wantMsg: "bus.dma.index"},
 		{name: "when PPU line is out of range, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"ppu":{"line":154}}`, wantErr: errStateFormat, wantMsg: "ppu.line"},

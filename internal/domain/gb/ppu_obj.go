@@ -27,10 +27,12 @@ const (
 
 // スプライトの属性（OAM のバイト 3）。
 const (
-	objAttrPalette  = 0x10 // 1 なら OBP1
-	objAttrXFlip    = 0x20
-	objAttrYFlip    = 0x40
-	objAttrPriority = 0x80 // 1 なら背景とウィンドウの色番号 1〜3 が手前
+	objAttrCGBPalette = 0x07 // GBC のスプライトのカラーパレットの番号
+	objAttrBank       = 0x08 // GBC でタイルを VRAM バンク 1 から取る
+	objAttrPalette    = 0x10 // 1 なら OBP1（白黒の GB だけ）
+	objAttrXFlip      = 0x20
+	objAttrYFlip      = 0x40
+	objAttrPriority   = 0x80 // 1 なら背景とウィンドウの色番号 1〜3 が手前
 )
 
 // lineObj は、OAM から選んだ、いまのラインに重なるスプライト。
@@ -42,8 +44,11 @@ type lineObj struct {
 // objPixel はスプライト用の FIFO の 1 画素。color が 0 なら透明。
 type objPixel struct {
 	color    byte
-	palette  byte // OBP0 か OBP1 の値
+	palette  byte // 白黒の GB では OBP0 か OBP1 の値、GBC ではスプライトのカラーパレットの番号
 	priority bool // 背景とウィンドウの色番号 1〜3 を手前にする
+	// order は、この画素のスプライトの、いまのラインで選んだ中（p.objs）での添字。scanOAM が OAM の先頭から選ぶので OAM の順と同じ。
+	// GBC でスプライトどうしが重なったときに小さいほうを手前にする（背景との優先は priority）
+	order byte
 }
 
 // scanOAM は、いまのラインに Y が重なるスプライトを OAM の先頭から最大 objsPerLine 個選ぶ（X は見ない）。
@@ -99,7 +104,7 @@ func (p *ppu) fetchObjs() int {
 	}
 	o := &p.objs[best]
 	o.fetched = true
-	p.mixObj(o)
+	p.mixObj(o, byte(best))
 	if o.x == 0 {
 		return objX0Dots
 	}
@@ -125,10 +130,11 @@ func (p *ppu) bgWaitDots(px int) int {
 	return max(rightPixels-objBGWaitSubtract, 0)
 }
 
-// mixObj はスプライト o のいまのラインの 8 画素をスプライト用の FIFO に重ねる。objFIFO[0] は画面の X が p.x の画素
-// （fetchObjs は p.x がスプライトの左端のときに呼ぶ）。FIFO にすでに不透明な画素があるところは、
-// 先に取り込んだ（X の小さい・OAM で先の）スプライトが手前なので残す。左端にはみ出す画素は捨てる。
-func (p *ppu) mixObj(o *lineObj) {
+// mixObj はスプライト o（いまのラインで選んだ中で order 番目）のいまのラインの 8 画素をスプライト用の FIFO に重ねる。
+// objFIFO[0] は画面の X が p.x の画素（fetchObjs は p.x がスプライトの左端のときに呼ぶ）。左端にはみ出す画素は捨てる。
+// FIFO にすでに不透明な画素があるところは、白黒の GB では先に取り込んだ（X の小さい・OAM で先の）スプライトが手前なので残す。
+// GBC では X は見ず、OAM で先のスプライトが手前（docs/spec/gb/cgb.md の「スプライトの重なりの優先」）。
+func (p *ppu) mixObj(o *lineObj, order byte) {
 	height := p.objHeight()
 	// 選んだあとで LCDC の bit 2 を 8×16 から 8×8 に変えられると、行が高さを超えるので、高さの中に収める
 	row := (p.line - (int(o.y) - objYOffset)) & (height - 1)
@@ -142,9 +148,16 @@ func (p *ppu) mixObj(o *lineObj) {
 		row %= tileWidth
 	}
 	addr := tile*tileBytes + row*2
+	cgb := p.model == modelCGB
+	if cgb && o.attr&objAttrBank != 0 {
+		addr += vramBankSize
+	}
 	lo, hi := p.vram[addr], p.vram[addr+1]
 	palette := p.obp0
-	if o.attr&objAttrPalette != 0 {
+	switch {
+	case cgb:
+		palette = o.attr & objAttrCGBPalette
+	case o.attr&objAttrPalette != 0:
 		palette = p.obp1
 	}
 	skip := max(objXOffset-int(o.x), 0)
@@ -155,10 +168,10 @@ func (p *ppu) mixObj(o *lineObj) {
 		}
 		c := ((hi>>bit)&1)<<1 | (lo>>bit)&1
 		slot := &p.objFIFO[i-skip]
-		if c == 0 || slot.color != 0 {
+		if c == 0 || (slot.color != 0 && (!cgb || slot.order < order)) {
 			continue
 		}
-		*slot = objPixel{color: c, palette: palette, priority: o.attr&objAttrPriority != 0}
+		*slot = objPixel{color: c, palette: palette, priority: o.attr&objAttrPriority != 0, order: order}
 	}
 }
 

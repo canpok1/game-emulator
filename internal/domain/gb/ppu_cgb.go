@@ -155,13 +155,12 @@ func (p *ppu) fetchAttr(mapOffset int) byte {
 
 // cgbPixel は、GBC で背景の画素 bg とスプライトの画素 obj を重ねた画面の色を返す（docs/spec/gb/cgb.md の「背景とスプライトの優先」）。
 // 白黒の GB（pixel）との違い: LCDC の bit 0 は背景を消さず、0 ならスプライトがいつも手前になる。背景マップの属性の優先も見る。
-// スプライトの色は、スプライトの色と優先の部品を足すまで白黒の GB と同じく OBP0・OBP1 の階調で出す。
 func (p *ppu) cgbPixel(bg byte, obj objPixel) color.RGBA {
 	c := bg & bgPixelColor
 	objOnTop := obj.color != 0 && p.lcdc&lcdcOBJEnable != 0 &&
 		(c == 0 || p.lcdc&lcdcBGEnable == 0 || (bg&bgPixelPriority == 0 && !obj.priority))
 	if objOnTop {
-		return shades[(obj.palette>>(obj.color*2))&3]
+		return p.objPalette.rgba(obj.palette, obj.color)
 	}
 	return p.bgPalette.rgba((bg&bgPixelPalette)>>bgPixelPaletteShift, c)
 }

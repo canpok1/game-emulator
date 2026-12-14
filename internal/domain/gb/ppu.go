@@ -124,8 +124,7 @@ type ppu struct {
 	// vram は VRAM。白黒の GB は先頭の 1 バンク（8KB）だけを使う。GBC は 2 バンク（16KB）で、CPU から見えるバンクを vbk で選ぶ
 	vram [vramSizeCGB]byte
 	vbk  byte // VRAM のバンク（GBC の VBK の bit 0）
-	// bgPalette・objPalette は GBC の背景・スプライトのカラーパレット（白黒の GB では使わない）。
-	// objPalette はレジスタから読み書きできるだけで、スプライトの色に使うのはスプライトの色と優先の部品から
+	// bgPalette・objPalette は GBC の背景・スプライトのカラーパレット（白黒の GB では使わない）
 	bgPalette, objPalette colorPalette
 	oam                   [unusableStart - oamStart]byte
 

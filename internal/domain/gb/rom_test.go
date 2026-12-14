@@ -126,6 +126,31 @@ func TestCPUTestROMs(t *testing.T) {
 	}
 }
 
+const (
+	// sameSuiteDir は SameSuite のフォルダ。
+	sameSuiteDir = "../../../test/roms/samesuite"
+	// sameSuiteFrames は SameSuite を動かすフレーム数。どれも数フレームで終わる。余裕を見た数。
+	sameSuiteFrames = 60
+)
+
+// sameSuitePassing は、合格することを確かめる SameSuite の ROM（sameSuiteDir からのパス）。
+var sameSuitePassing = []string{
+	"ppu/blocking_bgpi_increase.gb",
+}
+
+// TestSameSuiteROMs は SameSuite のうち、いま作ってある部品で動くものを動かし、合格を知らせたかを確かめる。
+// 同梱した ROM はどれもヘッダの GBC のフラグが $80 なので、GBC（CGB モード）で動く。
+func TestSameSuiteROMs(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range sameSuitePassing {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			runTestROM(t, filepath.Join(sameSuiteDir, name), sameSuiteFrames)
+		})
+	}
+}
+
 // TestMooneyeROMs は mooneye-test-suite のうち、いま作ってある部品で動くものを動かし、合格を知らせたかを確かめる。
 func TestMooneyeROMs(t *testing.T) {
 	t.Parallel()
@@ -175,7 +200,24 @@ const (
 func TestDMGAcid2(t *testing.T) {
 	t.Parallel()
 
-	rom, err := os.ReadFile(filepath.Join(acid2Dir, "dmg-acid2.gb"))
+	runAcid2(t, filepath.Join(acid2Dir, "dmg-acid2.gb"), filepath.Join(acid2Dir, "reference-dmg.png"))
+}
+
+// cgbAcid2Dir は cgb-acid2 のフォルダ。
+const cgbAcid2Dir = "../../../test/roms/cgb-acid2"
+
+// TestCGBAcid2 は cgb-acid2 を GBC（CGB モード）で動かし、画面が参照画像と 1 ドットずつ同じかを確かめる（docs/development/testing.md）。
+func TestCGBAcid2(t *testing.T) {
+	t.Parallel()
+
+	runAcid2(t, filepath.Join(cgbAcid2Dir, "cgb-acid2.gbc"), filepath.Join(cgbAcid2Dir, "reference.png"))
+}
+
+// runAcid2 は dmg-acid2・cgb-acid2 の ROM path を acid2Frames フレーム動かし、画面を参照画像 reference と比べる。
+func runAcid2(t *testing.T, path, reference string) {
+	t.Helper()
+
+	rom, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("failed to read ROM: %v", err)
 	}
@@ -187,7 +229,7 @@ func TestDMGAcid2(t *testing.T) {
 	for range acid2Frames {
 		out = m.RunFrame(machine.Input{})
 	}
-	compareScreen(t, out.Frame, filepath.Join(acid2Dir, "reference-dmg.png"))
+	compareScreen(t, out.Frame, reference)
 }
 
 const (
