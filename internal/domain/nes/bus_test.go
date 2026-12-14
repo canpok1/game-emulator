@@ -542,6 +542,42 @@ func TestBusDMCDMA(t *testing.T) {
 	}
 }
 
+func TestBusInternalDataBus(t *testing.T) {
+	t.Parallel()
+
+	// CPU の読み書きは中と外の両方のデータバスに残る。$4015 の読み出しだけは中のバスにだけ残る
+	tests := []struct {
+		name         string
+		act          func(b *bus, p *fakePPU, a *fakeAPU)
+		wantOpenBus  byte
+		wantInternal byte
+	}{
+		{name: "when $4015 is read, change only the internal data bus", act: func(b *bus, _ *fakePPU, a *fakeAPU) {
+			b.write(0x0000, 0x99)
+			a.status = 0x41
+			b.read(0x4015)
+		}, wantOpenBus: 0x99, wantInternal: 0x41},
+		{name: "when a value is written, put it on both buses", act: func(b *bus, _ *fakePPU, _ *fakeAPU) { b.write(0x0000, 0x34) }, wantOpenBus: 0x34, wantInternal: 0x34},
+		{name: "when $4014 is dummy-written, put the value on both buses", act: func(b *bus, _ *fakePPU, _ *fakeAPU) { b.dummyWrite(0x4014, 0x02) }, wantOpenBus: 0x02, wantInternal: 0x02},
+		{name: "when $2002 is read, put the value with the latched sprite flags on both buses", act: func(b *bus, p *fakePPU, _ *fakeAPU) {
+			p.readValue = 0x80
+			p.lateSpriteFlags = 0x40
+			b.read(0x2002)
+		}, wantOpenBus: 0xC0, wantInternal: 0xC0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b, p, a := newTestBus(t, 0)
+			tt.act(b, p, a)
+			checkEqual(t, "external data bus", tt.wantOpenBus, b.openBus)
+			checkEqual(t, "internal data bus", tt.wantInternal, b.internalBus)
+		})
+	}
+}
+
 func TestBusDMAInternalDataBus(t *testing.T) {
 	t.Parallel()
 
@@ -555,16 +591,18 @@ func TestBusDMAInternalDataBus(t *testing.T) {
 	}{
 		{name: "when DMA halts a $4015 read, take bit 5 from the internal data bus, not the sample", addr: 0x4015, want: 0x40, wantOpenBus: 0x60, wantInternal: 0x40},
 		{name: "when DMA halts a RAM read, put the RAM value on both buses", addr: 0x0010, want: 0x12, wantOpenBus: 0x12, wantInternal: 0x12},
+		// 止まっているあいだの読み直しも CPU の読み出しなので、両方のバスに残る。コントローラが返すのは bit 0 だけで、
+		// bit 7〜5 は外のバスに残った DMA のサンプル（0x60）
+		{name: "when DMA halts a $4016 read, take bits 7-5 from the sample and put the value on both buses", addr: 0x4016, want: 0x60, wantOpenBus: 0x60, wantInternal: 0x60},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			b, _, a, _ := newDMATestBus(t, 100)
+			b, _, a, _ := newDMATestBus(t, 100) // 100: 止まるサイクルが get サイクル
 			b.ram[0x0010] = 0x12
 			b.ram[0x0123] = 0x60
-			b.openBus, b.internalBus = 0x00, 0x00
 			a.dmcWanted, a.dmcAddr = true, 0x0123
 			checkEqual(t, "read", tt.want, b.read(tt.addr))
 			checkEqual(t, "external data bus", tt.wantOpenBus, b.openBus)

@@ -35,7 +35,7 @@ AccuracyCoin の 147 項目のうち、合格は 134 項目。不合格の項目
 - `$4016` に書いた bit 0 は、CPU が get サイクルから put サイクルへ移るときにコントローラへのストローブに移す（AccuracyCoin のソースの Controller Strobing のコメント）
 - 電源を入れて最初の `RunFrame` は入力を使わない。入力は前のフレームを描き終えた直後に入れるため（nes-go と同じ）
 - DMA（OAMDMA・DMC）は、CPU の読み出しのサイクルの前に CPU を止めて 1 サイクルずつ行う。get サイクルで読み、put サイクルで書き、DMA がバスを使わないサイクルでは CPU が止まった読み出しを繰り返す（`$2007`・`$4015` の副作用も起きる。コントローラは続けて読むあいだ 1 回だけ進む）。重なったときは DMC が get サイクルを先に使う
-- DMA の読み出しは転送元を CPU の読み出しとして読む。転送元が `$40xx` のページだと `$4015`〜`$4017` を読んだ副作用（フレーム割り込みフラグを下ろす、コントローラを進める）が起きる（実機ではこの形では起きない）。DMA の読み出しが CPU の読むアドレスとぶつかるバスの衝突（AccuracyCoin の DMC DMA Bus Conflicts）、DMA の中止（Explicit / Implicit DMA Abort）、書き込みのサイクルに DMA が来たときの動き（DMA Landing on Write）は真似ていない
+- DMA の読み出しは CPU の外のデータバスにだけ載り、中のデータバス（`$4015` の bit 5）は変えない。DMA の読み出しは転送元を CPU の読み出しとして読む。転送元が `$40xx` のページだと `$4015`〜`$4017` を読んだ副作用（フレーム割り込みフラグを下ろす、コントローラを進める）が起きる（実機ではこの形では起きない）。DMA の読み出しが CPU の読むアドレスとぶつかるバスの衝突（AccuracyCoin の DMC DMA Bus Conflicts）、DMA の中止（Explicit / Implicit DMA Abort）、書き込みのサイクルに DMA が来たときの動き（DMA Landing on Write）は真似ていない
 - マッパー0 でも `$6000`〜`$7FFF` に 8KB の RAM を常に持つ（実機の多くの NROM には何もつながっていない）。MMC1 は PRG バンクの bit 4 で切り離せる
 
 ### PPU
