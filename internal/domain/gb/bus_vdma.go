@@ -14,7 +14,7 @@ const (
 const (
 	// vdmaBlockBytes は 1 回（HDMA では HBlank 1 回）に写すバイト数。
 	vdmaBlockBytes = 16
-	// vdmaBytesPerMCycle は 1 M サイクルに写すバイト数（16 バイトを 8 M サイクル）。
+	// vdmaBytesPerMCycle は 1 M サイクルに写すバイト数（16 バイトを 8 M サイクル。倍速モードでは 16 M サイクルなので半分）。
 	vdmaBytesPerMCycle = 2
 	// vdmaLowMask は写し元・写し先の下位バイトの使うビット（下位 4 ビットは 0 として扱う）。
 	vdmaLowMask = 0xF0
@@ -131,17 +131,24 @@ func (g *gb) runVDMA() {
 	if v.hblankEdge {
 		v.hblankEdge = false
 		if v.hblank {
-			v.missed = g.cpu.halted
-			v.running = !g.cpu.halted
+			// STOP で止まっているあいだ（速さの切り替えで止まっているあいだも）も写さない（SameBoy と同じ）
+			asleep := g.cpu.halted || g.cpu.stopped
+			v.missed = asleep
+			v.running = !asleep
 		}
 	}
-	if v.missed && !g.cpu.halted {
+	if v.missed && !g.cpu.halted && !g.cpu.stopped {
 		v.missed = false
 		v.running = v.hblank && g.bus.ppu.mode == modeHBlank
 	}
+	// 写す速さは CPU の速さによらない（16 バイトを 8 µs）ので、倍速モードでは 1 M サイクルに 1 バイト
+	perCycle := vdmaBytesPerMCycle
+	if g.bus.cgb.doubleSpeed {
+		perCycle /= 2
+	}
 	for v.running {
-		for range vdmaBlockBytes / vdmaBytesPerMCycle {
-			for range vdmaBytesPerMCycle {
+		for range vdmaBlockBytes / perCycle {
+			for range perCycle {
 				g.bus.copyVDMAByte()
 			}
 			g.tick()

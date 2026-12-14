@@ -88,8 +88,8 @@ func modelOf(cgbFlag byte) model {
 type gb struct {
 	bus *bus
 	cpu *cpu
-	// frameCycles は、いまのフレームで進めた M サイクル数（LCD を切っているときのフレームの区切りに使う）
-	frameCycles int
+	// frameDots は、いまのフレームで進めた時間を画面のドットで数えたもの（LCD を切っているときのフレームの区切りに使う）
+	frameDots int
 	// checksum はヘッダのチェックサム（電源投入時の F を決める。ステートを読み込むときに電源を入れた直後の状態を作るのに使う）
 	checksum byte
 	// model は動かしているハードの種類（ステートを読み込むときに電源を入れた直後の状態を作るのに使う）
@@ -165,7 +165,7 @@ func (g *gb) stop() {
 
 // stopped は STOP で止まったままかを返す（cpuBus）。
 func (g *gb) stopped() bool {
-	return g.bus.stopped
+	return g.bus.stopped || g.bus.cgb.switchWait > 0
 }
 
 // idle は CPU がバスを使わない 1 M サイクル（cpuBus）。
@@ -176,21 +176,21 @@ func (g *gb) idle() {
 
 // tick は 1 M サイクル進める。タイマー・画面・OAM DMA を一緒に進める。
 func (g *gb) tick() {
-	g.frameCycles++
+	g.frameDots += g.bus.dotsPerCycle()
 	g.bus.tick()
 }
 
 // RunFrame は、画面が VBlank に入るまで（1 フレーム描き終えるまで）CPU を進める。命令の途中で VBlank に入ったら、
-// その命令を終えてから返す。LCD を切っているあいだと STOP で止まっているあいだは画面が進まないので、mCyclesPerFrame M サイクルで 1 フレームとする。
+// その命令を終えてから返す。LCD を切っているあいだと STOP で止まっているあいだは画面が進まないので、1 フレームぶんの時間（dotsPerFrame ドット。ふつうの速さで mCyclesPerFrame M サイクル）で 1 フレームとする。
 // ボタンは 1P（Pads[0]）だけを使う（GB はコントローラが 1 つ）。音は進めた M サイクルぶんのサンプルを返す。
 func (g *gb) RunFrame(in machine.Input) machine.Output {
 	g.bus.joypad.setButtons(in.Pads[0])
 	p := g.bus.ppu
-	for !p.frameReady && ((p.lcdc&lcdcEnable != 0 && !g.bus.stopped) || g.frameCycles < mCyclesPerFrame) {
+	for !p.frameReady && ((p.lcdc&lcdcEnable != 0 && !g.bus.stopped) || g.frameDots < dotsPerFrame) {
 		g.cpu.step()
 	}
 	p.frameReady = false
-	g.frameCycles = 0
+	g.frameDots = 0
 	var audio []machine.StereoSample
 	if s := g.bus.apu.sampler; s != nil {
 		audio = s.take()

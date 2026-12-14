@@ -1,0 +1,154 @@
+package gb
+
+import "testing"
+
+// speedSwitchProgram は、SPD の bit 0 に 1 を書いて STOP を実行し（$0100 から）、そのあと NOP を続けるプログラム。
+var speedSwitchProgram = []byte{
+	0x3E, 0x01, // LD A,$01
+	0xE0, 0x4D, // LDH [SPD],A
+	0x10, 0x00, // STOP
+}
+
+// newSpeedTestGB は、speedSwitchProgram を $0100 に置いた m の GB を作る。
+func newSpeedTestGB(m model) *gb {
+	cart := &fakeCartridge{}
+	copy(cart.mem[0x0100:], speedSwitchProgram)
+	return newGB(cart, 0, m, 0)
+}
+
+func TestSpeedSwitch(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		model      model // 0 なら白黒の GB
+		steps      int   // CPU の step を呼ぶ回数（STOP までの 3 命令のあと）
+		wantSPD    byte
+		wantPC     uint16
+		wantDIV    byte
+		wantDouble bool
+	}{
+		{name: "when STOP runs after preparing, switch to double speed and reset DIV", model: modelCGB, steps: 0, wantSPD: 0xFE, wantPC: 0x0106, wantDIV: 0x00, wantDouble: true},
+		{name: "when CPU waits after switching, DIV does not advance", model: modelCGB, steps: speedSwitchMCycles - 1, wantSPD: 0xFE, wantPC: 0x0106, wantDIV: 0x00, wantDouble: true},
+		{name: "when wait is over, CPU runs next instruction", model: modelCGB, steps: speedSwitchMCycles + 1, wantSPD: 0xFE, wantPC: 0x0107, wantDIV: 0x00, wantDouble: true},
+		{name: "when DMG runs STOP, it stops without switching", model: modelDMG, steps: 100, wantSPD: 0xFF, wantPC: 0x0106, wantDIV: 0x00},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			g := newSpeedTestGB(tt.model)
+			for range 3 + tt.steps {
+				g.cpu.step()
+			}
+			if got := g.bus.read(spdAddr); got != tt.wantSPD {
+				t.Errorf("wrong SPD\nwant:%#02x\ngot :%#02x", tt.wantSPD, got)
+			}
+			if g.cpu.pc != tt.wantPC {
+				t.Errorf("wrong PC\nwant:%#04x\ngot :%#04x", tt.wantPC, g.cpu.pc)
+			}
+			if got := g.bus.read(divAddr); got != tt.wantDIV {
+				t.Errorf("wrong DIV\nwant:%#02x\ngot :%#02x", tt.wantDIV, got)
+			}
+			if g.bus.cgb.doubleSpeed != tt.wantDouble {
+				t.Errorf("wrong speed\nwant double:%v\ngot :%v", tt.wantDouble, g.bus.cgb.doubleSpeed)
+			}
+		})
+	}
+}
+
+func TestSpeedSwitchBack(t *testing.T) {
+	t.Parallel()
+
+	// 倍速からもう一度切り替えると、ふつうの速さに戻る
+	g := newGB(&fakeCartridge{}, 0, modelCGB, 0)
+	for range 2 {
+		g.bus.write(spdAddr, spdPrepare)
+		g.bus.stop()
+	}
+	if got := g.bus.read(spdAddr); got != 0x7E {
+		t.Errorf("wrong SPD\nwant:%#02x\ngot :%#02x", 0x7E, got)
+	}
+}
+
+// tickCountingCartridge は tick を呼ばれた回数を数える fakeCartridge。
+type tickCountingCartridge struct {
+	fakeCartridge
+	ticks int
+}
+
+func (c *tickCountingCartridge) tick() { c.ticks++ }
+
+// TestDoubleSpeedTick は、倍速モードの 1 M サイクルで、画面・音・タイマーがどれだけ進むかを確かめる。
+func TestDoubleSpeedTick(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		double       bool
+		cycles       int
+		wantDots     int // 画面が進むドット数
+		wantCounter  int // システムカウンタが進む数
+		wantRealTick int // 音とカートリッジの時計を進める回数（ふつうの速さの M サイクル数）
+	}{
+		{name: "when normal speed, 1 M cycle is 4 dots", cycles: 100, wantDots: 400, wantCounter: 100, wantRealTick: 100},
+		{name: "when double speed, 1 M cycle is 2 dots", double: true, cycles: 100, wantDots: 200, wantCounter: 100, wantRealTick: 50},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cart := &tickCountingCartridge{}
+			b := newBus(cart, 0, modelCGB)
+			if tt.double {
+				b.write(spdAddr, spdPrepare)
+				b.stop()
+				b.cgb.switchWait = 0
+			}
+			pos := func() int { return b.ppu.line*dotsPerLine + b.ppu.dot }
+			dots, counter := pos(), int(b.timer.counter)
+			for range tt.cycles {
+				b.tick()
+			}
+			if got := (pos() - dots + dotsPerFrame) % dotsPerFrame; got != tt.wantDots {
+				t.Errorf("wrong dots\nwant:%v\ngot :%v", tt.wantDots, got)
+			}
+			if got := int(b.timer.counter) - counter; got != tt.wantCounter {
+				t.Errorf("wrong system counter\nwant:%v\ngot :%v", tt.wantCounter, got)
+			}
+			// 音はカートリッジの時計と同じ M サイクルで進める
+			if cart.ticks != tt.wantRealTick {
+				t.Errorf("wrong cartridge ticks\nwant:%v\ngot :%v", tt.wantRealTick, cart.ticks)
+			}
+		})
+	}
+}
+
+// TestDoubleSpeedDIVAPU は、倍速モードでは DIV-APU が DIV の bit 5 で進む（どちらの速さでも 512 Hz）ことを確かめる。
+func TestDoubleSpeedDIVAPU(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		double bool
+		cycles int // 進める M サイクル数（システムカウンタを 0 から）
+		want   int // DIV-APU が進んだ回数
+	}{
+		{name: "when normal speed, DIV-APU steps every 2048 M cycles", cycles: 4096, want: 2},
+		{name: "when double speed, DIV-APU steps every 4096 M cycles", double: true, cycles: 4096, want: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			n := 0
+			tm := timer{intr: &interrupts{}, divAPU: func() { n++ }, doubleSpeed: tt.double}
+			for range tt.cycles {
+				tm.tick()
+			}
+			if n != tt.want {
+				t.Errorf("wrong DIV-APU steps\nwant:%v\ngot :%v", tt.want, n)
+			}
+		})
+	}
+}
