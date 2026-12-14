@@ -64,7 +64,7 @@ func TestSpeedSwitchBack(t *testing.T) {
 	g := newGB(&fakeCartridge{}, 0, modelCGB, 0)
 	for range 2 {
 		g.bus.write(spdAddr, spdPrepare)
-		g.bus.stop()
+		g.bus.stop(false)
 	}
 	if got := g.bus.read(spdAddr); got != spdUnused {
 		t.Errorf("wrong SPD\nwant:%#02x\ngot :%#02x", spdUnused, got)
@@ -97,7 +97,7 @@ func TestSPDWrite(t *testing.T) {
 			if got := b.read(spdAddr); got != tt.wantSPD {
 				t.Errorf("wrong SPD\nwant:%#02x\ngot :%#02x", tt.wantSPD, got)
 			}
-			b.stop()
+			b.stop(false)
 			if b.stopped != tt.wantStopped {
 				t.Errorf("wrong stopped\nwant:%v\ngot :%v", tt.wantStopped, b.stopped)
 			}
@@ -139,7 +139,7 @@ func TestDoubleSpeedTick(t *testing.T) {
 			b := newBus(cart, 0, modelCGB)
 			if tt.double {
 				b.write(spdAddr, spdPrepare)
-				b.stop()
+				b.stop(false)
 				b.cgb.switchWait = 0
 			}
 			pos := func() int { return b.ppu.line*dotsPerLine + b.ppu.dot }
@@ -185,6 +185,52 @@ func TestDoubleSpeedDIVAPU(t *testing.T) {
 			}
 			if n != tt.want {
 				t.Errorf("wrong DIV-APU steps\nwant:%v\ngot :%v", tt.want, n)
+			}
+		})
+	}
+}
+
+// TestSpeedSwitchInterrupt は、割り込みが待っているときの速さの切り替え（CPU を止めない）と、
+// 止まっているあいだに割り込みが待つようになると CPU が動き出すことを確かめる。
+func TestSpeedSwitchInterrupt(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		pendingAt int // 1 以上なら、STOP のあと pendingAt 回目の step の前に割り込みを要求する（0 なら STOP の前から待っている）
+		steps     int // STOP のあとの step の回数
+		wantPC    uint16
+	}{
+		{name: "when interrupt is pending before STOP, CPU does not wait and STOP is 1 byte", pendingAt: 0, steps: 2, wantPC: 0x0107},
+		{name: "when interrupt becomes pending while waiting, CPU stops waiting", pendingAt: 10, steps: 11, wantPC: 0x0107},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			g := newSpeedTestGB(modelCGB)
+			g.bus.intr.enable = intVBlank
+			g.bus.intr.flag = 0 // 電源投入時の IF は VBlank が立っているので消す
+			if tt.pendingAt == 0 {
+				g.bus.intr.flag = intVBlank
+			}
+			for range 3 {
+				g.cpu.step()
+			}
+			for i := range tt.steps {
+				if i+1 == tt.pendingAt {
+					g.bus.intr.flag = intVBlank
+				}
+				g.cpu.step()
+			}
+			if !g.bus.cgb.doubleSpeed {
+				t.Error("wrong speed\nwant:double\ngot :normal")
+			}
+			if g.bus.cgb.switchWait != 0 {
+				t.Errorf("wrong switch wait\nwant:0\ngot :%v", g.bus.cgb.switchWait)
+			}
+			if g.cpu.pc != tt.wantPC {
+				t.Errorf("wrong PC\nwant:%#04x\ngot :%#04x", tt.wantPC, g.cpu.pc)
 			}
 		})
 	}

@@ -85,6 +85,58 @@ func TestCPUSequence(t *testing.T) {
 	}
 }
 
+// TestCPUStop は、STOP がボタンと割り込みの状態で変わる動き（docs/spec/gb/cpu.md の STOP）を確かめる。
+// プログラムは STOP（$10）の 2 バイト目に INC A（$3C）を置き、2 バイト目を実行したかを A で見る。
+func TestCPUStop(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		held    bool // JOYP で選んでいるボタンが押されている
+		pending bool // 割り込みが待っている（IME は 0）
+		steps   int  // STOP のあとに、止まったバスを動かしてから step を呼ぶ回数
+
+		wantStop   bool // バスに止めさせた（DIV を 0 にした）
+		wantHalted bool
+		wantPC     uint16 // STOP を実行した直後の PC
+		wantA      byte   // steps 回のあとの A
+	}{
+		{name: "when no button and no interrupt, STOP is 2 bytes and stops", wantStop: true, wantPC: 0x0002},
+		{name: "when no button and interrupt pending, STOP is 1 byte and second byte runs after wake", pending: true, steps: 1, wantStop: true, wantPC: 0x0001, wantA: 1},
+		{name: "when button held and no interrupt, STOP is 2 bytes and enters HALT without stopping", held: true, wantHalted: true, wantPC: 0x0002},
+		{name: "when button held and interrupt pending, STOP is 1 byte and does nothing", held: true, pending: true, steps: 1, wantPC: 0x0001, wantA: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			bus := &recordingBus{held: tt.held}
+			copy(bus.mem[:], []byte{0x10, 0x3C, 0x00})
+			if tt.pending {
+				bus.ie, bus.ifl = intVBlank, intVBlank
+			}
+			c := &cpu{sp: 0xC000, bus: bus}
+			c.step()
+			if bus.stopping != tt.wantStop {
+				t.Errorf("wrong bus stop\nwant:%v\ngot :%v", tt.wantStop, bus.stopping)
+			}
+			if c.halted != tt.wantHalted {
+				t.Errorf("wrong halted\nwant:%v\ngot :%v", tt.wantHalted, c.halted)
+			}
+			if c.pc != tt.wantPC {
+				t.Errorf("wrong PC\nwant:%#04x\ngot :%#04x", tt.wantPC, c.pc)
+			}
+			bus.stopping = false
+			for range tt.steps {
+				c.step()
+			}
+			if c.a != tt.wantA {
+				t.Errorf("wrong A (whether second byte ran)\nwant:%d\ngot :%d", tt.wantA, c.a)
+			}
+		})
+	}
+}
+
 // TestCPUInterrupt は割り込みの受け付けと、HALT から起きる処理・HALT のバグを確かめる。
 func TestCPUInterrupt(t *testing.T) {
 	t.Parallel()

@@ -27,8 +27,11 @@ type cpuBus interface {
 	pendingInterrupts() byte
 	// acknowledgeInterrupt は割り込み kind（intVBlank など）の要求（IF のビット）を消す。M サイクルは進めない。
 	acknowledgeInterrupt(kind byte)
-	// stop は STOP でハードを止める（DIV を 0 にして止め、ボタンが押されるのを待つ）。M サイクルは進めない。
-	stop()
+	// buttonHeld は、JOYP で選んでいるボタンのどれかが押されているかを返す（STOP の動きが変わる）。M サイクルは進めない。
+	buttonHeld() bool
+	// stop は STOP でハードを止める（DIV を 0 にして止め、ボタンが押されるのを待つ。GBC で準備していれば代わりに速さを切り替える）。
+	// pending は割り込みが待っているか（速さを切り替えたあと CPU を止めるかが変わる）。M サイクルは進めない。
+	stop(pending bool)
 	// stopped は、STOP で止まったままか（ボタンがまだ押されていない）を返す。M サイクルは進めない。
 	stopped() bool
 }
