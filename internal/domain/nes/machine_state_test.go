@@ -260,7 +260,7 @@ func TestNESLoadStatePartial(t *testing.T) {
 		},
 		{
 			name: "when keys of circuits in progress are given, load them",
-			data: `{"version":2,"cpu":{"interrupt_poll":{"nmi":true,"irq":true},"jammed":true},"bus":{"open_bus":64,"oam_dma_pending":true,"oam_dma_page":2},"ppu":{"ignore_writes":true,"io_latch_decay":[1,2,3,4,5,1,2,3],"sprite_evaluation":{"secondary_oam":"` + strings.Repeat("11", secondaryOAMSize) + `","buffer":34,"secondary_oam_address":5,"secondary_oam_full":true,"step":2,"ninth_found":true,"oamaddr_wrapped":true,"sprite_zero_found":true,"reset_delay":2},"sprite_fetch":{"y":1,"tile":2,"attribute":3},"sprite_zero_hit_pending":true,"address_bus":{"address":4660,"octal_latch":86},"data_access":{"read":64,"write":8,"value":7,"v_update_delay":3},"mask_delay":{"mask":24,"dots":2},"oam_corruption":{"pending":true,"row":5}}}`,
+			data: `{"version":2,"cpu":{"interrupt_poll":{"nmi":true,"irq":true},"jammed":true},"bus":{"open_bus":64,"internal_bus":65,"oam_dma_pending":true,"oam_dma_page":2},"ppu":{"ignore_writes":true,"io_latch_decay":[1,2,3,4,5,1,2,3],"sprite_evaluation":{"secondary_oam":"` + strings.Repeat("11", secondaryOAMSize) + `","buffer":34,"secondary_oam_address":5,"secondary_oam_full":true,"step":2,"ninth_found":true,"oamaddr_wrapped":true,"sprite_zero_found":true,"reset_delay":2},"sprite_fetch":{"y":1,"tile":2,"attribute":3},"sprite_zero_hit_pending":true,"address_bus":{"address":4660,"octal_latch":86},"data_access":{"read":64,"write":8,"value":7,"v_update_delay":3},"mask_delay":{"mask":24,"dots":2},"oam_corruption":{"pending":true,"row":5}}}`,
 			want: func(n *nes) {
 				for i := range n.ppu.eval.secondary {
 					n.ppu.eval.secondary[i] = 0x11
@@ -280,6 +280,7 @@ func TestNESLoadStatePartial(t *testing.T) {
 				n.cpu.pending = interruptPoll{nmi: true, irq: true}
 				n.cpu.jammed = true
 				n.bus.openBus = 0x40
+				n.bus.internalBus = 0x41
 				n.bus.oamDMAPending, n.bus.oamDMAPage = true, 0x02
 			},
 		},
@@ -325,7 +326,7 @@ func TestNESSaveStateAllKeys(t *testing.T) {
 	}{
 		{
 			name:     "when state is power-on, save every key",
-			wantKeys: []string{"cpu.interrupt_poll", "cpu.jammed", "bus.pad_output", "bus.open_bus", "bus.oam_dma_pending", "bus.oam_dma_page", "ppu.ignore_writes", "ppu.io_latch_decay", "ppu.sprite_evaluation", "ppu.sprite_fetch", "ppu.sprite_zero_hit_pending", "ppu.address_bus", "ppu.data_access", "ppu.mask_delay", "ppu.oam_corruption"},
+			wantKeys: []string{"cpu.interrupt_poll", "cpu.jammed", "bus.pad_output", "bus.open_bus", "bus.internal_bus", "bus.oam_dma_pending", "bus.oam_dma_page", "ppu.ignore_writes", "ppu.io_latch_decay", "ppu.sprite_evaluation", "ppu.sprite_fetch", "ppu.sprite_zero_hit_pending", "ppu.address_bus", "ppu.data_access", "ppu.mask_delay", "ppu.oam_corruption"},
 		},
 	}
 

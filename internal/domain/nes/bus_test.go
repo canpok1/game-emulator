@@ -104,7 +104,8 @@ func TestBusRead(t *testing.T) {
 		{name: "when $200A is read, take sprite flags at end of the cycle as $2002", setup: func(b *bus) { b.ppu.(*fakePPU).lateSpriteFlags = 0x60 }, addr: 0x200A, want: 0x7A},
 		{name: "when $3FFF is read, read from ppu", addr: 0x3FFF, want: 0x5A},
 		{name: "when $4015 is read, read apu status", addr: 0x4015, want: 0x40},
-		{name: "when $4015 is read, take bit 5 from open bus", setup: func(b *bus) { b.openBus = 0xFF }, addr: 0x4015, want: 0x60},
+		{name: "when $4015 is read, take bit 5 from the internal data bus", setup: func(b *bus) { b.internalBus = 0xFF }, addr: 0x4015, want: 0x60},
+		{name: "when $4015 is read, ignore bit 5 of the external data bus", setup: func(b *bus) { b.openBus = 0xFF }, addr: 0x4015, want: 0x40},
 		{name: "when $4000 is read, return open bus instead of the last written value", setup: func(b *bus) { b.writeNoTick(0x4000, 0x33); b.openBus = 0x40 }, addr: 0x4000, want: 0x40},
 		{name: "when $4014 is read, return open bus", setup: func(b *bus) { b.openBus = 0x40 }, addr: 0x4014, want: 0x40},
 		{name: "when $4018 is read, return open bus", setup: func(b *bus) { b.openBus = 0x40 }, addr: 0x4018, want: 0x40},
@@ -162,16 +163,17 @@ func TestBusPeek(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
-		openBus byte
-		addr    uint16
-		want    []byte // 3回 peek した値
+		name        string
+		openBus     byte
+		internalBus byte
+		addr        uint16
+		want        []byte // 3回 peek した値
 	}{
 		{name: "when ppu register is peeked, return 0 without reading ppu", addr: 0x2002, want: []byte{0, 0, 0}},
 		{name: "when $4015 is peeked, return the status without reading apu", addr: 0x4015, want: []byte{0x40, 0x40, 0x40}},
 		{name: "when $4016 is peeked, keep returning the next bit", addr: 0x4016, want: []byte{1, 1, 1}},
 		{name: "when $4017 is peeked, keep returning the next bit", addr: 0x4017, want: []byte{0, 0, 0}},
-		{name: "when $4015 is peeked, take bit 5 from open bus", openBus: 0xFF, addr: 0x4015, want: []byte{0x60, 0x60, 0x60}},
+		{name: "when $4015 is peeked, take bit 5 from the internal data bus", internalBus: 0xFF, addr: 0x4015, want: []byte{0x60, 0x60, 0x60}},
 		{name: "when $4016 is peeked, take bits 7-5 from open bus", openBus: 0xFF, addr: 0x4016, want: []byte{0xE1, 0xE1, 0xE1}},
 		{name: "when $5000 is peeked, return open bus", openBus: 0x50, addr: 0x5000, want: []byte{0x50, 0x50, 0x50}},
 	}
@@ -184,6 +186,7 @@ func TestBusPeek(t *testing.T) {
 			b.pads[0].load(machine.Buttons(machine.ButtonA))
 			b.pads[1].load(machine.Buttons(machine.ButtonB))
 			b.openBus = tt.openBus
+			b.internalBus = tt.internalBus
 			got := []byte{b.peek(tt.addr), b.peek(tt.addr), b.peek(tt.addr)}
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("wrong values\nwant:%#v\ngot :%#v", tt.want, got)
@@ -535,6 +538,75 @@ func TestBusDMCDMA(t *testing.T) {
 			}
 			checkEqual(t, "$4015 reads", tt.wantStatus, a.statusReads)
 			checkEqual(t, "pad reads", tt.wantPad, b.pads[0].readCount)
+		})
+	}
+}
+
+func TestBusInternalDataBus(t *testing.T) {
+	t.Parallel()
+
+	// CPU の読み書きは中と外の両方のデータバスに残る。$4015 の読み出しだけは中のバスにだけ残る
+	tests := []struct {
+		name         string
+		act          func(b *bus, p *fakePPU, a *fakeAPU)
+		wantOpenBus  byte
+		wantInternal byte
+	}{
+		{name: "when $4015 is read, change only the internal data bus", act: func(b *bus, _ *fakePPU, a *fakeAPU) {
+			b.write(0x0000, 0x99)
+			a.status = 0x41
+			b.read(0x4015)
+		}, wantOpenBus: 0x99, wantInternal: 0x41},
+		{name: "when a value is written, put it on both buses", act: func(b *bus, _ *fakePPU, _ *fakeAPU) { b.write(0x0000, 0x34) }, wantOpenBus: 0x34, wantInternal: 0x34},
+		{name: "when $4014 is dummy-written, put the value on both buses", act: func(b *bus, _ *fakePPU, _ *fakeAPU) { b.dummyWrite(0x4014, 0x02) }, wantOpenBus: 0x02, wantInternal: 0x02},
+		{name: "when $2002 is read, put the value with the latched sprite flags on both buses", act: func(b *bus, p *fakePPU, _ *fakeAPU) {
+			p.readValue = 0x80
+			p.lateSpriteFlags = 0x40
+			b.read(0x2002)
+		}, wantOpenBus: 0xC0, wantInternal: 0xC0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b, p, a := newTestBus(t, 0)
+			tt.act(b, p, a)
+			checkEqual(t, "external data bus", tt.wantOpenBus, b.openBus)
+			checkEqual(t, "internal data bus", tt.wantInternal, b.internalBus)
+		})
+	}
+}
+
+func TestBusDMAInternalDataBus(t *testing.T) {
+	t.Parallel()
+
+	// DMC の DMA が $4015 の読み出しを止めて、bit 5 が立ったサンプルを読む。DMA の読み出しは外のデータバスにだけ載る
+	tests := []struct {
+		name         string
+		addr         uint16 // CPU が読むアドレス
+		want         byte   // CPU が読んだ値
+		wantOpenBus  byte   // 読んだあとの外のデータバス
+		wantInternal byte   // 読んだあとの中のデータバス
+	}{
+		{name: "when DMA halts a $4015 read, take bit 5 from the internal data bus, not the sample", addr: 0x4015, want: 0x40, wantOpenBus: 0x60, wantInternal: 0x40},
+		{name: "when DMA halts a RAM read, put the RAM value on both buses", addr: 0x0010, want: 0x12, wantOpenBus: 0x12, wantInternal: 0x12},
+		// 止まっているあいだの読み直しも CPU の読み出しなので、両方のバスに残る。コントローラが返すのは bit 0 だけで、
+		// bit 7〜5 は外のバスに残った DMA のサンプル（0x60）
+		{name: "when DMA halts a $4016 read, take bits 7-5 from the sample and put the value on both buses", addr: 0x4016, want: 0x60, wantOpenBus: 0x60, wantInternal: 0x60},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b, _, a, _ := newDMATestBus(t, 100) // 100: 止まるサイクルが get サイクル
+			b.ram[0x0010] = 0x12
+			b.ram[0x0123] = 0x60
+			a.dmcWanted, a.dmcAddr = true, 0x0123
+			checkEqual(t, "read", tt.want, b.read(tt.addr))
+			checkEqual(t, "external data bus", tt.wantOpenBus, b.openBus)
+			checkEqual(t, "internal data bus", tt.wantInternal, b.internalBus)
 		})
 	}
 }
