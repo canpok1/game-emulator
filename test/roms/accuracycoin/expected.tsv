@@ -108,7 +108,7 @@ $0460	CPUBehavior2	Instruction Timing	PASS
 $046D	CPUBehavior2	Implied Dummy Reads	PASS
 $048B	CPUBehavior2	Branch Dummy Reads	PASS
 $047C	CPUBehavior2	JSR Edge Cases	PASS
-$0490	CPUBehavior2	Internal Data Bus	FAIL(2)
+$0490	CPUBehavior2	Internal Data Bus	PASS
 $0496	CPUBehavior2	DMA Landing on Write	FAIL(7)
 $0497	CPUBehavior2	DMC Reload Timing	PASS
 $0498	CPUBehavior2	DMC Playback Rate	PASS

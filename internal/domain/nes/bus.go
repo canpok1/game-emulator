@@ -51,7 +51,10 @@ type bus struct {
 
 	padOutput byte // $4016 に最後に書いた値。bit 0 を次の put サイクルの頭でストローブ（padStrobe）に移す
 	padStrobe bool // コントローラへ出しているストローブ（$4016 の bit 0 を put サイクルで移したもの）。1 のあいだは A ボタンの状態を返し続ける
-	openBus   byte // CPU のデータバスに最後に載った値。何もつながっていないアドレスを読むとこれが返る
+	openBus   byte // CPU の外のデータバスに最後に載った値。何もつながっていないアドレスを読むとこれが返る
+	// internalBus は CPU の中のデータバスに最後に載った値。CPU の読み書きで変わり、DMA の読み出しでは変わらない。
+	// $4015 の読み出しは中のバスにだけ載る（外のバスは変わらない）。$4015 の bit 5 はこの値
+	internalBus byte
 	// accessTrace は CPU の読み書きのうち、範囲に入るものをためる実行ログ（trace.go）。nil なら取らない
 	accessTrace *accessTrace
 
@@ -83,6 +86,7 @@ func (b *bus) read(addr uint16) byte {
 		// PPUSTATUS のスプライトのフラグは、読み出しの終わり（VBlank フラグより 2 ドットほどあと）の値が返る
 		data = b.ppu.latchSpriteFlags(data)
 		b.openBus = data
+		b.internalBus = data
 	}
 	if traced {
 		access.data = data
@@ -103,8 +107,9 @@ func (b *bus) readNoTick(addr uint16) byte {
 	case addr >= 0x2000 && addr <= 0x3FFF:
 		data = b.ppu.readRegister(addr)
 	case addr == 0x4015:
-		// $4015 は CPU の中のレジスタで、読むあいだ外のデータバスは切り離される。データバスの値は変わらず、bit 5 はその値
-		return b.apu.readStatus() | b.openBus&apuStatusOpenBusMask
+		// $4015 は CPU の中のレジスタで、読むあいだ外のデータバスは切り離される。外のバスの値は変わらず、
+		// bit 5 は中のバスの値（DMA の読み出しは中のバスに載らない）
+		return b.apu.readStatus() | b.internalBus&apuStatusOpenBusMask
 	case addr == 0x4016:
 		data = b.pads[0].read(b.padStrobe, true) | b.openBus&padOpenBusMask
 	case addr == 0x4017:
@@ -129,7 +134,7 @@ func (b *bus) peek(addr uint16) byte {
 	case addr >= 0x2000 && addr <= 0x3FFF:
 		return 0
 	case addr == 0x4015:
-		return b.apu.peekStatus() | b.openBus&apuStatusOpenBusMask
+		return b.apu.peekStatus() | b.internalBus&apuStatusOpenBusMask
 	case addr == 0x4016:
 		return b.pads[0].read(b.padStrobe, false) | b.openBus&padOpenBusMask
 	case addr == 0x4017:
@@ -183,6 +188,7 @@ func (b *bus) recordAccess(kind accessKind, addr uint16, data byte) {
 // writeNoTick は時間を進めずに addr に書く（write と dummyWrite の中身）。
 func (b *bus) writeNoTick(addr uint16, data byte) {
 	b.openBus = data
+	b.internalBus = data
 	switch {
 	case addr <= 0x1FFF:
 		b.ram[addr&0x07FF] = data
@@ -212,6 +218,7 @@ func (b *bus) dummyWrite(addr uint16, data byte) {
 	b.tick()
 	if addr == 0x4014 {
 		b.openBus = data
+		b.internalBus = data
 	} else {
 		b.writeNoTick(addr, data)
 	}

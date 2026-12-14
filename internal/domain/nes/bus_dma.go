@@ -92,11 +92,15 @@ func (b *bus) repeatHaltedRead(addr uint16, hasAddr, rereading bool) bool {
 
 // cpuRead は CPU の読み出し 1 サイクルぶんを、時間を進めずに行う。
 // コントローラは、同じポートを続けて読むあいだ（rereading。DMA で止まって読み直すあいだ）は 1 回しか進まない。
+// 読んだ値は CPU の中のデータバスに載る（DMA の読み出しは readNoTick を直接使うので載らない）。
 func (b *bus) cpuRead(addr uint16, rereading bool) byte {
+	var data byte
 	if (addr == 0x4016 || addr == 0x4017) && rereading {
-		data := b.pads[addr-0x4016].read(b.padStrobe, false) | b.openBus&padOpenBusMask
+		data = b.pads[addr-0x4016].read(b.padStrobe, false) | b.openBus&padOpenBusMask
 		b.openBus = data
-		return data
+	} else {
+		data = b.readNoTick(addr)
 	}
-	return b.readNoTick(addr)
+	b.internalBus = data
+	return data
 }

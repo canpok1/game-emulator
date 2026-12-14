@@ -148,7 +148,8 @@
 | `pad_output` | `$4016` に最後に書いた値。bit 0 を、次の put サイクルでコントローラのストローブ（`pad_strobe`）に移す |
 | `pad_strobe` | コントローラへ出しているストローブ（$4016 に書いた bit 0 を、CPU が get サイクルから put サイクルへ移るときに移したもの） |
 | `pad_read_counts` | 1P・2P のコントローラを、ストローブのあと何回読んだか |
-| `open_bus` | CPU のデータバスに最後に載った値（オープンバス） |
+| `open_bus` | CPU の外のデータバスに最後に載った値（オープンバス） |
+| `internal_bus` | CPU の中のデータバスに最後に載った値（`$4015` の bit 5）。DMA の読み出しでは変わらず、`$4015` の読み出しではこちらだけが変わる。nes-go の状態のファイルには無く、無いときは 0 |
 
 バイト列の大きさが違うとき、値が範囲外（パッドの読み出し回数が 0〜8 でない、矩形波の `duty` が 3 を超えるなど、使うと表の範囲を外れる値）のときは断る。`ppu_delay_cycle` は 0〜7、`line_sprites` は 8 個、`io_latch_decay` は 8 個。範囲の一覧は `internal/domain/nes/*_state.go` の `validate` と、マッパーの `validateState`（`internal/domain/nes/cartridge_*.go`）。パッドのボタンの状態は保存しない（フレームの区切りで保存すると、読み込んだ直後にパッドを読み込み直すため）。
 

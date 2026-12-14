@@ -325,7 +325,7 @@ func TestNESSaveStateAllKeys(t *testing.T) {
 	}{
 		{
 			name:     "when state is power-on, save every key",
-			wantKeys: []string{"cpu.interrupt_poll", "cpu.jammed", "bus.pad_output", "bus.open_bus", "bus.oam_dma_pending", "bus.oam_dma_page", "ppu.ignore_writes", "ppu.io_latch_decay", "ppu.sprite_evaluation", "ppu.sprite_fetch", "ppu.sprite_zero_hit_pending", "ppu.address_bus", "ppu.data_access", "ppu.mask_delay", "ppu.oam_corruption"},
+			wantKeys: []string{"cpu.interrupt_poll", "cpu.jammed", "bus.pad_output", "bus.open_bus", "bus.internal_bus", "bus.oam_dma_pending", "bus.oam_dma_page", "ppu.ignore_writes", "ppu.io_latch_decay", "ppu.sprite_evaluation", "ppu.sprite_fetch", "ppu.sprite_zero_hit_pending", "ppu.address_bus", "ppu.data_access", "ppu.mask_delay", "ppu.oam_corruption"},
 		},
 	}
 

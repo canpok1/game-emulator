@@ -65,6 +65,7 @@ IF-D NT21
 
 - **読むとフレーム割り込みフラグ（bit 6）が下りる**（DMC 割り込みフラグは下りない）。フラグが立つのと同時に読んだときは 1 が読めて、下りない
 - bit 5 はオープンバス。`$4015` は CPU の中のレジスタで、読むあいだ外のデータバスは切り離されるので、読んでもデータバスの値は変わらない（bit 5 は直前の値）
+- CPU には中と外の 2 つのデータバスがある。CPU の読み書きは両方に載るが、`$4015` の読み出しは中のバスにだけ、DMA（DMC・OAMDMA）の読み出しは外のバスにだけ載る。`$4015` の bit 5 は中のバスの値なので、`$4015` を読むサイクルの前に DMC の DMA が bit 5 の立ったサンプルを読んでも、bit 5 は立たない。何もつながっていないアドレスの読み出し（オープンバス）は外のバスの値（AccuracyCoin のソースの Internal Data Bus のコメント。Wiki の [Open bus behavior](https://www.nesdev.org/wiki/Open_bus_behavior) は DMC の DMA がオープンバスの値を変えうることだけを書いている）
 
 出典: [APU#Master Control / Status ($4015)](https://www.nesdev.org/wiki/APU#Master_Control_/_Status_($4015))
 
