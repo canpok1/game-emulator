@@ -22,6 +22,7 @@ var stateSkipFields = map[string]string{
 	"gb.bus.serial.cgb":         "ROM のヘッダ（GBC のフラグ）で決まる",
 	"gb.bus.ppu.model":          "ROM のヘッダ（GBC のフラグ）で決まる",
 	"gb.bus.ppu.frame":          "描いている画面。読み込んだ次のフレームで描き直される",
+	"gb.bus.ppu.hblankStarted":  "PPU を進めた同じ M サイクルのうちにバスが下ろす",
 	"gb.bus.ppu.frameReady":     "RunFrame の中だけ立つ。RunFrame から返るときは下ろしている",
 	"gb.bus.apu.sampler":        "音を間引く途中経過。読み込んだあとも鳴らしている続きのまま使う",
 	"gb.bus.joypad.buttons":     "読み込んだ次の RunFrame で入れ直す",
@@ -111,6 +112,7 @@ func fillState(t *testing.T, g *gb, value int) {
 		clear(g.bus.wram[wramSizeDMG:])
 		clear(g.bus.ppu.vram[vramSizeDMG:])
 		g.bus.cgb.wbk, g.bus.ppu.vbk, g.bus.ppu.fetch.attr = 0, 0, 0
+		g.bus.vdma.running, g.bus.vdma.hblank = false, false
 	}
 	g.bus.ppu.objs = []lineObj{{x: byte(value), y: byte(value), tile: byte(value), attr: byte(value), fetched: true}}
 }
@@ -411,6 +413,9 @@ func TestGBLoadStateError(t *testing.T) {
 		{name: "when GBC background FIFO has unused bits, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"ppu":{"bg_fifo":"20000000000000000000000000000000"}}`, wantErr: errStateFormat, wantMsg: "ppu.bg_fifo[0]"},
 		{name: "when GBC sprite palette number is out of range, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"ppu":{"obj_fifo":[{"palette":8},{},{},{},{},{},{},{}]}}`, wantErr: errStateFormat, wantMsg: "ppu.obj_fifo[0].palette"},
 		{name: "when sprite order is out of range, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"ppu":{"obj_fifo":[{"order":10},{},{},{},{},{},{},{}]}}`, wantErr: errStateFormat, wantMsg: "ppu.obj_fifo[0].order"},
+		{name: "when DMG state has VRAM DMA running, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"bus":{"vdma":{"running":true}}}`, wantErr: errStateFormat, wantMsg: "bus.vdma.running"},
+		{name: "when DMG state has HDMA, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"bus":{"vdma":{"hblank":true}}}`, wantErr: errStateFormat, wantMsg: "bus.vdma.hblank"},
+		{name: "when VRAM DMA blocks are out of range, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"bus":{"vdma":{"blocks":129}}}`, wantErr: errStateFormat, wantMsg: "bus.vdma.blocks"},
 		{name: "when undocumented registers size is wrong, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"bus":{"undocumented":"00"}}`, wantErr: errStateFormat, wantMsg: "bus.undocumented"},
 		{name: "when DMA index is past the end, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"bus":{"dma":{"index":161}}}`, wantErr: errStateFormat, wantMsg: "bus.dma.index"},
 		{name: "when PPU line is out of range, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"ppu":{"line":154}}`, wantErr: errStateFormat, wantMsg: "ppu.line"},
