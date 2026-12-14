@@ -193,7 +193,7 @@ func TestVDMADestinationWrap(t *testing.T) {
 	g.bus.write(vdmaDstLowAddr, 0xF0)
 	g.write(vdmaLenAddr, 0x03)
 	g.idle()
-	// 止まったときの VDMA_LEN は出典でも調べ中。残りの 3 ブロックが、進んでいない形（bit 7 が 1）で読める
+	// 止まったときの VDMA_LEN は出典でも調べ中。SameBoy（GB_hdma_run）と同じく、残りの 3 ブロックが進んでいない形（bit 7 が 1）で読める
 	if got := g.read(vdmaLenAddr); got != 0x82 {
 		t.Errorf("wrong VDMA_LEN\nwant:%#02x\ngot :%#02x", 0x82, got)
 	}
@@ -202,5 +202,34 @@ func TestVDMADestinationWrap(t *testing.T) {
 	}
 	if got := g.bus.vdma.dst; got != 0 {
 		t.Errorf("wrong destination\nwant:0\ngot :%#04x", got)
+	}
+}
+
+func TestVDMASource(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		srcHigh byte // 写し元の上位
+		want    byte // 写し先の先頭に写る値
+	}{
+		{name: "when source is WRAM, copy its value", srcHigh: 0xC0, want: 0x01},
+		{name: "when source is VRAM, copy $FF", srcHigh: 0x90, want: 0xFF},
+		{name: "when source is in echo RAM range, copy $FF", srcHigh: 0xE0, want: 0xFF},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			g := newVDMATestGB(t)
+			g.bus.write(lcdcAddr, 0x00)
+			g.bus.ppu.vram[0x1000] = 0x55 // $9000（VRAM を写し元にしたときに読まれないこと）
+			g.bus.write(vdmaSrcHighAddr, tt.srcHigh)
+			g.write(vdmaLenAddr, 0x00)
+			g.idle()
+			if got := g.bus.ppu.vram[0]; got != tt.want {
+				t.Errorf("wrong copied value\nwant:%#02x\ngot :%#02x", tt.want, got)
+			}
+		})
 	}
 }

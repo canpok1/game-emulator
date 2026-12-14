@@ -182,12 +182,20 @@ func wramBankMax(m model) int {
 	return 0
 }
 
-// vdmaRunningMax は、m で VRAM への DMA が進んでいてよいか（1）。白黒の GB には無いので 0。
-func vdmaRunningMax(m model) int {
+// vdmaFlagMax は、m で VRAM への DMA の running・hblank が真でよいか（1）。白黒の GB には無いので 0（偽だけ）。
+func vdmaFlagMax(m model) int {
 	if m == modelCGB {
 		return 1
 	}
 	return 0
+}
+
+// checkVDMABlocks は、VRAM への DMA が進んでいる（running か hblank）のに残りが 0 でないかを確かめる。
+func checkVDMABlocks(v vdmaState) error {
+	if (v.Running || v.HBlank) && v.Blocks == 0 {
+		return fmt.Errorf("failed to validate GB state, VRAM DMA is running with no blocks; key: bus.vdma.blocks")
+	}
+	return nil
 }
 
 // boolInt は b を 0 か 1 にする（範囲の検査に使う）。
@@ -212,8 +220,9 @@ func (s *busState) validate(m model) error {
 		checkStateRange("bus.wram_bank", int(s.WRAMBank), wramBankMax(m)),
 		checkStateSize("bus.undocumented", len(s.Undocumented), len(cgbRegs{}.undocumented)),
 		checkStateRange("bus.vdma.blocks", s.VDMA.Blocks, vdmaLenMask+1),
-		checkStateRange("bus.vdma.running", boolInt(s.VDMA.Running), vdmaRunningMax(m)),
-		checkStateRange("bus.vdma.hblank", boolInt(s.VDMA.HBlank), vdmaRunningMax(m)),
+		checkVDMABlocks(s.VDMA),
+		checkStateRange("bus.vdma.running", boolInt(s.VDMA.Running), vdmaFlagMax(m)),
+		checkStateRange("bus.vdma.hblank", boolInt(s.VDMA.HBlank), vdmaFlagMax(m)),
 		checkStateSize("bus.hram", len(s.HRAM), ieAddr-hramStart),
 		checkStateRange("bus.timer.counter", int(s.Timer.Counter), systemCounterMask),
 		checkStateRange("bus.serial.count", s.Serial.Count, serialBits-1),
@@ -238,9 +247,9 @@ func (b *bus) setState(s busState) {
 	// RP・OPRI・$FF75 は、レジスタに書いたときと同じく書けるビットだけを残す（範囲の検査はしない）
 	b.cgb.wbk, b.cgb.rp, b.cgb.opri = s.WRAMBank, s.RP&rpWritable, s.OPRI&opriMask
 	copy(b.cgb.undocumented[:], s.Undocumented)
+	b.cgb.undocumented[ff75Addr-ff72Addr] &= ff75Mask
 	v := s.VDMA
 	b.vdma = vdma{src: v.Src, dst: v.Dst, blocks: v.Blocks, hblank: v.HBlank, running: v.Running, hblankEdge: v.HBlankEdge, missed: v.Missed}
-	b.cgb.undocumented[ff75Addr-ff72Addr] &= ff75Mask
 }
 
 func (g *gb) state() gbState {

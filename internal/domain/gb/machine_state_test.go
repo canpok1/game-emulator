@@ -415,6 +415,7 @@ func TestGBLoadStateError(t *testing.T) {
 		{name: "when sprite order is out of range, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"ppu":{"obj_fifo":[{"order":10},{},{},{},{},{},{},{}]}}`, wantErr: errStateFormat, wantMsg: "ppu.obj_fifo[0].order"},
 		{name: "when DMG state has VRAM DMA running, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"bus":{"vdma":{"running":true}}}`, wantErr: errStateFormat, wantMsg: "bus.vdma.running"},
 		{name: "when DMG state has HDMA, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"bus":{"vdma":{"hblank":true}}}`, wantErr: errStateFormat, wantMsg: "bus.vdma.hblank"},
+		{name: "when VRAM DMA is running with no blocks, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"bus":{"vdma":{"running":true,"blocks":0}}}`, wantErr: errStateFormat, wantMsg: "bus.vdma.blocks"},
 		{name: "when VRAM DMA blocks are out of range, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"bus":{"vdma":{"blocks":129}}}`, wantErr: errStateFormat, wantMsg: "bus.vdma.blocks"},
 		{name: "when undocumented registers size is wrong, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"bus":{"undocumented":"00"}}`, wantErr: errStateFormat, wantMsg: "bus.undocumented"},
 		{name: "when DMA index is past the end, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"bus":{"dma":{"index":161}}}`, wantErr: errStateFormat, wantMsg: "bus.dma.index"},
