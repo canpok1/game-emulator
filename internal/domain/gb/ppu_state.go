@@ -10,6 +10,9 @@ type ppuState struct {
 	VRAM     hexBytes `json:"vram"`
 	VRAMBank byte     `json:"vram_bank"` // GBC の VBK（白黒の GB では 0）
 	OAM      hexBytes `json:"oam"`
+	// BGPalette・OBJPalette は GBC の背景・スプライトのカラーパレット（白黒の GB では使わない）
+	BGPalette  colorPaletteState `json:"bg_palette"`
+	OBJPalette colorPaletteState `json:"obj_palette"`
 
 	LCDC byte `json:"lcdc"`
 	STAT byte `json:"stat"`
@@ -53,6 +56,21 @@ type ppuState struct {
 	FirstLine bool `json:"first_line"`
 }
 
+// colorPaletteState は GBC のカラーパレット。
+type colorPaletteState struct {
+	RAM   hexBytes `json:"ram"`   // パレットのメモリ（64 バイト）
+	Index byte     `json:"index"` // 番地のレジスタ（BGPI か OBPI）
+}
+
+func (c *colorPalette) state() colorPaletteState {
+	return colorPaletteState{RAM: hexBytes(c.ram[:]), Index: c.index}
+}
+
+func (c *colorPalette) setState(s colorPaletteState) {
+	copy(c.ram[:], s.RAM)
+	c.index = s.Index &^ cramIndexUnused
+}
+
 // fetcherState は背景とウィンドウのタイルの取得。
 type fetcherState struct {
 	Step   int  `json:"step"`
@@ -60,6 +78,7 @@ type fetcherState struct {
 	TileX  int  `json:"tile_x"`
 	Window bool `json:"window"`
 	Tile   byte `json:"tile"`
+	Attr   byte `json:"attr"` // 背景マップの属性（GBC だけ）
 	Row    int  `json:"row"`
 	Low    byte `json:"low"`
 	High   byte `json:"high"`
@@ -94,13 +113,14 @@ const (
 func (p *ppu) state() ppuState {
 	s := ppuState{
 		VRAM: hexBytes(p.vram[:vramSize(p.model)]), VRAMBank: p.vbk, OAM: hexBytes(p.oam[:]),
+		BGPalette: p.bgPalette.state(), OBJPalette: p.objPalette.state(),
 		LCDC: p.lcdc, STAT: p.stat, SCY: p.scy, SCX: p.scx, LYC: p.lyc, BGP: p.bgp, OBP0: p.obp0, OBP1: p.obp1, WY: p.wy, WX: p.wx,
 		Line: p.line, Dot: p.dot, LY: p.ly, Mode: p.mode, STATLine: p.statLine, LYCEqual: p.lycEqual,
 		WindowY: p.windowY, WindowLine: p.windowLine, WindowActive: p.windowActive,
 		X: p.x, Discard: p.discard, Stall: p.stall, BGFIFO: hexBytes(p.bg[:]), BGHead: p.bgHead, BGLen: p.bgLen,
 		Fetcher: fetcherState{
 			Step: p.fetch.step, Dots: p.fetch.dots, TileX: p.fetch.tileX, Window: p.fetch.window,
-			Tile: p.fetch.tile, Row: p.fetch.row, Low: p.fetch.lo, High: p.fetch.hi,
+			Tile: p.fetch.tile, Attr: p.fetch.attr, Row: p.fetch.row, Low: p.fetch.lo, High: p.fetch.hi,
 		},
 		Objs:          make([]lineObjState, len(p.objs)),
 		ObjFIFO:       make([]objPixelState, len(p.objFIFO)),
@@ -142,6 +162,8 @@ func (s *ppuState) validate(m model) error {
 		checkStateSize("ppu.vram", len(s.VRAM), vramSize(m)),
 		checkStateRange("ppu.vram_bank", int(s.VRAMBank), vramBankMax(m)),
 		checkStateSize("ppu.oam", len(s.OAM), unusableStart-oamStart),
+		checkStateSize("ppu.bg_palette.ram", len(s.BGPalette.RAM), cramSize),
+		checkStateSize("ppu.obj_palette.ram", len(s.OBJPalette.RAM), cramSize),
 		checkStateRange("ppu.line", s.Line, linesPerFrame-1),
 		checkStateRange("ppu.dot", s.Dot, dotsPerLine-1),
 		checkStateRange("ppu.mode", int(s.Mode), modeDraw),
@@ -159,8 +181,15 @@ func (s *ppuState) validate(m model) error {
 		checkStateRange("ppu.objs", len(s.Objs), objsPerLine),
 		checkStateSize("ppu.obj_fifo", len(s.ObjFIFO), tileWidth),
 	}
+	// 白黒の GB には背景マップの属性が無いので、属性から入るビットは 0
+	var attrBits byte
+	if m == modelCGB {
+		attrBits = bgPixelPalette | bgPixelPriority
+	} else {
+		errs = append(errs, checkStateRange("ppu.fetcher.attr", int(s.Fetcher.Attr), 0))
+	}
 	for i, c := range s.BGFIFO {
-		errs = append(errs, checkStateRange(fmt.Sprintf("ppu.bg_fifo[%v]", i), int(c), maxColor))
+		errs = append(errs, checkStateRange(fmt.Sprintf("ppu.bg_fifo[%v]", i), int(c&^attrBits), maxColor))
 	}
 	for i, px := range s.ObjFIFO {
 		errs = append(errs, checkStateRange(fmt.Sprintf("ppu.obj_fifo[%v].color", i), int(px.Color), maxColor))
@@ -172,6 +201,8 @@ func (p *ppu) setState(s ppuState) {
 	copy(p.vram[:], s.VRAM)
 	p.vbk = s.VRAMBank
 	copy(p.oam[:], s.OAM)
+	p.bgPalette.setState(s.BGPalette)
+	p.objPalette.setState(s.OBJPalette)
 	p.lcdc, p.stat, p.scy, p.scx, p.lyc, p.bgp, p.obp0, p.obp1, p.wy, p.wx = s.LCDC, s.STAT&statSelect, s.SCY, s.SCX, s.LYC, s.BGP, s.OBP0, s.OBP1, s.WY, s.WX
 	p.line, p.dot, p.ly, p.mode, p.statLine, p.lycEqual = s.Line, s.Dot, s.LY, s.Mode, s.STATLine, s.LYCEqual
 	p.windowY, p.windowLine, p.windowActive = s.WindowY, s.WindowLine, s.WindowActive
@@ -179,7 +210,7 @@ func (p *ppu) setState(s ppuState) {
 	copy(p.bg[:], s.BGFIFO)
 	p.bgHead, p.bgLen = s.BGHead, s.BGLen
 	f := s.Fetcher
-	p.fetch = fetcher{step: f.Step, dots: f.Dots, tileX: f.TileX, window: f.Window, tile: f.Tile, row: f.Row, lo: f.Low, hi: f.High}
+	p.fetch = fetcher{step: f.Step, dots: f.Dots, tileX: f.TileX, window: f.Window, tile: f.Tile, attr: f.Attr, row: f.Row, lo: f.Low, hi: f.High}
 	p.objs = p.objs[:0]
 	for _, o := range s.Objs {
 		p.objs = append(p.objs, lineObj{x: o.X, y: o.Y, tile: o.Tile, attr: o.Attr, fetched: o.Fetched})

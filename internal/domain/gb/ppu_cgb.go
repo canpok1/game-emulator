@@ -1,0 +1,167 @@
+package gb
+
+import "image/color"
+
+// 仕様: docs/spec/gb/cgb.md（背景マップの属性・カラーパレット・背景とスプライトの優先）
+
+// GBC（CGB モード）のカラーパレットのレジスタのアドレス。
+const (
+	bgpiAddr = 0xFF68 // 背景のパレットの番地
+	bgpdAddr = 0xFF69 // 背景のパレットのデータ
+	obpiAddr = 0xFF6A // スプライトのパレットの番地
+	obpdAddr = 0xFF6B // スプライトのパレットのデータ
+)
+
+// 背景マップの属性（VRAM バンク 1 の $9800〜$9FFF）のビット。
+const (
+	bgAttrPalette  = 0x07 // 背景のカラーパレットの番号
+	bgAttrBank     = 0x08 // タイルを VRAM バンク 1 から取る
+	bgAttrXFlip    = 0x20 // 左右反転
+	bgAttrYFlip    = 0x40 // 上下反転
+	bgAttrPriority = 0x80 // 色番号 1〜3 をスプライトより手前に出す
+)
+
+// 背景の FIFO の 1 画素（ppu.bg）のビット。白黒の GB では色番号だけを使う。
+// GBC では背景マップの属性からパレットの番号と優先を一緒に入れる（属性のビットの位置をそのまま使い、パレットは色番号の上へずらす）。
+const (
+	bgPixelColor        = 0x03 // 色番号（0〜3）
+	bgPixelPaletteShift = 2    // パレットの番号（bit 2〜4）の位置
+	bgPixelPalette      = bgAttrPalette << bgPixelPaletteShift
+	bgPixelPriority     = bgAttrPriority // 色番号 1〜3 をスプライトより手前に出す
+)
+
+const (
+	// cramSize はパレットのメモリ（背景用・スプライト用それぞれ）の大きさ。8 パレット × 4 色 × 2 バイト。
+	cramSize = 64
+	// paletteBytes は 1 パレットのバイト数（4 色 × 2 バイト）。
+	paletteBytes = 8
+	// cramIndexMask は BGPI・OBPI の番地のビット（bit 0〜5）。
+	cramIndexMask = 0x3F
+	// cramAutoIncrement は BGPI・OBPI の自動加算のビット。
+	cramAutoIncrement = 0x80
+	// cramIndexUnused は BGPI・OBPI の使われないビット（bit 6）。読むと 1。
+	cramIndexUnused = 0x40
+	// colorChannelBits は 15 ビットの色の 1 色ぶんのビット数（赤・緑・青の順に下から）。
+	colorChannelBits = 5
+	// colorChannelMask は 15 ビットの色の 1 色ぶんのビット。
+	colorChannelMask = 1<<colorChannelBits - 1
+	// powerOnBGColor は電源投入時の背景のパレットの色（白、$7FFF）。起動 ROM がすべて白にする。
+	powerOnBGColor = 0x7FFF
+	// colorBytes は 1 色のバイト数（下位バイトが先）。
+	colorBytes = 2
+)
+
+// colorPalette は GBC のパレットのメモリ（CRAM）と、それを読み書きする番地のレジスタ（BGPI か OBPI）。
+type colorPalette struct {
+	ram   [cramSize]byte
+	index byte // 番地のレジスタ（bit 0〜5 = 番地、bit 7 = 自動加算）
+}
+
+// readIndex は番地のレジスタを読む。bit 6 は 1 で読める。
+func (c *colorPalette) readIndex() byte {
+	return c.index | cramIndexUnused
+}
+
+// writeIndex は番地のレジスタに書く。
+func (c *colorPalette) writeIndex(v byte) {
+	c.index = v &^ cramIndexUnused
+}
+
+// readData はデータのレジスタを読む。blocked（モード 3）なら $FF。読んでも番地は増えない。
+func (c *colorPalette) readData(blocked bool) byte {
+	if blocked {
+		return openBus
+	}
+	return c.ram[c.index&cramIndexMask]
+}
+
+// writeData はデータのレジスタに書く。blocked（モード 3）なら書き込みは無視されるが、自動加算は効く。
+func (c *colorPalette) writeData(v byte, blocked bool) {
+	i := c.index & cramIndexMask
+	if !blocked {
+		c.ram[i] = v
+	}
+	if c.index&cramAutoIncrement != 0 {
+		c.index = cramAutoIncrement | ((i + 1) & cramIndexMask)
+	}
+}
+
+// rgba はパレット palette の色 n を、画面の色にする。5 ビットの各色を 8 ビットに広げる（(x << 3) | (x >> 2)）。
+// GBC の液晶の色の見え方には合わせない（docs/spec/gb/cgb.md の「カラーパレット」）。
+func (c *colorPalette) rgba(palette, n byte) color.RGBA {
+	i := int(palette)*paletteBytes + int(n)*colorBytes
+	v := uint16(c.ram[i]) | uint16(c.ram[i+1])<<8
+	expand := func(x uint16) uint8 {
+		x &= colorChannelMask
+		return uint8(x<<3 | x>>2)
+	}
+	return color.RGBA{R: expand(v), G: expand(v >> colorChannelBits), B: expand(v >> (2 * colorChannelBits)), A: 0xFF}
+}
+
+// newBGPalette は電源投入時（起動 ROM のあと）の背景のパレット。すべての色が白。
+func newBGPalette() colorPalette {
+	var c colorPalette
+	white := uint16(powerOnBGColor)
+	for i := 0; i < cramSize; i += colorBytes {
+		c.ram[i], c.ram[i+1] = byte(white), byte(white>>8)
+	}
+	return c
+}
+
+// readPalette は GBC のカラーパレットのレジスタ addr を読む。ok が false なら、このハードには無いレジスタ。
+func (p *ppu) readPalette(addr uint16) (v byte, ok bool) {
+	if p.model != modelCGB {
+		return 0, false
+	}
+	switch addr {
+	case bgpiAddr:
+		return p.bgPalette.readIndex(), true
+	case bgpdAddr:
+		return p.bgPalette.readData(!p.cpuCanAccessVRAM()), true
+	case obpiAddr:
+		return p.objPalette.readIndex(), true
+	case obpdAddr:
+		return p.objPalette.readData(!p.cpuCanAccessVRAM()), true
+	}
+	return 0, false
+}
+
+// writePalette は GBC のカラーパレットのレジスタ addr に書く。白黒の GB では無視する。
+// データのレジスタを読み書きできない時間は VRAM と同じ（モード 3）。
+func (p *ppu) writePalette(addr uint16, v byte) {
+	if p.model != modelCGB {
+		return
+	}
+	switch addr {
+	case bgpiAddr:
+		p.bgPalette.writeIndex(v)
+	case bgpdAddr:
+		p.bgPalette.writeData(v, !p.cpuCanAccessVRAM())
+	case obpiAddr:
+		p.objPalette.writeIndex(v)
+	case obpdAddr:
+		p.objPalette.writeData(v, !p.cpuCanAccessVRAM())
+	}
+}
+
+// fetchAttr は、GBC で、タイルマップの位置 mapOffset（VRAM バンク 0 の中の位置）に対応する背景マップの属性を VRAM バンク 1 から取る。
+// 白黒の GB では 0。
+func (p *ppu) fetchAttr(mapOffset int) byte {
+	if p.model != modelCGB {
+		return 0
+	}
+	return p.vram[vramBankSize+mapOffset]
+}
+
+// cgbPixel は、GBC で背景の画素 bg とスプライトの画素 obj を重ねた画面の色を返す（docs/spec/gb/cgb.md の「背景とスプライトの優先」）。
+// 白黒の GB（pixel）との違い: LCDC の bit 0 は背景を消さず、0 ならスプライトがいつも手前になる。背景マップの属性の優先も見る。
+// スプライトの色は、スプライトの色と優先の部品を足すまで白黒の GB と同じく OBP0・OBP1 の階調で出す。
+func (p *ppu) cgbPixel(bg byte, obj objPixel) color.RGBA {
+	c := bg & bgPixelColor
+	objOnTop := obj.color != 0 && p.lcdc&lcdcOBJEnable != 0 &&
+		(c == 0 || p.lcdc&lcdcBGEnable == 0 || (bg&bgPixelPriority == 0 && !obj.priority))
+	if objOnTop {
+		return shades[(obj.palette>>(obj.color*2))&3]
+	}
+	return p.bgPalette.rgba((bg&bgPixelPalette)>>bgPixelPaletteShift, c)
+}

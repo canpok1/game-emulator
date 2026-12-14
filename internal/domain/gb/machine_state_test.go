@@ -110,7 +110,7 @@ func fillState(t *testing.T, g *gb, value int) {
 		// 白黒の GB では使わないバンク。状態に入れないので 0 のままにする
 		clear(g.bus.wram[wramSizeDMG:])
 		clear(g.bus.ppu.vram[vramSizeDMG:])
-		g.bus.cgb.wbk, g.bus.ppu.vbk = 0, 0
+		g.bus.cgb.wbk, g.bus.ppu.vbk, g.bus.ppu.fetch.attr = 0, 0, 0
 	}
 	g.bus.ppu.objs = []lineObj{{x: byte(value), y: byte(value), tile: byte(value), attr: byte(value), fetched: true}}
 }
@@ -362,6 +362,24 @@ func TestGBLoadStatePartialCGB(t *testing.T) {
 	}
 }
 
+// TestGBLoadStateCGBPixels は、GBC のステートの背景の FIFO にパレットと優先のビットがあっても読めること、
+// パレットの番地のレジスタの使われないビット（bit 6）を落として読むことを確かめる。
+func TestGBLoadStateCGBPixels(t *testing.T) {
+	t.Parallel()
+
+	g := newStateTestGB(t, buildROM(t, 0x8000, cartridgeROMOnly, 0x00, cgbOnly), 0)
+	data := `{"version":1,"ppu":{"bg_fifo":"9f000000000000000000000000000000","bg_palette":{"ram":"` + strings.Repeat("00", cramSize) + `","index":255}}}`
+	if err := g.LoadState([]byte(data)); err != nil {
+		t.Fatalf("failed to load state: %v", err)
+	}
+	if got := g.bus.ppu.bg[0]; got != 0x9F {
+		t.Errorf("wrong background FIFO pixel\nwant:%#02x\ngot :%#02x", 0x9F, got)
+	}
+	if got := g.bus.ppu.bgPalette.index; got != 0xBF {
+		t.Errorf("wrong BGPI\nwant:%#02x\ngot :%#02x", 0xBF, got)
+	}
+}
+
 func TestGBLoadStateError(t *testing.T) {
 	t.Parallel()
 
@@ -386,6 +404,11 @@ func TestGBLoadStateError(t *testing.T) {
 		{name: "when GBC gets DMG-sized VRAM, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"ppu":{"vram":"` + strings.Repeat("00", vramSizeDMG) + `"}}`, wantErr: errStateFormat, wantMsg: "ppu.vram"},
 		{name: "when GBC WRAM bank is out of range, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"bus":{"wram_bank":8}}`, wantErr: errStateFormat, wantMsg: "bus.wram_bank"},
 		{name: "when GBC VRAM bank is out of range, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"ppu":{"vram_bank":2}}`, wantErr: errStateFormat, wantMsg: "ppu.vram_bank"},
+		{name: "when background palette size is wrong, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"ppu":{"bg_palette":{"ram":"00"}}}`, wantErr: errStateFormat, wantMsg: "ppu.bg_palette.ram"},
+		{name: "when sprite palette size is wrong, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"ppu":{"obj_palette":{"ram":"00"}}}`, wantErr: errStateFormat, wantMsg: "ppu.obj_palette.ram"},
+		{name: "when DMG state has background attribute, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"ppu":{"fetcher":{"attr":1}}}`, wantErr: errStateFormat, wantMsg: "ppu.fetcher.attr"},
+		{name: "when DMG background FIFO has palette bits, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"ppu":{"bg_fifo":"04000000000000000000000000000000"}}`, wantErr: errStateFormat, wantMsg: "ppu.bg_fifo[0]"},
+		{name: "when GBC background FIFO has unused bits, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"ppu":{"bg_fifo":"20000000000000000000000000000000"}}`, wantErr: errStateFormat, wantMsg: "ppu.bg_fifo[0]"},
 		{name: "when undocumented registers size is wrong, fail", cartType: cartridgeMBC5RAMBattery, cgbFlag: cgbOnly, data: `{"version":1,"bus":{"undocumented":"00"}}`, wantErr: errStateFormat, wantMsg: "bus.undocumented"},
 		{name: "when DMA index is past the end, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"bus":{"dma":{"index":161}}}`, wantErr: errStateFormat, wantMsg: "bus.dma.index"},
 		{name: "when PPU line is out of range, fail", cartType: cartridgeMBC5RAMBattery, data: `{"version":1,"ppu":{"line":154}}`, wantErr: errStateFormat, wantMsg: "ppu.line"},

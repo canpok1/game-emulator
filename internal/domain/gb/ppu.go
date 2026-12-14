@@ -114,7 +114,8 @@ type fetcher struct {
 	tileX  int  // 何枚目のタイルか（背景ではスクロールを足す前、ウィンドウではウィンドウの中の位置）
 	window bool // ウィンドウのタイルを取る
 	tile   byte
-	row    int // タイルの中の行（0〜7）
+	attr   byte // 背景マップの属性（GBC だけ。白黒の GB では 0）
+	row    int  // タイルの中の行（0〜7。上下反転したあと）
 	lo, hi byte
 }
 
@@ -123,7 +124,10 @@ type ppu struct {
 	// vram は VRAM。白黒の GB は先頭の 1 バンク（8KB）だけを使う。GBC は 2 バンク（16KB）で、CPU から見えるバンクを vbk で選ぶ
 	vram [vramSizeCGB]byte
 	vbk  byte // VRAM のバンク（GBC の VBK の bit 0）
-	oam  [unusableStart - oamStart]byte
+	// bgPalette・objPalette は GBC の背景・スプライトのカラーパレット（白黒の GB では使わない）。
+	// objPalette はレジスタから読み書きできるだけで、スプライトの色に使うのはスプライトの色と優先の部品から
+	bgPalette, objPalette colorPalette
+	oam                   [unusableStart - oamStart]byte
 
 	lcdc, stat, scy, scx, lyc, bgp, obp0, obp1, wy, wx byte
 
@@ -143,10 +147,10 @@ type ppu struct {
 	windowActive bool // このラインでウィンドウに切り替えた
 
 	// モード 3
-	x       int // 次に出す画素の画面上の X
-	discard int // ラインの初めに捨てる画素の数（SCX % 8）
-	stall   int // 画素を出すのもタイルの取得も止めるドット数（ラインの初めの取得・スプライトの取り込み）
-	bg      [bgFIFOSize]byte
+	x       int              // 次に出す画素の画面上の X
+	discard int              // ラインの初めに捨てる画素の数（SCX % 8）
+	stall   int              // 画素を出すのもタイルの取得も止めるドット数（ラインの初めの取得・スプライトの取り込み）
+	bg      [bgFIFOSize]byte // 背景の FIFO。画素は色番号と、GBC ではパレットの番号と優先（bgPixelColor など）
 	bgHead  int
 	bgLen   int
 	fetch   fetcher
@@ -187,8 +191,8 @@ const (
 // newPPU は起動 ROM が終わった直後の PPU を作る。
 func newPPU(intr *interrupts, m model) *ppu {
 	p := &ppu{
-		model: m,
-		lcdc:  powerOnLCDC, stat: powerOnSTAT, bgp: powerOnBGP,
+		model: m, bgPalette: newBGPalette(),
+		lcdc: powerOnLCDC, stat: powerOnSTAT, bgp: powerOnBGP,
 		line: lastLine, dot: powerOnDot, mode: modeVBlank,
 		frame: image.NewRGBA(image.Rect(0, 0, screenWidth, screenHeight)),
 		intr:  intr,
@@ -338,10 +342,10 @@ func (p *ppu) drawDot() {
 }
 
 // checkWindow は、ウィンドウに切り替える条件が成り立てば、背景の FIFO を空にしてウィンドウのタイルの取得から始め直す。
-// 条件は、Y 条件（windowY）・LCDC の bit 5 と bit 0（bit 0 が 0 なら背景もウィンドウも出さない）・WX が 166 以下。
+// 条件は、Y 条件（windowY）・LCDC の bit 5 と bit 0（白黒の GB では bit 0 が 0 なら背景もウィンドウも出さない。GBC では bit 0 はスプライトとの優先にだけ効くので見ない）・WX が 166 以下。
 // WX = 166 のときの DMG の不具合（画面全体に広がり 1 ライン下にずれる）は入れていない。
 func (p *ppu) checkWindow() {
-	if p.windowActive || !p.windowY || p.lcdc&lcdcWindowEnable == 0 || p.lcdc&lcdcBGEnable == 0 ||
+	if p.windowActive || !p.windowY || p.lcdc&lcdcWindowEnable == 0 || (p.model != modelCGB && p.lcdc&lcdcBGEnable == 0) ||
 		int(p.wx) >= screenWidth+windowXOffset {
 		return
 	}
@@ -371,18 +375,26 @@ func (p *ppu) outputPixel() {
 	}
 	obj := p.popObj()
 	if !p.hideFrame {
-		// BGP・OBP は色番号 n の階調を bit 2n+1〜2n に持つ。
-		// LCDC の bit 0 が 0 なら、背景もウィンドウも BGP に関係なく白。スプライトとの優先では色番号 0 として扱う
-		shade := (p.bgp >> (c * 2)) & 3
-		if p.lcdc&lcdcBGEnable == 0 {
-			c, shade = 0, 0
-		}
-		if obj.color != 0 && p.lcdc&lcdcOBJEnable != 0 && (!obj.priority || c == 0) {
-			shade = (obj.palette >> (obj.color * 2)) & 3
-		}
-		p.frame.SetRGBA(p.x, p.line, shades[shade])
+		p.frame.SetRGBA(p.x, p.line, p.pixel(c, obj))
 	}
 	p.x++
+}
+
+// pixel は背景の画素 bg とスプライトの画素 obj を重ねた画面の色を返す。GBC は cgbPixel。
+func (p *ppu) pixel(c byte, obj objPixel) color.RGBA {
+	if p.model == modelCGB {
+		return p.cgbPixel(c, obj)
+	}
+	// BGP・OBP は色番号 n の階調を bit 2n+1〜2n に持つ。
+	// LCDC の bit 0 が 0 なら、背景もウィンドウも BGP に関係なく白。スプライトとの優先では色番号 0 として扱う
+	shade := (p.bgp >> (c * 2)) & 3
+	if p.lcdc&lcdcBGEnable == 0 {
+		c, shade = 0, 0
+	}
+	if obj.color != 0 && p.lcdc&lcdcOBJEnable != 0 && (!obj.priority || c == 0) {
+		shade = (obj.palette >> (obj.color * 2)) & 3
+	}
+	return shades[shade]
 }
 
 // fetchDot はタイルの取得を 1 ドット進める。
@@ -411,11 +423,16 @@ func (p *ppu) fetchDot() {
 	if p.bgLen > 0 {
 		return
 	}
+	// GBC では属性のパレットの番号と優先を画素と一緒に入れる（白黒の GB では属性は 0）
+	attr := ((f.attr & bgAttrPalette) << bgPixelPaletteShift) | (f.attr & bgAttrPriority)
 	for i := range tileWidth {
-		// 左端の画素は bit 7。色番号は上位のビットが bit 1、下位のビットが bit 0
+		// 左端の画素は bit 7（左右反転なら bit 0）。色番号は上位のビットが bit 1、下位のビットが bit 0
 		bit := tileWidth - 1 - i
+		if f.attr&bgAttrXFlip != 0 {
+			bit = i
+		}
 		c := ((f.hi>>bit)&1)<<1 | (f.lo>>bit)&1
-		p.bg[(p.bgHead+p.bgLen)%bgFIFOSize] = c
+		p.bg[(p.bgHead+p.bgLen)%bgFIFOSize] = c | attr
 		p.bgLen++
 	}
 	f.tileX++
@@ -442,17 +459,27 @@ func (p *ppu) fetchTile() {
 		x = (int(p.scx)/tileWidth + f.tileX) % tileMapWidth
 		y = (p.line + int(p.scy)) % 256
 	}
-	f.tile = p.vram[tileMap+y/tileWidth*tileMapWidth+x]
+	mapOffset := tileMap + y/tileWidth*tileMapWidth + x // VRAM バンク 0 の中の位置
+	f.tile = p.vram[mapOffset]
+	f.attr = p.fetchAttr(mapOffset)
 	f.row = y % tileWidth
+	if f.attr&bgAttrYFlip != 0 {
+		f.row = tileWidth - 1 - f.row
+	}
 }
 
 // tileDataAddr は、取得中のタイルのいまの行の下位バイトの VRAM の中の位置を返す（LCDC の bit 4 で $8000 方式か $8800 方式）。
+// GBC で属性のタイルのバンクが 1 なら、VRAM バンク 1 の位置。
 func (p *ppu) tileDataAddr() int {
 	f := &p.fetch
-	if p.lcdc&lcdcTileData != 0 {
-		return int(f.tile)*tileBytes + f.row*2
+	bank := 0
+	if f.attr&bgAttrBank != 0 {
+		bank = vramBankSize
 	}
-	return tileDataSigned + int(int8(f.tile))*tileBytes + f.row*2
+	if p.lcdc&lcdcTileData != 0 {
+		return bank + int(f.tile)*tileBytes + f.row*2
+	}
+	return bank + tileDataSigned + int(int8(f.tile))*tileBytes + f.row*2
 }
 
 // clearFrame は画面を白（階調 0 の色）で埋める。
