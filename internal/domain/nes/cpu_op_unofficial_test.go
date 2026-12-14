@@ -39,15 +39,20 @@ func TestCPUUnofficial(t *testing.T) {
 		{name: "when SRE, shift right and XOR", prog: []byte{0x47, 0x10}, setup: func(c *cpu, b *fakeCPUBus) { c.a = 0x01; b.mem[0x10] = 0x03 }, want: cpuRegs{a: 0x00, p: p0 | flagZ | flagC, pc: pc(2)}, wantMem: map[uint16]byte{0x10: 0x01}, wantCycles: 5},
 		{name: "when RRA, rotate right and add with the new carry", prog: []byte{0x67, 0x10}, setup: func(c *cpu, b *fakeCPUBus) { c.a = 0x01; b.mem[0x10] = 0x03 }, want: cpuRegs{a: 0x03, p: p0, pc: pc(2)}, wantMem: map[uint16]byte{0x10: 0x01}, wantCycles: 5},
 		{name: "when SHX without page cross, write X AND (high + 1)", prog: []byte{0x9E, 0x00, 0x02}, setup: func(c *cpu, _ *fakeCPUBus) { c.x = 0xFF; c.y = 0x01 }, want: cpuRegs{x: 0xFF, y: 0x01, p: p0, pc: pc(3)}, wantMem: map[uint16]byte{0x0201: 0x03}, wantCycles: 5},
-		{name: "when DMA halts the read just before the SHX write, write X without AND (high + 1)", prog: []byte{0x9E, 0x00, 0x02}, setup: func(c *cpu, b *fakeCPUBus) { c.x = 0xFF; c.y = 0x01; b.haltAtRead = len(b.reads) + 4 }, want: cpuRegs{x: 0xFF, y: 0x01, p: p0, pc: pc(3)}, wantMem: map[uint16]byte{0x0201: 0xFF}, wantCycles: 6},
-		{name: "when DMA halts an earlier read of SHX, still write X AND (high + 1)", prog: []byte{0x9E, 0x00, 0x02}, setup: func(c *cpu, b *fakeCPUBus) { c.x = 0xFF; c.y = 0x01; b.haltAtRead = len(b.reads) + 3 }, want: cpuRegs{x: 0xFF, y: 0x01, p: p0, pc: pc(3)}, wantMem: map[uint16]byte{0x0201: 0x03}, wantCycles: 6},
-		{name: "when DMA halts the read just before the AHX (indirect) write, write A AND X", prog: []byte{0x93, 0x10}, setup: func(c *cpu, b *fakeCPUBus) {
+		// haltAtRead は setup の時点の読み出し（RESET のぶん）に、命令の中で何回目の読み出しかを足す。
+		// 絶対,X/Y は オペコード・下位・上位・ダミー（4 回目）、(d),Y は オペコード・d・ポインタ下位・上位・ダミー（5 回目）
+		{name: "when DMA halts the dummy read just before the SHX write, write X without AND (high + 1)", prog: []byte{0x9E, 0x00, 0x02}, setup: func(c *cpu, b *fakeCPUBus) { c.x = 0xFF; c.y = 0x01; b.haltAtRead = len(b.reads) + 4 }, want: cpuRegs{x: 0xFF, y: 0x01, p: p0, pc: pc(3)}, wantMem: map[uint16]byte{0x0201: 0xFF}, wantCycles: 6},
+		{name: "when DMA halts the operand high byte read of SHX, still write X AND (high + 1)", prog: []byte{0x9E, 0x00, 0x02}, setup: func(c *cpu, b *fakeCPUBus) { c.x = 0xFF; c.y = 0x01; b.haltAtRead = len(b.reads) + 3 }, want: cpuRegs{x: 0xFF, y: 0x01, p: p0, pc: pc(3)}, wantMem: map[uint16]byte{0x0201: 0x03}, wantCycles: 6},
+		{name: "when DMA halts the dummy read just before the SHY write, write Y without AND (high + 1)", prog: []byte{0x9C, 0x00, 0x02}, setup: func(c *cpu, b *fakeCPUBus) { c.y = 0xF0; c.x = 0x01; b.haltAtRead = len(b.reads) + 4 }, want: cpuRegs{x: 0x01, y: 0xF0, p: p0, pc: pc(3)}, wantMem: map[uint16]byte{0x0201: 0xF0}, wantCycles: 6},
+		{name: "when DMA halts the dummy read just before the AHX absolute Y write, write A AND X", prog: []byte{0x9F, 0x00, 0x02}, setup: func(c *cpu, b *fakeCPUBus) { c.a = 0xF7; c.x = 0x7F; b.haltAtRead = len(b.reads) + 4 }, want: cpuRegs{a: 0xF7, x: 0x7F, p: p0, pc: pc(3)}, wantMem: map[uint16]byte{0x0200: 0x77}, wantCycles: 6},
+		{name: "when DMA halts the dummy read just before the AHX (d),Y write, write A AND X", prog: []byte{0x93, 0x10}, setup: func(c *cpu, b *fakeCPUBus) {
 			c.a = 0xF7
 			c.x = 0x7F
 			b.mem[0x10] = 0x00
 			b.mem[0x11] = 0x02
 			b.haltAtRead = len(b.reads) + 5
 		}, want: cpuRegs{a: 0xF7, x: 0x7F, p: p0, pc: pc(2)}, wantMem: map[uint16]byte{0x0200: 0x77}, wantCycles: 7},
+		{name: "when DMA halts the dummy read just before the TAS write, set S to A AND X and write it without AND (high + 1)", prog: []byte{0x9B, 0x00, 0x02}, setup: func(c *cpu, b *fakeCPUBus) { c.a = 0xF7; c.x = 0x7F; b.haltAtRead = len(b.reads) + 4 }, want: cpuRegs{a: 0xF7, x: 0x7F, s: 0x77, p: p0, pc: pc(3)}, wantS: true, wantMem: map[uint16]byte{0x0200: 0x77}, wantCycles: 6},
 		{name: "when SHY crosses page, replace the high byte of the address", prog: []byte{0x9C, 0xFF, 0x02}, setup: func(c *cpu, _ *fakeCPUBus) { c.y = 0x01; c.x = 0x01 }, want: cpuRegs{x: 0x01, y: 0x01, p: p0, pc: pc(3)}, wantMem: map[uint16]byte{0x0100: 0x01}, wantCycles: 5},
 		{name: "when AHX, write A AND X AND (high + 1)", prog: []byte{0x9F, 0x00, 0x02}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0xFF; c.x = 0x07 }, want: cpuRegs{a: 0xFF, x: 0x07, p: p0, pc: pc(3)}, wantMem: map[uint16]byte{0x0200: 0x03}, wantCycles: 5},
 		{name: "when TAS, set S to A AND X and write it AND (high + 1)", prog: []byte{0x9B, 0x00, 0x02}, setup: func(c *cpu, _ *fakeCPUBus) { c.a = 0xF7; c.x = 0x7F }, want: cpuRegs{a: 0xF7, x: 0x7F, s: 0x77, p: p0, pc: pc(3)}, wantS: true, wantMem: map[uint16]byte{0x0200: 0x03}, wantCycles: 5},

@@ -126,16 +126,18 @@ func opTAS(c *cpu, o *opcode, operand []byte) {
 // storeANDedWithHigh は AHX（SHA）・SHX・SHY・TAS の書き込み。
 // value AND (オペランドのアドレスの上位バイト + 1) を書く。index を足してページをまたいだときは、
 // 書き込み先の上位バイトも書く値に置き換わる。
-// 書き込みの直前のサイクル（ダミーの読み出し）が DMA で止まっていたときは、上位バイト + 1 を AND しない
-// （AccuracyCoin の SH* のテストのコメント。SHX なら STX と同じになる）。
+// 書き込みの直前のサイクルが DMA で止まっていたときは、上位バイト + 1 を AND しない
+// （AccuracyCoin の SH* のテストのコメント。SHX・SHY は STX・STY と、SHA・TAS は A AND X を書くのと同じになる）。
+// writeAddress の最後のバスの読み書きは必ず実効アドレスのダミーの読み出しなので、そのすぐあとの lastReadHalted で判定できる。
+// ページをまたいだときの書き込み先の上位バイトも、AND が抜けた書く値にしている（DMA と組み合わせた実機の動きは確かめていない）。
 func (c *cpu) storeANDedWithHigh(mode addressingMode, operand []byte, value, index byte) {
 	addr, pageCrossed := c.writeAddress(mode, operand)
 	base := addr - uint16(index)
-	high := byte(base>>8) + 1
+	mask := byte(base>>8) + 1
 	if c.lastReadHalted {
-		high = 0xFF
+		mask = 0xFF
 	}
-	data := value & high
+	data := value & mask
 	if pageCrossed {
 		addr = uint16(data)<<8 | addr&0x00FF
 	}

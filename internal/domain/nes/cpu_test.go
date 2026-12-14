@@ -16,7 +16,8 @@ type fakeCPUBus struct {
 	raiseAt int
 	raise   func()
 
-	// haltAtRead 回目の読み出しの前に、DMA で 1 サイクル止まったことにする（takeDMACycles が返す）。0 なら止めない
+	// haltAtRead 回目の読み出し（RESET の読み出しから数える）の前に、DMA で 1 サイクル止まったことにする。
+	// 読み出しのあとの takeDMACycles が 1 を返す。0 なら止めない
 	haltAtRead int
 	dmaCycles  int
 }

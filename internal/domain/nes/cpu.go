@@ -40,7 +40,8 @@ type cpuBus interface {
 	dummyWrite(addr uint16, data byte)
 	// peek は addr の値を、状態を変えずに返す（実行ログ用。PPU のレジスタは 0）。
 	peek(addr uint16) byte
-	// takeDMACycles は、CPU の読み出しの前に DMA で止まっていたサイクル数を返し、0 に戻す（時間はもう進んでいる）。
+	// takeDMACycles は、CPU の読み出し（と STP の idle）の前に DMA で止まっていたサイクル数を返し、0 に戻す（時間はもう進んでいる）。
+	// CPU は読み出しのたびに受け取り、命令の終わりに残り（idle の前のぶん）を受け取る。
 	takeDMACycles() int
 	// idle はバスに触らずに 1 サイクル進める（STP で止まっているサイクル）。
 	idle()
@@ -114,6 +115,7 @@ func (c *cpu) step() int {
 	default:
 		c.execute()
 	}
+	// 読み出しの前のぶんは read で受け取り済み。残りは idle（STP）の前に止まったぶん
 	return c.cycles + c.dmaCycles + c.bus.takeDMACycles()
 }
 
