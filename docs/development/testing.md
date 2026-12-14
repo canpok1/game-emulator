@@ -70,6 +70,8 @@ GB のテスト用 ROM として、ライセンスを確かめて（各リポジ
 | [rtc3test](https://github.com/aaaaaa123456789/rtc3test)（`rtc3test/`） | Unlicense | MBC3 の時計 | メニューで項目を選ぶと、画面に結果を文字で出す。`rom_test.go` の `TestRTC3Test` が 3 つの項目をそれぞれ選んで動かし、結果の画面を、すべて合格（PASS・期待どおりの ms）だった画面（`expected/`。このリポジトリで作った）と 1 ドットずつ比べる |
 | [mealybug-tearoom-tests](https://github.com/mattcurrie/mealybug-tearoom-tests)（`mealybug-tearoom-tests/`） | MIT | PPU のモード 3 の途中でのレジスタの書き換え（ラスター効果の細かいタイミング） | `LD B,B` を実行した時点の画面を、同じ名前の参照画像（`expected/<名前>.png`。上流の `expected/DMG-blob/`）と比べる。白黒の参照画像がある 24 本だけ同梱 |
 | [SingleStepTests/sm83](https://github.com/SingleStepTests/sm83)（`sm83/`） | MIT | CPU の命令 1 つずつ（ROM ではなく、オペコードごとの JSON。命令の前後のレジスタ・メモリと、M サイクルごとのバスの読み書き） | JSON の状態から 1 命令実行し、あとの状態と比べる。全部で約 1GB あるので、オペコードごとに先頭 100 ケースだけを gzip で同梱する。`internal/domain/gb/cpu_sm83_test.go` が HALT（`$76`）・STOP（`$10`）以外を確かめる（この 2 つは sm83 のデータが割り込み・ジョイパッドの無い独自の前提なので、Pan Docs に沿って別に確かめる。HALT は `cpu_test.go` の `TestCPUInterrupt` と mooneye、STOP は `joypad_test.go` の `TestStop`）。全ケースでの確認は手元で `go test ./internal/domain/gb/ -run TestSM83 -sm83-dir <上流の v1 フォルダ>` を動かし、結果を PR に書く |
+| [cgb-acid2](https://github.com/mattcurrie/cgb-acid2)（`cgb-acid2/`） | MIT | GBC（CGB モード）の PPU の描画（カラーパレット・背景マップの属性・スプライトの属性と優先・LCDC bit 0 の意味など） | 描き終えると `LD B,B` を実行する。その時点の画面を参照画像（`reference.png`）と 1 ドットずつ比べる。パレットの 5 ビットの成分 `x` は `(x << 3) \| (x >> 2)` で 8 ビットにする |
+| [SameSuite](https://github.com/LIJI32/SameSuite)（`samesuite/`） | X11（MIT と同じ形） | GBC の VRAM への DMA（`dma/`）とカラーパレットの番地の自動加算（`ppu/blocking_bgpi_increase`）。5 本だけ同梱 | mooneye と同じ（`LD B,B` とレジスタの値） |
 | 自作（`gb-cpu-test/`） | MIT | CPU の命令 1 つずつ | mooneye と同じ（`LD B,B` とレジスタの値）。`internal/domain/gb/rom_test.go` がフォルダの `.gb` をすべて動かす。いまは NOP の 1 本だけ（命令ごとの確かめは sm83 が受け持つ） |
 
 - `LD B,B` とレジスタの値で合否を知らせる ROM（mooneye・自作）は、`LD B,B` を見張る仕組みを足さずに確かめる。どちらも合否をレジスタに入れて `LD B,B` を実行したあと、同じ場所で回り続けてレジスタを変えないので、1 フレームごとに CPU のレジスタを見て、合格の値になるか決まったフレーム数で止める。CPU のレジスタはハードの外から見えないので、このテストは `internal/domain/gb` の中（`package gb`）に置き、`gb.Factory` から動かす（`internal/domain/gb/rom_test.go`）
@@ -80,6 +82,8 @@ GB のテスト用 ROM として、ライセンスを確かめて（各リポジ
 - dmg-acid2 は `rom_test.go` の `TestDMGAcid2` が 30 フレーム動かしてから、画面を参照画像と 1 ドットずつ比べる
 - dmg-acid2・mealybug-tearoom-tests の画面と比べるときは、DMG の階調 0〜3 を RGB のグレー `$FF`・`$AA`・`$55`・`$00` で出す（両方の README）
 
+- GBC のテスト ROM は、ヘッダの GBC のフラグ（`$0143`）の bit 7 が 1 のものだけが CGB モードで動く（[docs/spec/gb/cgb.md](../spec/gb/cgb.md#cgb-モードと互換モード)）。mooneye-test-suite の `misc/` の GBC 向け（`-C`・`-cgb`）と、mealybug-tearoom-tests の GBC の参照画像（`expected/CPU CGB C`・`CPU CGB D`）は、どちらもフラグが `$00` で、GBC の互換モードで動かした結果を期待している。このエミュレータは互換モードを作らない（[roadmap.md](./roadmap.md)）ので同梱しない
+- [age-test-roms](https://github.com/c-sp/age-test-roms) はコードが MIT で倍速モードのテストがあるが、使っているフォント（OpenGameArt の別の作品）のライセンスを作業環境から確かめられなかったので同梱しない。手元で確かめて結果を PR に書くのには使ってよい
 - ライセンスが明記されていない ROM は同梱しない。GB では blargg のテスト ROM（cpu_instrs など）がこれにあたる（配布元にライセンスの表示が無い）。NES の nestest と同じく、手元で確かめて結果を PR に書くのには使ってよい
 - 自作のテスト ROM は RGBDS で作り、**1 命令につき 1 ファイル** にする。1 命令は [gbz80(7)](https://rgbds.gbdev.io/docs/gbz80.7) の命令の項目 1 つ（`LD r8,r8`・`BIT u3,r8` のように、レジスタだけが違うものはまとめて 1 つ）。`$CB` 前置の命令も含み、無効なオペコードは含まない。ソースは `test/roms/gb-cpu-test/` に置き、`make gb-roms` で作り直す（[README](../../test/roms/gb-cpu-test/README.md)）。合否は mooneye と同じ `LD B,B` とレジスタの値で決め、同じ仕組みで判定できるようにする
 - テストの期待値は [docs/spec/gb/](../spec/gb/README.md) の要約と、その出典の Pan Docs に合わせる
