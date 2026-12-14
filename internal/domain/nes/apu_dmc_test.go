@@ -21,7 +21,7 @@ func (m *dmcMemory) fetch(d *apuDMC) {
 }
 
 // runDMC は CPU サイクル cycles 回ぶん、タイマーを進めて必要なら読む（APU.Run と同じ順）。
-// 偶数サイクル（get サイクル）から始まるとみなし、奇数サイクルの終わり（put から get へ移る区切り）でロード DMA の待ちを減らす
+// get サイクルから始まるとみなし、2 サイクルごとに put から get へ移る区切りでロード DMA の待ちを減らす（apu.run の isGetCycle の判定と同じ）
 func runDMC(d *apuDMC, m *dmcMemory, cycles int) {
 	for i := 0; i < cycles; i++ {
 		d.clockTimer()
@@ -32,7 +32,8 @@ func runDMC(d *apuDMC, m *dmcMemory, cycles int) {
 	}
 }
 
-// dmcLoadCycles は、$4015 で始めてからロード DMA で読むまでに進める CPU サイクル数（get サイクルから始めたとき）。
+// dmcLoadCycles は、$4015 で始めてからロード DMA で読むまでに進めれば足りる CPU サイクル数（区切り 2 回ぶん。
+// get サイクルに書くと 3 サイクル、put サイクルに書くと 2 サイクルで頼むので、どちらでも足りる）。
 const dmcLoadCycles = dmcLoadDelay * 2
 
 // newTestDMC は、レート $F（54 サイクル）・開始 $C000・長さ length バイトにした DMC を返す

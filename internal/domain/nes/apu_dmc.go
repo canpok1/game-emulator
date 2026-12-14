@@ -27,8 +27,8 @@ type apuDMC struct {
 
 	sampleBuffer byte
 	bufferFilled bool
-	// loadDelay は $4015 でサンプルを始めてから、最初の読み出し（ロード DMA）を頼むまでに残っている APU サイクルの区切り
-	// （put サイクルから get サイクルへ移る回数）。0 なら待っていない
+	// loadDelay は $4015 でサンプルを始めてから、最初の読み出し（ロード DMA）を頼むまでに残っている
+	// APU サイクルの区切り（put サイクルから get サイクルへ移る回数）。0 なら待っていない
 	loadDelay byte
 
 	shift         byte // 出力ユニットのシフトレジスタ
@@ -36,6 +36,10 @@ type apuDMC struct {
 	silence       bool // この出力サイクルで出力レベルを変えないか（始めたときにサンプルバッファが空だった）
 	outputLevel   byte // 0〜127
 }
+
+// dmcLoadDelay は $4015 でサンプルを始めてからロード DMA を頼むまでに待つ、APU サイクルの区切り（put サイクルから get サイクルへ移る）の回数。
+// 書き込みのサイクルの終わりの区切りも数える（put サイクルに書くと、そのサイクルの終わりが 1 回目）。
+const dmcLoadDelay = 2
 
 // newAPUDMC は DMC を作る。レジスタは 0 を書いた状態（開始アドレス $C000、長さ 1 バイト）から始める
 func newAPUDMC() *apuDMC {
@@ -87,13 +91,10 @@ func (d *apuDMC) setEnabled(enabled bool) {
 	}
 	if d.bytesRemaining == 0 {
 		d.restart()
-		// ロード DMA は書き込みからすぐではなく、2 APU サイクルあとに頼む（AccuracyCoin の DMA + $2002 Read のコメント、TriCNES）
+		// ロード DMA は書き込みからすぐではなく、APU サイクルの区切りを 2 回待ってから頼む（AccuracyCoin の DMA + $2002 Read のコメント、TriCNES）
 		d.loadDelay = dmcLoadDelay
 	}
 }
-
-// dmcLoadDelay は $4015 でサンプルを始めてからロード DMA を頼むまでの APU サイクル数。
-const dmcLoadDelay = 2
 
 // clockLoadDelay は put サイクルから get サイクルへ移るたびに呼ぶ。ロード DMA の待ちを 1 つ減らす
 func (d *apuDMC) clockLoadDelay() {

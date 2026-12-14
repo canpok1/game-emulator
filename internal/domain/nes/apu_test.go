@@ -648,14 +648,15 @@ func TestAPUTakeAudio(t *testing.T) {
 func TestAPUDMCLoadDelay(t *testing.T) {
 	t.Parallel()
 
-	// $4015 で始めてからロード DMA を頼むまでの CPU サイクル数。put サイクルから get サイクルへ移る区切りを 2 回待つ
+	// $4015 で始めてからロード DMA を頼むまでの CPU サイクル数。put サイクルから get サイクルへ移る区切りを、
+	// 書いたサイクルの終わりから数えて 2 回待つ（TriCNES の DMCDMADelay と同じ）
 	tests := []struct {
 		name       string
 		startCycle uint64 // $4015 を書く CPU サイクル（偶数が get）
 		want       int    // 書いてから、DMA を頼むまでに進める CPU サイクル数
 	}{
 		{name: "when $4015 is written on a get cycle, request the load DMA after 3 CPU cycles", startCycle: 100, want: 3},
-		{name: "when $4015 is written on a put cycle, request the load DMA after 4 CPU cycles", startCycle: 101, want: 4},
+		{name: "when $4015 is written on a put cycle, request the load DMA after 2 CPU cycles", startCycle: 101, want: 2},
 	}
 
 	for _, tt := range tests {
@@ -671,7 +672,7 @@ func TestAPUDMCLoadDelay(t *testing.T) {
 				if _, ok := a.dmcRequest(); ok {
 					break
 				}
-				if got > 10 {
+				if got > dmcLoadDelay*2 {
 					t.Fatalf("failed to request the load DMA within %d cycles", got)
 				}
 				a.run(1)
@@ -692,7 +693,7 @@ func TestAPUDMC(t *testing.T) {
 		wantStatus byte     // 最後に読む $4015
 	}{
 		{
-			// $4015 で始めると、2 APU サイクルあとにサンプルバッファを埋める（ロード DMA。CPU を止めるサイクルはバスが数える）
+			// $4015 で始めると、APU サイクルの区切りを 2 回待ってからサンプルバッファを埋める（ロード DMA。CPU を止めるサイクルはバスが数える）
 			name: "when DMC is enabled, read first byte from bus",
 			operate: func(t *testing.T, a *apu) {
 				t.Helper()

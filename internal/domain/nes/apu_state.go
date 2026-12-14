@@ -91,7 +91,7 @@ type apuDMCState struct {
 	BitsRemaining  byte   `json:"bits_remaining"`
 	Silence        bool   `json:"silence"`
 	OutputLevel    byte   `json:"output_level"`
-	LoadDelay      byte   `json:"load_delay"` // $4015 で始めてからロード DMA を頼むまでの残りの APU サイクル（0〜2）
+	LoadDelay      byte   `json:"load_delay"` // $4015 で始めてからロード DMA を頼むまでに残っている APU サイクルの区切り（0〜2）
 }
 
 func (a *apu) state() apuState {
