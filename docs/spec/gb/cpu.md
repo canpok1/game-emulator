@@ -154,7 +154,7 @@ Pan Docs に無い細かい点は、mooneye-test-suite（白黒の GB の実機�
 | 押されていない | 待っていない | 2 バイト | STOP で止まる | 0 にする |
 | 押されていない | 待っている | 1 バイト（止まり、抜けてから 2 バイト目を実行する） | STOP で止まる | 0 にする |
 
-GBC で速さの切り替えを準備していたときは、ボタンが押されていなければ STOP で止まる代わりに速さを切り替える（[cgb.md](./cgb.md#倍速モードspd-ff4d)）。出典の図には、IME が 1 で割り込みが待っているときに CPU が決まらない動きをする場合もあるが、真似ない（上の表のとおりに動かす）。
+GBC で速さの切り替えを準備していたときは、ボタンが押されていなければ STOP で止まる代わりに速さを切り替える（[cgb.md](./cgb.md#倍速モードspd-ff4d)）。出典の図には、IME が 1 で割り込みが待っているときに、CPU が決まらない動きをする場合もある。
 
 出典: [Reducing Power Consumption](https://gbdev.io/pandocs/Reducing_Power_Consumption.html#using-the-stop-instruction)（`STOP` の動きの図）、[Timer and Divider Registers](https://gbdev.io/pandocs/Timer_and_Divider_Registers.html)
 

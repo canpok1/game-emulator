@@ -94,7 +94,7 @@ func TestCPUStop(t *testing.T) {
 		name    string
 		held    bool // JOYP で選んでいるボタンが押されている
 		pending bool // 割り込みが待っている（IME は 0）
-		steps   int  // STOP のあとに、止まったバスを動かしてから step を呼ぶ回数
+		steps   int  // STOP のあとに、ボタンが押されたことにして（バスを止まっていない状態にして）から step を呼ぶ回数
 
 		wantStop   bool // バスに止めさせた（DIV を 0 にした）
 		wantHalted bool

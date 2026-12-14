@@ -60,7 +60,7 @@ func (b *recordingBus) buttonHeld() bool {
 	return b.held
 }
 
-func (b *recordingBus) stop(bool) {
+func (b *recordingBus) stop(_ bool) {
 	b.stopping = true
 }
 
