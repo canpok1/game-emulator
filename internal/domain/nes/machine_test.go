@@ -306,10 +306,12 @@ func TestNESInterruptWiring(t *testing.T) {
 			wantIRQ: true,
 		},
 		{
-			name: "when $4015 is read after frame IRQ, CPU IRQ line is released",
+			// フラグは読んだ次の get サイクルの頭で下りる。フラグが立つ 3 サイクルが過ぎてから読む
+			name: "when $4015 is read after frame IRQ, CPU IRQ line is released at the next get cycle",
 			operate: func(n *nes) {
-				n.apu.run(frameFourStepIRQ1Cycle)
+				n.apu.run(frameFourStepEndCycle)
 				n.bus.read(0x4015)
+				n.apu.run(2)
 			},
 			wantIRQ: false,
 		},

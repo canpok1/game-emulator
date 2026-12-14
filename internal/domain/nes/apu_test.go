@@ -136,7 +136,7 @@ func TestAPUReadStatus(t *testing.T) {
 				{0x4003, 0x03 << 3},
 			},
 			cycles: 3 + 29829,
-			want:   0x00,
+			want:   0x40, // I = 1 でも、29,828・29,829 サイクル目はフレーム割り込みフラグが立つ
 		},
 		{
 			// 命令の頭が奇数サイクルなら書き込みは偶数（get）サイクルになり、4 サイクル後に効くので、3 + 29,829 サイクル目では2回目の半フレームがまだ来ていない
@@ -148,7 +148,7 @@ func TestAPUReadStatus(t *testing.T) {
 				{0x4003, 0x03 << 3},
 			},
 			cycles: 3 + 29829,
-			want:   0x01,
+			want:   0x41, // I = 1 でも、29,828・29,829 サイクル目はフレーム割り込みフラグが立つ
 		},
 		{
 			// 矩形波 2 の停止フラグは $4004 の bit 5
@@ -222,7 +222,7 @@ func TestAPUPeekStatus(t *testing.T) {
 		wantFlag bool // 読んだあとにフレーム割り込みフラグが立っているか
 	}{
 		{name: "when status is peeked, keep the frame IRQ flag", read: (*apu).peekStatus, want: 0x40, wantFlag: true},
-		{name: "when status is read, clear the frame IRQ flag", read: (*apu).readStatus, want: 0x40, wantFlag: false},
+		{name: "when status is read, clear the frame IRQ flag at the next get cycle", read: (*apu).readStatus, want: 0x40, wantFlag: false},
 	}
 
 	for _, tt := range tests {
@@ -230,10 +230,11 @@ func TestAPUPeekStatus(t *testing.T) {
 			t.Parallel()
 
 			a := newAPU(&fakeAPUBus{}, 0)
-			a.run(29828)
+			a.run(frameFourStepEndCycle) // フラグが立つ 3 サイクルを過ぎたところ
 			if got := tt.read(a); got != tt.want {
 				t.Errorf("wrong status\nwant:%#v\ngot :%#v", tt.want, got)
 			}
+			a.run(2) // 次の get サイクルの頭を過ぎる
 			if got := a.frameCounter.irqRaised(); got != tt.wantFlag {
 				t.Errorf("wrong frame IRQ flag\nwant:%v\ngot :%v", tt.wantFlag, got)
 			}
@@ -269,11 +270,12 @@ func TestAPUFrameIRQ(t *testing.T) {
 			want: []string{"irq true"},
 		},
 		{
-			// $4015 を読むとフラグが下り、IRQ も下りる
-			name: "when read status after frame IRQ, clear IRQ",
+			// $4015 を読むと、次の get サイクルの頭でフラグが下り、IRQ も下りる
+			name: "when read status after frame IRQ, clear IRQ at the next get cycle",
 			operate: func(a *apu) {
-				a.run(29828)
+				a.run(frameFourStepEndCycle)
 				a.readStatus()
+				a.run(2)
 			},
 			want: []string{"irq true", "irq false"},
 		},
@@ -640,6 +642,41 @@ func TestAPUTakeAudio(t *testing.T) {
 			}
 			if len(got) != tt.want {
 				t.Errorf("wrong number of samples\nwant:%v\ngot :%v", tt.want, len(got))
+			}
+		})
+	}
+}
+
+func TestAPUFrameIRQClearTiming(t *testing.T) {
+	t.Parallel()
+
+	// $4015 を読んでもフレーム割り込みフラグはすぐには下りず、次の get サイクルの頭で下りる
+	// （AccuracyCoin の Frame Counter IRQ のコメント）
+	tests := []struct {
+		name      string
+		readCycle uint64 // $4015 を読む CPU サイクル（偶数が get）
+		want      []bool // 読んだ次のサイクルから 1 サイクルずつ進めたときの、各サイクルの読み書きの時点のフラグ
+	}{
+		{name: "when $4015 is read on a get cycle, keep the flag on the next put cycle", readCycle: 100, want: []bool{true, false}},
+		{name: "when $4015 is read on a put cycle, clear the flag on the next get cycle", readCycle: 101, want: []bool{false, false}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := newAPU(&fakeAPUBus{}, 0)
+			a.frameCounter.irqFlag = true
+			// バスは読み書きの前に APU を 1 サイクル進めるので、読むときの cycles は読むサイクルの次の番号
+			a.cycles = tt.readCycle + 1
+			a.readStatus()
+			var got []bool
+			for range tt.want {
+				a.run(1)
+				got = append(got, a.frameCounter.irqFlagSet())
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("wrong frame IRQ flags\nwant:%v\ngot :%v", tt.want, got)
 			}
 		})
 	}

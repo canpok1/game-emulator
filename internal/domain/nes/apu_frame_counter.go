@@ -25,6 +25,8 @@ type apuFrameCounter struct {
 	fiveStep   bool // M: false なら 4 ステップ、true なら 5 ステップ
 	irqInhibit bool // I: true ならフレーム割り込みを禁止する
 	irqFlag    bool // フレーム割り込みフラグ
+	// irqClearPending は $4015 を読んで、次の get サイクルの頭でフレーム割り込みフラグを下ろすのを待っている
+	irqClearPending bool
 
 	cycle int // ステップの位置（シーケンスの頭から数えた CPU サイクル）
 
@@ -95,31 +97,40 @@ func (f *apuFrameCounter) step() apuFrameClock {
 
 	switch f.cycle {
 	case frameFourStepIRQ1Cycle:
-		f.setIRQFlag()
+		f.irqFlag = true
 	case frameFourStepStep4Cycle:
 		clock.quarter = true
 		clock.half = true
-		f.setIRQFlag()
+		f.irqFlag = true
 	case frameFourStepEndCycle:
-		f.setIRQFlag()
+		// 割り込みを禁止していても、前の 2 サイクルはフラグが立つ（$4015 の bit 6 で見える）。この 3 サイクル目で I に合わせる
+		// （AccuracyCoin の Frame Counter IRQ のコメント、TriCNES）
+		f.irqFlag = !f.irqInhibit
 		f.cycle = 0
 	}
 	return clock
 }
 
-// setIRQFlag はフレーム割り込みフラグを立てる。割り込みを禁止（I = 1）しているときは立てない
-func (f *apuFrameCounter) setIRQFlag() {
-	if !f.irqInhibit {
-		f.irqFlag = true
-	}
-}
-
-// irqRaised はフレーム割り込みフラグ
-func (f *apuFrameCounter) irqRaised() bool {
+// irqFlagSet はフレーム割り込みフラグ（$4015 の bit 6）
+func (f *apuFrameCounter) irqFlagSet() bool {
 	return f.irqFlag
 }
 
-// clearIRQFlag はフレーム割り込みフラグを下ろす（$4015 の読み出し）
-func (f *apuFrameCounter) clearIRQFlag() {
-	f.irqFlag = false
+// irqRaised は CPU へ IRQ を出しているか。割り込みを禁止（I = 1）していると、フラグが立っていても出さない
+func (f *apuFrameCounter) irqRaised() bool {
+	return f.irqFlag && !f.irqInhibit
+}
+
+// requestIRQClear は $4015 の読み出し。フレーム割り込みフラグは読んだ時点では下りず、次の get サイクルの頭で下りる
+// （AccuracyCoin の Frame Counter IRQ のコメント。get サイクルで読むと、続く put サイクルの読み出しではまだ立っている）
+func (f *apuFrameCounter) requestIRQClear() {
+	f.irqClearPending = true
+}
+
+// clearPendingIRQFlag は get サイクルの頭で呼ぶ。$4015 を読んでいたら、フレーム割り込みフラグを下ろす
+func (f *apuFrameCounter) clearPendingIRQFlag() {
+	if f.irqClearPending {
+		f.irqFlag = false
+		f.irqClearPending = false
+	}
 }

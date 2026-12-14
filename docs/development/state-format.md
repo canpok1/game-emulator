@@ -124,7 +124,7 @@
 
 | キー | 値 |
 |---|---|
-| `frame_counter` | `five_step`・`irq_inhibit`・`irq_flag`・`cycle`（シーケンスの頭からの CPU サイクル）・`write_delay`・`write_value`（効くのを待っている $4017 の書き込み） |
+| `frame_counter` | `five_step`・`irq_inhibit`・`irq_flag`・`cycle`（シーケンスの頭からの CPU サイクル）・`write_delay`・`write_value`（効くのを待っている $4017 の書き込み）・`irq_clear_pending`（$4015 を読み、次の get サイクルの頭でフラグを下ろすのを待っている。このキーを足す前に保存した状態のファイルには無く、無いときは偽） |
 | `length_counters` | 矩形波 1・矩形波 2・三角波・ノイズの順に4つ。`enabled`・`halt`・`value` |
 | `pulse1`・`pulse2` | `duty`・`step`・`timer_period`・`timer_value`・`envelope`・`sweep_enabled`・`sweep_period`・`sweep_negate`・`sweep_shift`・`sweep_divider`・`sweep_reload` |
 | `triangle` | `step`・`timer_period`・`timer_value`・`control`・`linear_reload`・`linear_value`・`reload_flag` |

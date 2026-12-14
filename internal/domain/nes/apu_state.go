@@ -25,6 +25,8 @@ type apuFrameCounterState struct {
 	Cycle      int  `json:"cycle"`
 	WriteDelay int  `json:"write_delay"`
 	WriteValue byte `json:"write_value"`
+	// IRQClearPending は $4015 を読み、次の get サイクルの頭でフレーム割り込みフラグを下ろすのを待っているか
+	IRQClearPending bool `json:"irq_clear_pending"`
 }
 
 type apuLengthCounterState struct {
@@ -100,6 +102,7 @@ func (a *apu) state() apuState {
 		FrameCounter: apuFrameCounterState{
 			FiveStep: f.fiveStep, IRQInhibit: f.irqInhibit, IRQFlag: f.irqFlag,
 			Cycle: f.cycle, WriteDelay: f.writeDelay, WriteValue: f.writeValue,
+			IRQClearPending: f.irqClearPending,
 		},
 		LengthCounters: make([]apuLengthCounterState, 0, len(a.lengthCounters)),
 		Pulse1:         a.pulse1.state(),
@@ -193,6 +196,7 @@ func (a *apu) setState(s apuState) {
 	*a.frameCounter = apuFrameCounter{
 		fiveStep: f.FiveStep, irqInhibit: f.IRQInhibit, irqFlag: f.IRQFlag,
 		cycle: f.Cycle, writeDelay: f.WriteDelay, writeValue: f.WriteValue,
+		irqClearPending: f.IRQClearPending,
 	}
 	for i, l := range s.LengthCounters {
 		*a.lengthCounters[i] = apuLengthCounter{enabled: l.Enabled, halt: l.Halt, counter: l.Value}

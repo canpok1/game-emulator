@@ -117,12 +117,11 @@ func (a *apu) writeRegister(addr uint16, data byte) {
 	}
 }
 
-// readStatus は $4015 を読む。フレーム割り込みフラグが下りる（DMC の割り込みフラグは下りない）。
+// readStatus は $4015 を読む。フレーム割り込みフラグは次の get サイクルの頭で下りる（DMC の割り込みフラグは下りない）。
 // オープンバスの bit 5 は 0 を返す（バスがデータバスの値を足す）。
 func (a *apu) readStatus() byte {
 	data := a.peekStatus()
-	a.frameCounter.clearIRQFlag()
-	a.updateIRQ()
+	a.frameCounter.requestIRQClear()
 	return data
 }
 
@@ -137,7 +136,7 @@ func (a *apu) peekStatus() byte {
 	if a.dmc.isActive() {
 		data |= 0x10
 	}
-	if a.frameCounter.irqRaised() {
+	if a.frameCounter.irqFlagSet() {
 		data |= 0x40
 	}
 	if a.dmc.irqRaised() {
@@ -149,6 +148,10 @@ func (a *apu) peekStatus() byte {
 // run は cpuCycles CPU サイクル進める。
 func (a *apu) run(cpuCycles int) {
 	for range cpuCycles {
+		if isGetCycle(a.cycles) {
+			// get サイクルの頭。$4015 を読んでいたらフレーム割り込みフラグを下ろす
+			a.frameCounter.clearPendingIRQFlag()
+		}
 		clock := a.frameCounter.step()
 		if clock.quarter {
 			a.pulse1.clockQuarterFrame()
