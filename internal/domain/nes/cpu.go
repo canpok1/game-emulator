@@ -74,7 +74,11 @@ type cpu struct {
 
 	jammed bool // STP で止まっている。RESET まで何も受け付けない
 
-	cycles int // いま実行している命令（または割り込みの受け付け）で、ここまでに進めたサイクル数
+	cycles    int // いま実行している命令（または割り込みの受け付け）で、ここまでに進めたサイクル数
+	dmaCycles int // いま実行している命令の読み出しの前に、DMA で止まっていたサイクル数
+
+	// lastReadHalted は、直前の読み出しの前に DMA で止まっていたか（SHA・SHX・SHY・TAS が書く値が変わる）
+	lastReadHalted bool
 
 	// resetPC があれば、RESET でベクタを読まずにここから始める（nestest の自動実行用）。
 	resetPC    uint16
@@ -100,6 +104,7 @@ func (c *cpu) step() int {
 		c.trace.begin(c)
 	}
 	c.cycles = 0
+	c.dmaCycles = 0
 
 	switch {
 	case c.shouldReset:
@@ -109,7 +114,7 @@ func (c *cpu) step() int {
 	default:
 		c.execute()
 	}
-	return c.cycles + c.bus.takeDMACycles()
+	return c.cycles + c.dmaCycles + c.bus.takeDMACycles()
 }
 
 // interruptPoll は、あるサイクルの終わりに割り込みを判定した結果。
@@ -203,6 +208,9 @@ func (c *cpu) endCycle() {
 func (c *cpu) read(addr uint16) byte {
 	c.cycles++
 	b := c.bus.read(addr)
+	dma := c.bus.takeDMACycles()
+	c.dmaCycles += dma
+	c.lastReadHalted = dma > 0
 	c.endCycle()
 	return b
 }
