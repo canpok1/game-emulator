@@ -70,23 +70,33 @@ func newBus(cart cartridge, sampleRate int, m model) *bus {
 	return b
 }
 
-// tick は I/O の部品（タイマー（シリアルのクロックはタイマーが進める）・カートリッジの時計・音・画面・OAM DMA）を 1 M サイクル進める。画面は 1 M サイクル = dotsPerMCycle ドット。
+// tick は I/O の部品（タイマー（シリアルのクロックはタイマーが進める）・カートリッジの時計・音・画面・OAM DMA）を 1 M サイクル進める。
+// 画面は 1 M サイクル = dotsPerMCycle ドット（GBC の倍速モードでは半分）。
 // STOP で止まっているあいだは、システムカウンタ（DIV）と画面を進めない（docs/spec/gb/cpu.md の STOP）。
 // STOP の直前に TIMA があふれていれば、TMA を入れて割り込みを要求するところまでは済ませる。
 func (b *bus) tick() {
 	if b.stopped && b.joypad.pressed() {
 		b.stopped = false
 	}
-	if b.stopped {
+	// GBC で速さを切り替えたあと CPU が止まっているあいだは、DIV も進めない（止めるのは DIV だけで、音・画面は進める）
+	frozen := b.cgb.switchWait > 0
+	if frozen {
+		b.cgb.switchWait--
+	}
+	if b.stopped || frozen {
 		b.timer.reload()
 	} else {
 		b.timer.tick()
 	}
-	b.cart.tick() // カートリッジの時計（MBC3）。STOP のあいだも進む（別の水晶で動くため）
-	b.apu.tick(!b.stopped)
+	// 音とカートリッジの時計は CPU の速さによらないので、倍速モードでは 2 M サイクルに 1 回進める
+	b.cgb.oddCycle = b.cgb.doubleSpeed && !b.cgb.oddCycle
+	if !b.cgb.oddCycle {
+		b.cart.tick() // カートリッジの時計（MBC3）。STOP のあいだも進む（別の水晶で動くため）
+		b.apu.tick(!b.stopped)
+	}
 	b.ppu.dmaActive = b.dma.active // PPU を進める前に入れる（モード 2 で OAM を読めるかの判定に使う）
 	if !b.stopped {
-		for range dotsPerMCycle {
+		for range b.dotsPerCycle() {
 			b.ppu.tick()
 		}
 		if b.ppu.hblankStarted {
@@ -224,7 +234,17 @@ func (b *bus) write(addr uint16, data byte) {
 
 // stop は STOP で止める。システムカウンタ（DIV）を 0 にし（docs/spec/gb/timer.md）、ジョイパッドのボタンが押されるまで
 // システムカウンタと画面を止める。すでに押されていれば、次の tick で抜ける（状態による STOP の動きの違いは真似ない。docs/spec/gb/cpu.md の STOP）。
+//
+// GBC で SPD の切り替えの準備をしていれば、止めずに速さを入れ替え、CPU を speedSwitchMCycles M サイクル止める（docs/spec/gb/cgb.md の「倍速モード」）。
 func (b *bus) stop() {
 	b.timer.setCounter(0)
+	if b.model == modelCGB && b.cgb.prepare {
+		b.cgb.prepare = false
+		b.cgb.doubleSpeed = !b.cgb.doubleSpeed
+		b.cgb.oddCycle = false
+		b.timer.doubleSpeed = b.cgb.doubleSpeed
+		b.cgb.switchWait = speedSwitchMCycles
+		return
+	}
 	b.stopped = true
 }

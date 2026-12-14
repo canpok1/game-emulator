@@ -4,6 +4,7 @@ package gb
 
 // GBC（CGB モード）で増える I/O レジスタのアドレス。
 const (
+	spdAddr   = 0xFF4D // 倍速モード
 	vbkAddr   = 0xFF4F // VRAM のバンク
 	rpAddr    = 0xFF56 // 赤外線
 	opriAddr  = 0xFF6C // スプライトの重なりの優先
@@ -40,6 +41,13 @@ const (
 	ff75Mask = 0x70
 	// pcmShift は PCM12・PCM34 の上位 4 ビット（CH2・CH4）の位置。
 	pcmShift = 4
+	// spdDouble・spdPrepare は SPD の今の速さ（bit 7、読むだけ）と切り替えの準備（bit 0）。ほかのビットは 1 で読める。
+	spdDouble  = 0x80
+	spdPrepare = 0x01
+	// spdUnused は SPD の使わないビット（bit 1〜6）。読むと 1
+	spdUnused = 0x7E
+	// speedSwitchMCycles は、STOP で速さを切り替えたあと CPU が止まる M サイクル数（8200 T サイクル）。そのあいだ DIV は進まない。
+	speedSwitchMCycles = 2050
 )
 
 // cgbRegs は GBC（CGB モード）で増える、ほかの部品に属さないレジスタ。
@@ -51,6 +59,36 @@ type cgbRegs struct {
 	// 電源投入時は 0。この部品では値を持つだけで、描き方には使わない
 	opri         byte
 	undocumented [4]byte // $FF72〜$FF75（用途の分からないレジスタ）
+
+	// 倍速モード（docs/spec/gb/cgb.md の「倍速モード」）
+	doubleSpeed bool // 倍速で動いている（SPD の bit 7）
+	prepare     bool // 切り替えの準備（SPD の bit 0）
+	// switchWait は、速さを切り替えたあと CPU が止まっている残りの M サイクル数（切り替えたあとの速さの M サイクルで数える。
+	// 出典には単位の記述が無く、SameBoy に合わせた）。0 でなければ CPU は STOP と同じく命令を実行しない
+	switchWait int
+	// oddCycle は、倍速モードで、音とカートリッジの時計を進めない側の M サイクルか（倍速では CPU の 2 M サイクルが
+	// ふつうの速さの 1 M サイクルにあたり、そのうち 2 回目だけで進める）
+	oddCycle bool
+}
+
+// spd は SPD を読んだ値。
+func (c *cgbRegs) spd() byte {
+	v := byte(spdUnused)
+	if c.doubleSpeed {
+		v |= spdDouble
+	}
+	if c.prepare {
+		v |= spdPrepare
+	}
+	return v
+}
+
+// dotsPerCycle は CPU の 1 M サイクルの画面のドット数（ふつうは 4、倍速では 2）。
+func (b *bus) dotsPerCycle() int {
+	if b.cgb.doubleSpeed {
+		return dotsPerMCycle / 2
+	}
+	return dotsPerMCycle
 }
 
 // wramOffset は WRAM（$C000〜$DFFF。エコー RAM は $C000 からの位置に直してから渡す）の位置 off を、b.wram の添字にする。
@@ -77,6 +115,8 @@ func (b *bus) readCGBIO(addr uint16) (v byte, ok bool) {
 		return 0, false
 	}
 	switch addr {
+	case spdAddr:
+		return b.cgb.spd(), true
 	case vbkAddr:
 		return b.ppu.vbk | ^byte(vbkMask), true
 	case rpAddr:
@@ -107,6 +147,8 @@ func (b *bus) writeCGBIO(addr uint16, v byte) {
 		return
 	}
 	switch addr {
+	case spdAddr:
+		b.cgb.prepare = v&spdPrepare != 0
 	case vbkAddr:
 		b.ppu.vbk = v & vbkMask
 	case rpAddr:

@@ -45,6 +45,8 @@ type timer struct {
 	serialEdge func()
 	// serialFastEdge はシステムカウンタの serialFastEdgeBit が 1 から 0 になったときに呼ぶ（GBC のシリアルの速い内部クロック）。nil なら呼ばない
 	serialFastEdge func()
+	// doubleSpeed は GBC の倍速モード（DIV-APU を進めるビットが変わる）。バスの倍速モードと同じ値にする
+	doubleSpeed bool
 }
 
 // tick は 1 M サイクル進める。前の M サイクルにあふれていれば TMA を入れて割り込みを要求し、システムカウンタを 1 進める。
@@ -81,7 +83,12 @@ func (t *timer) setCounter(v uint16) {
 	if falls(old, t.counter, serialFastEdgeBit) && t.serialFastEdge != nil {
 		t.serialFastEdge()
 	}
-	if falls(old, t.counter, divAPUBit) && t.divAPU != nil {
+	apuBit := uint(divAPUBit)
+	if t.doubleSpeed {
+		// 倍速モードでは DIV が倍の速さで進むので、1 つ上のビットで同じ 512 Hz にする
+		apuBit++
+	}
+	if falls(old, t.counter, apuBit) && t.divAPU != nil {
 		t.divAPU()
 	}
 }

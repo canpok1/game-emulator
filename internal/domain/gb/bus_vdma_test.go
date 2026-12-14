@@ -36,6 +36,7 @@ func TestVDMAGeneral(t *testing.T) {
 	tests := []struct {
 		name       string
 		lcdOff     bool
+		double     bool // 倍速モード
 		vbk        byte
 		length     byte // VDMA_LEN に書く値
 		wantBlocks int
@@ -46,6 +47,7 @@ func TestVDMAGeneral(t *testing.T) {
 		{name: "when GDMA of 2 blocks runs, copy 32 bytes in 16 M cycles", lcdOff: true, length: 0x01, wantBlocks: 2, wantCycles: 1 + 16 + 1, wantLen: 0xFF},
 		{name: "when GDMA of 1 block runs, copy 16 bytes in 8 M cycles", lcdOff: true, length: 0x00, wantBlocks: 1, wantCycles: 1 + 8 + 1, wantLen: 0xFF},
 		{name: "when VBK is 1, copy to VRAM bank 1", lcdOff: true, vbk: 1, length: 0x01, wantBlocks: 2, wantBank: 1, wantCycles: 1 + 16 + 1, wantLen: 0xFF},
+		{name: "when double speed, copy 16 bytes in 16 M cycles", lcdOff: true, double: true, length: 0x00, wantBlocks: 1, wantCycles: 1 + 16 + 1, wantLen: 0xFF},
 		{name: "when LCD is on, GDMA still copies", length: 0x00, wantBlocks: 1, wantCycles: 1 + 8 + 1, wantLen: 0xFF},
 	}
 	for _, tt := range tests {
@@ -57,10 +59,15 @@ func TestVDMAGeneral(t *testing.T) {
 				g.bus.write(lcdcAddr, 0x00)
 			}
 			g.bus.write(vbkAddr, tt.vbk)
-			before := g.frameCycles
+			if tt.double {
+				g.bus.write(spdAddr, spdPrepare)
+				g.bus.stop()
+				g.bus.cgb.switchWait = 0
+			}
+			before := g.frameDots
 			g.write(vdmaLenAddr, tt.length)
 			got := g.read(vdmaLenAddr)
-			if cycles := g.frameCycles - before; cycles != tt.wantCycles {
+			if cycles := (g.frameDots - before) / g.bus.dotsPerCycle(); cycles != tt.wantCycles {
 				t.Errorf("wrong M cycles\nwant:%v\ngot :%v", tt.wantCycles, cycles)
 			}
 			if n := copiedBlocks(g, tt.wantBank); n != tt.wantBlocks {
@@ -231,5 +238,30 @@ func TestVDMASource(t *testing.T) {
 				t.Errorf("wrong copied value\nwant:%#02x\ngot :%#02x", tt.want, got)
 			}
 		})
+	}
+}
+
+// TestVDMASpeedSwitchWait は、速さを切り替えたあと CPU が止まっているあいだの HBlank では HDMA が写さず、
+// CPU が動き出したあとの HBlank で写すことを確かめる（SameBoy と同じ。docs/spec/gb/cgb.md の「VRAM への DMA」）。
+func TestVDMASpeedSwitchWait(t *testing.T) {
+	t.Parallel()
+
+	g := newVDMATestGB(t)
+	g.write(vdmaLenAddr, 0x80)
+	g.write(spdAddr, spdPrepare)
+	g.cpu.stop()
+	// 止まっている 2050 M サイクル（倍速で約 4100 ドット）のあいだに HBlank が何度も来る
+	for g.cpu.stopped {
+		g.cpu.step()
+	}
+	if n := copiedBlocks(g, 0); n != 0 {
+		t.Errorf("wrong copied blocks while waiting for speed switch\nwant:0\ngot :%v", n)
+	}
+	// 動き出した時点で HBlank なら写すので、次の行の HBlank が終わるまで進める
+	for range 2 * dotsPerLine / g.bus.dotsPerCycle() {
+		g.idle()
+	}
+	if n := copiedBlocks(g, 0); n == 0 {
+		t.Errorf("wrong copied blocks after speed switch\nwant:>0\ngot :%v", n)
 	}
 }

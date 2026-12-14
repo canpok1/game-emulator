@@ -105,6 +105,11 @@ type busState struct {
 	OPRI         byte      `json:"opri"`
 	Undocumented hexBytes  `json:"undocumented"` // $FF72〜$FF75
 	VDMA         vdmaState `json:"vdma"`
+	// GBC の倍速モード
+	DoubleSpeed     bool `json:"double_speed"`
+	SpeedPrepare    bool `json:"speed_prepare"`
+	SpeedSwitchWait int  `json:"speed_switch_wait"` // 速さを切り替えたあと CPU が止まっている残りの M サイクル数
+	OddCycle        bool `json:"odd_cycle"`         // 倍速モードで、ふつうの速さの 1 M サイクルの前半か
 }
 
 // vdmaState は GBC の VRAM への DMA。
@@ -167,6 +172,7 @@ func (b *bus) state() busState {
 			Active: b.dma.active, Src: b.dma.src, Index: b.dma.index,
 		},
 		WRAMBank: b.cgb.wbk, RP: b.cgb.rp, OPRI: b.cgb.opri, Undocumented: hexBytes(b.cgb.undocumented[:]),
+		DoubleSpeed: b.cgb.doubleSpeed, SpeedPrepare: b.cgb.prepare, SpeedSwitchWait: b.cgb.switchWait, OddCycle: b.cgb.oddCycle,
 		VDMA: vdmaState{
 			Src: b.vdma.src, Dst: b.vdma.dst, Blocks: b.vdma.blocks, HBlank: b.vdma.hblank, Running: b.vdma.running,
 			HBlankEdge: b.vdma.hblankEdge, Missed: b.vdma.missed,
@@ -182,10 +188,18 @@ func wramBankMax(m model) int {
 	return 0
 }
 
-// vdmaFlagMax は、m で VRAM への DMA の running・hblank が真でよいか（1）。白黒の GB には無いので 0（偽だけ）。
-func vdmaFlagMax(m model) int {
+// cgbFlagMax は、m で GBC だけのフラグ（VRAM への DMA の running・hblank、倍速モード）が真でよいか（1）。白黒の GB には無いので 0（偽だけ）。
+func cgbFlagMax(m model) int {
 	if m == modelCGB {
 		return 1
+	}
+	return 0
+}
+
+// speedSwitchMax は、m で速さを切り替えたあと CPU が止まる M サイクル数の最大。白黒の GB には倍速モードが無いので 0。
+func speedSwitchMax(m model) int {
+	if m == modelCGB {
+		return speedSwitchMCycles
 	}
 	return 0
 }
@@ -221,8 +235,10 @@ func (s *busState) validate(m model) error {
 		checkStateSize("bus.undocumented", len(s.Undocumented), len(cgbRegs{}.undocumented)),
 		checkStateRange("bus.vdma.blocks", s.VDMA.Blocks, vdmaLenMask+1),
 		checkVDMABlocks(s.VDMA),
-		checkStateRange("bus.vdma.running", boolInt(s.VDMA.Running), vdmaFlagMax(m)),
-		checkStateRange("bus.vdma.hblank", boolInt(s.VDMA.HBlank), vdmaFlagMax(m)),
+		checkStateRange("bus.double_speed", boolInt(s.DoubleSpeed), cgbFlagMax(m)),
+		checkStateRange("bus.speed_switch_wait", s.SpeedSwitchWait, speedSwitchMax(m)),
+		checkStateRange("bus.vdma.running", boolInt(s.VDMA.Running), cgbFlagMax(m)),
+		checkStateRange("bus.vdma.hblank", boolInt(s.VDMA.HBlank), cgbFlagMax(m)),
 		checkStateSize("bus.hram", len(s.HRAM), ieAddr-hramStart),
 		checkStateRange("bus.timer.counter", int(s.Timer.Counter), systemCounterMask),
 		checkStateRange("bus.serial.count", s.Serial.Count, serialBits-1),
@@ -248,6 +264,8 @@ func (b *bus) setState(s busState) {
 	b.cgb.wbk, b.cgb.rp, b.cgb.opri = s.WRAMBank, s.RP&rpWritable, s.OPRI&opriMask
 	copy(b.cgb.undocumented[:], s.Undocumented)
 	b.cgb.undocumented[ff75Addr-ff72Addr] &= ff75Mask
+	b.cgb.doubleSpeed, b.cgb.prepare, b.cgb.switchWait, b.cgb.oddCycle = s.DoubleSpeed, s.SpeedPrepare, s.SpeedSwitchWait, s.OddCycle
+	b.timer.doubleSpeed = s.DoubleSpeed
 	v := s.VDMA
 	b.vdma = vdma{src: v.Src, dst: v.Dst, blocks: v.Blocks, hblank: v.HBlank, running: v.Running, hblankEdge: v.HBlankEdge, missed: v.Missed}
 }
@@ -302,7 +320,7 @@ func (g *gb) LoadState(data []byte) error {
 	g.bus.ppu.setState(s.PPU)
 	g.bus.apu.setState(s.APU)
 	g.bus.cart.setState(s.Cartridge)
-	g.frameCycles = 0
+	g.frameDots = 0
 	return nil
 }
 
