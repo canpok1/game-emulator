@@ -77,15 +77,20 @@ func newBus(cart cartridge, sampleRate int, m model) *bus {
 func (b *bus) tick() {
 	if b.stopped && b.joypad.pressed() {
 		b.stopped = false
+		b.ppu.frozenAccess = accessAll
 	}
 	// GBC で速さを切り替えたあと CPU が止まっているあいだは、DIV も進めない（止めるのは DIV だけで、音・画面は進める）。
 	// 割り込みが待つようになったら、HALT と同じく CPU を動かす
 	if b.cgb.switchWait > 0 && b.intr.pending() != 0 {
 		b.cgb.switchWait = 0
+		b.ppu.frozenAccess = accessAll
 	}
 	frozen := b.cgb.switchWait > 0
 	if frozen {
 		b.cgb.switchWait--
+		if b.cgb.switchWait == 0 {
+			b.ppu.frozenAccess = accessAll
+		}
 	}
 	if b.stopped || frozen {
 		b.timer.reload()
@@ -99,7 +104,7 @@ func (b *bus) tick() {
 		b.apu.tick(!b.stopped)
 	}
 	b.ppu.dmaActive = b.dma.active // PPU を進める前に入れる（モード 2 で OAM を読めるかの判定に使う）
-	if !b.stopped {
+	if !b.ppuStopped() {
 		for range b.dotsPerCycle() {
 			b.ppu.tick()
 		}
@@ -251,8 +256,18 @@ func (b *bus) stop(pending bool) {
 		b.timer.doubleSpeed = b.cgb.doubleSpeed
 		if !pending {
 			b.cgb.switchWait = speedSwitchMCycles
+			b.ppu.freezeAccess(true)
 		}
 		return
 	}
 	b.stopped = true
+	if b.model == modelCGB {
+		b.ppu.freezeAccess(false)
+	}
+}
+
+// ppuStopped は、STOP で画面を止めているかを返す。白黒の GB は STOP のあいだ画面を止め、GBC は画面を進める
+// （VRAM・OAM を使えるかは止まり始めたときのモードで固まる。ppu.freezeAccess）。
+func (b *bus) ppuStopped() bool {
+	return b.stopped && b.model == modelDMG
 }

@@ -164,3 +164,40 @@ func (p *ppu) cgbPixel(bg byte, obj objPixel) color.RGBA {
 	}
 	return p.bgPalette.rgba((bg&bgPixelPalette)>>bgPixelPaletteShift, c)
 }
+
+// GBC で CPU が止まっているあいだ（STOP・速さの切り替えのあとの待ち）に、画面が VRAM・OAM を使えるか（docs/spec/gb/cgb.md の「倍速モード」）。
+// 止まり始めたときのモードで決まり、CPU が動き出すまで変わらない。
+const (
+	accessAll   = iota // どれも使える（止まっていない、またはモード 3 で止まった）
+	accessNoOAM        // OAM だけ使えない（背景を描き、スプライトを描かない）
+	accessNone         // VRAM・OAM を使えない（黒を出す）
+)
+
+// blackPixel は accessNone のときに出す色。
+var blackPixel = color.RGBA{A: 0xFF}
+
+// freezeAccess は、CPU が止まり始めたときのモードで frozenAccess を決める。switching は速さの切り替えのあとの待ちか（偽なら STOP）。
+// 速さの切り替えでは、HBlank・VBlank なら accessNone、モード 2 なら accessNoOAM、モード 3 なら accessAll。
+// STOP では、モード 3 なら accessAll、ほかは accessNone（画面が黒くなる）。
+func (p *ppu) freezeAccess(switching bool) {
+	switch {
+	case p.mode == modeDraw:
+		p.frozenAccess = accessAll
+	case p.mode == modeOAM && switching:
+		p.frozenAccess = accessNoOAM
+	default:
+		p.frozenAccess = accessNone
+	}
+}
+
+// frozenPixel は、frozenAccess に合わせて、背景の画素 c とスプライトの画素 obj から画面の色を決める。
+func (p *ppu) frozenPixel(c byte, obj objPixel) color.RGBA {
+	switch p.frozenAccess {
+	case accessNone:
+		return blackPixel
+	case accessNoOAM:
+		return p.pixel(c, objPixel{})
+	default:
+		return p.pixel(c, obj)
+	}
+}
