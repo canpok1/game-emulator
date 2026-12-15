@@ -91,7 +91,7 @@ $044C	DMATests	DMA + $2007 Read	PASS
 $044F	DMATests	DMA + $2007 Write	PASS
 $045D	DMATests	DMA + $4015 Read	PASS
 $045E	DMATests	DMA + $4016 Read	PASS
-$046B	DMATests	DMC DMA Bus Conflicts	FAIL(2)
+$046B	DMATests	DMC DMA Bus Conflicts	PASS
 $0477	DMATests	DMC DMA + OAM DMA	PASS
 $0479	DMATests	Explicit DMA Abort	FAIL(2)
 $0478	DMATests	Implicit DMA Abort	FAIL(2)
@@ -101,7 +101,7 @@ $0467	APUTiming	Frame Counter IRQ	PASS
 $0468	APUTiming	Frame Counter 4-step	PASS
 $0469	APUTiming	Frame Counter 5-step	PASS
 $046A	APUTiming	Delta Modulation Channel	PASS
-$045C	APUTiming	APU Register Activation	FAIL(4)
+$045C	APUTiming	APU Register Activation	PASS
 $045F	APUTiming	Controller Strobing	PASS
 $047A	APUTiming	Controller Clocking	PASS
 $0460	CPUBehavior2	Instruction Timing	PASS

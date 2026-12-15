@@ -69,6 +69,7 @@ IF-D NT21
 - CPU には中と外の 2 つのデータバスがある（AccuracyCoin のソースの Internal Data Bus のコメント）
   - CPU の読み書きは両方に載る。`$4015` の読み出しは中のバスにだけ、DMA（DMC・OAMDMA）の読み出しは外のバスにだけ載る
   - `$4015` の bit 5 は中のバスの値。`$4015` を読むサイクルの前に DMC の DMA が bit 5 の立ったサンプルを読んでも、bit 5 は立たない
+  - DMA の読み出しが `$4015` とぶつかったとき（`docs/spec/nes/memory-map.md` の「DMA と APU・コントローラのレジスタ」）の bit 5 は、DMA がメモリから読んだ値の bit 5（AccuracyCoin の APU Register Activation のコメント「bit 5 is set from the byte on page 2」）
   - 何もつながっていないアドレスの読み出し（オープンバス）は外のバスの値
   - Wiki の [Open bus behavior](https://www.nesdev.org/wiki/Open_bus_behavior) は、DMC の DMA がオープンバスの値を変えうることだけを書いている
 

@@ -41,8 +41,18 @@ NES には CPU から見たアドレス空間（16 ビット、64KB）と、PPU 
 - `$4014` に値 N を書くと、CPU のアドレス `$N00`〜`$NFF` の 256 バイトを OAM（PPU の `$2004` 経由）へ転送する。転送先は OAMADDR から始まり、OAMADDR を1ずつ進める（ふつうは事前に OAMADDR を 0 にする）
 - 転送の間 CPU は止まる。**513 または 514 サイクル** かかる（停止 1 サイクル + 読み書き 256 回ずつ 512 サイクル）。CPU は書き込みのあとの最初の読み出しのサイクルで止まり（書き込みのサイクルでは止まれない）、DMA は get サイクル（APU サイクルの前半）にしか読めないので、**止まったサイクルが get なら、そろえる 1 サイクルが入って 514、put なら 513**
 - 転送元は CPU のアドレス空間なので、内部 RAM のミラーや PRG-ROM からも転送できる
+- `$2004` へ書いた値は外のデータバスに残る（次の読み出しがオープンバスならその値が見える）
 
 出典: [PPU registers#OAMDMA](https://www.nesdev.org/wiki/PPU_registers#OAMDMA_-_Sprite_DMA_($4014_write))、[DMA](https://www.nesdev.org/wiki/DMA)
+
+### DMA と APU・コントローラのレジスタ（`$4000`〜`$401F`）
+
+- APU・コントローラのレジスタは、CPU のアドレスバスが `$4000`〜`$401F` にあるときだけつながる。DMA（OAMDMA・DMC）で止まった CPU が読もうとしているアドレスがこの範囲の外なら、DMA が `$4015`〜`$4017` を読んでもオープンバスになり、副作用も起きない
+- つながっているあいだは、DMA が読むアドレスの下位 5 ビットでレジスタが選ばれる（アドレス空間の `$20` ごとにミラーされたように見える）。メモリからの読み出しとぶつかり（バスの衝突）、次のようになる
+  - `$xx15`（下位 5 ビットが `$15`）: APU の状態の値（bit 5 はメモリから読んだ値の bit 5）。外のデータバスにはメモリから読んだ値が残り、状態の値は載らない。フレーム割り込みフラグを下ろす
+  - `$xx16`・`$xx17`: bit 0 はコントローラの値（コントローラも進む）、bit 7〜5 はメモリから読んだ値。止まった CPU が同じポートを読み直しているあいだは、続けて読んだことになりコントローラは進まない（DMA のあとの CPU の読み出しも続けて読んだことになる）。OAMDMA の最中にメモリ（RAM・ROM・PPU のレジスタ）が値を出したときは、コントローラは進むがメモリの値だけが見える
+
+出典: [DMA](https://www.nesdev.org/wiki/DMA)、[AccuracyCoin](https://github.com/100thCoin/AccuracyCoin) のソースの APU Register Activation・DMC DMA Bus Conflicts・Controller Clocking の項目のコメント、AccuracyCoin の作者のエミュレータ [TriCNES](https://github.com/100thCoin/TriCNES) の `Fetch`
 
 ## PPU のアドレス空間
 

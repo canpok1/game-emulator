@@ -45,16 +45,20 @@ func (b *bus) serviceDMA(haltAddr uint16, hasHaltAddr bool) (rereading bool) {
 		case get && dmcWanted && dmcWaited >= dmcDMAWaitCycles:
 			addr, ok := b.apu.dmcRequest()
 			if ok {
-				b.apu.dmcFill(b.readNoTick(addr))
+				var data byte
+				data, rereading = b.dmaRead(addr, haltedCPU{haltAddr, hasHaltAddr, rereading}, oamActive)
+				b.apu.dmcFill(data)
+			} else {
+				rereading = false
 			}
 			dmcWanted = false // 読んだので、待ったサイクルを 0 からにする
 			dmcWaited = 0
-			rereading = false
 		case get && oamActive && !oamLatched && oamCount < oamDMABytes:
-			oamLatch = b.readNoTick(oamSrc | uint16(oamCount))
+			oamLatch, rereading = b.dmaRead(oamSrc|uint16(oamCount), haltedCPU{haltAddr, hasHaltAddr, rereading}, oamActive)
 			oamLatched = true
-			rereading = false
 		case !get && oamLatched:
+			// 書き込みの値はデータバスに載る（次の DMA の読み出しがオープンバスなら、この値が見える）
+			b.openBus = oamLatch
 			b.ppu.writeRegister(0x2004, oamLatch)
 			oamLatched = false
 			oamCount++
@@ -90,9 +94,79 @@ func (b *bus) repeatHaltedRead(addr uint16, hasAddr, rereading bool) bool {
 	return true
 }
 
+// haltedCPU は、DMA で止まっている CPU の読み出し。
+type haltedCPU struct {
+	addr      uint16 // 読もうとしているアドレス
+	hasAddr   bool   // false なら何も読もうとしていない（addr は使わない）
+	rereading bool   // 前のサイクルも addr を読んでいたか（cpuRead）
+}
+
+// dmaRead は DMA（OAMDMA・DMC）の読み出し 1 回を、時間を進めずに行う。CPU の中のデータバスは変えない。
+// oamActive は OAMDMA の最中か（DMC の読み出しでも、OAMDMA の最中なら true）。
+// 戻り値の rereading は、このサイクルが止まった CPU のアドレス（コントローラのポート）を読んだことになるか。
+//
+// $4000〜$401F の APU・コントローラのレジスタは、止まった CPU のアドレスバスが $4000〜$401F のときだけつながる。
+// つながっていないと、DMA が $4015〜$4017 を読んでもオープンバスになり、副作用も起きない。
+// つながっているときは、DMA が読むアドレスの下位 5 ビットでレジスタが選ばれ（アドレス空間の $20 ごとにミラー）、
+// メモリの読み出しとぶつかる（バスの衝突）。
+//   - $xx15: APU の状態（bit 5 はメモリから読んだ値の bit 5）を返し、フレーム割り込みフラグを下ろす。
+//     外のデータバスには、メモリから読んだ値が残る（状態の値は載らない）
+//   - $xx16・$xx17: bit 0 はコントローラ、bit 7〜5 はメモリから読んだ値。この値が外のデータバスに載る。
+//     コントローラは、止まった CPU が同じポートを続けて読んでいるあいだは進まない（続けて読んだことになる）。
+//     OAMDMA の最中にメモリ（RAM・ROM・PPU のレジスタ）が値を出したときは、コントローラは進むが値は見えず、メモリの値になる
+//
+// 出典: AccuracyCoin の APU Register Activation・DMC DMA Bus Conflicts・Controller Clocking のコメント、TriCNES の Fetch。
+func (b *bus) dmaRead(addr uint16, cpu haltedCPU, oamActive bool) (data byte, rereading bool) {
+	data, driven := b.dmaReadMemory(addr)
+	b.openBus = data
+	if !cpu.hasAddr || cpu.addr < ioRegistersFirst || cpu.addr > ioRegistersLast {
+		return data, false
+	}
+	switch reg := ioRegistersFirst | addr&ioRegisterSelectMask; reg {
+	case 0x4015:
+		return b.apu.readStatus() | data&apuStatusInternalBusMask, false
+	case 0x4016, 0x4017:
+		samePort := cpu.addr == reg
+		advance := !samePort || !cpu.rereading // 同じポートの読み直しなら続けて読んだことになり進まない
+		pad := b.pads[reg-0x4016].read(b.padStrobe, advance) | data&padOpenBusMask
+		if oamActive && driven {
+			return data, samePort
+		}
+		b.openBus = pad
+		return pad, samePort
+	}
+	return data, false
+}
+
+// ioRegistersFirst〜ioRegistersLast は APU・コントローラのレジスタの範囲。CPU のアドレスバスがこの範囲にあるときだけ、
+// DMA の読み出しがこれらのレジスタにつながる。そのときは DMA のアドレスと ioRegisterSelectMask の AND でレジスタが選ばれる。
+const (
+	ioRegistersFirst     uint16 = 0x4000
+	ioRegistersLast      uint16 = 0x401F
+	ioRegisterSelectMask uint16 = 0x001F
+)
+
+// dmaReadMemory は DMA が addr を読んだ値と、何かがデータバスに値を出したか（driven）を返す。
+// APU・コントローラのレジスタ（$4000〜$401F）は読まない（dmaRead が CPU のアドレスバスを見て決める）。
+// readMemory と違い PPU のレジスタも読み、何かが値を出したかも返す（OAMDMA とコントローラの衝突で要る）。
+// 何もつながっていなければ外のデータバスの値（オープンバス）で、driven は false。
+func (b *bus) dmaReadMemory(addr uint16) (data byte, driven bool) {
+	switch {
+	case addr <= 0x1FFF:
+		return b.ram[addr&0x07FF], true
+	case addr <= 0x3FFF:
+		return b.ppu.readRegister(addr), true
+	case addr >= 0x6000:
+		if data, ok := b.cart.readPRG(addr); ok {
+			return data, true
+		}
+	}
+	return b.openBus, false
+}
+
 // cpuRead は CPU の読み出し 1 サイクルぶんを、時間を進めずに行う。
 // コントローラは、同じポートを続けて読むあいだ（rereading。DMA で止まって読み直すあいだ）は 1 回しか進まない。
-// 読んだ値は CPU の中のデータバスに載る（DMA の読み出しは readNoTick を直接使うので載らない）。
+// 読んだ値は CPU の中のデータバスに載る（DMA の読み出しは dmaRead で、外のバスにだけ載る）。
 func (b *bus) cpuRead(addr uint16, rereading bool) byte {
 	if (addr == 0x4016 || addr == 0x4017) && rereading {
 		data := b.pads[addr-0x4016].read(b.padStrobe, false) | b.openBus&padOpenBusMask
