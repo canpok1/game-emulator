@@ -260,6 +260,18 @@ func TestRun(t *testing.T) {
 			wantStdout: "",
 		},
 		{
+			name:       "when window scale is out of range, fail with usage error",
+			args:       []string{"-window-scale", "5", testROM},
+			wantCode:   2,
+			wantStdout: "",
+		},
+		{
+			name:       "when window scale is zero, fail with usage error",
+			args:       []string{"-window-scale", "0", testROM},
+			wantCode:   2,
+			wantStdout: "",
+		},
+		{
 			name:       "when unknown flag, fail with usage error",
 			args:       []string{"-unknown"},
 			wantCode:   2,

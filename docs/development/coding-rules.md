@@ -67,3 +67,7 @@ logger.Info("rom loaded", slog.String("path", path), slog.Int("size", len(rom)))
 - `input`・`data`・`file` のような汎用の語だけにしない。`-input` ではなく `-autoplay`（自動操作スクリプト）
 - 同じ仲間のオプションは頭をそろえる（`-screenshot-frames`・`-screenshot-every`・`-screenshot-dir`、`-load-state`・`-save-state`・`-save-state-frame`）
 - 単語はハイフンでつなぐ小文字にする（`-stop-frame`）
+
+### 設定のページの項目と起動オプション
+
+ウィンドウ版の設定のページ（メニューの「設定...」）の項目は、同じ意味の起動オプションでも指定できるようにする（`cmd/game-emulator/settings_flags.go`）。設定のページに項目を足すときは、同じ PR で起動オプションも足し、[ウィンドウで動かす](../usage/window.md#設定)の表に書く。起動オプションの値はその起動のあいだだけ効かせ、設定のファイルには書かない（書くのは設定のページの「保存する」だけ）。

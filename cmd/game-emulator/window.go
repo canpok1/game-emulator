@@ -24,6 +24,8 @@ var errWindowArgs = errors.New("invalid window args")
 type windowOptions struct {
 	disableSound bool
 	mcpAddr      string // 空でなければ、このアドレスで MCP のサーバーを立てる
+	// display は設定の表示の値を、この起動のあいだだけ上書きするもの（-window-scale など）
+	display emulator.DisplayOverride
 }
 
 // runWindow はウィンドウを開き、ウィンドウが閉じられるか、メニューで終了するまで戻らない。
@@ -34,7 +36,7 @@ func runWindow(st emulator.Storage, path string, wo windowOptions, logger *slog.
 	if wo.disableSound {
 		mo.SampleRate = 0
 	}
-	ao := emulator.AppOptions{Machine: mo, Controls: desktop.Controls(), Keys: desktop.MenuShortcutKeys(), Clock: desktop.SystemClock{}, Video: ffmpeg.Encoder{}}
+	ao := emulator.AppOptions{Machine: mo, Controls: desktop.Controls(), Keys: desktop.MenuShortcutKeys(), Clock: desktop.SystemClock{}, Video: ffmpeg.Encoder{}, Display: wo.display}
 	// 設定のフォルダやホームが分からなくても遊べるように、ログに出して続ける
 	if configPath, err := storage.ConfigPath(); err != nil {
 		logger.Warn("failed to get config path, recent roms and rom folder are not remembered", slog.Any("error", err))

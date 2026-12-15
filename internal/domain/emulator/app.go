@@ -29,6 +29,9 @@ type AppOptions struct {
 	Video VideoEncoder
 	// Keys はメニューの項目の右端に添える、同じことをするショートカットキーの表記。
 	Keys ShortcutKeys
+	// Display は設定のファイルの表示の設定を、この起動のあいだだけ上書きする値（起動オプションで指定したもの）。
+	// 上書きした値は設定のファイルに書かない（設定のページで「保存する」を選んだときだけ書く）。
+	Display DisplayOverride
 }
 
 // ShortcutKeys はメニューと同じことをするショートカットキーの表記（F9 など）。空ならその項目には添えない。
@@ -64,7 +67,8 @@ type App struct {
 	scriptByRemote bool
 	quit           bool
 	err            error   // メニューの操作で起きた、ログに出すエラー。TakeError で取り出す
-	display        Display // 表示の設定。起動時に設定から読み、変えたら設定に覚える
+	display        Display // いま効いている表示の設定。起動時に設定から読んで起動オプションで上書きし、設定のページで変える
+	savedDisplay   Display // 設定のファイルにある表示の設定。display と違えば、保存していない変更がある
 	maxWindowScale int     // モニタに収まる倍率の上限。0 なら決めていない（MaxWindowScale）
 
 	battery batteryFile // 開いている ROM の電池付き RAM と .sav
@@ -85,7 +89,8 @@ func NewApp(catalog *Catalog, st Storage, opts AppOptions) *App {
 	a := &App{catalog: catalog, st: st, opts: opts}
 	a.remote = newRemote(a)
 	a.menu.closable = func() bool { return a.session != nil }
-	a.display = displayFromConfig(a.config())
+	a.savedDisplay = displayFromConfig(a.config())
+	a.display = opts.Display.apply(a.savedDisplay)
 	a.OpenMenu()
 	return a
 }
