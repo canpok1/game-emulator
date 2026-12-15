@@ -97,7 +97,7 @@ $0479	DMATests	Explicit DMA Abort	FAIL(2)
 $0478	DMATests	Implicit DMA Abort	FAIL(2)
 $0465	APUTiming	Length Counter	PASS
 $0466	APUTiming	Length Table	PASS
-$0467	APUTiming	Frame Counter IRQ	FAIL(7)
+$0467	APUTiming	Frame Counter IRQ	PASS
 $0468	APUTiming	Frame Counter 4-step	PASS
 $0469	APUTiming	Frame Counter 5-step	PASS
 $046A	APUTiming	Delta Modulation Channel	PASS
@@ -126,7 +126,7 @@ $0455	PPUTiming	NMI at VBlank end	PASS
 $0456	PPUTiming	NMI disabled at VBlank	PASS
 $0459	SpriteZeroHits	Sprite overflow behavior	PASS
 $0457	SpriteZeroHits	Sprite 0 Hit behavior	PASS
-$048D	SpriteZeroHits	$2002 flag timing	FAIL(1)
+$048D	SpriteZeroHits	$2002 flag timing	PASS
 $0489	SpriteZeroHits	Suddenly Resize Sprite	PASS
 $0494	SpriteZeroHits	Misaligned OAM DMA	PASS
 $0458	SpriteZeroHits	Arbitrary Sprite zero	PASS
@@ -138,7 +138,7 @@ $0480	PPUMisc	INC $4014	PASS
 $0486	PPUMisc	Rendering Flag Behavior	PASS
 $048A	PPUMisc	$2007 read w/ rendering	PASS
 $048C	PPUMisc	$2004 Stress Test	FAIL(2)
-$048E	PPUMisc	$2007 Stress Test	FAIL(2)
+$048E	PPUMisc	$2007 Stress Test	PASS
 $0481	AdvancedBGEval	Attributes As Tiles	PASS
 $0483	AdvancedBGEval	Stale BG Shift Registers	PASS
 $0487	AdvancedBGEval	BG Serial In	PASS
@@ -146,5 +146,5 @@ $0491	AdvancedBGEval	ALE + Read	PASS
 $0492	AdvancedBGEval	Hybrid Addresses	PASS
 $0484	AdvancedSpriteEval	Sprites On Scanline 0	PASS
 $048F	AdvancedSpriteEval	Stale Sprite Shift Regs	PASS
-$0493	AdvancedSpriteEval	Frozen OAM2 Increment	FAIL(3)
-$0495	AdvancedSpriteEval	Misaligned OAM2 Address	FAIL(4)
+$0493	AdvancedSpriteEval	Frozen OAM2 Increment	PASS
+$0495	AdvancedSpriteEval	Misaligned OAM2 Address	PASS

@@ -9,11 +9,12 @@ import (
 type frameEvents struct {
 	quarter []int
 	half    []int
-	irq     []int // 割り込みフラグが下りている状態から立ったサイクル
+	flag    []int // 割り込みフラグ（$4015 の bit 6）が立っていたサイクル
+	irq     []int // CPU へ IRQ を出していたサイクル
 }
 
 // runFrameCounter は cycles サイクル進め、刻みとフラグが立ったサイクルを集める。
-// 割り込みフラグは $4015 を読んだのと同じように、立ったら毎回下ろす
+// 割り込みフラグは $4015 を読んだのと同じように、立ったら毎回下ろす（get サイクルの頭を待たずにすぐ下ろす）
 func runFrameCounter(f *apuFrameCounter, cycles int) frameEvents {
 	var e frameEvents
 	for c := 1; c <= cycles; c++ {
@@ -26,7 +27,11 @@ func runFrameCounter(f *apuFrameCounter, cycles int) frameEvents {
 		}
 		if f.irqRaised() {
 			e.irq = append(e.irq, c)
-			f.clearIRQFlag()
+		}
+		if f.irqFlagSet() {
+			e.flag = append(e.flag, c)
+			f.requestIRQClear()
+			f.clearPendingIRQFlag()
 		}
 	}
 	return e
@@ -49,17 +54,20 @@ func TestAPUFrameCounter(t *testing.T) {
 			want: frameEvents{
 				quarter: []int{7457, 14913, 22371, 29829, 29830 + 7457, 29830 + 14913, 29830 + 22371, 29830 + 29829},
 				half:    []int{14913, 29829, 29830 + 14913, 29830 + 29829},
+				flag:    []int{29828, 29829, 29830, 29830 + 29828, 29830 + 29829, 29830 + 29830},
 				irq:     []int{29828, 29829, 29830, 29830 + 29828, 29830 + 29829, 29830 + 29830},
 			},
 		},
 		{
-			// I = 1 ならフラグは立たない。刻みは同じ（書き込みが効く 3 サイクル後からステップを数え直す）
-			name:   "when write 0x40 (4-step, IRQ inhibited), not set IRQ flag",
+			// I = 1 でも、フラグは 29,828・29,829 の 2 サイクルだけ立つ（$4015 で見える）。IRQ は出さない。
+			// 刻みは同じ（書き込みが効く 3 サイクル後からステップを数え直す）
+			name:   "when write 0x40 (4-step, IRQ inhibited), set IRQ flag only for 2 cycles and never raise IRQ",
 			write:  ptr(0x40),
 			cycles: 3 + 29830,
 			want: frameEvents{
 				quarter: []int{3 + 7457, 3 + 14913, 3 + 22371, 3 + 29829},
 				half:    []int{3 + 14913, 3 + 29829},
+				flag:    []int{3 + 29828, 3 + 29829},
 			},
 		},
 		{
@@ -135,9 +143,21 @@ func TestAPUFrameCounterIRQFlag(t *testing.T) {
 				for i := 0; i < 29828; i++ {
 					f.step()
 				}
-				f.clearIRQFlag()
+				f.requestIRQClear()
+				f.clearPendingIRQFlag()
 			},
 			want: false,
+		},
+		{
+			// $4015 を読んでも、get サイクルの頭（clearPendingIRQFlag）までは下りない
+			name: "when IRQ flag clear is requested, it stays set until the next get cycle",
+			operate: func(f *apuFrameCounter) {
+				for i := 0; i < 29828; i++ {
+					f.step()
+				}
+				f.requestIRQClear()
+			},
+			want: true,
 		},
 		{
 			// I = 1 で書くと、書いた時点でフラグが下りる
@@ -169,7 +189,7 @@ func TestAPUFrameCounterIRQFlag(t *testing.T) {
 
 			f := newAPUFrameCounter()
 			tt.operate(f)
-			if got := f.irqRaised(); got != tt.want {
+			if got := f.irqFlagSet(); got != tt.want {
 				t.Errorf("wrong IRQ flag\nwant:%v\ngot :%v", tt.want, got)
 			}
 		})
