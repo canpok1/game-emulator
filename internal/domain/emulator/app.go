@@ -106,7 +106,7 @@ func NewApp(catalog *Catalog, st Storage, opts AppOptions) *App {
 	a.savedAlways = alwaysRecordFromConfig(c)
 	a.always = opts.AlwaysRecord.apply(a.savedAlways)
 	if a.always.On {
-		// 前に起動したときの区切りのうち、多すぎるぶんを消す
+		// 前に起動したときの区切りのうち、多すぎるぶんを消す（オフで起動したときは消さない）
 		a.pruneAlwaysRecord()
 	}
 	a.OpenMenu()

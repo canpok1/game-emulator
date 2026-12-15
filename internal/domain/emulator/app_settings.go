@@ -14,14 +14,19 @@ import (
 // SettingsUnsaved は、いま効いている設定が、起動したときに設定のファイルから読んだ値（保存したらその値）と違うかを返す。
 // 起動オプションで上書きした項目があれば、起動した直後から違う（起動オプションの値は保存していないため）。
 // 倍率はどちらもモニタに収まるように絞ってから比べる（小さいモニタで、設定のファイルの倍率を絞っただけなら変更とみなさない）。
+// 常時録画の項目を出していないとき（CanAlwaysRecord が false）は、常時録画の設定は比べない。
 func (a *App) SettingsUnsaved() bool {
-	return a.Display() != a.limitScale(a.savedDisplay) || a.always != a.savedAlways
+	return a.Display() != a.limitScale(a.savedDisplay) || (a.CanAlwaysRecord() && a.always != a.savedAlways)
 }
 
 // saveSettings は、いま効いている設定（設定のページに出している値。倍率は絞ったもの）を設定のファイルに書き、
 // 結果をメニューの下に知らせる（人が「保存する」を選んだ結果なので、失敗もログだけでなく画面に出す）。
+// 起動オプションで上書きした値も、設定のページに出ているので書く。常時録画の項目を出していないときは、常時録画の設定は書き換えない。
 func (a *App) saveSettings() {
 	d, r := a.Display(), a.always
+	if !a.CanAlwaysRecord() {
+		r = a.savedAlways
+	}
 	if a.opts.ConfigPath == "" {
 		a.message = "設定のフォルダが分からないので保存できません"
 		return
@@ -37,7 +42,7 @@ func (a *App) saveSettings() {
 	}
 	// 保存した値と、いま効いている値をそろえる（モニタを替えても、絞る前の倍率に戻らないように）
 	a.display, a.savedDisplay = d, d
-	a.savedAlways = r
+	a.always, a.savedAlways = r, r
 	a.message = "設定を保存しました"
 }
 
@@ -74,7 +79,7 @@ func (a *App) settingsPage() *menuPage {
 	}}
 }
 
-// addAlwaysRecordItems は設定のページに常時録画の項目と、保存先のフォルダ（パスは選べない行）を足す。
+// addAlwaysRecordItems は設定のページに常時録画の項目と、保存先のフォルダを足す。action が nil の項目は選べない行になる。
 func (a *App) addAlwaysRecordItems(p *menuPage) {
 	r := a.always
 	p.sep()
@@ -111,12 +116,12 @@ func (a *App) shortPath(path string) string {
 func (a *App) openAlwaysRecordDir() {
 	dir := a.opts.AlwaysRecordDir
 	if err := a.st.MkdirAll(dir); err != nil {
-		a.addErr(fmt.Errorf("failed to open always recording dir: %w", err))
+		a.addErr(fmt.Errorf("failed to open always recording dir, dir cannot be made; dir: %v: %w", dir, err))
 		a.message = "保存先のフォルダを開けませんでした"
 		return
 	}
 	if err := a.opts.Folders.OpenFolder(dir); err != nil {
-		a.addErr(fmt.Errorf("failed to open always recording dir: %w", err))
+		a.addErr(fmt.Errorf("failed to open always recording dir, file manager cannot open it; dir: %v: %w", dir, err))
 		a.message = "保存先のフォルダを開けませんでした"
 	}
 }

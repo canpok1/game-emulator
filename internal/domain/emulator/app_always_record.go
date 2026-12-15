@@ -18,22 +18,21 @@ import (
 //   - オンのあいだ、ゲームを動かしているフレーム（recordFrame）ごとに、決まった長さの区切りの動画に書く。区切りの長さはゲームの時間
 //     （フレームの数）で数え、メニューを開いて止めているあいだは書かない
 //   - 区切りの長さに届いたら保存して（別の goroutine）、次の区切りを始める
-//   - 区切りを保存し終えるたびに、保存先のフォルダの区切りが「残す数」より多ければ古いものから消す
+//   - 区切りを保存し終えるたびと、オンで起動したときに、保存先のフォルダ全体（ROM ごとではない）の区切りが「残す世代」より
+//     多ければ古いものから消す。設定のページで残す世代を変えたときは消さない（値を回して選ぶ途中で 1 を通るため）
 //   - 止める（いまの区切りを保存する）: 設定でオフにする・別の ROM を開く・終了。電源の入れ直しとステートの読み込みでは続ける
 //   - F9 の録画（app_video.go）とは別に動き、同時に撮れる
 
 // 常時録画の設定の決まり。
-var (
-	// AlwaysRecordMinutesChoices は 1 つの区切りの長さ（分）として選べる値。
-	AlwaysRecordMinutesChoices = []int{1, 3, 5, 10}
-	// DefaultAlwaysRecordMinutes は設定で決めていないときの区切りの長さ（分）。
-	DefaultAlwaysRecordMinutes = 5
-)
+// AlwaysRecordMinutesChoices は 1 つの区切りの長さ（分）として選べる値（スライスは const にできないので var）。
+var AlwaysRecordMinutesChoices = []int{1, 3, 5, 10}
 
 const (
-	// MaxAlwaysRecordKeep は残す区切りの数として選べる上限（下限は 1）。
+	// DefaultAlwaysRecordMinutes は設定で決めていないときの区切りの長さ（分）。
+	DefaultAlwaysRecordMinutes = 5
+	// MaxAlwaysRecordKeep は残す世代として選べる上限（下限は 1）。
 	MaxAlwaysRecordKeep = 6
-	// DefaultAlwaysRecordKeep は設定で決めていないときの残す区切りの数。
+	// DefaultAlwaysRecordKeep は設定で決めていないときの残す世代。
 	DefaultAlwaysRecordKeep = 3
 )
 
@@ -43,7 +42,8 @@ type AlwaysRecord struct {
 	On bool
 	// Minutes は 1 つの区切りの長さ（分。AlwaysRecordMinutesChoices のどれか）。
 	Minutes int
-	// Keep は保存し終えた区切りを、新しいものからいくつ残すか（1〜MaxAlwaysRecordKeep）。撮っている途中の区切りは数えない。
+	// Keep は残す世代。保存し終えた区切りを、保存先のフォルダ全体で新しいものからいくつ残すか（1〜MaxAlwaysRecordKeep）。
+	// 撮っている途中の区切りは数えない。
 	Keep int
 }
 
@@ -92,7 +92,7 @@ func (a *App) CanAlwaysRecord() bool {
 }
 
 // setAlwaysRecord は常時録画の設定を変える。設定のファイルには書かない（saveSettings で書く）。
-// オフにしたら撮っている区切りを保存して止め、残す数を減らしたら多すぎるぶんを消す。
+// オフにしたら撮っている区切りを保存して止める。残す世代を減らしても、ここでは消さない（次に区切りを保存し終えたときに消す）。
 func (a *App) setAlwaysRecord(change func(r *AlwaysRecord)) {
 	before := a.always
 	change(&a.always)
@@ -100,13 +100,11 @@ func (a *App) setAlwaysRecord(change func(r *AlwaysRecord)) {
 		a.stopAlwaysSegment()
 	}
 	if !before.On && a.always.On {
-		// オンにし直したら、前に始められなかったときでも、もう一度試す。ROM を開いていれば、ffmpeg が無いなどで
-		// 撮れないことを、オンにしたその場で知らせるため、すぐに区切りを始める（メニューを閉じるまでフレームは書かない）
+		// オンにし直したら、前に始められなかったときでも、もう一度試す。
+		// ROM を開いていれば、すぐに区切りを始める。ffmpeg が無いなどで撮れないことを、オンにしたその場で知らせるため。
+		// 始めた区切りには、メニューを閉じてゲームが進むまでフレームを書かない
 		a.alwaysFailed = false
-		a.startAlwaysIfNeeded()
-	}
-	if a.always.Keep < before.Keep {
-		a.pruneAlwaysRecord()
+		a.ensureAlwaysSegment()
 	}
 }
 
@@ -130,7 +128,7 @@ func (a *App) alwaysRecording() bool {
 // recordAlwaysFrame は常時録画がオンなら、撮っている区切りに 1 フレームの画面 frame と音 audio を書く（区切りが無ければ始める）。
 // 区切りの長さに届いたら保存する（次のフレームで次の区切りを始める）。
 func (a *App) recordAlwaysFrame(frame *image.RGBA, audio []machine.StereoSample) {
-	if !a.startAlwaysIfNeeded() {
+	if !a.ensureAlwaysSegment() {
 		return
 	}
 	seg := a.alwaysSeg
@@ -138,7 +136,7 @@ func (a *App) recordAlwaysFrame(frame *image.RGBA, audio []machine.StereoSample)
 		seg.rec.sink.Abort()
 		a.alwaysSeg = nil
 		a.alwaysFailed = true
-		a.addErr(fmt.Errorf("failed to always record frame, always recording is stopped; path: %v: %w", seg.rec.path, err))
+		a.addErr(fmt.Errorf("failed to write always recording frame, always recording is stopped; path: %v: %w", seg.rec.path, err))
 		a.tell("常時録画に失敗したので止めました")
 		return
 	}
@@ -148,9 +146,9 @@ func (a *App) recordAlwaysFrame(frame *image.RGBA, audio []machine.StereoSample)
 	}
 }
 
-// startAlwaysIfNeeded は、常時録画がオンで撮っている区切りが無ければ始め、撮っている区切りがあるかを返す。
-// 始められなければ 1 度だけ知らせ、オンにし直すか別の ROM を開くまで試さない。
-func (a *App) startAlwaysIfNeeded() bool {
+// ensureAlwaysSegment は、常時録画をするなら撮っている区切りを用意し（無ければ始める）、撮っている区切りがあるかを返す。
+// 始められなければ 1 度だけ知らせて alwaysFailed を立て、オンにし直すか別の ROM を開くまで試さない。
+func (a *App) ensureAlwaysSegment() bool {
 	if !a.alwaysRecording() {
 		return false
 	}
@@ -178,6 +176,7 @@ func (a *App) startAlwaysSegment() error {
 		a.addErr(err)
 		return err
 	}
+	// 撮るものは F9 の録画（startRecording）と同じ
 	scale := VideoScale
 	if a.composer != nil {
 		scale = 1
@@ -207,7 +206,7 @@ func (a *App) stopAlwaysSegment() {
 		seg.rec.sink.Abort()
 		return
 	}
-	s := &savingVideo{path: seg.rec.path, always: true, done: make(chan error, 1)}
+	s := &savingVideo{path: seg.rec.path, segment: true, done: make(chan error, 1)}
 	go func() { s.done <- seg.rec.sink.Close() }()
 	a.saving = append(a.saving, s)
 }
@@ -223,7 +222,7 @@ type alwaysRecordFile struct {
 	n    int    // 同じ日時の番号（無ければ 1）
 }
 
-// pruneAlwaysRecord は常時録画のフォルダの動画が残す数より多ければ、古いもの（ファイル名の日時が前のもの）から消す。
+// pruneAlwaysRecord は常時録画のフォルダの動画が残す世代より多ければ、古いもの（ファイル名の日時が前のもの）から消す。
 // 消すのはフォルダの直下の、常時録画が書く名前のファイルだけ。フォルダがまだ無ければ何もしない。
 // 消せなかったときはログ用のエラーを残して続ける（遊ぶのは続けられる）。
 func (a *App) pruneAlwaysRecord() {
@@ -251,7 +250,7 @@ func (a *App) pruneAlwaysRecord() {
 		}
 		files = append(files, alwaysRecordFile{name: e.Name, time: m[1], n: n})
 	}
-	// 新しい順に並べ、残す数より後ろを消す
+	// 新しい順に並べ、残す世代より後ろを消す
 	slices.SortFunc(files, func(x, y alwaysRecordFile) int {
 		return cmp.Or(cmp.Compare(y.time, x.time), cmp.Compare(y.n, x.n), cmp.Compare(y.name, x.name))
 	})

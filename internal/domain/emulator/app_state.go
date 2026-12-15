@@ -60,12 +60,17 @@ func (a *App) newDatedPath(ext string) (string, error) {
 }
 
 // newDatedPathIn は newDatedPath と同じ名前の付け方で、dir の中のまだ無いファイルのパスを返す（常時録画の区切りに使う）。
+// 撮っている途中や保存している途中の動画のパスも避ける（動画は保存し終えたときに初めてファイルになるため、同じ秒に
+// 次の動画を始めると、同じ名前になって後から保存したほうが上書きしてしまう）。
 func (a *App) newDatedPathIn(dir, ext string) (string, error) {
 	base := filepath.Join(dir, statePrefix(a.romPath)+a.opts.Clock.Now().Format(stateTimeLayout))
 	for n := 1; n <= maxDatedNumber; n++ {
 		path := base + ext
 		if n > 1 {
 			path = base + "-" + strconv.Itoa(n) + ext
+		}
+		if a.videoPathInUse(path) {
+			continue
 		}
 		_, err := a.st.IsDir(path)
 		switch {

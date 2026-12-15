@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
@@ -324,5 +325,20 @@ func TestOSMkdirAll(t *testing.T) {
 				t.Errorf("dir is not made: %v", err)
 			}
 		})
+	}
+}
+
+// t.Setenv を使うので t.Parallel にしない。
+func TestAlwaysRecordDir(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("XDG_CACHE_HOME で場所を決めるのは Linux だけ")
+	}
+	t.Setenv("XDG_CACHE_HOME", "/tmp/cache")
+	got, err := AlwaysRecordDir()
+	if err != nil {
+		t.Fatalf("failed to get dir: %v", err)
+	}
+	if want := filepath.Join("/tmp/cache", "game-emulator", "always-record"); got != want {
+		t.Errorf("wrong dir\nwant:%q\ngot :%q", want, got)
 	}
 }

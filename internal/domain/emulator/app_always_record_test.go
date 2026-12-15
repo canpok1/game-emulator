@@ -3,6 +3,8 @@ package emulator
 import (
 	"errors"
 	"fmt"
+	"image"
+	"io/fs"
 	"maps"
 	"reflect"
 	"slices"
@@ -135,6 +137,15 @@ func TestAppAlwaysRecord(t *testing.T) {
 			wantNotice: "録画を始めました",
 		},
 		{
+			name:   "when composer is set, write composed frames without scaling",
+			always: oneMinute,
+			do: func(_ *testing.T, a *App) {
+				a.SetVideoComposer(func(*image.RGBA) *image.RGBA { return image.NewRGBA(image.Rect(0, 0, 6, 9)) })
+				stepN(a, 1)
+			},
+			want: []sinkResult{{path: testAlwaysDir + "/fake-20261211-120304.mp4", opts: VideoOptions{Scale: 1, FPS: 60, SampleRate: 48000}, sizes: []image.Point{{6, 9}}}},
+		},
+		{
 			name:       "when ffmpeg is not found, tell how to install once",
 			video:      fakeVideo{startErr: fmt.Errorf("no ffmpeg: %w", ErrVideoEncoderNotFound)},
 			always:     oneMinute,
@@ -188,119 +199,215 @@ func TestAppAlwaysRecord(t *testing.T) {
 func TestAppAlwaysRecordStartFailure(t *testing.T) {
 	t.Parallel()
 
+	noFFmpeg := fmt.Errorf("no ffmpeg: %w", ErrVideoEncoderNotFound)
 	tests := []struct {
-		name     string
-		do       func(a *App)
-		wantTold bool // もう一度始めようとして、知らせたか
+		name       string
+		startErr   error
+		mkdirErr   error
+		do         func(t *testing.T, a *App)
+		wantStarts int // Start を呼んだ回数
+		wantNotice string
 	}{
 		{
-			name: "when failed once, do not try again on next frames",
-			do:   func(a *App) { stepN(a, 2) },
+			name:       "when failed once, do not try again on next frames",
+			startErr:   noFFmpeg,
+			do:         func(_ *testing.T, a *App) { stepN(a, 3) },
+			wantStarts: 1,
+			wantNotice: "常時録画できません: ffmpeg が見つかりません（macOS は brew install ffmpeg で入ります）",
 		},
 		{
-			name: "when turned on again, try again",
-			do: func(a *App) {
+			name:     "when turned on again, try again at once",
+			startErr: noFFmpeg,
+			do: func(_ *testing.T, a *App) {
+				stepN(a, 1)
+				a.TakeNotice()
 				a.setAlwaysRecord(func(r *AlwaysRecord) { r.On = false })
 				a.setAlwaysRecord(func(r *AlwaysRecord) { r.On = true })
 			},
-			wantTold: true,
+			wantStarts: 2,
+			wantNotice: "常時録画できません: ffmpeg が見つかりません（macOS は brew install ffmpeg で入ります）",
+		},
+		{
+			name:     "when another ROM is opened, try again",
+			startErr: noFFmpeg,
+			do: func(t *testing.T, a *App) {
+				t.Helper()
+				stepN(a, 1)
+				if err := a.Open("/r/other.nes"); err != nil {
+					t.Fatalf("failed: %v", err)
+				}
+				stepN(a, 1)
+			},
+			wantStarts: 2,
+			wantNotice: "常時録画できません: ffmpeg が見つかりません（macOS は brew install ffmpeg で入ります）",
+		},
+		{
+			name:       "when folder cannot be made, tell it without starting",
+			mkdirErr:   errors.New("fake error"),
+			do:         func(_ *testing.T, a *App) { stepN(a, 2) },
+			wantStarts: 0,
+			wantNotice: "常時録画できません: " + fileErrorReason(errors.New("fake error")),
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			video := fakeVideo{startErr: fmt.Errorf("no ffmpeg: %w", ErrVideoEncoderNotFound)}
-			a, _ := newAlwaysApp(t, &video, nil, AlwaysRecord{On: true, Minutes: 1, Keep: 3})
-			stepN(a, 1)
-			a.TakeNotice()
-			a.TakeError()
-			tt.do(a)
-			if got := a.TakeNotice() != ""; got != tt.wantTold {
-				t.Errorf("wrong notice\nwant told:%v\ngot :%v", tt.wantTold, got)
+			video := fakeVideo{startErr: tt.startErr}
+			a, st := newAlwaysApp(t, &video, nil, AlwaysRecord{On: true, Minutes: 1, Keep: 3})
+			st.mkdirErr = tt.mkdirErr
+			tt.do(t, a)
+			if video.starts != tt.wantStarts {
+				t.Errorf("wrong starts\nwant:%d\ngot :%d", tt.wantStarts, video.starts)
+			}
+			if got := a.TakeNotice(); got != tt.wantNotice {
+				t.Errorf("wrong notice\nwant:%q\ngot :%q", tt.wantNotice, got)
+			}
+			if a.TakeError() == nil {
+				t.Errorf("wrong error\nwant:error\ngot :nil")
 			}
 		})
+	}
+}
+
+func TestAppAlwaysRecordAvoidsSavingPath(t *testing.T) {
+	t.Parallel()
+
+	// 時計を止めて、オフ→オンを同じ秒にする。保存している途中の区切りと同じ名前にしない
+	video := fakeVideo{}
+	st := newFakeStorage(map[string]string{"/r/fake.nes": "rom"})
+	on := true
+	a := NewApp(NewCatalog(fakeFactory{system: "nes", ext: ".nes"}), st, AppOptions{
+		Controls: testControls, Clock: testClock(), Video: &video, AlwaysRecordDir: testAlwaysDir,
+		AlwaysRecord: AlwaysRecordOverride{On: &on},
+	})
+	if err := a.Open("/r/fake.nes"); err != nil {
+		t.Fatalf("failed to open ROM: %v", err)
+	}
+	stepN(a, 1)
+	a.setAlwaysRecord(func(r *AlwaysRecord) { r.On = false })
+	a.setAlwaysRecord(func(r *AlwaysRecord) { r.On = true })
+	stepN(a, 1)
+	a.waitRecordings()
+	var got []string
+	for _, r := range video.results() {
+		got = append(got, r.path)
+	}
+	want := []string{testAlwaysDir + "/fake-20261211-120304.mp4", testAlwaysDir + "/fake-20261211-120304-2.mp4"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("wrong paths\nwant:%q\ngot :%q", want, got)
 	}
 }
 
 func TestAppPruneAlwaysRecord(t *testing.T) {
 	t.Parallel()
 
+	const (
+		a1  = testAlwaysDir + "/a-20261210-090000.mp4"
+		b1  = testAlwaysDir + "/b-20261210-100000.mp4"
+		b2  = testAlwaysDir + "/b-20261210-100000-2.mp4"
+		c1  = testAlwaysDir + "/c-20261210-110000.mp4"
+		new = testAlwaysDir + "/fake-20261211-120304.mp4"
+	)
 	// 保存先にもとからあるファイル。常時録画の名前のものが 4 つ（同じ日時の 2 つ目を含む）と、触れてはいけないもの
-	files := map[string]string{
-		testAlwaysDir + "/a-20261210-090000.mp4":     "",
-		testAlwaysDir + "/b-20261210-100000.mp4":     "",
-		testAlwaysDir + "/b-20261210-100000-2.mp4":   "",
-		testAlwaysDir + "/c-20261210-110000.mp4":     "",
-		testAlwaysDir + "/memo.txt":                  "",
-		testAlwaysDir + "/old.mp4":                   "",
-		testAlwaysDir + "/sub/d-20261201-000000.mp4": "",
-	}
-	others := []string{testAlwaysDir + "/memo.txt", testAlwaysDir + "/old.mp4", testAlwaysDir + "/sub/d-20261201-000000.mp4"}
+	others := []string{testAlwaysDir + "/memo.txt", testAlwaysDir + "/old.mp4", testAlwaysDir + "/sub/d-20261201-000000.mp4", "/r/fake.nes", "/r/other.nes"}
+	errFake := errors.New("fake error")
 	tests := []struct {
-		name   string
-		always AlwaysRecord
-		do     func(a *App)
-		want   []string // 残る常時録画の動画（others は必ず残ることを別に確かめる）
+		name       string
+		always     AlwaysRecord
+		readDirErr error
+		removeErr  error
+		do         func(a *App)
+		want       []string // 残る常時録画の動画（others は必ず残る）
+		wantErr    bool
 	}{
 		{
 			name:   "when started with on, remove oldest beyond keep",
 			always: AlwaysRecord{On: true, Minutes: 1, Keep: 2},
-			want:   []string{testAlwaysDir + "/b-20261210-100000-2.mp4", testAlwaysDir + "/c-20261210-110000.mp4"},
+			want:   []string{b2, c1},
 		},
 		{
 			name:   "when started with off, remove nothing",
 			always: AlwaysRecord{Minutes: 1, Keep: 1},
-			want: []string{
-				testAlwaysDir + "/a-20261210-090000.mp4", testAlwaysDir + "/b-20261210-100000.mp4",
-				testAlwaysDir + "/b-20261210-100000-2.mp4", testAlwaysDir + "/c-20261210-110000.mp4",
-			},
+			want:   []string{a1, b1, b2, c1},
 		},
 		{
-			name:   "when keep is lowered, remove beyond new keep",
+			name:   "when keep is lowered on settings, remove nothing until segment is saved",
 			always: AlwaysRecord{On: true, Minutes: 1, Keep: 6},
 			do:     func(a *App) { a.setAlwaysRecord(func(r *AlwaysRecord) { r.Keep = 1 }) },
-			want:   []string{testAlwaysDir + "/c-20261210-110000.mp4"},
+			want:   []string{a1, b1, b2, c1},
 		},
 		{
 			name:   "when segment is saved, remove beyond keep counting it",
 			always: AlwaysRecord{On: true, Minutes: 1, Keep: 2},
 			do: func(a *App) {
-				stepN(a, 1)
-				a.Close()
-				// 偽の動画はファイルを作らないので、保存し終えた区切りを置いてから消す処理を動かす
-				a.st.(*fakeStorage).files[testAlwaysDir+"/fake-20261211-120304.mp4"] = []byte{}
-				a.pruneAlwaysRecord()
+				// 偽の動画はファイルを作らないので、保存し終えた区切りを置いてから、保存し終えたことにする
+				a.st.(*fakeStorage).files[new] = []byte{}
+				a.finishSaving(&savingVideo{path: new, segment: true}, nil)
 			},
-			want: []string{testAlwaysDir + "/c-20261210-110000.mp4", testAlwaysDir + "/fake-20261211-120304.mp4"},
+			want: []string{c1, new},
+		},
+		{
+			name:   "when segment cannot be saved, remove nothing",
+			always: AlwaysRecord{On: true, Minutes: 1, Keep: 6},
+			do: func(a *App) {
+				a.always.Keep = 1
+				a.finishSaving(&savingVideo{path: new, segment: true}, errFake)
+			},
+			want:    []string{a1, b1, b2, c1},
+			wantErr: true,
+		},
+		{
+			name:       "when folder does not exist, do nothing",
+			always:     AlwaysRecord{On: true, Minutes: 1, Keep: 1},
+			readDirErr: fmt.Errorf("fake: %w", fs.ErrNotExist),
+			want:       []string{a1, b1, b2, c1},
+		},
+		{
+			name:       "when folder cannot be read, keep files and log error",
+			always:     AlwaysRecord{On: true, Minutes: 1, Keep: 1},
+			readDirErr: errFake,
+			want:       []string{a1, b1, b2, c1},
+			wantErr:    true,
+		},
+		{
+			name:      "when file cannot be removed, keep it and log error",
+			always:    AlwaysRecord{On: true, Minutes: 1, Keep: 1},
+			removeErr: errFake,
+			want:      []string{a1, b1, b2, c1},
+			wantErr:   true,
+		},
+		{
+			name:      "when file is already removed, ignore it",
+			always:    AlwaysRecord{On: true, Minutes: 1, Keep: 1},
+			removeErr: fmt.Errorf("fake: %w", fs.ErrNotExist),
+			want:      []string{a1, b1, b2, c1},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			a, st := newAlwaysApp(t, &fakeVideo{}, files, tt.always)
+			files := map[string]string{a1: "", b1: "", b2: "", c1: ""}
+			for _, p := range others {
+				files[p] = ""
+			}
+			st := newFakeStorage(files)
+			st.readDirErr, st.removeErr = tt.readDirErr, tt.removeErr
+			a := NewApp(NewCatalog(fakeFactory{system: "nes", ext: ".nes"}), st, AppOptions{
+				Controls: testControls, Clock: testClock(), Video: &fakeVideo{}, AlwaysRecordDir: testAlwaysDir,
+				AlwaysRecord: AlwaysRecordOverride{On: &tt.always.On, Minutes: &tt.always.Minutes, Keep: &tt.always.Keep},
+			})
 			if tt.do != nil {
 				tt.do(a)
 			}
-			var got []string
-			for p := range st.files {
-				if alwaysRecordName.MatchString(p) && !slices.Contains(others, p) && !slices.Contains([]string{"/r/fake.nes", "/r/other.nes"}, p) {
-					got = append(got, p)
-				}
-			}
-			slices.Sort(got)
-			want := slices.Sorted(slices.Values(tt.want))
+			got := slices.Sorted(maps.Keys(st.files))
+			want := slices.Sorted(slices.Values(append(slices.Clone(others), tt.want...)))
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("wrong files\nwant:%q\ngot :%q", want, got)
 			}
-			for _, p := range others {
-				if _, ok := st.files[p]; !ok {
-					t.Errorf("file must not be removed: %v", p)
-				}
-			}
-			if err := a.TakeError(); err != nil {
-				t.Errorf("unexpected error: %v", err)
+			if got := a.TakeError() != nil; got != tt.wantErr {
+				t.Errorf("wrong error\nwant:%v\ngot :%v", tt.wantErr, got)
 			}
 		})
 	}
