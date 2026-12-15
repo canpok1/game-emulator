@@ -58,12 +58,6 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return parseErrorCode(err)
 	}
-	display, err := df.override(fs)
-	if err != nil {
-		fs.Usage()
-		return exitCode(logger, err)
-	}
-	wo.display = display
 	if *showVersion {
 		if fs.NArg() > 0 {
 			return exitCode(logger, fmt.Errorf("failed to parse args, -version takes no args; args: %q: %w", fs.Args(), errWindowArgs))
@@ -80,6 +74,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return exitCode(logger, fmt.Errorf("failed to parse args, want one rom or folder at most; args: %q: %w", fs.Args(), errWindowArgs))
 	}
+	display, err := df.override(fs)
+	if err != nil {
+		// 引数の誤りなので、ほかの引数の誤りと同じく使い方も出す
+		fs.Usage()
+		return exitCode(logger, err)
+	}
+	wo.display = display
 	if wo.mcpAddr != "" {
 		if err := checkMCPAddr(wo.mcpAddr); err != nil {
 			return exitCode(logger, err)

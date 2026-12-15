@@ -55,7 +55,11 @@ func displayFromConfig(c *Config) Display {
 
 // Display はいまの表示の設定を返す。倍率は SetMaxWindowScale で決めた上限を超えない。
 func (a *App) Display() Display {
-	d := a.display
+	return a.limitScale(a.display)
+}
+
+// limitScale は d の倍率を、モニタに収まる上限までに絞る。
+func (a *App) limitScale(d Display) Display {
 	d.Scale = min(d.Scale, a.maxScale())
 	return d
 }
@@ -87,12 +91,15 @@ func (a *App) setDisplay(change func(d *Display)) {
 	}
 }
 
-// DisplayUnsaved は、いま効いている表示の設定（倍率はモニタに収まるように絞ったもの）が設定のファイルと違うかを返す。
+// DisplayUnsaved は、いま効いている表示の設定が、起動したときに設定のファイルから読んだ値（保存したらその値）と違うかを返す。
+// 起動オプションで上書きした項目があれば、起動した直後から違う（起動オプションの値は保存していないため）。
+// 倍率はどちらもモニタに収まるように絞ってから比べる（小さいモニタで、設定のファイルの倍率を絞っただけなら変更とみなさない）。
 func (a *App) DisplayUnsaved() bool {
-	return a.Display() != a.savedDisplay
+	return a.Display() != a.limitScale(a.savedDisplay)
 }
 
-// saveDisplay は、いま効いている表示の設定（設定のページに出している値）を設定のファイルに書き、メニューの下に知らせる。
+// saveDisplay は、いま効いている表示の設定（設定のページに出している値。倍率は絞ったもの）を設定のファイルに書き、
+// 結果をメニューの下に知らせる（人が「保存する」を選んだ結果なので、失敗もログだけでなく画面に出す）。
 func (a *App) saveDisplay() {
 	d := a.Display()
 	if a.opts.ConfigPath == "" {
@@ -107,7 +114,8 @@ func (a *App) saveDisplay() {
 		a.message = "設定を保存できませんでした"
 		return
 	}
-	a.savedDisplay = d
+	// 保存した値と、いま効いている値をそろえる（モニタを替えても、絞る前の倍率に戻らないように）
+	a.display, a.savedDisplay = d, d
 	a.message = "設定を保存しました"
 }
 
@@ -121,6 +129,7 @@ func onOff(b bool) string {
 
 // settingsPage はウィンドウの大きさ・フルスクリーン・FPS の表示を変えるページ。選ぶたびに値が切り替わってすぐ効き、
 // 「保存する」を選んだときだけ設定のファイルに書く。保存していない変更があれば「保存する」の右端に「未保存」と添える。
+// 項目を足すときは、同じ意味の起動オプションも足す（cmd/game-emulator/settings_flags.go、docs/development/coding-rules.md）。
 func (a *App) settingsPage() *menuPage {
 	return &menuPage{title: "設定", build: func(p *menuPage) {
 		now := a.Display()
@@ -136,10 +145,7 @@ func (a *App) settingsPage() *menuPage {
 		if a.DisplayUnsaved() {
 			unsaved = "未保存"
 		}
-		p.addKey("保存する", unsaved, func() {
-			a.saveDisplay()
-			p.rebuild()
-		})
+		p.addKey("保存する", unsaved, a.saveDisplay)
 		p.add("戻る", a.menu.back)
 	}}
 }

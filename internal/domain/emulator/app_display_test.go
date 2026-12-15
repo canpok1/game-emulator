@@ -1,6 +1,7 @@
 package emulator
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -26,7 +27,10 @@ func TestAppDisplay(t *testing.T) {
 		wantKeys   []string // 項目の右端の表記。nil なら確かめない
 		wantConfig string   // 操作したあとの設定のファイル。空なら設定のファイルが無いこと（書いていないこと）を確かめる
 		keepConfig bool     // true なら、設定のファイルが元の config のまま（書いていない）ことを確かめる
+		noConfig   bool     // true なら設定のファイルのパスを渡さない（設定のフォルダが分からない）
+		writeErr   error    // あれば、設定のファイルに書けない
 		wantMsg    string
+		wantErr    bool // TakeError にエラーが残るか
 	}{
 		{
 			name:      "when no config, default scale and others off",
@@ -53,10 +57,11 @@ func TestAppDisplay(t *testing.T) {
 			keepConfig: true,
 		},
 		{
-			name:       "when monitor is small, scale is limited",
+			name:       "when monitor is small, scale is limited and not unsaved",
 			config:     `{"window_scale":4}`,
 			maxScale:   2,
 			want:       Display{Scale: 2},
+			wantKeys:   []string{"", "F11", "", "", ""},
 			keepConfig: true,
 		},
 		{
@@ -124,6 +129,23 @@ func TestAppDisplay(t *testing.T) {
 			wantConfig: "{\n  \"window_scale\": 3\n}\n",
 			wantMsg:    "設定を保存しました",
 		},
+		{
+			name:     "when config folder is unknown, tell it cannot be saved",
+			noConfig: true,
+			keys:     append([]MenuKey{MenuKeyEnter}, keysSave...),
+			want:     Display{Scale: 3},
+			wantKeys: []string{"", "F11", "", "未保存", ""},
+			wantMsg:  "設定のフォルダが分からないので保存できません",
+		},
+		{
+			name:     "when config cannot be written, tell it and keep unsaved",
+			writeErr: errors.New("disk full"),
+			keys:     append([]MenuKey{MenuKeyEnter}, keysSave...),
+			want:     Display{Scale: 3},
+			wantKeys: []string{"", "F11", "", "未保存", ""},
+			wantMsg:  "設定を保存できませんでした",
+			wantErr:  true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -135,8 +157,13 @@ func TestAppDisplay(t *testing.T) {
 				files[testConfigPath] = tt.config
 			}
 			st := newFakeStorage(files)
+			st.writeErr = tt.writeErr
+			configPath := testConfigPath
+			if tt.noConfig {
+				configPath = ""
+			}
 			a := NewApp(NewCatalog(badROMFactory{}), st, AppOptions{
-				Controls: testControls, ConfigPath: testConfigPath, HomeDir: "/home", Clock: testClock(),
+				Controls: testControls, ConfigPath: configPath, HomeDir: "/home", Clock: testClock(),
 				Keys: ShortcutKeys{Fullscreen: "F11"}, Display: tt.override,
 			})
 			if tt.maxScale > 0 {
@@ -157,6 +184,9 @@ func TestAppDisplay(t *testing.T) {
 			}
 			if v.Message != tt.wantMsg {
 				t.Errorf("wrong message\nwant:%q\ngot :%q", tt.wantMsg, v.Message)
+			}
+			if err := a.TakeError(); (err != nil) != tt.wantErr {
+				t.Errorf("wrong error\nwant error:%v\ngot :%v", tt.wantErr, err)
 			}
 			got, ok := st.files[testConfigPath]
 			switch {
