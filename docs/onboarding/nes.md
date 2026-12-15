@@ -398,13 +398,13 @@ flowchart LR
 ### 確認課題
 
 1. （目標 7）PPU のスプライト0ヒットの振る舞いを直したい。読む仕様要約の節と、そこに無いときの出典は。Claude Code を使っていれば、どのファイルを開くと要約が示されるか
-2. （目標 7）`expected.tsv` から、PPU の項目で不合格のものを 2 つ挙げ、roadmap.md の「既知の課題」のどの項目と対応するかを言う
+2. （目標 7）`expected.tsv` で PPU の項目（2 列目が `PPU` で始まるもの）を 1 つ選び、その振る舞いが書いてある仕様要約の節と、実装しているファイルを挙げる
 3. （目標 7）直して AccuracyCoin の結果が変わったら、何を更新するか
 
 <details><summary>答え合わせ</summary>
 
 1. `docs/spec/nes/ppu.md` のスプライト0ヒットの節。無ければ NESdev Wiki（節ごとの出典）。`internal/domain/nes/ppu*.go` を開くと `.claude/rules/spec-nes-ppu.md` が読み込まれる
-2. 例: `$2002 flag timing`（`FAIL(1)`）・`$2004 Stress Test`・`$2007 Stress Test`・`Frozen OAM2 Increment`・`Misaligned OAM2 Address`。roadmap.md の「PPU」に、同じ名前でずれの現れ方と原因の見当が書いてある（`$2002 flag timing` は、プリレンダーラインの前後で読む位置が実機より 2 ドット早くなって不合格。原因は調べきれていない）
+2. 例: `$2004 Stress Test`。`docs/spec/nes/ppu.md` のスプライト評価の節（描画中に `$2004` を読むとスプライトの回路が使っている値が見え、値は読み出しサイクルの終わりのもの）。実装は `internal/domain/nes/ppu_sprite.go`（評価・取得）と `ppu.go` の `readRegister`・`latchOAMData`、読み出しの終わりに取り直すのは `bus.go` の `read`。いまは 147 項目すべて合格なので、`FAIL` の行は無い（直して不合格が出たら、roadmap.md の「既知の課題」に書く）
 3. `go test ./test/it/ -run TestAccuracyCoin -update-accuracycoin` で `expected.tsv` を書き直し、差分を PR に書く。合格の数が変わったら README の「対応状況」、画像（`docs/images/accuracycoin.png`）、roadmap.md の「既知の課題」も直す（testing.md の「テスト用 ROM」）。CPU のサイクル数が変わる修正なら、手元で市販 ROM の自動操作スクリプトがずれないかも確かめる（roadmap.md の「既知の課題」の頭）
 
 </details>

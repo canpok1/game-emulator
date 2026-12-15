@@ -148,7 +148,7 @@ func TestBusReadPPULatch(t *testing.T) {
 	t.Parallel()
 
 	// 読み出しの終わりに値を取り直すのは PPUSTATUS（$2002 とそのミラー）のスプライトのフラグと、OAMDATA（$2004 とそのミラー）だけ。
-	// PPU のレジスタの読み出し値は 0x5A、終わりのスプライトのフラグは 0x60、終わりの OAMDATA は 0x33
+	// PPU のレジスタの読み出し値は 0x5A（newTestBus）、終わりのスプライトのフラグは 0x60（$2002 は 0x5A&^0x60|0x60 = 0x7A）、終わりの OAMDATA は 0x33
 	tests := []struct {
 		name           string
 		addr           uint16

@@ -108,7 +108,7 @@ func (b *bus) putOnBuses(data byte) {
 	b.internalBus = data
 }
 
-// isPPURegister は addr が PPU のレジスタ $2000 + reg（とそのミラー）かを返す。
+// isPPURegister は addr が PPU のレジスタ $2000 + reg（reg は $2000 からのオフセット 0〜7。$2008 ごとのミラーも含む）かを返す。
 func isPPURegister(addr uint16, reg uint16) bool {
 	return addr >= 0x2000 && addr <= 0x3FFF && addr%8 == reg
 }

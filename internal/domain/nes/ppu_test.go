@@ -1034,6 +1034,9 @@ func TestPPULatchOAMData(t *testing.T) {
 	}{
 		{name: "when rendering on a visible line, return the sprite circuit value", mask: 0x18, scanline: 128, want: 0x77, wantLatch: 0x77},
 		{name: "when only sprites are rendered, return the sprite circuit value", mask: 0x10, scanline: 0, want: 0x77, wantLatch: 0x77},
+		{name: "when only background is rendered, return the sprite circuit value", mask: 0x08, scanline: 128, want: 0x77, wantLatch: 0x77},
+		{name: "when rendering on the last visible line, return the sprite circuit value", mask: 0x18, scanline: 239, want: 0x77, wantLatch: 0x77},
+		{name: "when rendering on line 240, keep the value", mask: 0x18, scanline: 240, want: 0x11, wantLatch: 0x4F},
 		{name: "when rendering is disabled, keep the value", mask: 0x00, scanline: 128, want: 0x11, wantLatch: 0x4F},
 		{name: "when rendering on the pre-render line, keep the value", mask: 0x18, scanline: ppuPreRenderLine, want: 0x11, wantLatch: 0x4F},
 	}
