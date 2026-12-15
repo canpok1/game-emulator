@@ -15,6 +15,9 @@ const appDirName = "game-emulator"
 // configFileName は設定のファイル名。
 const configFileName = "config.json"
 
+// alwaysRecordDirName は常時録画の動画を置く、キャッシュフォルダの中のフォルダの名前。
+const alwaysRecordDirName = "always-record"
+
 // OS は OS のファイルを読み書きする。
 type OS struct{}
 
@@ -95,6 +98,33 @@ func (OS) IsDir(path string) (bool, error) {
 		return false, fmt.Errorf("failed to stat; path: %v: %w", path, err)
 	}
 	return info.IsDir(), nil
+}
+
+// Remove はファイルを消す。
+func (OS) Remove(path string) error {
+	if err := os.Remove(path); err != nil {
+		return fmt.Errorf("failed to remove file; path: %v: %w", path, err)
+	}
+	return nil
+}
+
+// MkdirAll はフォルダを、無ければ親のフォルダも含めて作る。
+func (OS) MkdirAll(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("failed to make dir; dir: %v: %w", dir, err)
+	}
+	return nil
+}
+
+// AlwaysRecordDir は常時録画の動画を置くフォルダを返す（OS のキャッシュフォルダ/game-emulator/always-record）。
+// OS のキャッシュフォルダは os.UserCacheDir（Linux は $XDG_CACHE_HOME か ~/.cache、macOS は ~/Library/Caches、
+// Windows は %LocalAppData%）。
+func AlwaysRecordDir() (string, error) {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return "", fmt.Errorf("failed to get cache dir: %w", err)
+	}
+	return filepath.Join(dir, appDirName, alwaysRecordDirName), nil
 }
 
 // ConfigPath は設定のファイルのパスを返す（OS の設定フォルダ/game-emulator/config.json）。

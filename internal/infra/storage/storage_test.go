@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
@@ -254,5 +255,90 @@ func TestOSIsDir(t *testing.T) {
 				t.Errorf("wrong is dir\nwant:%v\ngot :%v", tt.want, got)
 			}
 		})
+	}
+}
+
+func TestOSRemove(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		exists       bool
+		wantNotExist bool
+	}{
+		{name: "when file exists, remove it", exists: true},
+		{name: "when file does not exist, return error wrapping fs.ErrNotExist", wantNotExist: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			path := filepath.Join(t.TempDir(), "a.mp4")
+			if tt.exists {
+				if err := os.WriteFile(path, nil, 0o600); err != nil {
+					t.Fatalf("failed to write file: %v", err)
+				}
+			}
+			err := OS{}.Remove(path)
+			if tt.wantNotExist {
+				if !errors.Is(err, fs.ErrNotExist) {
+					t.Fatalf("wrong error\nwant:%v\ngot :%v", fs.ErrNotExist, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("failed to remove: %v", err)
+			}
+			if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("file is not removed: %v", err)
+			}
+		})
+	}
+}
+
+func TestOSMkdirAll(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		exists bool
+	}{
+		{name: "when dir and parents do not exist, make them"},
+		{name: "when dir exists, do nothing", exists: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := filepath.Join(t.TempDir(), "a", "b")
+			if tt.exists {
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatalf("failed to make dir: %v", err)
+				}
+			}
+			if err := (OS{}).MkdirAll(dir); err != nil {
+				t.Fatalf("failed to make dir: %v", err)
+			}
+			if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+				t.Errorf("dir is not made: %v", err)
+			}
+		})
+	}
+}
+
+// t.Setenv を使うので t.Parallel にしない。
+func TestAlwaysRecordDir(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("XDG_CACHE_HOME で場所を決めるのは Linux だけ")
+	}
+	t.Setenv("XDG_CACHE_HOME", "/tmp/cache")
+	got, err := AlwaysRecordDir()
+	if err != nil {
+		t.Fatalf("failed to get dir: %v", err)
+	}
+	if want := filepath.Join("/tmp/cache", "game-emulator", "always-record"); got != want {
+		t.Errorf("wrong dir\nwant:%q\ngot :%q", want, got)
 	}
 }

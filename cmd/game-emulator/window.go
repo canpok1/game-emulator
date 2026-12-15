@@ -24,8 +24,8 @@ var errWindowArgs = errors.New("invalid window args")
 type windowOptions struct {
 	disableSound bool
 	mcpAddr      string // 空でなければ、このアドレスで MCP のサーバーを立てる
-	// display は設定の表示の値を、この起動のあいだだけ上書きするもの（-window-scale など）
-	display emulator.DisplayOverride
+	// settings は設定の値を、この起動のあいだだけ上書きするもの（-window-scale・-always-record など）
+	settings settingsOverride
 }
 
 // runWindow はウィンドウを開き、ウィンドウが閉じられるか、メニューで終了するまで戻らない。
@@ -36,12 +36,18 @@ func runWindow(st emulator.Storage, path string, wo windowOptions, logger *slog.
 	if wo.disableSound {
 		mo.SampleRate = 0
 	}
-	ao := emulator.AppOptions{Machine: mo, Controls: desktop.Controls(), Keys: desktop.MenuShortcutKeys(), Clock: desktop.SystemClock{}, Video: ffmpeg.Encoder{}, Display: wo.display}
+	ao := emulator.AppOptions{Machine: mo, Controls: desktop.Controls(), Keys: desktop.MenuShortcutKeys(), Clock: desktop.SystemClock{}, Video: ffmpeg.Encoder{},
+		Folders: desktop.FileManager{}, Display: wo.settings.display, AlwaysRecord: wo.settings.always}
 	// 設定のフォルダやホームが分からなくても遊べるように、ログに出して続ける
 	if configPath, err := storage.ConfigPath(); err != nil {
 		logger.Warn("failed to get config path, recent roms and rom folder are not remembered", slog.Any("error", err))
 	} else {
 		ao.ConfigPath = configPath
+	}
+	if dir, err := storage.AlwaysRecordDir(); err != nil {
+		logger.Warn("failed to get cache dir, always recording is not available", slog.Any("error", err))
+	} else {
+		ao.AlwaysRecordDir = dir
 	}
 	ao.HomeDir = homeDir(logger)
 

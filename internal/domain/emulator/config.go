@@ -24,6 +24,12 @@ type Config struct {
 	Fullscreen bool `json:"fullscreen,omitempty"`
 	// ShowFPS は画面の右上に FPS（1 秒あたりの描画回数）を出すか。
 	ShowFPS bool `json:"show_fps,omitempty"`
+	// AlwaysRecord は常時録画をするか。
+	AlwaysRecord bool `json:"always_record,omitempty"`
+	// AlwaysRecordMinutes は常時録画の 1 つの区切りの長さ（分）。0 なら決めていない（DefaultAlwaysRecordMinutes）。
+	AlwaysRecordMinutes int `json:"always_record_minutes,omitempty"`
+	// AlwaysRecordKeep は常時録画で残す区切りの数。0 なら決めていない（DefaultAlwaysRecordKeep）。
+	AlwaysRecordKeep int `json:"always_record_keep,omitempty"`
 }
 
 // LoadConfig は path の設定を読む。ファイルが無ければ空の設定を返す。

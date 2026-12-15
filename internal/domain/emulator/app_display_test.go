@@ -92,7 +92,7 @@ func TestAppDisplay(t *testing.T) {
 			keys:       append([]MenuKey{MenuKeyDown, MenuKeyEnter, MenuKeyDown, MenuKeyEnter, MenuKeyUp, MenuKeyUp}, keysSave...),
 			want:       Display{Scale: DefaultWindowScale, Fullscreen: true, ShowFPS: true},
 			wantKeys:   []string{"", "F11", "", "", ""},
-			wantConfig: "{\n  \"window_scale\": 2,\n  \"fullscreen\": true,\n  \"show_fps\": true\n}\n",
+			wantConfig: "{\n  \"window_scale\": 2,\n  \"fullscreen\": true,\n  \"show_fps\": true,\n  \"always_record_minutes\": 5,\n  \"always_record_keep\": 3\n}\n",
 			wantMsg:    "設定を保存しました",
 		},
 		{
@@ -101,7 +101,7 @@ func TestAppDisplay(t *testing.T) {
 			maxScale:   2,
 			keys:       keysSave,
 			want:       Display{Scale: 2},
-			wantConfig: "{\n  \"window_scale\": 2\n}\n",
+			wantConfig: "{\n  \"window_scale\": 2,\n  \"always_record_minutes\": 5,\n  \"always_record_keep\": 3\n}\n",
 			wantMsg:    "設定を保存しました",
 		},
 		{
@@ -126,7 +126,7 @@ func TestAppDisplay(t *testing.T) {
 			keys:       keysSave,
 			want:       Display{Scale: 3},
 			wantKeys:   []string{"", "F11", "", "", ""},
-			wantConfig: "{\n  \"window_scale\": 3\n}\n",
+			wantConfig: "{\n  \"window_scale\": 3,\n  \"always_record_minutes\": 5,\n  \"always_record_keep\": 3\n}\n",
 			wantMsg:    "設定を保存しました",
 		},
 		{

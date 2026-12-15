@@ -16,9 +16,11 @@ import (
 type fakeVideo struct {
 	startErr, writeErr, closeErr error
 	sinks                        []*fakeSink
+	starts                       int // Start を呼んだ回数（失敗したものも数える）
 }
 
 func (v *fakeVideo) Start(path string, opts VideoOptions) (VideoSink, error) {
+	v.starts++
 	if v.startErr != nil {
 		return nil, v.startErr
 	}

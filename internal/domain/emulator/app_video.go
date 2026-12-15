@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/canpok1/game-emulator/internal/domain/machine"
@@ -33,8 +34,9 @@ type recording struct {
 
 // savingVideo は止めたあと、別の goroutine で保存している動画。
 type savingVideo struct {
-	path string
-	done chan error // 保存が終わると結果が 1 つ届く
+	path    string
+	segment bool       // 常時録画の区切りか。区切りなら、保存できても知らせず、古い区切りを消す
+	done    chan error // 保存が終わると結果が 1 つ届く
 }
 
 // VideoComposer は録画に書く画面を作る。ハードの画面 frame を受け取り、VideoScale 倍に拡大したうえで足すもの（AI の様子を出す帯など）を足した
@@ -146,6 +148,14 @@ func (a *App) stopRecording() {
 	a.tell("動画を保存しています...")
 }
 
+// videoPathInUse は path が、撮っている途中か保存している途中の動画（録画・常時録画）のパスかを返す。
+func (a *App) videoPathInUse(path string) bool {
+	if a.rec != nil && a.rec.path == path || a.alwaysSeg != nil && a.alwaysSeg.rec.path == path {
+		return true
+	}
+	return slices.ContainsFunc(a.saving, func(s *savingVideo) bool { return s.path == path })
+}
+
 // CollectRecordings は、保存し終えた動画があれば、その結果（保存したファイル名か失敗）を知らせる。インフラ層が毎ティック呼ぶ。
 func (a *App) CollectRecordings() {
 	rest := a.saving[:0]
@@ -171,6 +181,15 @@ func (a *App) waitRecordings() {
 
 // finishSaving は保存し終えた動画 s の結果 err を知らせる。
 func (a *App) finishSaving(s *savingVideo, err error) {
+	if s.segment {
+		if err != nil {
+			a.addErr(fmt.Errorf("failed to save always recording; path: %v: %w", s.path, err))
+			a.tell("常時録画の動画を保存できません: " + filepath.Base(s.path))
+			return
+		}
+		a.pruneAlwaysRecord()
+		return
+	}
 	if err != nil {
 		a.addErr(fmt.Errorf("failed to save recording; path: %v: %w", s.path, err))
 		a.tell("動画を保存できません: " + filepath.Base(s.path))
@@ -179,14 +198,21 @@ func (a *App) finishSaving(s *savingVideo, err error) {
 	a.tell("動画を保存しました: " + filepath.Base(s.path))
 }
 
-// recordFrame は録画していれば、1 フレームの画面と音を書く。書けなければ録画を止め（途中までのものは保存しない）、知らせる。
+// recordFrame は録画（F9）か常時録画をしていれば、1 フレームの画面と音を書く。
+// 録画は、書けなければ止め（途中までのものは保存しない）、知らせる。
 func (a *App) recordFrame(out machine.Output) {
-	if a.rec == nil {
+	if a.rec == nil && !a.alwaysRecording() {
 		return
 	}
 	frame := out.Frame
 	if a.composer != nil && frame != nil {
+		// 帯などを足した画面は、録画と常時録画で同じものを使う
 		frame = a.composer(frame)
+	}
+	// 常時録画は a.rec に触れない
+	a.recordAlwaysFrame(frame, out.Audio)
+	if a.rec == nil {
+		return
 	}
 	if err := a.rec.sink.WriteFrame(frame, out.Audio); err != nil {
 		a.rec.sink.Abort()
@@ -215,8 +241,13 @@ func (a *App) recordAction() {
 
 // recordErrorMessage は録画を始められなかった理由を、画面に出す文にする。
 func recordErrorMessage(err error) string {
+	return "録画できません: " + recordErrorReason(err)
+}
+
+// recordErrorReason は録画（常時録画も）を始められなかった理由を、画面に出す文にする。
+func recordErrorReason(err error) string {
 	if errors.Is(err, ErrVideoEncoderNotFound) {
-		return "録画できません: ffmpeg が見つかりません（macOS は brew install ffmpeg で入ります）"
+		return "ffmpeg が見つかりません（macOS は brew install ffmpeg で入ります）"
 	}
-	return "録画できません: " + fileErrorReason(err)
+	return fileErrorReason(err)
 }

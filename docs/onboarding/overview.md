@@ -324,7 +324,7 @@ flowchart LR
 | 5 | `internal/domain/emulator/app_battery.go` | 電池付き RAM の `.sav` の書き込みと控え |
 | 6 | `internal/domain/emulator/video.go`・`app_video.go` | 録画。動画を書くポート（`VideoEncoder`）と、始める・フレームを書く（`App.Step` から）・止めて別の goroutine で保存する流れ（ファイルの先頭のコメント） |
 | 7 | `internal/domain/emulator/remote.go` | `Remote`。外（MCP）からの操作を、ゲームループの `App.RunRemote` で順に行う |
-| 8 | `internal/domain/emulator/config.go` | 設定（最近使った ROM・表示） |
+| 8 | `internal/domain/emulator/config.go` | 設定（最近使った ROM・表示・常時録画） |
 | 9 | `docs/development/state-format.md` | 「外側」と「NES」の節 |
 
 ### 確認課題
