@@ -20,13 +20,15 @@ func (m *dmcMemory) fetch(d *apuDMC) {
 	}
 }
 
+// テストの setEnabled の 2 つ目の引数（書いたサイクルが get か）は true にそろえる（runDMC も get サイクルから始まるとみなす）。
+
 // runDMC は CPU サイクル cycles 回ぶん、タイマーを進めて必要なら読む（APU.Run と同じ順）。
 // get サイクルから始まるとみなし、2 サイクルごとに put から get へ移る区切りでロード DMA の待ちを減らす（apu.run の isGetCycle の判定と同じ）
 func runDMC(d *apuDMC, m *dmcMemory, cycles int) {
 	for i := 0; i < cycles; i++ {
-		d.startCycle()
+		d.clearOneCycleDMA()
 		d.clockTimer()
-		d.endCycle()
+		d.clockDisableDelay()
 		if i%2 == 1 {
 			d.clockLoadDelay()
 		}

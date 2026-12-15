@@ -16,6 +16,7 @@ const oamDMABytes = 256
 // DMA は get サイクルで読み、put サイクルで書く。OAMDMA は止まる 1 サイクルのあと、get にそろえる 1 サイクル（要るときだけ）と
 // 256 回の読み書きで 513/514 サイクル。DMC は止まる 1・ダミー 1・get にそろえる 0〜1・読み出し 1 の 3/4 サイクル。
 // 両方が重なったときは DMC が get サイクルを先に使う。
+// DMC の要求は毎サイクル見直すので、途中で要求が下りると（$4015 で無効にした・1 サイクルだけの DMA）そこで止まる。
 //
 // 最後のサイクルが haltAddr の読み直しなら true を返す（続けて読むと、コントローラは CPU の読み出しで進まない。cpuRead）。
 func (b *bus) serviceDMA(haltAddr uint16, hasHaltAddr bool) (rereading bool) {
