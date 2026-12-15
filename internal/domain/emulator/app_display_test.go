@@ -11,60 +11,118 @@ var keysToSettings = []MenuKey{MenuKeyDown, MenuKeyEnter}
 func TestAppDisplay(t *testing.T) {
 	t.Parallel()
 
+	three, on, off := 3, true, false
+	// 設定のページの「保存する」へ動かして選ぶキー（カーソルは「ウィンドウの大きさ」から始まる）
+	keysSave := []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter}
+
 	tests := []struct {
 		name       string
 		config     string
+		override   DisplayOverride
 		maxScale   int // 0 なら SetMaxWindowScale を呼ばない
 		keys       []MenuKey
 		want       Display
 		wantItems  []string
-		wantConfig string // 操作したあとの設定のファイル。空なら確かめない
+		wantKeys   []string // 項目の右端の表記。nil なら確かめない
+		wantConfig string   // 操作したあとの設定のファイル。空なら設定のファイルが無いこと（書いていないこと）を確かめる
+		keepConfig bool     // true なら、設定のファイルが元の config のまま（書いていない）ことを確かめる
+		wantMsg    string
 	}{
 		{
 			name:      "when no config, default scale and others off",
 			want:      Display{Scale: DefaultWindowScale},
-			wantItems: []string{"ウィンドウの大きさ: 2 倍", "フルスクリーン: オフ", "FPS を表示: オフ", "戻る"},
+			wantItems: []string{"ウィンドウの大きさ: 2 倍", "フルスクリーン: オフ", "FPS を表示: オフ", "保存する", "戻る"},
+			wantKeys:  []string{"", "F11", "", "", ""},
 		},
 		{
-			name:   "when config has settings, use them",
-			config: `{"window_scale":3,"fullscreen":true,"show_fps":true}`,
-			want:   Display{Scale: 3, Fullscreen: true, ShowFPS: true},
+			name:       "when config has settings, use them",
+			config:     `{"window_scale":3,"fullscreen":true,"show_fps":true}`,
+			want:       Display{Scale: 3, Fullscreen: true, ShowFPS: true},
+			keepConfig: true,
 		},
 		{
-			name:   "when config scale is negative, use default",
-			config: `{"window_scale":-1}`,
-			want:   Display{Scale: DefaultWindowScale},
+			name:       "when config scale is negative, use default",
+			config:     `{"window_scale":-1}`,
+			want:       Display{Scale: DefaultWindowScale},
+			keepConfig: true,
 		},
 		{
-			name:   "when config scale is out of range, use default",
-			config: `{"window_scale":9}`,
-			want:   Display{Scale: DefaultWindowScale},
+			name:       "when config scale is out of range, use default",
+			config:     `{"window_scale":9}`,
+			want:       Display{Scale: DefaultWindowScale},
+			keepConfig: true,
 		},
 		{
-			name:     "when monitor is small, scale is limited",
-			config:   `{"window_scale":4}`,
-			maxScale: 2,
-			want:     Display{Scale: 2},
+			name:       "when monitor is small, scale is limited",
+			config:     `{"window_scale":4}`,
+			maxScale:   2,
+			want:       Display{Scale: 2},
+			keepConfig: true,
 		},
 		{
-			name:       "when scale is chosen, next scale is used and saved",
+			name:      "when scale is chosen, next scale is used but not saved",
+			keys:      []MenuKey{MenuKeyEnter},
+			want:      Display{Scale: 3},
+			wantItems: []string{"ウィンドウの大きさ: 3 倍", "フルスクリーン: オフ", "FPS を表示: オフ", "保存する", "戻る"},
+			wantKeys:  []string{"", "F11", "", "未保存", ""},
+		},
+		{
+			name:       "when scale is chosen at max, go back to 1",
+			config:     `{"window_scale":2}`,
+			maxScale:   2,
 			keys:       []MenuKey{MenuKeyEnter},
-			want:       Display{Scale: 3},
-			wantConfig: "{\n  \"window_scale\": 3\n}\n",
+			want:       Display{Scale: 1},
+			keepConfig: true,
 		},
 		{
-			name:     "when scale is chosen at max, go back to 1",
-			config:   `{"window_scale":2}`,
-			maxScale: 2,
-			keys:     []MenuKey{MenuKeyEnter},
-			want:     Display{Scale: 1},
-		},
-		{
-			name:       "when fullscreen and FPS are chosen, turn them on and save",
+			name:       "when fullscreen and FPS are chosen, turn them on but not saved",
+			config:     `{"window_scale":2}`,
 			keys:       []MenuKey{MenuKeyDown, MenuKeyEnter, MenuKeyDown, MenuKeyEnter},
 			want:       Display{Scale: DefaultWindowScale, Fullscreen: true, ShowFPS: true},
-			wantItems:  []string{"ウィンドウの大きさ: 2 倍", "フルスクリーン: オン", "FPS を表示: オン", "戻る"},
+			wantItems:  []string{"ウィンドウの大きさ: 2 倍", "フルスクリーン: オン", "FPS を表示: オン", "保存する", "戻る"},
+			keepConfig: true,
+		},
+		{
+			name:       "when changed and saved, write shown values",
+			keys:       append([]MenuKey{MenuKeyDown, MenuKeyEnter, MenuKeyDown, MenuKeyEnter, MenuKeyUp, MenuKeyUp}, keysSave...),
+			want:       Display{Scale: DefaultWindowScale, Fullscreen: true, ShowFPS: true},
+			wantKeys:   []string{"", "F11", "", "", ""},
 			wantConfig: "{\n  \"window_scale\": 2,\n  \"fullscreen\": true,\n  \"show_fps\": true\n}\n",
+			wantMsg:    "設定を保存しました",
+		},
+		{
+			name:       "when monitor is small and saved, write limited scale",
+			config:     `{"window_scale":4}`,
+			maxScale:   2,
+			keys:       keysSave,
+			want:       Display{Scale: 2},
+			wantConfig: "{\n  \"window_scale\": 2\n}\n",
+			wantMsg:    "設定を保存しました",
+		},
+		{
+			name:       "when overridden, use override values but not save",
+			config:     `{"window_scale":2,"show_fps":true}`,
+			override:   DisplayOverride{Scale: &three, Fullscreen: &on, ShowFPS: &off},
+			want:       Display{Scale: 3, Fullscreen: true},
+			wantItems:  []string{"ウィンドウの大きさ: 3 倍", "フルスクリーン: オン", "FPS を表示: オフ", "保存する", "戻る"},
+			wantKeys:   []string{"", "F11", "", "未保存", ""},
+			keepConfig: true,
+		},
+		{
+			name:       "when only some are overridden, others come from config",
+			config:     `{"window_scale":4,"show_fps":true}`,
+			override:   DisplayOverride{Fullscreen: &on},
+			want:       Display{Scale: 4, Fullscreen: true, ShowFPS: true},
+			keepConfig: true,
+		},
+		{
+			name:       "when overridden and saved, write override values",
+			override:   DisplayOverride{Scale: &three},
+			keys:       keysSave,
+			want:       Display{Scale: 3},
+			wantKeys:   []string{"", "F11", "", "", ""},
+			wantConfig: "{\n  \"window_scale\": 3\n}\n",
+			wantMsg:    "設定を保存しました",
 		},
 	}
 
@@ -76,7 +134,11 @@ func TestAppDisplay(t *testing.T) {
 			if tt.config != "" {
 				files[testConfigPath] = tt.config
 			}
-			a, st := newROMApp(t, files)
+			st := newFakeStorage(files)
+			a := NewApp(NewCatalog(badROMFactory{}), st, AppOptions{
+				Controls: testControls, ConfigPath: testConfigPath, HomeDir: "/home", Clock: testClock(),
+				Keys: ShortcutKeys{Fullscreen: "F11"}, Display: tt.override,
+			})
 			if tt.maxScale > 0 {
 				a.SetMaxWindowScale(tt.maxScale)
 			}
@@ -86,15 +148,28 @@ func TestAppDisplay(t *testing.T) {
 			if got := a.Display(); got != tt.want {
 				t.Errorf("wrong display\nwant:%+v\ngot :%+v", tt.want, got)
 			}
-			if tt.wantItems != nil {
-				if got := a.MenuView(20).Items; !reflect.DeepEqual(got, tt.wantItems) {
-					t.Errorf("wrong items\nwant:%#v\ngot :%#v", tt.wantItems, got)
-				}
+			v := a.MenuView(20)
+			if tt.wantItems != nil && !reflect.DeepEqual(v.Items, tt.wantItems) {
+				t.Errorf("wrong items\nwant:%#v\ngot :%#v", tt.wantItems, v.Items)
 			}
-			if tt.wantConfig != "" {
-				if got := string(st.files[testConfigPath]); got != tt.wantConfig {
+			if tt.wantKeys != nil && !reflect.DeepEqual(v.Keys, tt.wantKeys) {
+				t.Errorf("wrong keys\nwant:%#v\ngot :%#v", tt.wantKeys, v.Keys)
+			}
+			if v.Message != tt.wantMsg {
+				t.Errorf("wrong message\nwant:%q\ngot :%q", tt.wantMsg, v.Message)
+			}
+			got, ok := st.files[testConfigPath]
+			switch {
+			case tt.wantConfig != "":
+				if string(got) != tt.wantConfig {
 					t.Errorf("wrong config\nwant:%q\ngot :%q", tt.wantConfig, got)
 				}
+			case tt.keepConfig:
+				if string(got) != tt.config {
+					t.Errorf("config is rewritten\nwant:%q\ngot :%q", tt.config, got)
+				}
+			case ok:
+				t.Errorf("config is written: %q", got)
 			}
 		})
 	}
@@ -109,27 +184,33 @@ func TestAppToggleFullscreen(t *testing.T) {
 		onSettings bool // 設定のページを開いてから切り替える
 		want       bool
 		wantItem   string // 設定のページを開いていれば、フルスクリーンの項目
-		wantConfig string
+		wantKey    string // 設定のページを開いていれば、「保存する」の右端
 	}{
 		{
-			name:       "when toggled once, turn on and save",
-			toggles:    1,
-			want:       true,
-			wantConfig: "{\n  \"window_scale\": 2,\n  \"fullscreen\": true\n}\n",
+			name:    "when toggled once, turn on",
+			toggles: 1,
+			want:    true,
 		},
 		{
-			name:       "when toggled twice, turn off and save",
-			toggles:    2,
-			want:       false,
-			wantConfig: "{\n  \"window_scale\": 2\n}\n",
+			name:    "when toggled twice, turn off",
+			toggles: 2,
+			want:    false,
 		},
 		{
-			name:       "when toggled on settings page, item shows new value",
+			name:       "when toggled on settings page, item shows new value and unsaved",
 			toggles:    1,
 			onSettings: true,
 			want:       true,
 			wantItem:   "フルスクリーン: オン",
-			wantConfig: "{\n  \"window_scale\": 2,\n  \"fullscreen\": true\n}\n",
+			wantKey:    "未保存",
+		},
+		{
+			name:       "when toggled back on settings page, not unsaved",
+			toggles:    2,
+			onSettings: true,
+			want:       false,
+			wantItem:   "フルスクリーン: オフ",
+			wantKey:    "",
 		},
 	}
 
@@ -148,13 +229,17 @@ func TestAppToggleFullscreen(t *testing.T) {
 			if got := a.Display().Fullscreen; got != tt.want {
 				t.Errorf("wrong fullscreen\nwant:%v\ngot :%v", tt.want, got)
 			}
-			if tt.wantItem != "" {
-				if got := a.MenuView(20).Items[1]; got != tt.wantItem {
+			if tt.onSettings {
+				v := a.MenuView(20)
+				if got := v.Items[1]; got != tt.wantItem {
 					t.Errorf("wrong item\nwant:%q\ngot :%q", tt.wantItem, got)
 				}
+				if got := v.Keys[3]; got != tt.wantKey {
+					t.Errorf("wrong save key\nwant:%q\ngot :%q", tt.wantKey, got)
+				}
 			}
-			if got := string(st.files[testConfigPath]); got != tt.wantConfig {
-				t.Errorf("wrong config\nwant:%q\ngot :%q", tt.wantConfig, got)
+			if got, ok := st.files[testConfigPath]; ok {
+				t.Errorf("config is written: %q", got)
 			}
 		})
 	}

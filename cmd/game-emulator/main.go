@@ -54,9 +54,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var wo windowOptions
 	fs.BoolVar(&wo.disableSound, "disable-sound", false, "音を鳴らさない（オーディオデバイスを開かない。オーディオデバイスが無くて起動できないときに使う）")
 	fs.StringVar(&wo.mcpAddr, "mcp-listen-addr", "", "AI（Claude など）が MCP でウィンドウを操作できるように、このアドレス（localhost:8765 など。自分の PC の中だけ）で待ち受ける")
+	df := addDisplayFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		return parseErrorCode(err)
 	}
+	display, err := df.override(fs)
+	if err != nil {
+		fs.Usage()
+		return exitCode(logger, err)
+	}
+	wo.display = display
 	if *showVersion {
 		if fs.NArg() > 0 {
 			return exitCode(logger, fmt.Errorf("failed to parse args, -version takes no args; args: %q: %w", fs.Args(), errWindowArgs))
