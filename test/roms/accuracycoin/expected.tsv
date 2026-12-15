@@ -93,8 +93,8 @@ $045D	DMATests	DMA + $4015 Read	PASS
 $045E	DMATests	DMA + $4016 Read	PASS
 $046B	DMATests	DMC DMA Bus Conflicts	PASS
 $0477	DMATests	DMC DMA + OAM DMA	PASS
-$0479	DMATests	Explicit DMA Abort	FAIL(2)
-$0478	DMATests	Implicit DMA Abort	FAIL(2)
+$0479	DMATests	Explicit DMA Abort	PASS
+$0478	DMATests	Implicit DMA Abort	PASS
 $0465	APUTiming	Length Counter	PASS
 $0466	APUTiming	Length Table	PASS
 $0467	APUTiming	Frame Counter IRQ	PASS

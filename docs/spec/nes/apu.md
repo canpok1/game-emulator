@@ -47,7 +47,7 @@ APU は 2A03 に入っている音源で、5 つのチャンネルを持つ：�
 
 - チャンネルを無効（0）にすると、その長さカウンタが 0 になり、音が止まる
 - 書くと、書いた値にかかわらず DMC の割り込みフラグが下りる
-- DMC を有効にしたとき、残りバイトが 0 ならサンプルを最初から再生する。無効にすると残りバイトが 0 になる
+- DMC を有効にしたとき、残りバイトが 0 ならサンプルを最初から再生する。無効にすると残りバイトが 0 になる（少し遅れる。下の「DMC」の DMA の中止）
 
 読み出し：
 
@@ -234,6 +234,8 @@ output    = pulse_out + tnd_out
 - ロード DMA は、`$4015` で有効にした時点でサンプルバッファが空のときだけ起き、書き込みから 2 APU サイクルほど後に CPU を止めにかかる。バッファが埋まっていれば、次の読み出しは空になってからのリロード DMA
 - DMA が CPU の `$2007` や `$4016` / `$4017` の読み出しと重なると、そのレジスタを余分に読んでしまう（コントローラのビットが飛ぶ・VRAM のアドレスが進む）。止まっているあいだ CPU は同じアドレスを読み直し続ける。コントローラは読み出しが途切れないあいだは 1 回しか進まない
 - タイマーが 8 回目に入れ直した次のサイクルで CPU を止めにかかる。タイマーが入れ直すのと同じサイクルに `$4010` を書くと、新しい周期で入れ直す（AccuracyCoin のソースの DMC Reload Timing のコメント。実機で確かめた結果）
+- DMA の中止（Explicit DMA Abort）: `$4015` で無効にしても、残りバイトが 0 になるのは書いたサイクルを含む APU サイクルの次の APU サイクルの終わり（get に書くと 3 CPU サイクル後、put なら 2 CPU サイクル後）。`$4015` の読み出しの bit 4 はすぐ 0 になる。そのあいだに始まった DMA は、残りバイトが 0 になったところで止まる（CPU を止めたのが 1〜3 サイクルで終わる）。書いたのと同じ APU サイクルでタイマーが入れ直すときは、さらに 1 APU サイクル遅れ、その入れ直しで起きる DMA は最後まで行う
+- 中止される DMA（Implicit DMA Abort）: タイマーが入れ直す 4 APU サイクル前（get に書くと 8 CPU サイクル前、put なら 7 CPU サイクル前）に `$4015` で有効にし、その入れ直しで出力サイクルが終わったときに残りバイトが 0 なら（有効にした直後のロード DMA で 1 バイトのサンプルを読み終えたとき）、読み出しをしない 1 サイクルだけの DMA が起きる。その 1 サイクルが CPU の書き込みなら起きない
 
 ### 出力ユニット
 
@@ -241,4 +243,4 @@ output    = pulse_out + tnd_out
 - 8 回刻むと出力サイクルが終わる。サンプルバッファにバイトがあれば、シフトレジスタへ移してサンプルバッファを空にする（すると次のバイトを読む）。空なら、次の 8 回は出力レベルを変えない
 - そのため、`$4015` で始めてから音が変わり始めるまで最大 8 刻みかかる
 
-出典: [APU DMC](https://www.nesdev.org/wiki/APU_DMC)、[DMA](https://www.nesdev.org/wiki/DMA)、[AccuracyCoin](https://github.com/100thCoin/AccuracyCoin) のソースの DMC Reload Timing の項目
+出典: [APU DMC](https://www.nesdev.org/wiki/APU_DMC)、[DMA](https://www.nesdev.org/wiki/DMA)、[AccuracyCoin](https://github.com/100thCoin/AccuracyCoin) のソースの DMC Reload Timing・Explicit DMA Abort・Implicit DMA Abort の項目、AccuracyCoin の作者のエミュレータ [TriCNES](https://github.com/100thCoin/TriCNES) の `$4015` の書き込み

@@ -103,7 +103,8 @@ func (a *apu) writeRegister(addr uint16, data byte) {
 		for i, l := range a.lengthCounters {
 			l.setEnabled((data>>i)&0x01 == 0x01)
 		}
-		a.dmc.setEnabled(data&0x10 == 0x10)
+		// バスは書き込みの前に APU を 1 サイクル進めるので、書き込んだサイクルは a.cycles - 1
+		a.dmc.setEnabled(data&0x10 == 0x10, isGetCycle(a.cycles-1))
 		if isGetCycle(a.cycles) {
 			// 書いたサイクル（a.cycles - 1）が put サイクル。その終わりの put → get の区切りは、
 			// バスが書き込みの前に APU を進めたときに過ぎているので、ここで数える
@@ -148,6 +149,7 @@ func (a *apu) peekStatus() byte {
 // run は cpuCycles CPU サイクル進める。
 func (a *apu) run(cpuCycles int) {
 	for range cpuCycles {
+		a.dmc.startCycle()
 		if isGetCycle(a.cycles) {
 			// これから進めるサイクルが get サイクル（put から get へ移る区切り）。$4015 を読んでいたらフレーム割り込みフラグを下ろす
 			a.frameCounter.clearPendingIRQFlag()
@@ -177,6 +179,7 @@ func (a *apu) run(cpuCycles int) {
 		if a.sampler != nil {
 			a.sampler.add(mixAPU(a.pulse1.output(), a.pulse2.output(), a.triangle.output(), a.noise.output(), a.dmc.output()))
 		}
+		a.dmc.endCycle()
 		a.cycles++
 		if isGetCycle(a.cycles) {
 			// 次のサイクルが get サイクル（put から get へ移る区切り。ループの頭の判定と同じ区切りを、サイクルの終わりの側で見ている）

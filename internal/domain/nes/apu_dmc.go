@@ -30,6 +30,15 @@ type apuDMC struct {
 	// loadDelay は $4015 でサンプルを始めてから、最初の読み出し（ロード DMA）を頼むまでに残っている
 	// APU サイクルの区切り（put サイクルから get サイクルへ移る回数）。0 なら待っていない
 	loadDelay byte
+	// disableDelay は $4015 で無効にしてから、残りバイトを 0 にするまでに残っている CPU サイクル。0 なら待っていない。
+	// 待っているあいだも DMA は続く（$4015 の読み出しの bit 4 はすぐ 0 になる）
+	disableDelay byte
+	// implicitAbortArmed は、タイマーが周期を入れ直す少し前（dmcImplicitAbortLeadGet・Put）に $4015 で有効にしたか。
+	// 次に出力サイクルが終わったとき残りバイトが 0 なら、中止される DMA（abortedDMA）を頼む
+	implicitAbortArmed bool
+	// abortedDMA は、読み出しをせず CPU を 1 サイクル止めるだけの DMA を頼んでいるか。頼んだ次の CPU サイクルだけ立つ
+	// （そのサイクルが CPU の書き込みなら DMA は起きない）
+	abortedDMA bool
 
 	shift         byte // 出力ユニットのシフトレジスタ
 	bitsRemaining byte // シフトレジスタの残りのビット数（出力サイクルは 8 回の刻み）
@@ -40,6 +49,23 @@ type apuDMC struct {
 // dmcLoadDelay は $4015 でサンプルを始めてからロード DMA を頼むまでに待つ、APU サイクルの区切り（put サイクルから get サイクルへ移る）の回数。
 // 書き込みのサイクルの終わりの区切りも数える（put サイクルに書くと、そのサイクルの終わりが 1 回目）。
 const dmcLoadDelay = 2
+
+// dmcDisableDelayGet・dmcDisableDelayPut は、$4015 で DMC を無効にしてから残りバイトが 0 になるまでの CPU サイクル数
+// （書いたサイクルは数えない）。get・put どちらに書いても、書いたサイクルを含む APU サイクルの次の APU サイクルの終わりになる。
+// 書いたのと同じ APU サイクルでタイマーが周期を入れ直すときは、dmcDisableDelayOnTimerReload だけさらに遅れる（Explicit DMA Abort）。
+const (
+	dmcDisableDelayGet           = 3
+	dmcDisableDelayPut           = 2
+	dmcDisableDelayOnTimerReload = 2
+)
+
+// dmcImplicitAbortLeadGet・dmcImplicitAbortLeadPut は、$4015 で有効にしてからタイマーが周期を入れ直すまでの CPU サイクル数がこの値だと、
+// その入れ直しで出力サイクルが終わったときに中止される DMA が起きうる（Implicit DMA Abort）。
+// get・put どちらに書いても、書いたサイクルを含む APU サイクルから 4 APU サイクル後の get サイクルで入れ直すとき。
+const (
+	dmcImplicitAbortLeadGet = 8
+	dmcImplicitAbortLeadPut = 7
+)
 
 // newAPUDMC は DMC を作る。レジスタは 0 を書いた状態（開始アドレス $C000、長さ 1 バイト）から始める
 func newAPUDMC() *apuDMC {
@@ -81,18 +107,75 @@ func (d *apuDMC) writeSampleLength(data byte) {
 	d.sampleLength = uint16(data)*16 + 1
 }
 
-// setEnabled は $4015 の bit 4。無効にすると残りバイトが 0 になる。有効にしたとき、残りバイトが 0 ならサンプルを最初から始める。
+// setEnabled は $4015 の bit 4。writeOnGet は書いたサイクルが get サイクルか。書いたサイクルのタイマーは進めたあとに呼ぶ。
+// 無効にすると、少し遅れて（dmcDisableDelayGet・Put）残りバイトが 0 になる。
+// 有効にしたとき、残りバイトが 0 ならサンプルを最初から始める。無効にするのを待っていたら取り消す。
 // どちらでも割り込みフラグは下りる（$4015 を書くと下りる）
-func (d *apuDMC) setEnabled(enabled bool) {
+func (d *apuDMC) setEnabled(enabled, writeOnGet bool) {
 	d.irqFlag = false
 	if !enabled {
-		d.bytesRemaining = 0
+		if d.bytesRemaining > 0 {
+			d.disableDelay = d.disableDelayAfterWrite(writeOnGet)
+		}
 		return
+	}
+	d.disableDelay = 0
+	lead := uint16(dmcImplicitAbortLeadPut)
+	if writeOnGet {
+		lead = dmcImplicitAbortLeadGet
+	}
+	if d.cyclesUntilTimerReload() == lead {
+		d.implicitAbortArmed = true
 	}
 	if d.bytesRemaining == 0 {
 		d.restart()
 		// ロード DMA は書き込みからすぐではなく、APU サイクルの区切りを 2 回待ってから頼む（AccuracyCoin の DMA + $2002 Read のコメント、TriCNES）
 		d.loadDelay = dmcLoadDelay
+	}
+}
+
+// disableDelayAfterWrite は $4015 で無効にしてから残りバイトを 0 にするまでの CPU サイクル数。
+func (d *apuDMC) disableDelayAfterWrite(writeOnGet bool) byte {
+	delay := byte(dmcDisableDelayPut)
+	if writeOnGet {
+		delay = dmcDisableDelayGet
+	}
+	if d.timerReloadsInAPUCycle(writeOnGet) {
+		// DMA を起こしうる入れ直しと重なると、その DMA は止めない（TriCNES の Explicit abort）
+		delay += dmcDisableDelayOnTimerReload
+	}
+	return delay
+}
+
+// cyclesUntilTimerReload は、いまの CPU サイクルのあと何サイクル目にタイマーが周期を入れ直すか。
+func (d *apuDMC) cyclesUntilTimerReload() uint16 {
+	return d.timerValue + 1
+}
+
+// timerReloadsInAPUCycle は、いまの CPU サイクル（get なら onGet）を含む APU サイクルでタイマーが周期を入れ直すか。
+func (d *apuDMC) timerReloadsInAPUCycle(onGet bool) bool {
+	if d.timerReloaded {
+		return true
+	}
+	if onGet {
+		return d.cyclesUntilTimerReload() == 1 // 次の put サイクルで入れ直す
+	}
+	return d.timerValue == d.timerPeriod-2 // 前の get サイクルで入れ直した
+}
+
+// startCycle は CPU サイクルの頭で呼ぶ。中止される DMA は、頼んだ次のサイクルを過ぎたら下ろす
+func (d *apuDMC) startCycle() {
+	d.abortedDMA = false
+}
+
+// endCycle は CPU サイクルの終わりで呼ぶ。無効にするのを待っていて、待ちが終わったら残りバイトを 0 にする
+func (d *apuDMC) endCycle() {
+	if d.disableDelay == 0 {
+		return
+	}
+	d.disableDelay--
+	if d.disableDelay == 0 {
+		d.bytesRemaining = 0
 	}
 }
 
@@ -110,8 +193,12 @@ func (d *apuDMC) restart() {
 }
 
 // needsFetch はサンプルバッファが空で残りバイトがあるとき、次に読むアドレスと true を返す。
-// $4015 で始めた直後のロード DMA は、loadDelay が 0 になるまで頼まない
+// $4015 で始めた直後のロード DMA は、loadDelay が 0 になるまで頼まない。
+// 中止される DMA（abortedDMA）を頼んでいるときも true を返す（1 サイクルで下りるので、バスは読み出しまで進まない）
 func (d *apuDMC) needsFetch() (uint16, bool) {
+	if d.abortedDMA {
+		return d.currentAddress, true
+	}
 	if d.bufferFilled || d.bytesRemaining == 0 || d.loadDelay > 0 {
 		return 0, false
 	}
@@ -172,6 +259,11 @@ func (d *apuDMC) clockOutput() {
 		return
 	}
 	d.bitsRemaining = 8
+	if d.implicitAbortArmed {
+		// 有効にした直後のロード DMA で最後のバイトを読み終えていると、残りバイトが 0 でも 1 サイクルだけの DMA が起きる
+		d.implicitAbortArmed = false
+		d.abortedDMA = d.bytesRemaining == 0
+	}
 	if !d.bufferFilled {
 		d.silence = true
 		return
@@ -181,9 +273,9 @@ func (d *apuDMC) clockOutput() {
 	d.bufferFilled = false
 }
 
-// isActive は残りバイトが 0 より大きいか（$4015 の読み出しの bit 4）
+// isActive は残りバイトが 0 より大きく、無効にするのを待っていないか（$4015 の読み出しの bit 4）
 func (d *apuDMC) isActive() bool {
-	return d.bytesRemaining > 0
+	return d.bytesRemaining > 0 && d.disableDelay == 0
 }
 
 // irqRaised は DMC の割り込みフラグ（$4015 の読み出しの bit 7）

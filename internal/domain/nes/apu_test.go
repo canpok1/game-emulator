@@ -898,3 +898,100 @@ func TestAPUCPUCycles(t *testing.T) {
 		})
 	}
 }
+
+func TestAPUDMCDisableDelay(t *testing.T) {
+	t.Parallel()
+
+	// $4015 で無効にしてから残りバイトが 0 になるまでの CPU サイクル数。$4015 の bit 4 はすぐ 0 になる。
+	// 書いたのと同じ APU サイクルでタイマーが周期を入れ直すときは、さらに 1 APU サイクル遅れる（Explicit DMA Abort）
+	tests := []struct {
+		name          string
+		startCycle    uint64 // $4015 を書く CPU サイクル（偶数が get）
+		timerValue    uint16 // 書いたサイクルのあとのタイマー（0 なら次のサイクルで入れ直す）
+		timerReloaded bool   // 書いたサイクルでタイマーが入れ直したか
+		want          int
+	}{
+		{name: "when $4015 is written on a get cycle, clear bytes remaining after 3 CPU cycles", startCycle: 100, timerValue: 20, want: 3},
+		{name: "when $4015 is written on a put cycle, clear bytes remaining after 2 CPU cycles", startCycle: 101, timerValue: 20, want: 2},
+		{name: "when the timer reloads on the next put cycle, clear bytes remaining after 5 CPU cycles", startCycle: 100, timerValue: 0, want: 5},
+		{name: "when the timer reloaded on the written get cycle, clear bytes remaining after 5 CPU cycles", startCycle: 100, timerValue: 53, timerReloaded: true, want: 5},
+		{name: "when the timer reloaded on the previous get cycle, clear bytes remaining after 4 CPU cycles", startCycle: 101, timerValue: 52, want: 4},
+		{name: "when the timer reloads two cycles after a put cycle, clear bytes remaining after 2 CPU cycles", startCycle: 101, timerValue: 1, want: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := newAPU(&fakeAPUBus{}, 0)
+			a.writeRegister(0x4010, 0x0F) // 周期 54
+			a.dmc.bytesRemaining, a.dmc.bufferFilled = 10, true
+			a.dmc.timerValue, a.dmc.timerReloaded = tt.timerValue, tt.timerReloaded
+			// バスは読み書きの前に APU を 1 サイクル進めるので、書き込みのときの cycles は書き込みのサイクルの次の番号
+			a.cycles = tt.startCycle + 1
+			a.writeRegister(0x4015, 0x00)
+			checkEqual(t, "$4015 bit 4 right after the write", byte(0), a.peekStatus()&0x10)
+			got := 0
+			for a.dmc.bytesRemaining > 0 {
+				if got > 10 {
+					t.Fatalf("failed to clear bytes remaining within %d cycles", got)
+				}
+				a.run(1)
+				got++
+			}
+			checkEqual(t, "cycles until bytes remaining is cleared", tt.want, got)
+		})
+	}
+}
+
+func TestAPUDMCImplicitAbort(t *testing.T) {
+	t.Parallel()
+
+	// 1 バイトのサンプルを、タイマーが入れ直す 4 APU サイクル前に $4015 で始める。ロード DMA で読み終えたあと、
+	// その入れ直しで出力サイクルが終わると、読み出しをしない 1 サイクルだけの DMA を頼む（Implicit DMA Abort）
+	tests := []struct {
+		name        string
+		startCycle  uint64 // $4015 を書く CPU サイクル（偶数が get）
+		untilReload uint16 // 書いたサイクルのあと、タイマーが入れ直すまでの CPU サイクル数
+		loop        bool
+		want        []int // 書いてから何サイクル目の前に、1 サイクルだけの DMA を頼んでいるか
+	}{
+		{name: "when written on a get cycle 8 cycles before the reload, request a one-cycle DMA", startCycle: 100, untilReload: 8, want: []int{9}},
+		{name: "when written on a put cycle 7 cycles before the reload, request a one-cycle DMA", startCycle: 101, untilReload: 7, want: []int{8}},
+		{name: "when written on a get cycle 9 cycles before the reload, request no DMA", startCycle: 100, untilReload: 9},
+		{name: "when written on a put cycle 8 cycles before the reload, request no DMA", startCycle: 101, untilReload: 8},
+		{name: "when the sample loops, request no one-cycle DMA", startCycle: 100, untilReload: 8, loop: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := newAPU(&fakeAPUBus{}, 0)
+			control := byte(0x0F) // 周期 54
+			if tt.loop {
+				control |= 0x40
+			}
+			a.writeRegister(0x4010, control)
+			a.writeRegister(0x4013, 0x00) // 1 バイト
+			a.dmc.bitsRemaining = 1       // 次の入れ直しで出力サイクルが終わる
+			a.dmc.timerValue = tt.untilReload - 1
+			a.cycles = tt.startCycle + 1
+			a.writeRegister(0x4015, 0x10)
+			var got []int
+			for i := 1; i <= 12; i++ {
+				if _, ok := a.dmcRequest(); ok {
+					if a.dmc.abortedDMA {
+						got = append(got, i)
+					} else {
+						a.dmcFill(0x00) // ロード DMA・リロード DMA はすぐ読む
+					}
+				}
+				a.run(1)
+			}
+			if !reflect.DeepEqual(tt.want, got) {
+				t.Errorf("wrong one-cycle DMA requests\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
+	}
+}
