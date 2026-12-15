@@ -127,7 +127,8 @@ func (f *apuFrameCounter) requestIRQClear() {
 	f.irqClearPending = true
 }
 
-// clearPendingIRQFlag は get サイクルの頭で呼ぶ。$4015 を読んでいたら、フレーム割り込みフラグを下ろす
+// clearPendingIRQFlag は get サイクルの頭で、step より前に呼ぶ。$4015 を読んでいたら、フレーム割り込みフラグを下ろす。
+// $4017 の I = 1 の書き込みでフラグが下りても予約は残るが、下ろすだけなので結果は同じ
 func (f *apuFrameCounter) clearPendingIRQFlag() {
 	if f.irqClearPending {
 		f.irqFlag = false

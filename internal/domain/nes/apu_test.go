@@ -235,7 +235,7 @@ func TestAPUPeekStatus(t *testing.T) {
 				t.Errorf("wrong status\nwant:%#v\ngot :%#v", tt.want, got)
 			}
 			a.run(2) // 次の get サイクルの頭を過ぎる
-			if got := a.frameCounter.irqRaised(); got != tt.wantFlag {
+			if got := a.frameCounter.irqFlagSet(); got != tt.wantFlag {
 				t.Errorf("wrong frame IRQ flag\nwant:%v\ngot :%v", tt.wantFlag, got)
 			}
 		})

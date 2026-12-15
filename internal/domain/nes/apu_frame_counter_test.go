@@ -189,7 +189,7 @@ func TestAPUFrameCounterIRQFlag(t *testing.T) {
 
 			f := newAPUFrameCounter()
 			tt.operate(f)
-			if got := f.irqRaised(); got != tt.want {
+			if got := f.irqFlagSet(); got != tt.want {
 				t.Errorf("wrong IRQ flag\nwant:%v\ngot :%v", tt.want, got)
 			}
 		})

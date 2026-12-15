@@ -149,7 +149,7 @@ func (a *apu) peekStatus() byte {
 func (a *apu) run(cpuCycles int) {
 	for range cpuCycles {
 		if isGetCycle(a.cycles) {
-			// get サイクルの頭。$4015 を読んでいたらフレーム割り込みフラグを下ろす
+			// これから進めるサイクルが get サイクル（put から get へ移る区切り）。$4015 を読んでいたらフレーム割り込みフラグを下ろす
 			a.frameCounter.clearPendingIRQFlag()
 		}
 		clock := a.frameCounter.step()
@@ -179,7 +179,7 @@ func (a *apu) run(cpuCycles int) {
 		}
 		a.cycles++
 		if isGetCycle(a.cycles) {
-			// put サイクルから get サイクルへ移る区切り
+			// 次のサイクルが get サイクル（put から get へ移る区切り。ループの頭の判定と同じ区切りを、サイクルの終わりの側で見ている）
 			a.dmc.clockLoadDelay()
 		}
 	}
