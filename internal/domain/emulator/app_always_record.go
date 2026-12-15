@@ -23,10 +23,10 @@ import (
 //   - 止める（いまの区切りを保存する）: 設定でオフにする・別の ROM を開く・終了。電源の入れ直しとステートの読み込みでは続ける
 //   - F9 の録画（app_video.go）とは別に動き、同時に撮れる
 
-// 常時録画の設定の決まり。
 // AlwaysRecordMinutesChoices は 1 つの区切りの長さ（分）として選べる値（スライスは const にできないので var）。
 var AlwaysRecordMinutesChoices = []int{1, 3, 5, 10}
 
+// 常時録画の設定の決まり。
 const (
 	// DefaultAlwaysRecordMinutes は設定で決めていないときの区切りの長さ（分）。
 	DefaultAlwaysRecordMinutes = 5
