@@ -16,7 +16,10 @@ type fakePPU struct {
 	// lateSpriteFlags は読み出しサイクルの終わりに返すスプライトのフラグ、latches は latchSpriteFlags を呼んだ回数
 	lateSpriteFlags byte
 	latches         int
-	oamData         []byte // $2004 に書いた値をすべて順に（OAMDMA の 256 回の書き込みを確かめる。writes は最後の値だけ）
+	// lateOAMData は読み出しサイクルの終わりに返す OAMDATA の値、oamLatches は latchOAMData を呼んだ回数
+	lateOAMData byte
+	oamLatches  int
+	oamData     []byte // $2004 に書いた値をすべて順に（OAMDMA の 256 回の書き込みを確かめる。writes は最後の値だけ）
 }
 
 func (p *fakePPU) readRegister(addr uint16) byte {
@@ -28,6 +31,12 @@ func (p *fakePPU) readRegister(addr uint16) byte {
 func (p *fakePPU) latchSpriteFlags(data byte) byte {
 	p.latches++
 	return data&^0x60 | p.lateSpriteFlags
+}
+
+// latchOAMData は lateOAMData を返す。
+func (p *fakePPU) latchOAMData(byte) byte {
+	p.oamLatches++
+	return p.lateOAMData
 }
 
 func (p *fakePPU) writeRegister(addr uint16, data byte) {
@@ -135,21 +144,26 @@ func TestBusRead(t *testing.T) {
 	}
 }
 
-func TestBusReadPPUStatusLatch(t *testing.T) {
+func TestBusReadPPULatch(t *testing.T) {
 	t.Parallel()
 
-	// スプライトのフラグを読み出しの終わりに取り直すのは PPUSTATUS（$2002 とそのミラー）だけ
+	// 読み出しの終わりに値を取り直すのは PPUSTATUS（$2002 とそのミラー）のスプライトのフラグと、OAMDATA（$2004 とそのミラー）だけ。
+	// PPU のレジスタの読み出し値は 0x5A（newTestBus）、終わりのスプライトのフラグは 0x60（$2002 は 0x5A&^0x60|0x60 = 0x7A）、終わりの OAMDATA は 0x33
 	tests := []struct {
-		name        string
-		addr        uint16
-		wantLatches int
+		name           string
+		addr           uint16
+		want           byte
+		wantLatches    int
+		wantOAMLatches int
 	}{
-		{name: "when $2002 is read, latch sprite flags", addr: 0x2002, wantLatches: 1},
-		{name: "when $3FFA is read, latch sprite flags as $2002", addr: 0x3FFA, wantLatches: 1},
-		{name: "when $2000 is read, do not latch sprite flags", addr: 0x2000, wantLatches: 0},
-		{name: "when $2001 is read, do not latch sprite flags", addr: 0x2001, wantLatches: 0},
-		{name: "when $2003 is read, do not latch sprite flags", addr: 0x2003, wantLatches: 0},
-		{name: "when $2007 is read, do not latch sprite flags", addr: 0x2007, wantLatches: 0},
+		{name: "when $2002 is read, latch sprite flags", addr: 0x2002, want: 0x7A, wantLatches: 1},
+		{name: "when $3FFA is read, latch sprite flags as $2002", addr: 0x3FFA, want: 0x7A, wantLatches: 1},
+		{name: "when $2004 is read, latch OAM data", addr: 0x2004, want: 0x33, wantOAMLatches: 1},
+		{name: "when $3FFC is read, latch OAM data as $2004", addr: 0x3FFC, want: 0x33, wantOAMLatches: 1},
+		{name: "when $2000 is read, do not latch", addr: 0x2000, want: 0x5A},
+		{name: "when $2001 is read, do not latch", addr: 0x2001, want: 0x5A},
+		{name: "when $2003 is read, do not latch", addr: 0x2003, want: 0x5A},
+		{name: "when $2007 is read, do not latch", addr: 0x2007, want: 0x5A},
 	}
 
 	for _, tt := range tests {
@@ -157,8 +171,11 @@ func TestBusReadPPUStatusLatch(t *testing.T) {
 			t.Parallel()
 
 			b, p, _ := newTestBus(t, 0)
-			b.read(tt.addr)
-			checkEqual(t, "latches", tt.wantLatches, p.latches)
+			p.lateSpriteFlags, p.lateOAMData = 0x60, 0x33
+			checkEqual(t, "read", tt.want, b.read(tt.addr))
+			checkEqual(t, "data bus", tt.want, b.openBus)
+			checkEqual(t, "sprite flag latches", tt.wantLatches, p.latches)
+			checkEqual(t, "OAM data latches", tt.wantOAMLatches, p.oamLatches)
 		})
 	}
 }

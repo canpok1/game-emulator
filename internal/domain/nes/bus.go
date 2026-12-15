@@ -10,6 +10,8 @@ type busPPU interface {
 	writeRegister(addr uint16, data byte)
 	// latchSpriteFlags は、読み出しサイクルの終わりに PPUSTATUS の読み出し値のスプライトのフラグをいまの値に置き換える。
 	latchSpriteFlags(data byte) byte
+	// latchOAMData は、読み出しサイクルの終わりに OAMDATA の読み出し値を、描画中ならいまスプライトの回路が使っている値に置き換える。
+	latchOAMData(data byte) byte
 }
 
 // busAPU はバスから見た APU。
@@ -83,9 +85,14 @@ func (b *bus) read(addr uint16) byte {
 	data := b.cpuRead(addr, rereading)
 	access, traced := b.traceAccess(accessRead, addr)
 	b.tickEnd()
-	if isPPUStatus(addr) {
+	switch {
+	case isPPURegister(addr, 2):
 		// PPUSTATUS のスプライトのフラグは、読み出しの終わり（VBlank フラグより 2 ドットほどあと）の値が返る
 		data = b.ppu.latchSpriteFlags(data)
+		b.putOnBuses(data)
+	case isPPURegister(addr, 4):
+		// OAMDATA は、描画中は読み出しの終わりのドットでスプライトの回路が使っている値が返る
+		data = b.ppu.latchOAMData(data)
 		b.putOnBuses(data)
 	}
 	if traced {
@@ -101,9 +108,9 @@ func (b *bus) putOnBuses(data byte) {
 	b.internalBus = data
 }
 
-// isPPUStatus は addr が PPUSTATUS（$2002 とそのミラー）かを返す。
-func isPPUStatus(addr uint16) bool {
-	return addr >= 0x2000 && addr <= 0x3FFF && addr%8 == 2
+// isPPURegister は addr が PPU のレジスタ $2000 + reg（reg は $2000 からのオフセット 0〜7。$2008 ごとのミラーも含む）かを返す。
+func isPPURegister(addr uint16, reg uint16) bool {
+	return addr >= 0x2000 && addr <= 0x3FFF && addr%8 == reg
 }
 
 // readNoTick は時間を進めずに addr を読む。CPU の読み出し（cpuRead）が使う（DMA の読み出しは dmaRead）。

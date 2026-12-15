@@ -153,8 +153,9 @@ func (p *ppu) readRegister(addr uint16) byte {
 		// VBlank フラグが下りたので、NMI の線も下ろす
 		p.sendNMI()
 	case 4:
-		// OAMDATA: 読んでも OAMADDR は増えない。描画中の可視ラインでは、そのドットでスプライトの回路が使っている値が読める
-		if p.mask.renderingEnabled() && p.scanline < screenHeight {
+		// OAMDATA: 読んでも OAMADDR は増えない。描画中の可視ラインでは、スプライトの回路が使っている値が読める。
+		// ここで返すのは読み出しの途中の値で、バスが読み出しの終わりの値に置き換える（latchOAMData）
+		if p.oamDataFromSpriteCircuit() {
 			data = p.eval.buffer
 		} else {
 			data = p.oam[p.oamAddr]
@@ -224,6 +225,23 @@ func (p *ppu) latchSpriteFlags(data byte) byte {
 	data = data&^spriteFlags | st.toByte()&spriteFlags
 	p.ioLatch = p.ioLatch&^spriteFlags | data&spriteFlags
 	return data
+}
+
+// latchOAMData は、CPU の読み出しサイクルの終わり（PPU が 3 ドット進んだあと）に、readRegister で読んだ OAMDATA の値 data を置き換える。
+// 描画中の可視ラインでは、そのときスプライトの回路が使っている値にして、I/O ラッチにも入れる（減衰のカウンタは readRegister が戻し済み）。
+// それ以外は data のまま。AccuracyCoin の $2004 Stress Test のコメント「it's the value at the end of the read that we care about」に合わせ、
+// latchSpriteFlags と違って次のドットの値は先取りしない（先取りすると 341 ドットぶんの読み出しが 1 ドット遅い値になる）
+func (p *ppu) latchOAMData(data byte) byte {
+	if p.oamDataFromSpriteCircuit() {
+		data = p.eval.buffer
+		p.ioLatch = data
+	}
+	return data
+}
+
+// oamDataFromSpriteCircuit は、OAMDATA の読み出しが OAM ではなくスプライトの回路が使っている値を返すか（描画中の可視ライン）。
+func (p *ppu) oamDataFromSpriteCircuit() bool {
+	return p.mask.renderingEnabled() && p.scanline < screenHeight
 }
 
 // writeRegister は $2000〜$3FFF に書く。
