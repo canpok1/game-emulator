@@ -154,6 +154,7 @@ func (p *ppu) readRegister(addr uint16) byte {
 		p.sendNMI()
 	case 4:
 		// OAMDATA: 読んでも OAMADDR は増えない。描画中の可視ラインでは、そのドットでスプライトの回路が使っている値が読める
+		// （バスが読み出しの終わりの値に置き換える。latchOAMData）
 		if p.mask.renderingEnabled() && p.scanline < screenHeight {
 			data = p.eval.buffer
 		} else {
@@ -223,6 +224,17 @@ func (p *ppu) latchSpriteFlags(data byte) byte {
 	}
 	data = data&^spriteFlags | st.toByte()&spriteFlags
 	p.ioLatch = p.ioLatch&^spriteFlags | data&spriteFlags
+	return data
+}
+
+// latchOAMData は、CPU の読み出しサイクルの終わりに OAMDATA の読み出し値 data を置き換える。描画中の可視ラインでは、
+// 読み出しの終わりのドットでスプライトの回路が使っている値になる（readRegister は読み出しの途中の値。AccuracyCoin の
+// $2004 Stress Test のコメント「it's the value at the end of the read that we care about」）。それ以外は data のまま
+func (p *ppu) latchOAMData(data byte) byte {
+	if p.mask.renderingEnabled() && p.scanline < screenHeight {
+		data = p.eval.buffer
+		p.ioLatch = data
+	}
 	return data
 }
 

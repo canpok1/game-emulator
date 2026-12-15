@@ -222,7 +222,7 @@ OAM は 256 バイト（スプライト 64 個 × 4 バイト）。
 
 - 1ラインに描けるスプライトは 8 個まで。9 個目以降は描かれない
 - 9 個目を探す処理にハードウェアのバグがあり、スプライトオーバーフローフラグ（PPUSTATUS bit 5）は誤検出も見逃しもする。フラグはプリレンダーラインの dot 1 で下り、1フレームに1回しか立たない
-- 描画中の可視ラインで `$2004` を読むと、そのドットでスプライトの回路が使っている値が見える。dot 1〜64 は `$FF`、dot 65〜256 は評価で OAM から読んだ値、dot 257〜320 はパターンの取得で読むセカンダリ OAM の値（1 個 8 ドットで Y・タイル・属性・X、残りは X）、dot 321〜340 と 0 はセカンダリ OAM の先頭
+- 描画中の可視ラインで `$2004` を読むと、そのドットでスプライトの回路が使っている値が見える。値は CPU の読み出しサイクルの終わり（3 ドット目）のドットのもの（AccuracyCoin の $2004 Stress Test のコメント）。dot 1〜64 は `$FF`、dot 65〜256 は評価で OAM から読んだ値、dot 257〜320 はパターンの取得で読むセカンダリ OAM の値（1 個 8 ドットで Y・タイル・属性・X、残りは X）、dot 321〜340 と 0 はセカンダリ OAM の先頭
 - 評価は OAM の 0 番からではなく、**OAMADDR の位置から** 始める。OAMADDR は dot 257〜320 で 0 になるので、ふつうは 0 番から。dot 66 で調べたスプライトが次のラインに掛かれば、セカンダリ OAM の先頭のスプライトが「スプライト0」になる（OAM の 0 番でなくてもスプライト0ヒットが起きる）
 - 評価の偶数ドットでの OAMADDR の進み方（AccuracyCoin のソースのコメントによる。Wiki の n・m の説明をアドレスで書いたもの）
   - Y が次のラインに掛かれば +1。掛からなければ +4 して下位 2 ビットを 0 にする（OAMADDR がずれていても、次のスプライトの先頭にそろう）
@@ -232,7 +232,7 @@ OAM は 256 バイト（スプライト 64 個 × 4 バイト）。
 - プリレンダーラインではスプライト評価をしない。そのため最初の可視ライン（ライン 0）にはふつうスプライトが出ない。これが Y が1ライン遅れる理由
 - セカンダリ OAM のアドレスは、評価と取得で同じものを使う。32 バイト進むと「満杯」のしるしが立って 0 に戻り、以降は進まない。アドレスとしるしは、描画が有効な dot 63・255・339 の少しあとで戻る（描画を途中で無効にしてこの dot を飛ばすと、満杯のまま先頭だけを読み書きし続ける）
 
-出典: [PPU sprite evaluation](https://www.nesdev.org/wiki/PPU_sprite_evaluation)、AccuracyCoin のソース（`test/roms/accuracycoin/` の上流。Arbitrary Sprite Zero・Misaligned OAM Behavior・Address $2004 Behavior・Frozen OAM2 Increment・Misaligned OAM2 Address の各テストのコメント）
+出典: [PPU sprite evaluation](https://www.nesdev.org/wiki/PPU_sprite_evaluation)、AccuracyCoin のソース（`test/roms/accuracycoin/` の上流。Arbitrary Sprite Zero・Misaligned OAM Behavior・Address $2004 Behavior・Frozen OAM2 Increment・Misaligned OAM2 Address・$2004 Stress Test の各テストのコメント）
 
 ### スプライトの取得と描画
 

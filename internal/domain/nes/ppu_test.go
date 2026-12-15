@@ -1021,6 +1021,39 @@ func TestPPULatchSpriteFlags(t *testing.T) {
 	}
 }
 
+func TestPPULatchOAMData(t *testing.T) {
+	t.Parallel()
+
+	// 描画中の可視ラインでは、読み出しの始めの値（data）を、読み出しの終わりにスプライトの回路が使っている値で置き換える
+	tests := []struct {
+		name      string
+		mask      byte // PPUMASK
+		scanline  uint16
+		want      byte
+		wantLatch byte
+	}{
+		{name: "when rendering on a visible line, return the sprite circuit value", mask: 0x18, scanline: 128, want: 0x77, wantLatch: 0x77},
+		{name: "when only sprites are rendered, return the sprite circuit value", mask: 0x10, scanline: 0, want: 0x77, wantLatch: 0x77},
+		{name: "when rendering is disabled, keep the value", mask: 0x00, scanline: 128, want: 0x11, wantLatch: 0x4F},
+		{name: "when rendering on the pre-render line, keep the value", mask: 0x18, scanline: ppuPreRenderLine, want: 0x11, wantLatch: 0x4F},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p, _ := newTestPPU(t)
+			p.mask = ppuMask(tt.mask)
+			p.ioLatch = 0x4F
+			p.scanline = tt.scanline
+			p.eval.buffer = 0x77
+			got := p.latchOAMData(0x11)
+			checkEqual(t, "value", tt.want, got)
+			checkEqual(t, "I/O latch", tt.wantLatch, p.ioLatch)
+		})
+	}
+}
+
 func TestPPUSpriteZeroHitDelay(t *testing.T) {
 	t.Parallel()
 
