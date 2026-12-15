@@ -272,6 +272,12 @@ func TestRun(t *testing.T) {
 			wantStdout: "",
 		},
 		{
+			name:       "when always record minutes is not a choice, fail with usage error",
+			args:       []string{"-always-record-minutes", "2", testROM},
+			wantCode:   2,
+			wantStdout: "",
+		},
+		{
 			name:       "when unknown flag, fail with usage error",
 			args:       []string{"-unknown"},
 			wantCode:   2,

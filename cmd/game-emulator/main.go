@@ -54,7 +54,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var wo windowOptions
 	fs.BoolVar(&wo.disableSound, "disable-sound", false, "音を鳴らさない（オーディオデバイスを開かない。オーディオデバイスが無くて起動できないときに使う）")
 	fs.StringVar(&wo.mcpAddr, "mcp-listen-addr", "", "AI（Claude など）が MCP でウィンドウを操作できるように、このアドレス（localhost:8765 など。自分の PC の中だけ）で待ち受ける")
-	df := addDisplayFlags(fs)
+	sf := addSettingsFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		return parseErrorCode(err)
 	}
@@ -74,13 +74,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return exitCode(logger, fmt.Errorf("failed to parse args, want one rom or folder at most; args: %q: %w", fs.Args(), errWindowArgs))
 	}
-	display, err := df.override(fs)
+	settings, err := sf.override(fs)
 	if err != nil {
 		// 引数の誤りなので、ほかの引数の誤りと同じく使い方も出す
 		fs.Usage()
 		return exitCode(logger, err)
 	}
-	wo.display = display
+	wo.settings = settings
 	if wo.mcpAddr != "" {
 		if err := checkMCPAddr(wo.mcpAddr); err != nil {
 			return exitCode(logger, err)

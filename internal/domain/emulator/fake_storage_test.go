@@ -12,10 +12,13 @@ import (
 // fakeStorage はテスト用の、メモリに置くファイル。パスは / 区切りで、/ で終わらない。
 type fakeStorage struct {
 	files      map[string][]byte
-	readErr    error // あれば ReadFile で返す
-	readDirErr error // あれば ReadDir で返す
-	isDirErr   error // あれば IsDir で返す
-	writeErr   error // あれば WriteFile で返す
+	readErr    error    // あれば ReadFile で返す
+	readDirErr error    // あれば ReadDir で返す
+	isDirErr   error    // あれば IsDir で返す
+	writeErr   error    // あれば WriteFile で返す
+	removeErr  error    // あれば Remove で返す
+	mkdirErr   error    // あれば MkdirAll で返す
+	madeDirs   []string // MkdirAll で作ったフォルダ（フォルダはファイルのパスから決まるので、覚えるだけ）
 }
 
 func newFakeStorage(files map[string]string) *fakeStorage {
@@ -82,4 +85,23 @@ func (st *fakeStorage) IsDir(p string) (bool, error) {
 		}
 	}
 	return false, fmt.Errorf("fake path not found; path: %v: %w", p, fs.ErrNotExist)
+}
+
+func (st *fakeStorage) Remove(p string) error {
+	if st.removeErr != nil {
+		return st.removeErr
+	}
+	if _, ok := st.files[p]; !ok {
+		return fmt.Errorf("fake file not found; path: %v: %w", p, fs.ErrNotExist)
+	}
+	delete(st.files, p)
+	return nil
+}
+
+func (st *fakeStorage) MkdirAll(dir string) error {
+	if st.mkdirErr != nil {
+		return st.mkdirErr
+	}
+	st.madeDirs = append(st.madeDirs, dir)
+	return nil
 }

@@ -32,6 +32,12 @@ type AppOptions struct {
 	// Display は設定のファイルの表示の設定を、この起動のあいだだけ上書きする値（起動オプションで指定したもの）。
 	// 上書きした値は設定のファイルに書かない（設定のページで「保存する」を選んだときだけ書く）。
 	Display DisplayOverride
+	// AlwaysRecordDir は常時録画の動画を置くフォルダ。空なら常時録画しない（設定のページに項目を出さない）。
+	AlwaysRecordDir string
+	// AlwaysRecord は設定のファイルの常時録画の設定を、この起動のあいだだけ上書きする値（起動オプションで指定したもの）。
+	AlwaysRecord AlwaysRecordOverride
+	// Folders は常時録画の保存先をファイルマネージャで開くもの。nil なら設定のページに「保存先のフォルダを開く」を出さない。
+	Folders FolderOpener
 }
 
 // ShortcutKeys はメニューと同じことをするショートカットキーの表記（F9 など）。空ならその項目には添えない。
@@ -69,7 +75,12 @@ type App struct {
 	err            error   // メニューの操作で起きた、ログに出すエラー。TakeError で取り出す
 	display        Display // いま効いている表示の設定。起動時に設定から読んで起動オプションで上書きし、設定のページで変える
 	savedDisplay   Display // 設定のファイルにある表示の設定。display と違えば、保存していない変更がある
-	maxWindowScale int     // モニタに収まる倍率の上限。0 なら決めていない（MaxWindowScale）
+
+	always         AlwaysRecord   // いま効いている常時録画の設定。display と同じく起動オプションで上書きし、設定のページで変える
+	savedAlways    AlwaysRecord   // 設定のファイルにある常時録画の設定
+	alwaysSeg      *alwaysSegment // 常時録画で撮っている途中の区切り。nil なら撮っていない
+	alwaysFailed   bool           // 常時録画を始められなかった。オンにし直すか別の ROM を開くまで試さない
+	maxWindowScale int            // モニタに収まる倍率の上限。0 なら決めていない（MaxWindowScale）
 
 	battery batteryFile // 開いている ROM の電池付き RAM と .sav
 
@@ -89,8 +100,15 @@ func NewApp(catalog *Catalog, st Storage, opts AppOptions) *App {
 	a := &App{catalog: catalog, st: st, opts: opts}
 	a.remote = newRemote(a)
 	a.menu.closable = func() bool { return a.session != nil }
-	a.savedDisplay = displayFromConfig(a.config())
+	c := a.config()
+	a.savedDisplay = displayFromConfig(c)
 	a.display = opts.Display.apply(a.savedDisplay)
+	a.savedAlways = alwaysRecordFromConfig(c)
+	a.always = opts.AlwaysRecord.apply(a.savedAlways)
+	if a.always.On {
+		// 前に起動したときの区切りのうち、多すぎるぶんを消す
+		a.pruneAlwaysRecord()
+	}
 	a.OpenMenu()
 	return a
 }

@@ -43,6 +43,8 @@ func (a *App) switchSession(romPath string, rom []byte, s *Session) {
 	if romPath != a.romPath {
 		// 別の ROM に替えるときは、そこまでの録画を保存する（電源の入れ直しでは続ける）
 		a.stopRecording()
+		a.stopAlwaysSegment()
+		a.alwaysFailed = false
 	}
 	a.romPath, a.rom, a.session = romPath, rom, s
 	// 外から押したままのボタンと前の画面は、新しく電源を入れたゲームには持ち込まない
@@ -116,6 +118,7 @@ func (a *App) Close() {
 	a.remote.close()
 	a.flushBatteryOrLog()
 	a.stopRecording()
+	a.stopAlwaysSegment()
 	a.waitRecordings()
 }
 

@@ -56,7 +56,12 @@ var errDatedNameTaken = errors.New("too many files of same time")
 // ステートと .sav の控えに使う。ファイルがあるかを確かめられないとき（権限が無い・名前が長すぎるなど）は、
 // 上書きしないようにエラーを返す。
 func (a *App) newDatedPath(ext string) (string, error) {
-	base := filepath.Join(filepath.Dir(a.romPath), statePrefix(a.romPath)+a.opts.Clock.Now().Format(stateTimeLayout))
+	return a.newDatedPathIn(filepath.Dir(a.romPath), ext)
+}
+
+// newDatedPathIn は newDatedPath と同じ名前の付け方で、dir の中のまだ無いファイルのパスを返す（常時録画の区切りに使う）。
+func (a *App) newDatedPathIn(dir, ext string) (string, error) {
+	base := filepath.Join(dir, statePrefix(a.romPath)+a.opts.Clock.Now().Format(stateTimeLayout))
 	for n := 1; n <= maxDatedNumber; n++ {
 		path := base + ext
 		if n > 1 {
