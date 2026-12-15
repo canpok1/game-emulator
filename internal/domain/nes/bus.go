@@ -23,6 +23,7 @@ type busAPU interface {
 	// cpuCycles は電源投入から進めた CPU サイクル数を返す。
 	cpuCycles() uint64
 	// dmcRequest は DMC がサンプルの読み出し（DMA）を待っていれば、読むアドレスと true を返す。
+	// 1 サイクルで下りる要求（読み出しまで進まない DMA）もある
 	dmcRequest() (uint16, bool)
 	// dmcFill は DMA で読んだサンプルを DMC に渡す。
 	dmcFill(data byte)

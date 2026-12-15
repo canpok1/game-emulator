@@ -20,11 +20,15 @@ func (m *dmcMemory) fetch(d *apuDMC) {
 	}
 }
 
+// テストの setEnabled の 2 つ目の引数（書いたサイクルが get か）は true にそろえる（runDMC も get サイクルから始まるとみなす）。
+
 // runDMC は CPU サイクル cycles 回ぶん、タイマーを進めて必要なら読む（APU.Run と同じ順）。
 // get サイクルから始まるとみなし、2 サイクルごとに put から get へ移る区切りでロード DMA の待ちを減らす（apu.run の isGetCycle の判定と同じ）
 func runDMC(d *apuDMC, m *dmcMemory, cycles int) {
 	for i := 0; i < cycles; i++ {
+		d.clearOneCycleDMA()
 		d.clockTimer()
+		d.clockDisableDelay()
 		if i%2 == 1 {
 			d.clockLoadDelay()
 		}
@@ -84,7 +88,7 @@ func TestAPUDMCOutputLevel(t *testing.T) {
 			d := newTestDMC(0x00, 0x00) // 1 バイト
 			d.writeOutputLevel(tt.level)
 			m := &dmcMemory{data: map[uint16]byte{0xC000: tt.sample}}
-			d.setEnabled(true)
+			d.setEnabled(true, true)
 			m.fetch(d) // サンプルバッファを埋める
 
 			// 電源投入時は出力サイクルの途中（無音）なので、最初の 8 回で出力サイクルが終わり、シフトレジスタへ移る
@@ -192,7 +196,7 @@ func TestAPUDMCMemoryReader(t *testing.T) {
 			d.writeSampleAddress(tt.address)
 			d.writeSampleLength(tt.lengthReg)
 			m := &dmcMemory{data: map[uint16]byte{}}
-			d.setEnabled(true)
+			d.setEnabled(true, true)
 			runDMC(d, m, tt.cycles)
 
 			if !reflect.DeepEqual(m.reads, tt.wantReads) {
@@ -233,8 +237,8 @@ func TestAPUDMCEnableAndIRQ(t *testing.T) {
 			operate: func(t *testing.T, d *apuDMC, m *dmcMemory) {
 				t.Helper()
 				d.writeSampleLength(0x01)
-				d.setEnabled(true)
-				d.setEnabled(false)
+				d.setEnabled(true, true)
+				d.setEnabled(false, true)
 			},
 			wantLive: false,
 		},
@@ -244,9 +248,9 @@ func TestAPUDMCEnableAndIRQ(t *testing.T) {
 			operate: func(t *testing.T, d *apuDMC, m *dmcMemory) {
 				t.Helper()
 				d.writeSampleLength(0x01)
-				d.setEnabled(true)
+				d.setEnabled(true, true)
 				runDMC(d, m, dmcLoadCycles) // ロード DMA で 1 バイト目を読む
-				d.setEnabled(true)
+				d.setEnabled(true, true)
 				if _, ok := d.needsFetch(); ok {
 					// サンプルバッファが埋まっているあいだは読まない
 					t.Fatalf("wrong fetch\nwant:false (sample buffer is filled)\ngot :true")
@@ -259,9 +263,9 @@ func TestAPUDMCEnableAndIRQ(t *testing.T) {
 			name: "when $4015 is written, IRQ flag is cleared",
 			operate: func(t *testing.T, d *apuDMC, m *dmcMemory) {
 				t.Helper()
-				d.setEnabled(true)
+				d.setEnabled(true, true)
 				runDMC(d, m, dmcLoadCycles) // ロード DMA で 1 バイト目を読む
-				d.setEnabled(false)
+				d.setEnabled(false, true)
 			},
 			wantIRQ: false,
 		},
@@ -270,7 +274,7 @@ func TestAPUDMCEnableAndIRQ(t *testing.T) {
 			name: "when IRQ is disabled by $4010, IRQ flag is cleared",
 			operate: func(t *testing.T, d *apuDMC, m *dmcMemory) {
 				t.Helper()
-				d.setEnabled(true)
+				d.setEnabled(true, true)
 				runDMC(d, m, dmcLoadCycles) // ロード DMA で 1 バイト目を読む
 				d.writeControl(0x0F)
 			},
@@ -281,7 +285,7 @@ func TestAPUDMCEnableAndIRQ(t *testing.T) {
 			name: "when $4010 is written with IRQ enabled, IRQ flag stays",
 			operate: func(t *testing.T, d *apuDMC, m *dmcMemory) {
 				t.Helper()
-				d.setEnabled(true)
+				d.setEnabled(true, true)
 				runDMC(d, m, dmcLoadCycles) // ロード DMA で 1 バイト目を読む
 				d.writeControl(0x8F)
 			},
@@ -293,7 +297,7 @@ func TestAPUDMCEnableAndIRQ(t *testing.T) {
 			operate: func(t *testing.T, d *apuDMC, m *dmcMemory) {
 				t.Helper()
 				d.writeSampleLength(0x01)
-				d.setEnabled(true)
+				d.setEnabled(true, true)
 				d.writeSampleLength(0x00)
 				runDMC(d, m, 54*8*20)
 				if len(m.reads) != 17 {
