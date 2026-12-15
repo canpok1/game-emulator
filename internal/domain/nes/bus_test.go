@@ -16,6 +16,7 @@ type fakePPU struct {
 	// lateSpriteFlags は読み出しサイクルの終わりに返すスプライトのフラグ、latches は latchSpriteFlags を呼んだ回数
 	lateSpriteFlags byte
 	latches         int
+	oamData         []byte // $2004 に書いた値（順に）
 }
 
 func (p *fakePPU) readRegister(addr uint16) byte {
@@ -36,6 +37,9 @@ func (p *fakePPU) writeRegister(addr uint16, data byte) {
 	}
 	p.writes[addr] = data
 	p.writeCounts[addr]++
+	if addr == 0x2004 {
+		p.oamData = append(p.oamData, data)
+	}
 }
 
 // fakeAPU は読み書きされたレジスタを残す APU。
@@ -609,6 +613,65 @@ func TestBusDMAInternalDataBus(t *testing.T) {
 			checkEqual(t, "internal data bus", tt.wantInternal, b.internalBus)
 		})
 	}
+}
+
+func TestBusDMARead(t *testing.T) {
+	t.Parallel()
+
+	// DMA の読み出しは、CPU のアドレスバスが $4000〜$401F のときだけ APU・コントローラのレジスタにつながり、
+	// DMA のアドレスの下位 5 ビットのレジスタとメモリの読み出しがぶつかる。APU の状態は 0x04、コントローラ 1 は A ボタンを押している
+	tests := []struct {
+		name        string
+		addr        uint16 // DMA が読むアドレス
+		cpuAddr     uint16 // 止まった CPU が読もうとしているアドレス
+		oam         bool   // OAMDMA の読み出しか（false なら DMC）
+		want        byte
+		wantOpenBus byte // 読んだあとの外のデータバス
+		wantStatus  int  // $4015 を読んだ回数
+		wantPad     int  // コントローラ 1 を読んだ回数
+	}{
+		{name: "when CPU address is outside $4000-$401F, read open bus from $4015", addr: 0x4015, cpuAddr: 0x8000, oam: true, want: 0x50, wantOpenBus: 0x50},
+		{name: "when CPU address is outside $4000-$401F, read open bus from $4016 without clocking the controller", addr: 0x4016, cpuAddr: 0x8000, oam: true, want: 0x50, wantOpenBus: 0x50},
+		{name: "when CPU address is inside $4000-$401F, read APU status from a mirror with bit 5 of open bus", addr: 0x5035, cpuAddr: 0x4001, oam: true, want: 0x04 | 0x50&0x20, wantOpenBus: 0x50, wantStatus: 1},
+		{name: "when CPU address is inside $4000-$401F, read the controller from a mirror with bits 7-5 of open bus", addr: 0x5016, cpuAddr: 0x4001, oam: true, want: 0x41, wantOpenBus: 0x41, wantPad: 1},
+		{name: "when DMC reads ROM at a controller mirror, take bit 0 from the controller and bits 7-5 from ROM", addr: 0xC0F6, cpuAddr: 0x4000, want: 0xE1, wantOpenBus: 0xE1, wantPad: 1},
+		{name: "when OAM DMA reads RAM at a controller mirror, keep the RAM value but clock the controller", addr: 0x0016, cpuAddr: 0x4001, oam: true, want: 0xFF, wantOpenBus: 0xFF, wantPad: 1},
+		{name: "when OAM DMA reads RAM at an APU status mirror, return the status with bit 5 of RAM", addr: 0x0015, cpuAddr: 0x4001, oam: true, want: 0x24, wantOpenBus: 0xFF, wantStatus: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b, _, a := newTestBus(t, 0)
+			a.status = 0x04
+			b.pads[0].load(machine.Buttons(machine.ButtonA))
+			b.ram[0x15], b.ram[0x16] = 0xFF, 0xFF
+			b.openBus = 0x50
+			checkEqual(t, "read", tt.want, b.dmaRead(tt.addr, tt.cpuAddr, true, tt.oam))
+			checkEqual(t, "external data bus", tt.wantOpenBus, b.openBus)
+			checkEqual(t, "$4015 reads", tt.wantStatus, a.statusReads)
+			checkEqual(t, "pad reads", tt.wantPad, b.pads[0].readCount)
+		})
+	}
+}
+
+func TestBusOAMDMAWritePutsValueOnBus(t *testing.T) {
+	t.Parallel()
+
+	// OAMDMA が $2004 に書いた値はデータバスに残り、次の読み出しがオープンバスならその値が見える。
+	// CPU が $4001 を読もうとして止まると、何もつながっていないページ $50 の $5015 は APU の状態（外のバスには載らない）、
+	// $5016 はコントローラの bit 0 と外のバスの bit 7〜5 になる。$5015 の書き込みで状態の値がバスに載るので、$5016 の bit 7〜5 はそれになる
+	b, p, a, _ := newDMATestBus(t, 100)
+	a.status = 0xC4
+	b.pads[0].load(machine.Buttons(machine.ButtonA))
+	b.write(0x4014, 0x50)
+	b.read(0x4001)
+	if len(p.oamData) != oamDMABytes {
+		t.Fatalf("wrong number of OAM writes\nwant:%d\ngot :%d", oamDMABytes, len(p.oamData))
+	}
+	checkEqual(t, "$5015", byte(0xC4), p.oamData[0x15])
+	checkEqual(t, "$5016", byte(0xC1), p.oamData[0x16])
 }
 
 func TestBusDMAWaitsForRead(t *testing.T) {

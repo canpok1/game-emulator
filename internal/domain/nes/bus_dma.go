@@ -45,16 +45,18 @@ func (b *bus) serviceDMA(haltAddr uint16, hasHaltAddr bool) (rereading bool) {
 		case get && dmcWanted && dmcWaited >= dmcDMAWaitCycles:
 			addr, ok := b.apu.dmcRequest()
 			if ok {
-				b.apu.dmcFill(b.readNoTick(addr))
+				b.apu.dmcFill(b.dmaRead(addr, haltAddr, hasHaltAddr, false))
 			}
 			dmcWanted = false // 読んだので、待ったサイクルを 0 からにする
 			dmcWaited = 0
 			rereading = false
 		case get && oamActive && !oamLatched && oamCount < oamDMABytes:
-			oamLatch = b.readNoTick(oamSrc | uint16(oamCount))
+			oamLatch = b.dmaRead(oamSrc|uint16(oamCount), haltAddr, hasHaltAddr, true)
 			oamLatched = true
 			rereading = false
 		case !get && oamLatched:
+			// 書き込みの値はデータバスに載る（次の DMA の読み出しがオープンバスなら、この値が見える）
+			b.openBus = oamLatch
 			b.ppu.writeRegister(0x2004, oamLatch)
 			oamLatched = false
 			oamCount++
@@ -90,9 +92,64 @@ func (b *bus) repeatHaltedRead(addr uint16, hasAddr, rereading bool) bool {
 	return true
 }
 
+// dmaRead は DMA（OAMDMA・DMC）の読み出し 1 回を、時間を進めずに行う。読んだ値は外のデータバスにだけ残す。
+//
+// $4000〜$401F の APU・コントローラのレジスタは、CPU のアドレスバス（止まった CPU が読もうとしているアドレス cpuAddr）が
+// $4000〜$401F のときだけつながる。つながっていないと、DMA が $4015〜$4017 を読んでもオープンバスになる。
+// つながっているときは、DMA が読むアドレスの下位 5 ビットでレジスタが選ばれ（アドレス空間の $20 ごとにミラー）、
+// メモリの読み出しとぶつかる（バスの衝突）。$4015 なら APU の状態（bit 5 はメモリから読んだ値）を返し
+// （外のデータバスは変えない。フレーム割り込みフラグも下ろす）、
+// $4016・$4017 なら bit 0 をコントローラから取り、bit 7〜5 はメモリから読んだ値のまま。
+// ただし OAMDMA がメモリ（RAM・ROM・PPU のレジスタ）を読んだときは、コントローラの値は見えない
+// （AccuracyCoin の APU Register Activation・DMC DMA Bus Conflicts のコメント、TriCNES の Fetch）。
+func (b *bus) dmaRead(addr, cpuAddr uint16, hasCPUAddr, oam bool) byte {
+	data, driven := b.dmaReadMemory(addr)
+	b.openBus = data
+	if !hasCPUAddr || cpuAddr < apuRegistersFirst || cpuAddr > apuRegistersLast {
+		return data
+	}
+	switch reg := apuRegistersFirst | addr&apuRegistersMask; reg {
+	case 0x4015:
+		// bit 5 は、DMA がメモリから読んだ値（オープンバスならその値）の bit 5
+		return b.apu.readStatus() | data&apuStatusInternalBusMask
+	case 0x4016, 0x4017:
+		pad := b.pads[reg-0x4016].read(b.padStrobe, true) | data&padOpenBusMask
+		if oam && driven {
+			return data
+		}
+		b.openBus = pad
+		return pad
+	}
+	return data
+}
+
+// apuRegistersFirst・apuRegistersLast は、CPU のアドレスバスがこの範囲にあるとき APU・コントローラのレジスタがつながる範囲。
+const (
+	apuRegistersFirst uint16 = 0x4000
+	apuRegistersLast  uint16 = 0x401F
+	apuRegistersMask  uint16 = 0x001F
+)
+
+// dmaReadMemory は DMA が addr を読んだ値と、何かがデータバスに値を出したか（driven）を返す。
+// APU・コントローラのレジスタ（$4000〜$401F）は読まない（dmaRead が CPU のアドレスバスを見て決める）。
+// 何もつながっていなければ外のデータバスの値（オープンバス）で、driven は false。
+func (b *bus) dmaReadMemory(addr uint16) (data byte, driven bool) {
+	switch {
+	case addr <= 0x1FFF:
+		return b.ram[addr&0x07FF], true
+	case addr <= 0x3FFF:
+		return b.ppu.readRegister(addr), true
+	case addr >= 0x6000:
+		if data, ok := b.cart.readPRG(addr); ok {
+			return data, true
+		}
+	}
+	return b.openBus, false
+}
+
 // cpuRead は CPU の読み出し 1 サイクルぶんを、時間を進めずに行う。
 // コントローラは、同じポートを続けて読むあいだ（rereading。DMA で止まって読み直すあいだ）は 1 回しか進まない。
-// 読んだ値は CPU の中のデータバスに載る（DMA の読み出しは readNoTick を直接使うので載らない）。
+// 読んだ値は CPU の中のデータバスに載る（DMA の読み出しは dmaRead で、外のバスにだけ載る）。
 func (b *bus) cpuRead(addr uint16, rereading bool) byte {
 	if (addr == 0x4016 || addr == 0x4017) && rereading {
 		data := b.pads[addr-0x4016].read(b.padStrobe, false) | b.openBus&padOpenBusMask
