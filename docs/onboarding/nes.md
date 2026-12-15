@@ -105,7 +105,7 @@ NES の CPU は 16 ビットのアドレスで RAM・PPU のレジスタ・APU �
 | 1 | `docs/spec/nes/memory-map.md` | CPU と PPU のアドレス空間、ミラー、OAMDMA |
 | 2 | `internal/domain/nes/bus.go` | `bus` の持つもの（RAM・ネームテーブル・パレット・つながる部品）、`readNoTick`・`readMemory`・`writeNoTick`（CPU 側の振り分け）、`readPPU`・`writePPU`・`paletteIndex`（PPU 側） |
 | 3 | `internal/domain/nes/bus.go` の先頭 | `busPPU`・`busAPU`・`busCPU`。バスから見た部品の interface |
-| 4 | `internal/domain/nes/bus_dma.go` | `serviceDMA`。OAMDMA と DMC の DMA で CPU を止める |
+| 4 | `internal/domain/nes/bus_dma.go` | `serviceDMA`。OAMDMA と DMC の DMA で CPU を止める。`dmaRead` は DMA の読み出し（APU・コントローラのレジスタとのぶつかり方） |
 | 5 | `internal/domain/nes/machine.go` | `newNES` が部品を作ってバスにつなぐ順 |
 
 ### 図
