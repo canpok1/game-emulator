@@ -37,6 +37,7 @@ func TestRun(t *testing.T) {
 		wantFiles []string
 		outDir    string // 空でなければ一時ディレクトリの下のこの名前（作らない）を PNG の保存先にする
 		tracer    bool   // 実行ログを書けるハードで動かす
+		program   *fakeProgram
 		wantErr   error
 	}{
 		{
@@ -61,6 +62,34 @@ func TestRun(t *testing.T) {
 			name:    "when frames is 0 and machine cannot read memory, print no watch values",
 			opts:    Options{Frames: 0, SaveStatePath: "s.state", Watch: []uint32{1}},
 			wantLog: "frame 0: state saved: <dir>/s.state\n", wantFiles: []string{"s.state"},
+		},
+		{
+			name:      "when program ends with stop when script ends, stop at that frame, log the reason once and save state",
+			opts:      Options{Frames: 100, StopWhenScriptEnds: true, SaveStatePath: "s.state"},
+			program:   &fakeProgram{frames: 3, end: emulator.ScriptEnd{Kind: emulator.ScriptStopped, Reason: "倒れた", Where: "play.lua:4"}},
+			wantLog:   "frame 3: autoplay stopped: 倒れた (play.lua:4)\nframe 3: state saved: <dir>/s.state\nframe 3: done\n",
+			wantFiles: []string{"s.state"},
+		},
+		{
+			name:    "when program ends without stop when script ends, run all frames",
+			opts:    Options{Frames: 5},
+			program: &fakeProgram{frames: 2, end: emulator.ScriptEnd{Kind: emulator.ScriptFinished}},
+			wantLog: "frame 2: autoplay finished\nframe 5: done\n",
+		},
+		{
+			name:      "when program fails, save state and fail after done",
+			opts:      Options{Frames: 100, StopWhenScriptEnds: true, SaveStatePath: "s.state"},
+			program:   &fakeProgram{frames: 1, end: emulator.ScriptEnd{Kind: emulator.ScriptFailed, Err: errors.New("bad")}},
+			wantLog:   "frame 1: autoplay failed: bad\nframe 1: state saved: <dir>/s.state\nframe 1: done\n",
+			wantFiles: []string{"s.state"},
+			wantErr:   errScriptFailed,
+		},
+		{
+			name:    "when program ends before the save frame, fail",
+			opts:    Options{Frames: 100, StopWhenScriptEnds: true, SaveStatePath: "s.state", SaveStateFrame: 50, ShotFrames: map[int]bool{60: true}},
+			program: &fakeProgram{frames: 3, end: emulator.ScriptEnd{Kind: emulator.ScriptFinished}},
+			wantLog: "frame 3: autoplay finished\nframe 3: done\n",
+			wantErr: errFramesNotReached,
 		},
 		{name: "when frames is 0 without save state path, fail", opts: Options{Frames: 0}, wantErr: errOptions},
 		{name: "when frames is negative, fail", opts: Options{Frames: -1, SaveStatePath: "s.state"}, wantErr: errOptions},
@@ -105,7 +134,20 @@ func TestRun(t *testing.T) {
 			if tt.tracer {
 				m = &fakeTracer{}
 			}
-			err := Run(emulator.NewSession(m, []byte("rom")), opts)
+			session := emulator.NewSession(m, []byte("rom"))
+			if tt.program != nil {
+				// 電源投入の直後は 1 Step 遅れるので、先に 1 回進めてからフレームを数え直す（ステートを読み込んだのと同じ）
+				session.Step(0)
+				state, err := session.SaveState()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := session.LoadState(state); err != nil {
+					t.Fatal(err)
+				}
+				session.PlayProgram(tt.program)
+			}
+			err := Run(session, opts)
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
 			}
@@ -120,6 +162,23 @@ func TestRun(t *testing.T) {
 		})
 	}
 }
+
+// fakeProgram は frames フレームのあいだ何も押さず、そのあと end で終わるプログラムの自動操作スクリプト。
+type fakeProgram struct {
+	frames int
+	end    emulator.ScriptEnd
+}
+
+func (p *fakeProgram) Next(image.Image) (machine.Buttons, *emulator.ScriptEnd) {
+	if p.frames == 0 {
+		end := p.end
+		return 0, &end
+	}
+	p.frames--
+	return 0, nil
+}
+
+func (p *fakeProgram) Close() {}
 
 // fakeTracer は実行ログを書けるハード。実行ログを取っているあいだは、フレームごとに「run」と書く。
 type fakeTracer struct {

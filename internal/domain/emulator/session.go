@@ -115,8 +115,9 @@ func (s *Session) PlayScript(script *Script) {
 	}
 }
 
-// PlayProgram は次の Step からプログラムの自動操作スクリプト（Lua）を頭から再生する。いつの Step から入力に使うかは PlayScript と同じ。
-// 最初のフレームのボタンは、いまの画面（電源を入れた直後とステートを読み込んだ直後は無い）を見てここで決める。
+// PlayProgram は次の Step からプログラムの自動操作スクリプト（Lua）を頭から再生する。いつの Step から入力に使うかは PlayScript と同じ
+// （電源を入れた直後なら 2 回あとの Step から）。最初のフレームのボタンは、いまの画面（電源を入れた直後とステートを読み込んだ直後は無い）を見てここで決める。
+// 再生中は ScriptProgress の frame が、プログラムのボタンを使った Step の数になる。
 // 再生が終わるか止めると program を Close する。
 func (s *Session) PlayProgram(program ScriptProgram) {
 	s.stopPlaying()

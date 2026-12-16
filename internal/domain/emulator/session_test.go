@@ -325,6 +325,7 @@ func TestSessionProgram(t *testing.T) {
 	tests := []struct {
 		name        string
 		stepFirst   bool // 再生する前に 1 回 Step するか（電源投入の直後でなくする）
+		loadFirst   bool // 再生する前にステートを読み込むか
 		program     []machine.Buttons
 		end         ScriptEnd
 		steps       int
@@ -355,6 +356,19 @@ func TestSessionProgram(t *testing.T) {
 			wantInputs:  []machine.Buttons{a, h},
 			wantScreens: []bool{true, true},
 			wantEnd:     &stopped,
+			wantClosed:  1,
+		},
+		{
+			// 読み込んだ状態の画面はまだ描いていないので、読み込む前の画面を渡さない
+			name:        "when program is played after loading state, see no screen at first",
+			stepFirst:   true,
+			loadFirst:   true,
+			program:     []machine.Buttons{a},
+			end:         ScriptEnd{Kind: ScriptFinished},
+			steps:       1,
+			wantInputs:  []machine.Buttons{a},
+			wantScreens: []bool{false, true},
+			wantEnd:     &ScriptEnd{Kind: ScriptFinished},
 			wantClosed:  1,
 		},
 		{
@@ -408,6 +422,15 @@ func TestSessionProgram(t *testing.T) {
 			s := NewSession(m, testROM)
 			if tt.stepFirst {
 				s.Step(0)
+			}
+			if tt.loadFirst {
+				data, err := s.SaveState()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := s.LoadState(data); err != nil {
+					t.Fatal(err)
+				}
 			}
 			p := &fakeProgram{buttons: tt.program, end: tt.end}
 			s.PlayProgram(p)

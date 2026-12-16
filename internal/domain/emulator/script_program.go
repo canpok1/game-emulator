@@ -40,7 +40,8 @@ type ScriptEnd struct {
 	Kind ScriptEndKind
 	// Reason は ScriptStopped のときの、スクリプトが書いた理由。
 	Reason string
-	// Where は ScriptStopped・ScriptFailed のときの、止まった場所（「play.lua:12」）。分からなければ空。
+	// Where は ScriptStopped のときの、stop を呼んだ場所（「play.lua:12」）。分からなければ空。
+	// ScriptFailed の場所は Err の文に入っている
 	Where string
 	// Err は ScriptFailed のときのエラー。
 	Err error
@@ -62,7 +63,7 @@ func (e ScriptEnd) String() string {
 	case ScriptCanceled:
 		b.WriteString("canceled")
 	}
-	if e.Where != "" && e.Kind == ScriptStopped {
+	if e.Where != "" {
 		b.WriteString(" (" + e.Where + ")")
 	}
 	return b.String()

@@ -142,13 +142,16 @@ func (p *Program) open() error {
 // 前の Next からフレームが進んでいれば、先に watch で登録した関数を呼ぶ。
 func (p *Program) Next(screen image.Image) (machine.Buttons, *emulator.ScriptEnd) {
 	if p.closed {
+		// Close したあとは呼ばない約束だが、呼ばれても Lua に触れずに終わりを返す
 		return 0, &emulator.ScriptEnd{Kind: emulator.ScriptCanceled}
 	}
 	p.screen = screen
 	timer := time.AfterFunc(p.opts.FrameTimeout, p.cancel)
 	b, end := p.next()
+	// timer.Stop が false なら、時間切れで context を取り消した。取り消したあとの Lua は動かせないので、まだ動いていても
+	// 誤りとして終える。取り消しで止まったときのエラー（context canceled）も、時間切れの知らせに置き換える。
+	// 時間切れと同時に最後まで動いた・stop を呼んだときは、その結果のほうを残す
 	if !timer.Stop() && (end == nil || end.Kind == emulator.ScriptFailed) {
-		// 時間切れで context が取り消された。エラーはその知らせにし、まだ動いていても次は動かせないので終える
 		end = p.failed(errNoFrame)
 	}
 	return b, end
@@ -189,7 +192,8 @@ func (p *Program) next() (machine.Buttons, *emulator.ScriptEnd) {
 	return machine.Buttons(n), nil
 }
 
-// errBadYield は、フレームを進めるのではない yield が Go まで届いたとき（隠したはずの coroutine を使われたとき）のエラー。
+// errBadYield は、フレームを進めるのではない yield が Go まで届いたときのエラー。スクリプトからは coroutine を隠しているので、
+// prelude.lua の誤りでない限り起きない（念のための確かめ）。
 var errBadYield = errors.New("unexpected yield from lua script")
 
 func (p *Program) stopEnd() *emulator.ScriptEnd {
@@ -288,18 +292,18 @@ func (p *Program) luaRGB(l *lua.LState) int {
 	return 3
 }
 
-// rgb は「#RRGGBB」の色。
-type rgb struct{ r, g, b uint8 }
+// colorSpec はスクリプトが「#RRGGBB」で書いた色。
+type colorSpec struct{ r, g, b uint8 }
 
 // checkColor は n 番目の引数の色（「#RRGGBB」か「RRGGBB」）を読む。
-func checkColor(l *lua.LState, n int) rgb {
+func checkColor(l *lua.LState, n int) colorSpec {
 	s := strings.TrimPrefix(l.CheckString(n), "#")
 	v, err := strconv.ParseUint(s, 16, 32)
 	if len(s) != 6 || err != nil {
 		l.ArgError(n, "color must be #RRGGBB")
-		return rgb{}
+		return colorSpec{}
 	}
-	return rgb{uint8(v >> 16), uint8(v >> 8), uint8(v)}
+	return colorSpec{uint8(v >> 16), uint8(v >> 8), uint8(v)}
 }
 
 // checkTolerance は n 番目の引数の許容幅（省くと 0）を読む。
@@ -316,7 +320,7 @@ func near(a, b uint8, tol int) bool {
 	return d <= tol && -d <= tol
 }
 
-func (c rgb) matches(r, g, b uint8, tol int) bool {
+func (c colorSpec) matches(r, g, b uint8, tol int) bool {
 	return near(c.r, r, tol) && near(c.g, g, tol) && near(c.b, b, tol)
 }
 

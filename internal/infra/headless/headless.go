@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
@@ -96,6 +97,9 @@ func (o Options) Validate() error {
 
 // errScriptFailed は、自動操作スクリプトが誤りで止まったときのエラー。
 var errScriptFailed = errors.New("autoplay script failed")
+
+// errFramesNotReached は、StopWhenScriptEnds で止めたフレームが、保存や実行ログを頼んだフレームより前だったときのエラー。
+var errFramesNotReached = errors.New("autoplay script ended before requested frames")
 
 // Run は s を opts.Frames 回 Step し、指定のフレームで PNG と状態を保存する。入力は自動操作スクリプトだけを使う（手の入力は無い）。
 // 自動操作スクリプトが終わったら、その理由を Log に書く。スクリプトの誤りで止まったときは、最後の保存などを済ませてからエラーを返す。
@@ -186,7 +190,29 @@ func Run(s *emulator.Session, opts Options) error {
 	if end := s.ScriptEnd(); end != nil && end.Kind == emulator.ScriptFailed {
 		return fmt.Errorf("failed to play autoplay script; frame: %v: %w: %w", s.Frames(), errScriptFailed, end.Err)
 	}
-	return nil
+	return checkReached(s.Frames(), opts)
+}
+
+// checkReached は、頼まれた保存・PNG・実行ログのフレームまで動いたかを確かめる。StopWhenScriptEnds で先に止まると、
+// 黙って保存されないことになるのでエラーにする。
+func checkReached(last int, opts Options) error {
+	var missed []int
+	if opts.SaveStateFrame > last {
+		missed = append(missed, opts.SaveStateFrame)
+	}
+	for f := range opts.ShotFrames {
+		if f > last {
+			missed = append(missed, f)
+		}
+	}
+	if opts.TracePath != "" && opts.TraceStartFrame > last {
+		missed = append(missed, opts.TraceStartFrame)
+	}
+	if len(missed) == 0 {
+		return nil
+	}
+	slices.Sort(missed)
+	return fmt.Errorf("failed to run headless, autoplay script ended at frame %v; requested frames: %v: %w", last, missed, errFramesNotReached)
 }
 
 func saveStateAndLog(s *emulator.Session, opts Options) error {

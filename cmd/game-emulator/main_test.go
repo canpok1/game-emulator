@@ -390,23 +390,13 @@ func TestRunHeadlessFiles(t *testing.T) {
 func TestRunHeadlessLua(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	write := func(name, body string) string {
-		t.Helper()
-		p := filepath.Join(dir, name)
-		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
-			t.Fatalf("failed to write script: %v", err)
-		}
-		return p
-	}
-
 	tests := []struct {
 		name       string
 		script     string
 		args       []string // -autoplay と ROM の間に入れるもの
 		wantCode   int
 		wantStdout []string // 標準出力の行（dir は <dir> と書く）
-		wantStderr string   // 標準エラーに含まれるはずの文字列
+		wantStderr string   // 標準エラーに含まれるはずの文字列（空なら標準エラーに何も出ないこと）
 	}{
 		{
 			name: "when lua script stops, stop at that frame and write the reason",
@@ -441,6 +431,14 @@ stop("done")`,
 			wantStderr: "autoplay script failed",
 		},
 		{
+			name:       "when lua script ends before the save frame, fail",
+			script:     `idle(5)`,
+			args:       []string{"-save-state", "<dir>/late.state", "-save-state-frame", "100"},
+			wantCode:   1,
+			wantStdout: []string{"frame 6: autoplay finished", "frame 6: done"},
+			wantStderr: "autoplay script ended before requested frames",
+		},
+		{
 			name:       "when lua script has a syntax error, fail before running",
 			script:     `press("A", 1`,
 			wantCode:   1,
@@ -452,15 +450,11 @@ stop("done")`,
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			script := write(strings.ReplaceAll(tt.name, " ", "_")+".lua", tt.script)
-			// エラーの場所に出るスクリプトの名前をそろえるため、名前は play.lua にする
-			sub := filepath.Join(dir, strings.ReplaceAll(tt.name, " ", "_"))
-			if err := os.MkdirAll(sub, 0o755); err != nil {
-				t.Fatal(err)
-			}
+			// エラーの場所に出るスクリプトの名前をそろえるため、ケースごとのフォルダに play.lua の名前で置く
+			sub := t.TempDir()
 			play := filepath.Join(sub, "play.lua")
-			if err := os.Rename(script, play); err != nil {
-				t.Fatal(err)
+			if err := os.WriteFile(play, []byte(tt.script), 0o644); err != nil {
+				t.Fatalf("failed to write script: %v", err)
 			}
 			args := []string{"headless", "-autoplay", play}
 			for _, a := range tt.args {
@@ -478,7 +472,7 @@ stop("done")`,
 			if stdout.String() != want {
 				t.Errorf("wrong stdout\nwant:%q\ngot :%q", want, stdout.String())
 			}
-			if !strings.Contains(stderr.String(), tt.wantStderr) {
+			if (tt.wantStderr == "" && stderr.Len() != 0) || !strings.Contains(stderr.String(), tt.wantStderr) {
 				t.Errorf("wrong stderr\nwant:%q in it\ngot :%s", tt.wantStderr, stderr.String())
 			}
 		})
