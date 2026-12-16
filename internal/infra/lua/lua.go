@@ -91,6 +91,15 @@ func Load(src []byte, opts Options) (*Program, error) {
 	return p, nil
 }
 
+// LoadProgram は Load を emulator.ScriptProgramLoader の形にしたもの（ウィンドウ版の emulator.AppOptions に渡す）。
+func LoadProgram(name string, src []byte, log func(msg string)) (emulator.ScriptProgram, error) {
+	p, err := Load(src, Options{Name: name, Log: log})
+	if err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
 // open は使ってよいライブラリと、自動操作のための関数を入れる。
 func (p *Program) open() error {
 	l := p.l

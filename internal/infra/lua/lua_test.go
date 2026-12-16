@@ -342,3 +342,40 @@ func TestProgramCloseTwice(t *testing.T) {
 		t.Errorf("wrong end after close\nwant:%v\ngot :%#v", emulator.ScriptCanceled, end)
 	}
 }
+
+func TestLoadProgram(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		src      string
+		wantErr  string
+		wantLogs []string
+	}{
+		{name: "when script is valid, pass its logs", src: `log("hi") press("A", 1)`, wantLogs: []string{"hi"}},
+		{name: "when script has a syntax error, fail with file name and no program", src: `press("A", 1`, wantErr: "grind.lua"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var logs []string
+			p, err := LoadProgram("grind.lua", []byte(tt.src), func(msg string) { logs = append(logs, msg) })
+			if tt.wantErr != "" {
+				// 失敗したときは nil のインターフェースを返す（中身が nil の *Program ではない）
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || p != nil {
+					t.Fatalf("wrong result\nwant:error with %q, nil program\ngot :%v, %#v", tt.wantErr, err, p)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("failed to load: %v", err)
+			}
+			defer p.Close()
+			p.Next(nil)
+			if !reflect.DeepEqual(logs, tt.wantLogs) {
+				t.Errorf("wrong logs\nwant:%#v\ngot :%#v", tt.wantLogs, logs)
+			}
+		})
+	}
+}

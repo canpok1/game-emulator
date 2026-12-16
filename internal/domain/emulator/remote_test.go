@@ -353,7 +353,7 @@ func TestRemoteWaitScript(t *testing.T) {
 			r := app.Remote()
 			stop := runLoop(t, app, 0)
 			defer stop()
-			if err := r.PlayScriptText(t.Context(), tt.script, false); err != nil {
+			if err := r.PlayScriptText(t.Context(), tt.script, false, false); err != nil {
 				t.Fatalf("failed to play script: %v", err)
 			}
 			if tt.during != nil {
@@ -648,7 +648,7 @@ func TestRemoteOperations(t *testing.T) {
 		{
 			name:  "when play script text, play it and release held buttons",
 			setup: holdButtons(held),
-			op:    func(ctx context.Context, r *Remote) error { return r.PlayScriptText(ctx, "2 A\n3 -", false) },
+			op:    func(ctx context.Context, r *Remote) error { return r.PlayScriptText(ctx, "2 A\n3 -", false, false) },
 			check: func(t *testing.T, a *App) {
 				t.Helper()
 				st := a.windowStatus()
@@ -659,38 +659,40 @@ func TestRemoteOperations(t *testing.T) {
 		},
 		{
 			name:    "when play script text has wrong format, fail",
-			op:      func(ctx context.Context, r *Remote) error { return r.PlayScriptText(ctx, "two A", false) },
+			op:      func(ctx context.Context, r *Remote) error { return r.PlayScriptText(ctx, "two A", false, false) },
 			wantErr: errScriptFormat,
 		},
 		{
-			name:    "when play script text has no frame, fail",
-			op:      func(ctx context.Context, r *Remote) error { return r.PlayScriptText(ctx, "# comment only", false) },
+			name: "when play script text has no frame, fail",
+			op: func(ctx context.Context, r *Remote) error {
+				return r.PlayScriptText(ctx, "# comment only", false, false)
+			},
 			wantErr: errEmptyScript,
 		},
 		{
 			name: "when play script text has too many lines, fail",
 			op: func(ctx context.Context, r *Remote) error {
-				return r.PlayScriptText(ctx, strings.Repeat("1 A\n", MaxScriptTextLines+1), false)
+				return r.PlayScriptText(ctx, strings.Repeat("1 A\n", MaxScriptTextLines+1), false, false)
 			},
 			wantErr: errRemoteScriptLong,
 		},
 		{
 			name: "when play script text has too many lines with comments, fail",
 			op: func(ctx context.Context, r *Remote) error {
-				return r.PlayScriptText(ctx, "1 A\n"+strings.Repeat("# comment\n", MaxScriptTextLines), false)
+				return r.PlayScriptText(ctx, "1 A\n"+strings.Repeat("# comment\n", MaxScriptTextLines), false, false)
 			},
 			wantErr: errRemoteScriptLong,
 		},
 		{
 			name: "when play script text has max lines, play it",
 			op: func(ctx context.Context, r *Remote) error {
-				return r.PlayScriptText(ctx, strings.Repeat("1 A\n", MaxScriptTextLines), false)
+				return r.PlayScriptText(ctx, strings.Repeat("1 A\n", MaxScriptTextLines), false, false)
 			},
 		},
 		{
 			name: "when play script text is too large, fail",
 			op: func(ctx context.Context, r *Remote) error {
-				return r.PlayScriptText(ctx, "1 A "+strings.Repeat(" ", MaxScriptTextBytes), false)
+				return r.PlayScriptText(ctx, "1 A "+strings.Repeat(" ", MaxScriptTextBytes), false, false)
 			},
 			wantErr: errRemoteScriptLong,
 		},
@@ -698,14 +700,14 @@ func TestRemoteOperations(t *testing.T) {
 			name: "when play script text is too long in time, fail",
 			op: func(ctx context.Context, r *Remote) error {
 				// 偽のハードは 60 fps なので、600 秒は 36000 フレーム
-				return r.PlayScriptText(ctx, "36001 A", false)
+				return r.PlayScriptText(ctx, "36001 A", false, false)
 			},
 			wantErr: errRemoteScriptLong,
 		},
 		{
 			name:    "when play script text while menu opened by person is open, fail and keep menu",
 			setup:   openPersonMenu,
-			op:      func(ctx context.Context, r *Remote) error { return r.PlayScriptText(ctx, "2 A", false) },
+			op:      func(ctx context.Context, r *Remote) error { return r.PlayScriptText(ctx, "2 A", false, false) },
 			wantErr: errRemotePersonMenu,
 			check:   wantPersonMenu,
 		},
@@ -1232,7 +1234,7 @@ func TestRemoteScriptStartedByAIOrPerson(t *testing.T) {
 	}{
 		{
 			name:        "when AI plays script text, it is AI's script and its buttons are shown",
-			start:       func(ctx context.Context, r *Remote) error { return r.PlayScriptText(ctx, "30000 A", false) },
+			start:       func(ctx context.Context, r *Remote) error { return r.PlayScriptText(ctx, "30000 A", false, false) },
 			wantRemote:  true,
 			wantButtons: machine.Buttons(machine.ButtonA),
 		},
@@ -1261,7 +1263,7 @@ func TestRemoteScriptStartedByAIOrPerson(t *testing.T) {
 		{
 			name: "when person plays script after AI, it is not AI's script",
 			start: func(ctx context.Context, r *Remote) error {
-				if err := r.PlayScriptText(ctx, "30000 A", false); err != nil {
+				if err := r.PlayScriptText(ctx, "30000 A", false, false); err != nil {
 					return err
 				}
 				return personPlays(ctx, r)
@@ -1314,7 +1316,7 @@ func TestRemoteActiveWhileRemoteScriptPlays(t *testing.T) {
 	r := app.Remote()
 	stop := runLoop(t, app, 0)
 	defer stop()
-	if err := r.PlayScriptText(t.Context(), "30000 A", false); err != nil {
+	if err := r.PlayScriptText(t.Context(), "30000 A", false, false); err != nil {
 		t.Fatalf("failed to play script: %v", err)
 	}
 	// 最後に頼まれてから RemoteActiveDuration を過ぎても、AI が始めたスクリプトを再生しているあいだは AI が操作している

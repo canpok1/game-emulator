@@ -297,9 +297,15 @@ type fakeProgram struct {
 	end     ScriptEnd
 	screens []bool // Next ごとに、画面を渡されたか
 	closed  int    // Close の回数
+	// log が nil でなければ、最初の Next で logMsg を渡す（Lua の log の代わり）
+	log    func(string)
+	logMsg string
 }
 
 func (f *fakeProgram) Next(screen image.Image) (machine.Buttons, *ScriptEnd) {
+	if f.log != nil && len(f.screens) == 0 {
+		f.log(f.logMsg)
+	}
 	f.screens = append(f.screens, screen != nil)
 	if len(f.buttons) == 0 {
 		end := f.end
