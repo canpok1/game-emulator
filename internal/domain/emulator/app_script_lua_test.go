@@ -433,6 +433,9 @@ func TestAppLuaScriptReadFile(t *testing.T) {
 			if _, err := env.ReadFile("img/missing.png"); !errors.Is(err, fs.ErrNotExist) {
 				t.Errorf("wrong error for missing file\nwant:%v\ngot :%v", fs.ErrNotExist, err)
 			}
+			if _, err := env.ReadFile("../play.lua"); !errors.Is(err, errOutsideScriptFolder) {
+				t.Errorf("wrong error for file outside folder\nwant:%v\ngot :%v", errOutsideScriptFolder, err)
+			}
 		})
 	}
 }

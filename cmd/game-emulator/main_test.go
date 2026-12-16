@@ -388,7 +388,6 @@ func TestRunHeadlessFiles(t *testing.T) {
 	}
 }
 
-// TestRunHeadlessLua は、headless で Lua の自動操作スクリプトを再生し、終わったフレームで止めて理由を書くかを確かめる。
 // transparentPNG は 1 × 1 の透明な PNG を作る（match で比べる点が無いので、どの画面とも一致する）。
 func transparentPNG(t *testing.T) []byte {
 	t.Helper()
@@ -399,6 +398,7 @@ func transparentPNG(t *testing.T) []byte {
 	return buf.Bytes()
 }
 
+// TestRunHeadlessLua は、headless で Lua の自動操作スクリプトを再生し、終わったフレームで止めて理由を書くかを確かめる。
 func TestRunHeadlessLua(t *testing.T) {
 	t.Parallel()
 
@@ -456,6 +456,13 @@ stop("done")`,
 			script:     `idle(1) if match("img/any.png", 0, 0) then log("matched") end`,
 			files:      map[string][]byte{"img/any.png": transparentPNG(t)},
 			wantStdout: []string{"frame 2: log: matched", "frame 2: autoplay finished", "frame 2: done"},
+		},
+		{
+			name:       "when image for match does not exist, fail with its path",
+			script:     `idle(1) match("missing.png", 0, 0)`,
+			wantCode:   1,
+			wantStdout: []string{"frame 2: autoplay failed: failed to run lua script: play.lua:1: failed to read image; image: missing.png: failed to read file for autoplay script; path: <dir>/missing.png: failed to read file; path: <dir>/missing.png: open <dir>/missing.png: no such file or directory", "frame 2: done"},
+			wantStderr: "autoplay script failed",
 		},
 		{
 			name:       "when lua script has a syntax error, fail before running",

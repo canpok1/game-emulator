@@ -2,7 +2,8 @@
 //
 // スクリプトはコルーチンの中で動かし、フレームを進めるたびに止めて Go に戻る。スクリプトから使えるのは、ボタンを押して
 // フレームを進めることと、画面の色を見ること（色と、用意した画像との照合）だけ（人と同じ情報・操作）。読めるファイルは、
-// 照合に使う画像（スクリプトのフォルダの .png）だけで、書けるファイルは無い。時刻・メモリには触れない。
+// 照合に使う画像（スクリプトのフォルダの .png。MCP に文字列で渡したスクリプトは ROM のフォルダ）だけで、書けるファイルは無い。
+// 時刻・メモリには触れない。
 package lua
 
 import (
@@ -44,8 +45,8 @@ type Options struct {
 	Log func(msg string)
 	// FrameTimeout は、フレームを進めずに動き続けてよい時間。0 なら DefaultFrameTimeout。
 	FrameTimeout time.Duration
-	// ReadFile は match が使う画像のファイルを読む。name はスクリプトのフォルダからの相対パス（区切りは「/」。確かめてから渡す）。
-	// nil なら match はエラーにする。
+	// ReadFile は match が使う画像のファイルを読む。name はスクリプトのフォルダからの相対パス（区切りは「/」）で、フォルダの外を
+	// 指さないことを match が確かめてから渡す（emulator.ScriptFolderReader も確かめる）。nil なら match はエラーにする。
 	ReadFile func(name string) ([]byte, error)
 }
 
@@ -360,7 +361,7 @@ func (p *Program) luaColorRatio(l *lua.LState) int {
 		l.ArgError(3, "width and height must be 1 or more")
 		return 0
 	}
-	// 四隅を先に確かめて、範囲の外ならエラーにする
+	// 左上と右下の点を先に確かめて、範囲の外ならエラーにする（この 2 点が中なら四角全体が中）
 	p.at(l, x, y)
 	p.at(l, x+w-1, y+h-1)
 	hit := 0
@@ -453,13 +454,12 @@ func (p *Program) loadMatchImage(l *lua.LState, name string) *image.NRGBA {
 	if img, ok := p.images[name]; ok {
 		return img
 	}
-	// スクリプトのフォルダの外や、絶対パスは読ませない
-	if !fs.ValidPath(name) || name == "." || strings.Contains(name, `\`) || !strings.EqualFold(path.Ext(name), ".png") {
+	if !validImagePath(name) {
 		l.ArgError(1, "image must be a .png path relative to the script folder, without \"..\"")
 		return nil
 	}
 	if p.opts.ReadFile == nil {
-		l.RaiseError("match cannot read images in this script; image: %v", name)
+		l.RaiseError("failed to read image, files cannot be read in this script; image: %v", name)
 		return nil
 	}
 	data, err := p.opts.ReadFile(name)
@@ -473,7 +473,7 @@ func (p *Program) loadMatchImage(l *lua.LState, name string) *image.NRGBA {
 		return nil
 	}
 	if cfg.Width > maxMatchImageSize || cfg.Height > maxMatchImageSize {
-		l.RaiseError("image is too large; image: %v, width: %d, height: %d, max: %d", name, cfg.Width, cfg.Height, maxMatchImageSize)
+		l.RaiseError("failed to read image, image is too large; image: %v, width: %d, height: %d, max: %d", name, cfg.Width, cfg.Height, maxMatchImageSize)
 		return nil
 	}
 	src, err := png.Decode(bytes.NewReader(data))
@@ -490,6 +490,25 @@ func (p *Program) loadMatchImage(l *lua.LState, name string) *image.NRGBA {
 	return img
 }
 
+// validImagePath は、match の画像の名前がスクリプトのフォルダの中の .png を指すかを返す。フォルダの外（..）・絶対パス・
+// 「\」と「:」・Windows の予約された名前（CON・NUL・COM1 など。拡張子が付いていてもデバイスとして開かれる）は、
+// どの OS でも断る（同じスクリプトをどこでも同じように動かすため）。
+func validImagePath(name string) bool {
+	if !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, `\:`) || !strings.EqualFold(path.Ext(name), ".png") {
+		return false
+	}
+	for elem := range strings.SplitSeq(name, "/") {
+		base := strings.ToUpper(strings.TrimRight(strings.SplitN(elem, ".", 2)[0], " "))
+		switch {
+		case base == "CON" || base == "PRN" || base == "AUX" || base == "NUL" || base == "CONIN$" || base == "CONOUT$":
+			return false
+		case len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) && base[3] >= '0' && base[3] <= '9':
+			return false
+		}
+	}
+	return true
+}
+
 // luaMatch は match(画像, x, y, 許容幅)。画像の左上を画面の (x, y) に重ね、画像の透明でない点がすべて許容幅の中で同じ色かを返す。
 // 透明な点（アルファが 0）は比べない（文字の形だけを比べるときなど）。
 func (p *Program) luaMatch(l *lua.LState) int {
@@ -498,7 +517,7 @@ func (p *Program) luaMatch(l *lua.LState) int {
 	tol := checkTolerance(l, 4)
 	img := p.loadMatchImage(l, name)
 	w, h := img.Bounds().Dx(), img.Bounds().Dy()
-	// 四隅を先に確かめて、画面からはみ出すならエラーにする
+	// 左上と右下の点を先に確かめて、画面からはみ出すならエラーにする（この 2 点が中なら画像全体が中）
 	p.at(l, x, y)
 	p.at(l, x+w-1, y+h-1)
 	for j := range h {

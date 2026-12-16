@@ -160,15 +160,7 @@ func readLuaScript(st emulator.Storage, path string, logf func(msg string)) (*lu
 	if err != nil {
 		return nil, fmt.Errorf("failed to read autoplay script: %w", err)
 	}
-	dir := filepath.Dir(path)
-	readFile := func(name string) ([]byte, error) {
-		p := filepath.Join(dir, filepath.FromSlash(name))
-		data, err := st.ReadFile(p)
-		if err != nil {
-			return nil, fmt.Errorf("failed to read file for autoplay script; path: %v: %w", p, err)
-		}
-		return data, nil
-	}
+	readFile := emulator.ScriptFolderReader(st, filepath.Dir(path))
 	program, err := lua.Load(data, lua.Options{Name: filepath.Base(path), Log: logf, ReadFile: readFile})
 	if err != nil {
 		return nil, fmt.Errorf("failed to load lua autoplay script; path: %v: %w", path, err)

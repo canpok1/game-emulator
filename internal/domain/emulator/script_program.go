@@ -1,7 +1,10 @@
 package emulator
 
 import (
+	"errors"
+	"fmt"
 	"image"
+	"path/filepath"
 	"strings"
 
 	"github.com/canpok1/game-emulator/internal/domain/machine"
@@ -21,7 +24,7 @@ type ScriptProgram interface {
 }
 
 // ScriptProgramLoader はプログラムの自動操作スクリプトを読み込む（ポート。internal/infra/lua が実装する）。
-// name はファイル名（エラーの場所に使う）、src は中身。構文の誤りはここでエラーにする。
+// name はファイル名（エラーの場所に使う）、src は中身、env はスクリプトの記録の受け取り先と画像の読み方。構文の誤りはここでエラーにする。
 type ScriptProgramLoader func(name string, src []byte, env ScriptEnv) (ScriptProgram, error)
 
 // ScriptEnv はプログラムの自動操作スクリプトに渡すもの。
@@ -29,8 +32,28 @@ type ScriptEnv struct {
 	// Log はスクリプトが記録に残す文（Lua の log）を受け取る。
 	Log func(msg string)
 	// ReadFile はスクリプトが照合に使う画像（Lua の match）を読む。name はスクリプトのフォルダからの相対パス（区切りは「/」）。
-	// nil なら読めない。
+	// nil なら読めない。ScriptFolderReader で作る。
 	ReadFile func(name string) ([]byte, error)
+}
+
+// errOutsideScriptFolder は、スクリプトがフォルダの外のファイルを読もうとしたときのエラー。
+var errOutsideScriptFolder = errors.New("file is outside the script folder")
+
+// ScriptFolderReader は、フォルダ dir の中のファイルだけを st から読む ScriptEnv.ReadFile を作る。
+// name はフォルダからの相対パス（区切りは「/」）で、フォルダの外（.. や絶対パス）を指すものは読まずにエラーにする。
+func ScriptFolderReader(st Storage, dir string) func(name string) ([]byte, error) {
+	return func(name string) ([]byte, error) {
+		local, err := filepath.Localize(name)
+		if err != nil || !filepath.IsLocal(local) {
+			return nil, fmt.Errorf("failed to read file for autoplay script; name: %v: %w", name, errOutsideScriptFolder)
+		}
+		path := filepath.Join(dir, local)
+		b, err := st.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read file for autoplay script; path: %v: %w", path, err)
+		}
+		return b, nil
+	}
 }
 
 // ScriptEndKind は自動操作スクリプトが終わった理由の種類。

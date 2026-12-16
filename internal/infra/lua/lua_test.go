@@ -406,6 +406,7 @@ func TestMatch(t *testing.T) {
 	// 画面（screenOf(white)）は左上 (0, 0) だけ白で、ほかは黒の 4 × 4
 	files := map[string][]byte{
 		"corner.png":     pngOf(t, 2, w, k, k, k),
+		"UPPER.PNG":      pngOf(t, 2, w, k, k, k),
 		"img/corner.png": pngOf(t, 2, w, k, k, k),
 		"gray.png":       pngOf(t, 1, color.NRGBA{0xF0, 0xF0, 0xF0, 0xFF}),
 		"hole.png":       pngOf(t, 2, clear, k, k, k), // 左上は透明なので比べない
@@ -436,7 +437,12 @@ func TestMatch(t *testing.T) {
 		{name: "when file does not exist, fail", call: `match("missing.png", 0, 0)`, wantErr: "failed to read image; image: missing.png", wantReads: 1},
 		{name: "when file is broken, fail", call: `match("broken.png", 0, 0)`, wantErr: "failed to read image as png", wantReads: 1},
 		{name: "when image is too large, fail", call: `match("large.png", 0, 0)`, wantErr: "image is too large", wantReads: 1},
-		{name: "when files cannot be read, fail", call: `match("corner.png", 0, 0)`, noRead: true, wantErr: "match cannot read images"},
+		{name: "when files cannot be read, fail", call: `match("corner.png", 0, 0)`, noRead: true, wantErr: "files cannot be read in this script"},
+		{name: "when extension is upper case, read it", call: `match("UPPER.PNG", 0, 0)`, want: a, wantReads: 1},
+		{name: "when image goes out of left side, fail", call: `match("corner.png", -1, 0)`, wantErr: "point is out of the screen", wantReads: 1},
+		{name: "when path has backslash, fail", call: `match("img\\corner.png", 0, 0)`, wantErr: "relative to the script folder"},
+		{name: "when path is dot, fail", call: `match(".", 0, 0)`, wantErr: "relative to the script folder"},
+		{name: "when path is a device name on windows, fail", call: `match("CON.png", 0, 0)`, wantErr: "relative to the script folder"},
 	}
 
 	for _, tt := range tests {

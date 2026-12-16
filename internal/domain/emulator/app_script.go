@@ -74,17 +74,7 @@ func (a *App) loadLuaScript(name, dir string, data []byte) (autoplay, error) {
 	if a.opts.LoadScriptProgram == nil {
 		return autoplay{}, fmt.Errorf("failed to load autoplay script; name: %v: %w", name, errLuaUnsupported)
 	}
-	env := ScriptEnv{
-		Log: a.addScriptLog,
-		ReadFile: func(n string) ([]byte, error) {
-			path := filepath.Join(dir, filepath.FromSlash(n))
-			data, err := a.st.ReadFile(path)
-			if err != nil {
-				return nil, fmt.Errorf("failed to read file for autoplay script; path: %v: %w", path, err)
-			}
-			return data, nil
-		},
-	}
+	env := ScriptEnv{Log: a.addScriptLog, ReadFile: ScriptFolderReader(a.st, dir)}
 	program, err := a.opts.LoadScriptProgram(name, data, env)
 	if err != nil {
 		return autoplay{}, fmt.Errorf("failed to load lua autoplay script; name: %v: %w: %w", name, errScriptFormat, err)
