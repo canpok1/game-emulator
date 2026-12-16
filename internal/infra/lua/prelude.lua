@@ -1,4 +1,4 @@
--- 自動操作スクリプト（Lua）の前に読み込む。press・idle・wait_until を Lua で定義する。
+-- 自動操作スクリプト（Lua）の前に読み込む。press・idle・wait_until・wait_until_stable を Lua で定義する。
 -- フレームを進めるのは coroutine.yield（Go 側の Program.Next が受け取る）だけで、スクリプトからは coroutine を隠す。
 local co_create, co_resume, co_status, co_yield = coroutine.create, coroutine.resume, coroutine.status, coroutine.yield
 local mask, check_frames, has_screen = __mask, __check_frames, __has_screen
@@ -27,22 +27,22 @@ function idle(frames)
   end
 end
 
-function wait_until(cond, max_frames, action)
-  if type(cond) ~= "function" then
-    error("wait_until: cond must be a function", 3)
-  end
-  max_frames = must("wait_until", check_frames(max_frames))
-  if action ~= nil and type(action) ~= "function" then
-    error("wait_until: action must be a function", 3)
-  end
+-- wait は wait_until と wait_until_stable の本体。cond が need フレーム続けて true になるまで、最大 max_frames フレーム待つ。
+-- 引数は呼んだ関数で確かめておく（確かめるエラーの行がスクリプトの行を指すように）
+local function wait(cond, need, max_frames, action)
   local body = nil
   if action ~= nil then
     body = co_create(action)
   end
-  local waited = 0
+  local waited, held = 0, 0
   while true do
     if has_screen() and cond() then
-      return true
+      held = held + 1
+      if held >= need then
+        return true
+      end
+    else
+      held = 0
     end
     if waited >= max_frames then
       return false
@@ -60,4 +60,30 @@ function wait_until(cond, max_frames, action)
     co_yield(m)
     waited = waited + 1
   end
+end
+
+function wait_until(cond, max_frames, action)
+  if type(cond) ~= "function" then
+    error("wait_until: cond must be a function", 3)
+  end
+  max_frames = must("wait_until", check_frames(max_frames))
+  if action ~= nil and type(action) ~= "function" then
+    error("wait_until: action must be a function", 3)
+  end
+  return wait(cond, 1, max_frames, action)
+end
+
+function wait_until_stable(cond, frames, max_frames, action)
+  if type(cond) ~= "function" then
+    error("wait_until_stable: cond must be a function", 3)
+  end
+  frames = must("wait_until_stable", check_frames(frames))
+  if frames < 1 then
+    error("wait_until_stable: frames must be 1 or more", 3)
+  end
+  max_frames = must("wait_until_stable", check_frames(max_frames))
+  if action ~= nil and type(action) ~= "function" then
+    error("wait_until_stable: action must be a function", 3)
+  end
+  return wait(cond, frames, max_frames, action)
 end

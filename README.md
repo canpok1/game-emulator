@@ -92,6 +92,7 @@ make test
 | [coding-rules.md](docs/development/coding-rules.md)・[testing.md](docs/development/testing.md) | コーディング規約・テストの書き方 |
 | [review.md](docs/development/review.md)・[REVIEW.md](REVIEW.md) | 自己レビューと PR を出すときのルール・レビューの観点 |
 | [roadmap.md](docs/development/roadmap.md) | 進め方と既知の課題 |
+| [feature-policy.md](docs/development/feature-policy.md) | 機能の要望を入れるかの方針とこれまでの判断 |
 | [docs/spec/](docs/spec/README.md) | ハードの仕様の要約 |
 
 どこから読めばよいかは、[docs/onboarding/](docs/onboarding/README.md) にコース（エミュレータの概要・ファミコン）ごとのカリキュラム（読む順・図・確認課題）がある。作ったときのコミットを各ファイルの先頭に書いてあり、決まった時機に作り直す。Claude Code に「オンボーディングして」と頼むと、目的（コース: エミュレータの概要・ファミコン・ゲームボーイ）と経験を聞いたうえで、その時点のコードから読み手に合わせたカリキュラムを作る（`.claude/skills/onboarding/`）。

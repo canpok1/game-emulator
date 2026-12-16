@@ -87,6 +87,13 @@ func TestProgram(t *testing.T) {
 		return screenOf(black)
 	}
 	allBlack := func(int) image.Image { return screenOf(black) }
+	// 5・6 フレーム目と 8 フレーム目からは左上が白く、7 フレーム目だけ黒い画面（描きかけで一度だけ消える窓のつもり）
+	flickerAt7 := func(frame int) image.Image {
+		if frame >= 5 && frame != 7 {
+			return screenOf(white)
+		}
+		return screenOf(black)
+	}
 
 	tests := []struct {
 		name        string
@@ -132,6 +139,32 @@ wait_until(function() return is_color(0, 0, "#FFFFFF", 4) end, 100, function()
 end)`,
 			screens:     whiteFrom5,
 			wantButtons: repeat(0, 5),
+			wantEnd:     emulator.ScriptEnd{Kind: emulator.ScriptFinished},
+		},
+		{
+			name: "when condition breaks before frames, wait_until_stable counts again",
+			src: `
+if wait_until_stable(function() return is_color(0, 0, "#FCFCFC") end, 3, 100) then press("A", 1) end`,
+			screens:     flickerAt7,
+			wantButtons: concat(repeat(0, 10), repeat(a, 1)),
+			wantEnd:     emulator.ScriptEnd{Kind: emulator.ScriptFinished},
+		},
+		{
+			name: "when condition holds for frames, wait_until_stable cuts the action at that frame",
+			src: `
+local ok = wait_until_stable(function() return is_color(0, 0, "#FCFCFC") end, 2, 100, function()
+  while true do press("LEFT", 1) end
+end)
+if ok then press("A", 1) end`,
+			screens:     whiteFrom5,
+			wantButtons: concat(repeat(left, 6), repeat(a, 1)),
+			wantEnd:     emulator.ScriptEnd{Kind: emulator.ScriptFinished},
+		},
+		{
+			name:        "when max frames pass before frames, wait_until_stable returns false",
+			src:         `if not wait_until_stable(function() return is_color(0, 0, "#FCFCFC") end, 3, 6) then press("B", 1) end`,
+			screens:     whiteFrom5,
+			wantButtons: concat(repeat(0, 6), repeat(buttons(machine.ButtonB), 1)),
 			wantEnd:     emulator.ScriptEnd{Kind: emulator.ScriptFinished},
 		},
 		{
@@ -199,6 +232,20 @@ press("A", 100)`,
 			screens: allBlack,
 			wantEnd: emulator.ScriptEnd{Kind: emulator.ScriptFailed},
 			wantErr: "play.lua:2: wait_until: cond must be a function",
+		},
+		{
+			name:    "when frames of wait_until_stable is 0, fail at the line of the script",
+			src:     "\nwait_until_stable(function() return true end, 0, 10)",
+			screens: allBlack,
+			wantEnd: emulator.ScriptEnd{Kind: emulator.ScriptFailed},
+			wantErr: "play.lua:2: wait_until_stable: frames must be 1 or more",
+		},
+		{
+			name:    "when max frames of wait_until_stable is wrong, fail at the line of the script",
+			src:     "\n\nwait_until_stable(function() return true end, 2, -1)",
+			screens: allBlack,
+			wantEnd: emulator.ScriptEnd{Kind: emulator.ScriptFailed},
+			wantErr: "play.lua:3: wait_until_stable: frames must be",
 		},
 		{
 			name:    "when screen is read before the first frame, fail",
