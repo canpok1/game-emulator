@@ -87,7 +87,7 @@ func TestProgram(t *testing.T) {
 		return screenOf(black)
 	}
 	allBlack := func(int) image.Image { return screenOf(black) }
-	// 5・6 フレーム目と 8 フレーム目からは左上が白く、7 フレーム目だけ黒い画面（描きかけで一度だけ消える窓のつもり）
+	// frame（Next の番号、0 から）が 5 以上で左上が白く、7 だけ黒い画面（描きかけで一度だけ消える窓のつもり）
 	flickerAt7 := func(frame int) image.Image {
 		if frame >= 5 && frame != 7 {
 			return screenOf(white)
@@ -238,7 +238,7 @@ press("A", 100)`,
 			src:     "\nwait_until_stable(function() return true end, 0, 10)",
 			screens: allBlack,
 			wantEnd: emulator.ScriptEnd{Kind: emulator.ScriptFailed},
-			wantErr: "play.lua:2: wait_until_stable: frames must be 1 or more",
+			wantErr: "play.lua:2: wait_until_stable: frames must be an integer of 1 or more",
 		},
 		{
 			name:    "when max frames of wait_until_stable is wrong, fail at the line of the script",
