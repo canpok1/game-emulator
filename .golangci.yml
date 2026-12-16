@@ -61,6 +61,15 @@ linters:
           deny:
             - pkg: github.com/modelcontextprotocol/go-sdk
               desc: MCP の SDK を使ってよいのは internal/infra/mcp と cmd/ だけ（docs/development/architecture.md）
+        # gopher-lua を import してよいのは internal/infra/lua と cmd/ だけ
+        lua:
+          files:
+            - "$all"
+            - "!**/internal/infra/lua/**"
+            - "!**/cmd/**"
+          deny:
+            - pkg: github.com/yuin/gopher-lua
+              desc: gopher-lua を使ってよいのは internal/infra/lua と cmd/ だけ（docs/development/architecture.md）
         # ドメイン層はインフラ層に依存しない
         domain:
           files:

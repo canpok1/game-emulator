@@ -59,7 +59,7 @@ func TestRun(t *testing.T) {
 			name:       "when headless autoplay script has no frames, run 1 frame",
 			args:       []string{"headless", "-autoplay", emptyScript, testROM},
 			wantCode:   0,
-			wantStdout: "frame 1: done\n",
+			wantStdout: "frame 1: autoplay finished\nframe 1: done\n",
 		},
 		{
 			name:       "when headless has neither stop-frame nor autoplay, fail",
@@ -345,6 +345,7 @@ func TestRunHeadlessFiles(t *testing.T) {
 				"frame 1: <dir>/frame000001.png",
 				"frame 150: state saved: " + state,
 				"frame 200: <dir>/frame000200.png",
+				"frame 201: autoplay finished",
 				"frame 201: done",
 			},
 			wantFiles: []string{"frame000001.png", "frame000200.png", "mid.state"},
@@ -382,6 +383,134 @@ func TestRunHeadlessFiles(t *testing.T) {
 				t.Errorf("wrong files; case: %v\nwant:%v exists\ngot :%v", tt.name, f, err)
 			}
 		}
+	}
+}
+
+// TestRunHeadlessLua は、headless で Lua の自動操作スクリプトを再生し、終わったフレームで止めて理由を書くかを確かめる。
+func TestRunHeadlessLua(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		script     string
+		args       []string // -autoplay と ROM の間に入れるもの
+		wantCode   int
+		wantStdout []string // 標準出力の行（dir は <dir> と書く）
+		wantStderr string   // 標準エラーに含まれるはずの文字列（空なら標準エラーに何も出ないこと）
+	}{
+		{
+			name: "when lua script stops, stop at that frame and write the reason",
+			script: `idle(10)
+local r, g, b = rgb(0, 0)
+log("color", r >= 0 and g >= 0 and b >= 0)
+local ok = wait_until(function() return frame_count() >= 30 end, 100, function()
+  while true do press("A", 4); idle(4) end
+end)
+log("waited", ok, frame_count())
+stop("done")`,
+			args: []string{"-save-state", "<dir>/stopped.state"},
+			wantStdout: []string{
+				"frame 11: log: color\ttrue",
+				"frame 31: log: waited\ttrue\t30",
+				"frame 31: autoplay stopped: done (play.lua:8)",
+				"frame 31: state saved: <dir>/stopped.state",
+				"frame 31: done",
+			},
+		},
+		{
+			name:       "when lua script is given with stop-frame, run to that frame",
+			script:     `press("START", 5)`,
+			args:       []string{"-stop-frame", "20"},
+			wantStdout: []string{"frame 6: autoplay finished", "frame 20: done"},
+		},
+		{
+			name:       "when lua script has an error, fail with it",
+			script:     "idle(3)\npress(\"Z\", 1)",
+			wantCode:   1,
+			wantStdout: []string{"frame 4: autoplay failed: failed to run lua script: play.lua:2: press: unknown button: \"Z\"", "frame 4: done"},
+			wantStderr: "autoplay script failed",
+		},
+		{
+			name:       "when lua script ends before the save frame, fail",
+			script:     `idle(5)`,
+			args:       []string{"-save-state", "<dir>/late.state", "-save-state-frame", "100"},
+			wantCode:   1,
+			wantStdout: []string{"frame 6: autoplay finished", "frame 6: done"},
+			wantStderr: "autoplay script ended before requested frames",
+		},
+		{
+			name:       "when lua script has a syntax error, fail before running",
+			script:     `press("A", 1`,
+			wantCode:   1,
+			wantStderr: "failed to load lua autoplay script",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// エラーの場所に出るスクリプトの名前をそろえるため、ケースごとのフォルダに play.lua の名前で置く
+			sub := t.TempDir()
+			play := filepath.Join(sub, "play.lua")
+			if err := os.WriteFile(play, []byte(tt.script), 0o644); err != nil {
+				t.Fatalf("failed to write script: %v", err)
+			}
+			args := []string{"headless", "-autoplay", play}
+			for _, a := range tt.args {
+				args = append(args, strings.ReplaceAll(a, "<dir>", sub))
+			}
+			args = append(args, testROM)
+			var stdout, stderr bytes.Buffer
+			if code := run(args, &stdout, &stderr); code != tt.wantCode {
+				t.Fatalf("wrong exit code\nwant:%d\ngot :%d\nstderr:%s", tt.wantCode, code, stderr.String())
+			}
+			want := ""
+			if len(tt.wantStdout) > 0 {
+				want = strings.ReplaceAll(strings.Join(tt.wantStdout, "\n")+"\n", "<dir>", sub)
+			}
+			if stdout.String() != want {
+				t.Errorf("wrong stdout\nwant:%q\ngot :%q", want, stdout.String())
+			}
+			if (tt.wantStderr == "" && stderr.Len() != 0) || !strings.Contains(stderr.String(), tt.wantStderr) {
+				t.Errorf("wrong stderr\nwant:%q in it\ngot :%s", tt.wantStderr, stderr.String())
+			}
+		})
+	}
+}
+
+// TestRunHeadlessLuaSameAsText は、同じボタンを押す Lua とテキストの自動操作スクリプトを電源投入から再生すると、
+// 同じフレームで止まり、同じ状態になるかを確かめる（Lua も電源投入の最初のフレームでは入力を読まない扱いになる）。
+func TestRunHeadlessLuaSameAsText(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	scripts := map[string]string{
+		"play.txt": "120 -\n5 START\n10 -\n3 DOWN\n",
+		"play.lua": `idle(120); press("START", 5); idle(10); press("DOWN", 3)`,
+	}
+	var states [][]byte
+	for _, name := range []string{"play.txt", "play.lua"} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(scripts[name]), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		state := path + ".state"
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{"headless", "-autoplay", path, "-save-state", state, testROM}, &stdout, &stderr); code != 0 {
+			t.Fatalf("wrong exit code; script: %v\nwant:0\ngot :%d\nstderr:%s", name, code, stderr.String())
+		}
+		if !strings.Contains(stdout.String(), "frame 139: done") {
+			t.Errorf("wrong stdout; script: %v\nwant:%q in it\ngot :%q", name, "frame 139: done", stdout.String())
+		}
+		data, err := os.ReadFile(state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		states = append(states, data)
+	}
+	if !bytes.Equal(states[0], states[1]) {
+		t.Errorf("wrong state of lua script\nwant: same as text script\ngot : different")
 	}
 }
 

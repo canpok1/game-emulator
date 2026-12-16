@@ -2,6 +2,7 @@ package emulator
 
 import (
 	"errors"
+	"image"
 	"reflect"
 	"strings"
 	"testing"
@@ -287,5 +288,195 @@ func TestSessionLoadStateWhilePlaying(t *testing.T) {
 	s.Step(0)
 	if got := m.lastIn.Pads[0]; got != start || !s.Playing() {
 		t.Errorf("wrong input after load\nwant:%v playing\ngot :%v playing=%v", start, got, s.Playing())
+	}
+}
+
+// fakeProgram は決まった順にボタンを返し、使い切ったら end で終わるプログラムの自動操作スクリプト。
+type fakeProgram struct {
+	buttons []machine.Buttons
+	end     ScriptEnd
+	screens []bool // Next ごとに、画面を渡されたか
+	closed  int    // Close の回数
+}
+
+func (f *fakeProgram) Next(screen image.Image) (machine.Buttons, *ScriptEnd) {
+	f.screens = append(f.screens, screen != nil)
+	if len(f.buttons) == 0 {
+		end := f.end
+		return 0, &end
+	}
+	b := f.buttons[0]
+	f.buttons = f.buttons[1:]
+	return b, nil
+}
+
+func (f *fakeProgram) Close() {
+	f.closed++
+}
+
+func TestSessionProgram(t *testing.T) {
+	t.Parallel()
+
+	a := buttons(machine.ButtonA)
+	b := buttons(machine.ButtonB)
+	h := buttons(machine.ButtonSelect)
+	stopped := ScriptEnd{Kind: ScriptStopped, Reason: "stop", Where: "play.lua:3"}
+
+	tests := []struct {
+		name        string
+		stepFirst   bool // 再生する前に 1 回 Step するか（電源投入の直後でなくする）
+		loadFirst   bool // 再生する前にステートを読み込むか
+		program     []machine.Buttons
+		end         ScriptEnd
+		steps       int
+		after       func(s *Session) // 最後の Step のあとに行うこと
+		wantInputs  []machine.Buttons
+		wantScreens []bool
+		wantPlaying bool
+		wantEnd     *ScriptEnd
+		wantClosed  int
+	}{
+		{
+			// 電源投入の直後は 1 Step 遅らせる。最初のボタンは画面の無いうちに決める
+			name:        "when program is played from power-on, use its buttons from second step and end right after the last",
+			program:     []machine.Buttons{a, b},
+			end:         ScriptEnd{Kind: ScriptFinished},
+			steps:       4,
+			wantInputs:  []machine.Buttons{h, a, b, h},
+			wantScreens: []bool{false, true, true},
+			wantEnd:     &ScriptEnd{Kind: ScriptFinished},
+			wantClosed:  1,
+		},
+		{
+			name:        "when program is played after a step, see the screen from the first",
+			stepFirst:   true,
+			program:     []machine.Buttons{a},
+			end:         stopped,
+			steps:       2,
+			wantInputs:  []machine.Buttons{a, h},
+			wantScreens: []bool{true, true},
+			wantEnd:     &stopped,
+			wantClosed:  1,
+		},
+		{
+			// 読み込んだ状態の画面はまだ描いていないので、読み込む前の画面を渡さない
+			name:        "when program is played after loading state, see no screen at first",
+			stepFirst:   true,
+			loadFirst:   true,
+			program:     []machine.Buttons{a},
+			end:         ScriptEnd{Kind: ScriptFinished},
+			steps:       1,
+			wantInputs:  []machine.Buttons{a},
+			wantScreens: []bool{false, true},
+			wantEnd:     &ScriptEnd{Kind: ScriptFinished},
+			wantClosed:  1,
+		},
+		{
+			name:        "when program is not finished, keep playing",
+			stepFirst:   true,
+			program:     []machine.Buttons{a, a, a},
+			steps:       2,
+			wantInputs:  []machine.Buttons{a, a},
+			wantScreens: []bool{true, true, true},
+			wantPlaying: true,
+		},
+		{
+			name:        "when program is stopped, cancel and close it",
+			stepFirst:   true,
+			program:     []machine.Buttons{a, a, a},
+			steps:       1,
+			after:       func(s *Session) { s.StopScript() },
+			wantInputs:  []machine.Buttons{a},
+			wantScreens: []bool{true, true},
+			wantEnd:     &ScriptEnd{Kind: ScriptCanceled},
+			wantClosed:  1,
+		},
+		{
+			name:        "when program ends at once, use hand input",
+			stepFirst:   true,
+			end:         ScriptEnd{Kind: ScriptFinished},
+			steps:       1,
+			wantInputs:  []machine.Buttons{h},
+			wantScreens: []bool{true},
+			wantEnd:     &ScriptEnd{Kind: ScriptFinished},
+			wantClosed:  1,
+		},
+		{
+			name:        "when text script is played instead, close the program",
+			stepFirst:   true,
+			program:     []machine.Buttons{a, a, a},
+			steps:       1,
+			after:       func(s *Session) { script, _ := ParseScript(strings.NewReader("1 B\n")); s.PlayScript(script) },
+			wantInputs:  []machine.Buttons{a},
+			wantScreens: []bool{true, true},
+			wantPlaying: true,
+			wantClosed:  1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			m := &fakeMachine{}
+			s := NewSession(m, testROM)
+			if tt.stepFirst {
+				s.Step(0)
+			}
+			if tt.loadFirst {
+				data, err := s.SaveState()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := s.LoadState(data); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p := &fakeProgram{buttons: tt.program, end: tt.end}
+			s.PlayProgram(p)
+			var got []machine.Buttons
+			for range tt.steps {
+				s.Step(h)
+				got = append(got, m.lastIn.Pads[0])
+			}
+			if tt.after != nil {
+				tt.after(s)
+			}
+			if !reflect.DeepEqual(tt.wantInputs, got) {
+				t.Errorf("wrong inputs\nwant:%v\ngot :%v", tt.wantInputs, got)
+			}
+			if !reflect.DeepEqual(tt.wantScreens, p.screens) {
+				t.Errorf("wrong screens\nwant:%v\ngot :%v", tt.wantScreens, p.screens)
+			}
+			if s.Playing() != tt.wantPlaying {
+				t.Errorf("wrong playing\nwant:%v\ngot :%v", tt.wantPlaying, s.Playing())
+			}
+			if !reflect.DeepEqual(tt.wantEnd, s.ScriptEnd()) {
+				t.Errorf("wrong end\nwant:%#v\ngot :%#v", tt.wantEnd, s.ScriptEnd())
+			}
+			if p.closed != tt.wantClosed {
+				t.Errorf("wrong close count\nwant:%v\ngot :%v", tt.wantClosed, p.closed)
+			}
+		})
+	}
+}
+
+func TestSessionTextScriptEnd(t *testing.T) {
+	t.Parallel()
+
+	script, err := ParseScript(strings.NewReader("1 A\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewSession(&fakeMachine{}, testROM)
+	s.Step(0)
+	s.PlayScript(script)
+	if s.ScriptEnd() != nil {
+		t.Errorf("wrong end while playing\nwant:<nil>\ngot :%#v", s.ScriptEnd())
+	}
+	s.Step(0)
+	want := &ScriptEnd{Kind: ScriptFinished}
+	if !reflect.DeepEqual(want, s.ScriptEnd()) {
+		t.Errorf("wrong end\nwant:%#v\ngot :%#v", want, s.ScriptEnd())
 	}
 }

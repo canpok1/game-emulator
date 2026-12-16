@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
@@ -22,6 +23,9 @@ const VideoSampleRate = 48000
 // Options は Run の動かし方。
 type Options struct {
 	Frames int // Step を呼ぶ回数。0 なら動かさずに状態だけを保存する
+	// StopWhenScriptEnds が true なら、Frames 回より前でも自動操作スクリプトの再生が終わったフレームで止める。
+	// 長さの分からない（Lua の）スクリプトを最後まで動かすため
+	StopWhenScriptEnds bool
 
 	ShotFrames map[int]bool // PNG を保存するフレーム番号（Step を呼んだ回数。1 から数える）
 	ShotEvery  int          // このフレーム数ごとに PNG を保存する（0 なら保存しない）
@@ -91,14 +95,17 @@ func (o Options) Validate() error {
 	return nil
 }
 
+// errScriptFailed は、自動操作スクリプトが誤りで止まったときのエラー。
+var errScriptFailed = errors.New("autoplay script failed")
+
+// errFramesNotReached は、StopWhenScriptEnds で止めたフレームが、保存や実行ログを頼んだフレームより前だったときのエラー。
+var errFramesNotReached = errors.New("autoplay script ended before requested frames")
+
 // Run は s を opts.Frames 回 Step し、指定のフレームで PNG と状態を保存する。入力は自動操作スクリプトだけを使う（手の入力は無い）。
+// 自動操作スクリプトが終わったら、その理由を Log に書く。スクリプトの誤りで止まったときは、最後の保存などを済ませてからエラーを返す。
 func Run(s *emulator.Session, opts Options) error {
 	if err := opts.Validate(); err != nil {
 		return err
-	}
-	saveFrame := opts.SaveStateFrame
-	if saveFrame == 0 {
-		saveFrame = opts.Frames
 	}
 
 	if opts.Frames == 0 {
@@ -126,6 +133,8 @@ func Run(s *emulator.Session, opts Options) error {
 		defer video.Abort()
 	}
 
+	// 自動操作スクリプトの終わった理由は、終わったフレームで 1 度だけ書く（動かす前に終わっていたものは最初のフレームで書く）
+	var reported *emulator.ScriptEnd
 	for range opts.Frames {
 		trace.beginFrame(s.Frames() + 1)
 		out := s.Step(0)
@@ -144,13 +153,24 @@ func Run(s *emulator.Session, opts Options) error {
 				return err
 			}
 		}
-		if opts.SaveStatePath != "" && frame == saveFrame {
-			if err := saveState(s, opts.SaveStatePath); err != nil {
+		if opts.SaveStatePath != "" && opts.SaveStateFrame != 0 && frame == opts.SaveStateFrame {
+			if err := saveStateAndLog(s, opts); err != nil {
 				return err
 			}
-			if err := logf(opts.Log, "frame %v: state saved: %v\n", frame, opts.SaveStatePath); err != nil {
+		}
+		if end := s.ScriptEnd(); end != nil && end != reported {
+			reported = end
+			if err := logf(opts.Log, "frame %v: autoplay %v\n", frame, end); err != nil {
 				return err
 			}
+		}
+		if opts.StopWhenScriptEnds && !s.Playing() {
+			break
+		}
+	}
+	if opts.SaveStatePath != "" && opts.SaveStateFrame == 0 {
+		if err := saveStateAndLog(s, opts); err != nil {
+			return err
 		}
 	}
 	if err := trace.close(); err != nil {
@@ -164,7 +184,42 @@ func Run(s *emulator.Session, opts Options) error {
 			return err
 		}
 	}
-	return logf(opts.Log, "frame %v: done%v\n", s.Frames(), watchValues(s, opts.Watch))
+	if err := logf(opts.Log, "frame %v: done%v\n", s.Frames(), watchValues(s, opts.Watch)); err != nil {
+		return err
+	}
+	if end := s.ScriptEnd(); end != nil && end.Kind == emulator.ScriptFailed {
+		return fmt.Errorf("failed to play autoplay script; frame: %v: %w: %w", s.Frames(), errScriptFailed, end.Err)
+	}
+	return checkReached(s.Frames(), opts)
+}
+
+// checkReached は、頼まれた保存・PNG・実行ログのフレームまで動いたかを確かめる。StopWhenScriptEnds で先に止まると、
+// 黙って保存されないことになるのでエラーにする。
+func checkReached(last int, opts Options) error {
+	var missed []int
+	if opts.SaveStateFrame > last {
+		missed = append(missed, opts.SaveStateFrame)
+	}
+	for f := range opts.ShotFrames {
+		if f > last {
+			missed = append(missed, f)
+		}
+	}
+	if opts.TracePath != "" && opts.TraceStartFrame > last {
+		missed = append(missed, opts.TraceStartFrame)
+	}
+	if len(missed) == 0 {
+		return nil
+	}
+	slices.Sort(missed)
+	return fmt.Errorf("failed to run headless, autoplay script ended at frame %v; requested frames: %v: %w", last, missed, errFramesNotReached)
+}
+
+func saveStateAndLog(s *emulator.Session, opts Options) error {
+	if err := saveState(s, opts.SaveStatePath); err != nil {
+		return err
+	}
+	return logf(opts.Log, "frame %v: state saved: %v\n", s.Frames(), opts.SaveStatePath)
 }
 
 // watchValues は Watch のアドレスの値を「 0770=01 075F=00」の形にする。ハードがメモリを読めなければ空。

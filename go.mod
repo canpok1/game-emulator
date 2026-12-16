@@ -8,6 +8,7 @@ require (
 	github.com/hajimehoshi/ebiten/v2 v2.10.7
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/quasilyte/go-ruleguard/dsl v0.3.23
+	github.com/yuin/gopher-lua v1.1.2
 )
 
 require (
