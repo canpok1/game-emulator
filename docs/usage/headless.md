@@ -4,8 +4,8 @@ ROM を全速で動かし、指定のフレームの画面を PNG に、動か�
 
 | フラグ | 中身 |
 |---|---|
-| `-stop-frame N` | N フレーム目まで動かして止める。省略すると自動操作スクリプトを使い終えたフレーム（電源投入からならスクリプトの長さ + 1、`-load-state` からなら長さ。[自動操作スクリプト](autoplay-script.md)）。自動操作スクリプトが無く `-save-state` があれば、動かさずに保存する |
-| `-autoplay FILE` | [自動操作スクリプト](autoplay-script.md)でボタンを自動で押す |
+| `-stop-frame N` | N フレーム目まで動かして止める。省略すると自動操作スクリプトを使い終えたフレーム（電源投入からならスクリプトの長さ + 1、`-load-state` からなら長さ。Lua のスクリプトは再生が終わったフレーム。[自動操作スクリプト](autoplay-script.md)）。自動操作スクリプトが無く `-save-state` があれば、動かさずに保存する |
+| `-autoplay FILE` | [自動操作スクリプト](autoplay-script.md)（`.txt` か `.lua`）でボタンを自動で押す。終わったフレームで `frame N: autoplay <理由>` を、Lua の `log` は `frame N: log: <文>` を標準出力に出す。Lua のスクリプトが誤りで止まったら、失敗の終了コードで終わる |
 | `-load-battery-sav FILE` | 電池付き RAM を `.sav` から読む（読むだけで書かない）。省略すると `.sav` を読まない。電池付き RAM の無い ROM ではエラー（GB の MBC3 で時計だけのカートリッジは読める）。GB の MBC3 の時計は `.sav` の後ろから戻し、過ぎた時間は進めない。`-load-state` もあると、電池付き RAM はステートの中身になる |
 | `-load-state FILE` | 電源を入れる代わりに、状態のファイル（`.state`）から始める |
 | `-save-state FILE`・`-save-state-frame N` | N フレーム目（省略すると最後）のあとに状態を保存する |
@@ -22,6 +22,9 @@ ROM を全速で動かし、指定のフレームの画面を PNG に、動か�
 
 # 保存した状態から自動操作スクリプトを再生し、最後に CPU のメモリの値を表示する
 ./game-emulator headless -load-state start.state -autoplay play.txt -print-memory 0x0770,0x075F game.nes
+
+# 保存した状態から Lua の自動操作スクリプトを再生し、止まったところで状態を保存する
+./game-emulator headless -load-state start.state -autoplay grind.lua -save-state end.state game.nes
 
 # 保存した状態から自動操作スクリプトを再生し、そのあいだの画面と音を動画にする
 ./game-emulator headless -load-state start.state -autoplay play.txt -video-file play.mp4 game.nes

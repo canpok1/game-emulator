@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 	"github.com/canpok1/game-emulator/internal/infra/ffmpeg"
 	"github.com/canpok1/game-emulator/internal/infra/headless"
+	"github.com/canpok1/game-emulator/internal/infra/lua"
 )
 
 // errHeadlessArgs は headless の引数の組み合わせが正しくないときのエラー。
@@ -28,8 +30,8 @@ func runHeadless(st emulator.Storage, args []string, stdout, stderr io.Writer) e
 		_, _ = fmt.Fprintln(fs.Output(), "使い方: game-emulator headless [フラグ] <ROM>")
 		fs.PrintDefaults()
 	}
-	stopFrame := fs.Int("stop-frame", 0, "このフレームまで動かして止める（0 なら自動操作スクリプトを使い終えたフレーム＝電源投入からは長さ + 1、-load-state からは長さ。-autoplay が無く -save-state があれば、動かさずに保存する）")
-	autoplay := fs.String("autoplay", "", "自動操作スクリプトのパス（書式は docs/usage/autoplay-script.md）。-load-state があれば読み込んだ直後のフレームから効く")
+	stopFrame := fs.Int("stop-frame", 0, "このフレームまで動かして止める（0 なら自動操作スクリプトを使い終えたフレーム＝電源投入からは長さ + 1、-load-state からは長さ。.lua はスクリプトが終わったフレーム。-autoplay が無く -save-state があれば、動かさずに保存する）")
+	autoplay := fs.String("autoplay", "", "自動操作スクリプトのパス（.txt か .lua。書き方は docs/usage/autoplay-script.md）。-load-state があれば読み込んだ直後のフレームから効く")
 	loadSav := fs.String("load-battery-sav", "", "電池付き RAM をこのファイル（ROM名.sav）から読む（読むだけで書かない。省略すると .sav を読まない）")
 	loadState := fs.String("load-state", "", "電源を入れる代わりに、この状態のファイル（.state）から始める")
 	saveState := fs.String("save-state", "", "状態のファイルの保存先。-save-state-frame のフレームのあとに保存する")
@@ -105,7 +107,20 @@ func runHeadless(st emulator.Storage, args []string, stdout, stderr io.Writer) e
 	}
 
 	opts.Frames = *stopFrame
-	if *autoplay != "" {
+	if *autoplay != "" && isLuaScript(*autoplay) {
+		program, err := readLuaScript(st, *autoplay, func(msg string) {
+			_, _ = fmt.Fprintf(stdout, "frame %v: log: %v\n", session.Frames(), msg)
+		})
+		if err != nil {
+			return err
+		}
+		session.PlayProgram(program)
+		if opts.Frames == 0 {
+			// 長さは動かすまで分からないので、スクリプトが終わったフレームで止める
+			opts.Frames = maxLuaFrames
+			opts.StopWhenScriptEnds = true
+		}
+	} else if *autoplay != "" {
 		script, err := readScript(st, *autoplay)
 		if err != nil {
 			return err
@@ -127,6 +142,28 @@ func runHeadless(st emulator.Storage, args []string, stdout, stderr io.Writer) e
 		return fmt.Errorf("failed to run headless; rom: %v: %w", romPath, err)
 	}
 	return nil
+}
+
+// maxLuaFrames は、-stop-frame を省いて Lua の自動操作スクリプトを再生するときに動かすフレーム数の上限（60 fps で 1 年より長い）。
+// 実際にはスクリプトが終わったところで止める。
+const maxLuaFrames = 1<<31 - 1
+
+// isLuaScript は path が Lua の自動操作スクリプト（.lua）かを返す。
+func isLuaScript(path string) bool {
+	return strings.EqualFold(filepath.Ext(path), ".lua")
+}
+
+// readLuaScript は path の Lua の自動操作スクリプトを読み込む。スクリプトの log と print は logf に渡す。
+func readLuaScript(st emulator.Storage, path string, logf func(msg string)) (*lua.Program, error) {
+	data, err := st.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read autoplay script: %w", err)
+	}
+	program, err := lua.Load(data, lua.Options{Name: filepath.Base(path), Log: logf})
+	if err != nil {
+		return nil, fmt.Errorf("failed to load lua autoplay script; path: %v: %w", path, err)
+	}
+	return program, nil
 }
 
 func readScript(st emulator.Storage, path string) (*emulator.Script, error) {

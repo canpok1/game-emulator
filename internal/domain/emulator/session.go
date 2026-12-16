@@ -2,6 +2,7 @@ package emulator
 
 import (
 	"fmt"
+	"image"
 
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
@@ -24,6 +25,15 @@ type Session struct {
 	// scriptButtons は、最後の Step でスクリプトが入れたボタン。スクリプトの入力を使わなかった Step のあとと、
 	// 再生を始めた・止めたときは 0。最後のフレームで再生を終えたあとは残るが、Playing が false なので使わない
 	scriptButtons machine.Buttons
+
+	// program は再生中のプログラムの自動操作スクリプト（Lua）。nil なら再生していない。script と同時には再生しない
+	program ScriptProgram
+	// programButtons は、program が次の Step で入れるボタン（最後の Step のあとに Next で聞いておく）
+	programButtons machine.Buttons
+	// screen は最後の Step の画面（Info.Visible の範囲）。電源を入れた直後とステートを読み込んだ直後は nil
+	screen image.Image
+	// scriptEnd は最後に終わった自動操作スクリプトの終わった理由。再生中か、まだ何も再生していなければ nil
+	scriptEnd *ScriptEnd
 }
 
 // NewSession は電源を入れた直後の m を回す Session を作る。rom はステートのファイルの印に使う ROM ファイルの中身。
@@ -32,14 +42,17 @@ func NewSession(m machine.Machine, rom []byte) *Session {
 }
 
 // Step は 1 フレーム進める。自動操作スクリプトを再生中ならスクリプトの入力を、そうでなければ hand を 1P に入れる。
-// スクリプトを最後まで使うと再生を終え、次の Step からは hand に戻る。
+// スクリプトを最後まで使うと再生を終え、次の Step からは hand に戻る。プログラムの自動操作スクリプトには、
+// フレームを出し終えたところで画面を渡して次のフレームのボタンを聞く。
 func (s *Session) Step(hand machine.Buttons) machine.Output {
 	in := machine.Input{}
 	in.Pads[0] = hand
 	s.scriptButtons = 0
-	if s.scriptDelay > 0 {
+	usedProgram := false
+	switch {
+	case s.scriptDelay > 0:
 		s.scriptDelay--
-	} else if s.script != nil {
+	case s.script != nil:
 		if b, ok := s.script.ButtonsAt(s.scriptFrame); ok {
 			in.Pads[0] = b
 			s.scriptButtons = b
@@ -47,11 +60,36 @@ func (s *Session) Step(hand machine.Buttons) machine.Output {
 		s.scriptFrame++
 		if s.scriptFrame >= s.script.TotalFrames() {
 			s.script = nil
+			s.scriptEnd = &ScriptEnd{Kind: ScriptFinished}
 		}
+	case s.program != nil:
+		in.Pads[0] = s.programButtons
+		s.scriptButtons = s.programButtons
+		s.scriptFrame++
+		usedProgram = true
 	}
 	s.frames++
 	s.poweredOn = false
-	return s.m.RunFrame(in)
+	out := s.m.RunFrame(in)
+	s.screen = visibleFrame(out.Frame, s.m.Info().Visible)
+	if usedProgram {
+		// 次のフレームのボタンを、いま出した画面を見て決めておく。終わったなら、この Step のあとは Playing が false になる
+		s.nextProgramButtons()
+	}
+	return out
+}
+
+// nextProgramButtons は再生中のプログラムに、いまの画面から次のフレームのボタンを聞く。終わっていれば再生をやめる。
+func (s *Session) nextProgramButtons() {
+	b, end := s.program.Next(s.screen)
+	if end != nil {
+		s.program.Close()
+		s.program = nil
+		s.programButtons = 0
+		s.scriptEnd = end
+		return
+	}
+	s.programButtons = b
 }
 
 // PlayScript は次の Step から自動操作スクリプトを頭から再生する。
@@ -62,6 +100,8 @@ func (s *Session) Step(hand machine.Buttons) machine.Output {
 // スクリプトの 0 フレーム目を読む）。こうすると nes-go の入力スクリプト（同じ書式）は、電源投入からでもステートの読み込み直後からでも
 // nes-go と同じに効く。
 func (s *Session) PlayScript(script *Script) {
+	s.stopPlaying()
+	s.scriptEnd = nil
 	s.script = script
 	s.scriptButtons = 0
 	s.scriptFrame = 0
@@ -71,12 +111,42 @@ func (s *Session) PlayScript(script *Script) {
 	}
 	if script.TotalFrames() == 0 {
 		s.script = nil
+		s.scriptEnd = &ScriptEnd{Kind: ScriptFinished}
 	}
 }
 
-// StopScript は自動操作スクリプトの再生をやめる。次の Step からは hand を使う。
+// PlayProgram は次の Step からプログラムの自動操作スクリプト（Lua）を頭から再生する。いつの Step から入力に使うかは PlayScript と同じ。
+// 最初のフレームのボタンは、いまの画面（電源を入れた直後とステートを読み込んだ直後は無い）を見てここで決める。
+// 再生が終わるか止めると program を Close する。
+func (s *Session) PlayProgram(program ScriptProgram) {
+	s.stopPlaying()
+	s.scriptEnd = nil
+	s.program = program
+	s.scriptButtons = 0
+	s.scriptFrame = 0
+	s.scriptDelay = 0
+	if s.poweredOn {
+		s.scriptDelay = 1
+	}
+	s.nextProgramButtons()
+}
+
+// StopScript は自動操作スクリプトの再生をやめる。次の Step からは hand を使う。再生中だったなら、終わった理由は ScriptCanceled になる。
 func (s *Session) StopScript() {
+	s.stopPlaying()
+}
+
+// stopPlaying は再生中の自動操作スクリプトをやめ、プログラムなら Close する。
+func (s *Session) stopPlaying() {
+	if s.Playing() {
+		s.scriptEnd = &ScriptEnd{Kind: ScriptCanceled}
+	}
+	if s.program != nil {
+		s.program.Close()
+	}
 	s.script = nil
+	s.program = nil
+	s.programButtons = 0
 	s.scriptButtons = 0
 	s.scriptDelay = 0
 }
@@ -88,20 +158,31 @@ func (s *Session) ScriptButtons() machine.Buttons {
 
 // Playing は自動操作スクリプトを再生中かを返す。
 func (s *Session) Playing() bool {
-	return s.script != nil
+	return s.script != nil || s.program != nil
+}
+
+// ScriptEnd は、最後に終わった自動操作スクリプトの終わった理由を返す。再生中か、まだ何も再生していなければ nil。
+func (s *Session) ScriptEnd() *ScriptEnd {
+	return s.scriptEnd
 }
 
 // ScriptProgress は自動操作スクリプトを再生中か、再生中なら何フレーム目まで使ったかと、全体のフレーム数を返す。
+// プログラムの自動操作スクリプトは全体の長さが分からないので、total は 0。
 func (s *Session) ScriptProgress() (playing bool, frame, total int) {
-	if s.script == nil {
+	switch {
+	case s.script != nil:
+		return true, s.scriptFrame, s.script.TotalFrames()
+	case s.program != nil:
+		return true, s.scriptFrame, 0
+	default:
 		return false, 0, 0
 	}
-	return true, s.scriptFrame, s.script.TotalFrames()
 }
 
 // ScriptStepsLeft は、再生中の自動操作スクリプトを最後のフレームまで使い切るのに要る Step の回数を返す。
 // 電源を入れた直後に PlayScript したときは、最初の Step では入力を読まない（PlayScript）ので、スクリプトの長さ + 1 になる。
 // ステートの読み込み直後ならスクリプトの長さ。Step したぶんだけ減り、再生中でない（使い切った・中身が無い）なら 0。
+// プログラムの自動操作スクリプトは長さが分からないので 0。
 func (s *Session) ScriptStepsLeft() int {
 	if s.script == nil {
 		return 0
@@ -136,5 +217,7 @@ func (s *Session) LoadState(data []byte) error {
 	}
 	s.frames = 0
 	s.poweredOn = false
+	// 読み込んだ状態の画面はまだ描いていない。前の画面を残すと、画面を見る自動操作スクリプトの結果が読み込む前の様子で変わる
+	s.screen = nil
 	return nil
 }
