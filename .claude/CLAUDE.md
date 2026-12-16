@@ -24,6 +24,7 @@ game-emulator は Go で書く、複数のゲーム機に対応したエミュ�
 | 自己レビューと PR を出すときのルール | [docs/development/review.md](../docs/development/review.md) |
 | レビューの観点（重要度・報告しないもの・規約・テスト・ドキュメント・理解しやすさ・ハードの仕様） | [REVIEW.md](../REVIEW.md) |
 | 進め方 | [docs/development/roadmap.md](../docs/development/roadmap.md) |
+| 機能を入れるかの方針（要望を入れるか・説明で済ませるか・入れないかの基準と、これまでの判断） | [docs/development/feature-policy.md](../docs/development/feature-policy.md) |
 | オンボーディングのカリキュラム（コースごと） | [docs/onboarding/](../docs/onboarding/README.md) |
 | ハードの仕様の要約 | [docs/spec/README.md](../docs/spec/README.md) |
 
@@ -36,6 +37,7 @@ game-emulator は Go で書く、複数のゲーム機に対応したエミュ�
 - 市販ゲームの ROM で作ったステート（`.state`）も、ROM と同じくリポジトリに入れない（[state-format.md](../docs/development/state-format.md#中身と扱い)）
 - 市販ゲームの画面（スクリーンショット・録画・画面なしの PNG や MP4）を、リポジトリ・PR・Issue・コメントに載せない。テストや説明の画面は `test/roms/` の ROM で撮る
 - PR・コミット・コード・ドキュメントに市販ゲームの作品名を書かない（「マッパー0の市販 ROM」のように書く）
+- 機能の要望（MCP・自動操作スクリプト・ウィンドウなど）を受けたら、作る前に [feature-policy.md](../docs/development/feature-policy.md) の基準に照らして、入れる・説明で済ませる・入れないのどれかを理由つきで返す。入れたか入れなかったかを決めたら、同じ文書の「これまでの判断」に足す
 - エミュレーションの振る舞いを実装・修正するときは、[docs/spec/](../docs/spec/README.md) のハードごとの仕様要約に従う。要約に無いことは出典（NES は NESdev Wiki、GB は Pan Docs）で確かめ、記憶だけで実装しない
 - `.go` を変更したら、コミット前に `make check` と `make test` を通す（[contributing.md](../docs/development/contributing.md)）。層の依存の向きや使ってはいけない関数は golangci-lint で検査している
 - main に直接コミットしない（フックで止まる）。作業ブランチを切って PR を出す
