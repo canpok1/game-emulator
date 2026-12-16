@@ -37,7 +37,8 @@ func BatteryPath(romPath string) string {
 }
 
 // switchSession は開いている ROM と Session を替える。前の Session の電池付き RAM を .sav に書いてから、新しい Session の
-// 電池付き RAM を .sav から戻す（ROM を開いたとき・電源を入れ直したとき）。別の ROM に替えるときは、録画していれば止めて保存する。
+// 電池付き RAM を .sav から戻す（ROM を開いたとき・電源を入れ直したとき）。再生していた自動操作スクリプトは止め、その記録も消す。
+// 別の ROM に替えるときは、録画していれば止めて保存する。
 func (a *App) switchSession(romPath string, rom []byte, s *Session) {
 	a.flushBatteryOrLog()
 	if romPath != a.romPath {
@@ -50,6 +51,8 @@ func (a *App) switchSession(romPath string, rom []byte, s *Session) {
 		// 前のハードで再生していた自動操作スクリプトを止める（Lua のスクリプトはここで後片付けする）
 		a.session.StopScript()
 	}
+	// 終わった理由は新しい Session では空になるので、記録もそろえて消す
+	a.scriptLogs = nil
 	a.romPath, a.rom, a.session = romPath, rom, s
 	// 外から押したままのボタンと前の画面は、新しく電源を入れたゲームには持ち込まない
 	a.remote.reset()

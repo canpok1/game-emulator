@@ -171,7 +171,7 @@ func FormatStatus(st emulator.WindowStatus) string {
 		sb.WriteString("ROM: none (no ROM is running)\n")
 	}
 	switch {
-	case st.Script && st.ScriptTotal == 0:
+	case st.Script && st.ScriptTotal == 0: // Lua のスクリプトは長さが分からないので 0（テキストは 1 フレーム以上ある）
 		fmt.Fprintf(&sb, "autoplay script: playing (%v frames so far)\n", st.ScriptFrame)
 	case st.Script:
 		fmt.Fprintf(&sb, "autoplay script: playing (%v/%v frames)\n", st.ScriptFrame, st.ScriptTotal)

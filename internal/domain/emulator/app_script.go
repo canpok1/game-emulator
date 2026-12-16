@@ -60,10 +60,10 @@ func (a *App) readScriptFile(path string) (autoplay, error) {
 func parseTextScript(name string, data []byte) (autoplay, error) {
 	script, err := ParseScript(bytes.NewReader(data))
 	if err != nil {
-		return autoplay{}, fmt.Errorf("failed to parse autoplay script; path: %v: %w", name, err)
+		return autoplay{}, fmt.Errorf("failed to parse autoplay script; name: %v: %w", name, err)
 	}
 	if script.TotalFrames() == 0 {
-		return autoplay{}, fmt.Errorf("failed to play autoplay script; path: %v: %w", name, errEmptyScript)
+		return autoplay{}, fmt.Errorf("failed to play autoplay script; name: %v: %w", name, errEmptyScript)
 	}
 	return autoplay{text: script}, nil
 }
@@ -73,8 +73,6 @@ func (a *App) loadLuaScript(name string, data []byte) (autoplay, error) {
 	if a.opts.LoadScriptProgram == nil {
 		return autoplay{}, fmt.Errorf("failed to load autoplay script; name: %v: %w", name, errLuaUnsupported)
 	}
-	// 読み込むときに残す記録もあるので、前の再生の記録はここで消す
-	a.scriptLogs = nil
 	program, err := a.opts.LoadScriptProgram(name, data, a.addScriptLog)
 	if err != nil {
 		return autoplay{}, fmt.Errorf("failed to load lua autoplay script; name: %v: %w: %w", name, errScriptFormat, err)
@@ -124,17 +122,17 @@ func (a *App) playScript(script autoplay, fromPowerOn bool) error {
 	return nil
 }
 
-// startScript は読み込んだ自動操作スクリプトを、次の Step から再生する。前の再生の終わった理由は消す。
-// 前の再生の記録は、テキストならここで、Lua なら読み込むとき（loadLuaScript）に消す。
+// startScript は読み込んだ自動操作スクリプトを、次の Step から再生する。前の再生の終わった理由と記録は消す
+// （再生を始められなかったときは、続いている前の再生の記録を残すため、読み込むときではなくここで消す）。
 func (a *App) startScript(script autoplay) {
 	a.reportedEnd = nil
+	a.scriptLogs = nil
 	if script.program != nil {
 		a.session.PlayProgram(script.program)
 		// 読み込んだだけで終わった（最初の Next で誤りが出た）ときも、終わった理由を知らせる
 		a.reportScriptEnd()
 		return
 	}
-	a.scriptLogs = nil
 	a.session.PlayScript(script.text)
 }
 
@@ -157,6 +155,7 @@ func (a *App) reportScriptEnd() {
 		a.tell("自動操作スクリプトの誤りで止まりました: " + end.Err.Error())
 		a.addErr(fmt.Errorf("failed to play autoplay script: %w", end.Err))
 	case ScriptFinished, ScriptCanceled:
+		// 最後まで動いたときと、人や AI が止めたときは、見れば分かるので知らせない
 	}
 }
 

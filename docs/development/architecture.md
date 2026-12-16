@@ -26,7 +26,7 @@
 | `internal/domain/machine` | ハードに共通の interface（`Machine`・`Factory`、任意の `Battery`・`MemoryReader`・`Tracer`）と入出力の型 |
 | `internal/domain/nes` | NES。CPU・PPU・APU・カートリッジはファイルで分ける |
 | `internal/domain/gb` | GB（白黒）と GBC（カラー）。NES と同じく部品ごとにファイルで分ける。GBC は同じパッケージの CGB モード（GBC として動かすときの呼び名）で、GBC だけの部品は `*_cgb.go`・`bus_vdma.go` に置く |
-| `internal/domain/emulator` | エミュレータの機能（ハードを回すセッション・ウィンドウ版の速さ合わせ（音の再生か経過時間に合わせて 1 ティックに 0〜2 フレーム進める）・メニュー・ROM の判定と一覧・設定・自動操作スクリプト（テキストの再生と、プログラム（Lua）のポート `ScriptProgram`）・ステートのファイル・電池付き RAM の `.sav`（書き込みと控え）・録画（いつ始めて止めるか・ファイル名。動画を書くのはポートの `VideoEncoder`。`App.Step` が進めたフレームを書く）・常時録画（区切りの切り替えと古い区切りを消す。フォルダを開くのはポートの `FolderOpener`）・外からの操作（`Remote`。どの goroutine からも呼べ、App を変える操作はゲームループが `App.RunRemote` で順に行う。外から押すボタンは `App.Step` が手の入力と OR する））。ファイルで分ける |
+| `internal/domain/emulator` | エミュレータの機能（ハードを回すセッション・ウィンドウ版の速さ合わせ（音の再生か経過時間に合わせて 1 ティックに 0〜2 フレーム進める）・メニュー・ROM の判定と一覧・設定・自動操作スクリプト（テキストの再生と、プログラム（Lua）のポート `ScriptProgram` と、それを読み込む `ScriptProgramLoader`。ウィンドウ版は `AppOptions` で受け取る）・ステートのファイル・電池付き RAM の `.sav`（書き込みと控え）・録画（いつ始めて止めるか・ファイル名。動画を書くのはポートの `VideoEncoder`。`App.Step` が進めたフレームを書く）・常時録画（区切りの切り替えと古い区切りを消す。フォルダを開くのはポートの `FolderOpener`）・外からの操作（`Remote`。どの goroutine からも呼べ、App を変える操作はゲームループが `App.RunRemote` で順に行う。外から押すボタンは `App.Step` が手の入力と OR する））。ファイルで分ける |
 
 - 層の外に、開発用のパッケージが3つある。`tools/ruleguard`（golangci-lint の ruleguard のルール。ruleguard が dsl パッケージを go.mod から探すのでモジュールに含める）、`test/rules`（リポジトリの構成のテスト）、`test/it`（結合テスト。ハードは公開している `Factory` だけを使う）。テストの置き場所は [testing.md](./testing.md)、テスト用 ROM は `test/roms/` に置く
 - パッケージは細かく分けない。`nes`・`gb`・`emulator` はそれぞれ1パッケージで、部品はファイルで分ける。分けるのはインフラ（外部依存ごと）だけ

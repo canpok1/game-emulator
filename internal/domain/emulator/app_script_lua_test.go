@@ -1,7 +1,9 @@
 package emulator
 
 import (
+	"context"
 	"errors"
+	"io/fs"
 	"reflect"
 	"testing"
 
@@ -9,15 +11,15 @@ import (
 )
 
 // fakeLuaLoader は Lua の代わりに、中身 src で決まる fakeProgram を返す ScriptProgramLoader を作る。
-// src が "broken" なら読み込みに失敗し、それ以外は読み込んだときに log へ "loaded <name>" を残す。
+// src が "broken" なら読み込みに失敗し、それ以外は最初の Next で log へ "loaded <name>" を残す。
 // programs には読み込んだプログラムを順に足す。
 func fakeLuaLoader(newProgram func() *fakeProgram, programs *[]*fakeProgram) ScriptProgramLoader {
 	return func(name string, src []byte, log func(string)) (ScriptProgram, error) {
 		if string(src) == "broken" {
 			return nil, errors.New("syntax error")
 		}
-		log("loaded " + name)
 		p := newProgram()
+		p.log, p.logMsg = log, "loaded "+name
 		*programs = append(*programs, p)
 		return p, nil
 	}
@@ -152,8 +154,8 @@ func TestAppPlayLuaScript(t *testing.T) {
 			if !reflect.DeepEqual(a.scriptLogs, tt.wantLogs) {
 				t.Errorf("wrong logs\nwant:%#v\ngot :%#v", tt.wantLogs, a.scriptLogs)
 			}
-			if (a.TakeError() != nil) != tt.wantErr {
-				t.Errorf("wrong error\nwant:%v", tt.wantErr)
+			if err := a.TakeError(); (err != nil) != tt.wantErr {
+				t.Errorf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
 			}
 			for _, p := range programs {
 				if !tt.wantPlaying && p.closed != 1 {
@@ -164,85 +166,166 @@ func TestAppPlayLuaScript(t *testing.T) {
 	}
 }
 
-func TestAppLuaScriptEndToldOnce(t *testing.T) {
-	t.Parallel()
-
-	var programs []*fakeProgram
-	loader := fakeLuaLoader(func() *fakeProgram {
-		return &fakeProgram{end: ScriptEnd{Kind: ScriptStopped, Reason: "done"}}
-	}, &programs)
-	a := openLuaApp(t, map[string]string{"/r/b.lua": "ok"}, loader)
-	if err := a.PlayScript("/r/b.lua", false); err != nil {
-		t.Fatalf("failed to play script: %v", err)
-	}
-	// 最初の Next で終わったので、始めたときに知らせる。そのあと進めても 2 回は出さない
-	if got, want := a.TakeNotice(), "自動操作スクリプトが止めました: done"; got != want {
-		t.Errorf("wrong notice on start\nwant:%q\ngot :%q", want, got)
-	}
-	a.Step(0)
-	if got := a.TakeNotice(); got != "" {
-		t.Errorf("wrong notice after step\nwant:%q\ngot :%q", "", got)
-	}
-}
-
-func TestAddScriptLogKeepsNewest(t *testing.T) {
-	t.Parallel()
-
-	a := newTestApp(t, false)
-	for i := range maxScriptLogs + 2 {
-		a.addScriptLog(string(rune('a' + i)))
-	}
-	if len(a.scriptLogs) != maxScriptLogs || a.scriptLogs[0] != "c" {
-		t.Errorf("wrong logs\nwant:%d logs from \"c\"\ngot :%#v", maxScriptLogs, a.scriptLogs)
-	}
-}
-
-func TestAppSwitchSessionClosesProgram(t *testing.T) {
-	t.Parallel()
-
-	var programs []*fakeProgram
-	loader := fakeLuaLoader(func() *fakeProgram {
-		return &fakeProgram{buttons: make([]machine.Buttons, 100)}
-	}, &programs)
-	a := openLuaApp(t, map[string]string{"/r/b.lua": "ok"}, loader)
-	if err := a.PlayScript("/r/b.lua", false); err != nil {
-		t.Fatalf("failed to play script: %v", err)
-	}
-	if err := a.Open("/r/fake.nes"); err != nil {
-		t.Fatalf("failed to open ROM again: %v", err)
-	}
-	if len(programs) != 1 || programs[0].closed != 1 {
-		t.Errorf("wrong close count after reopen\nwant:1\ngot :%#v", programs)
-	}
-}
-
-func TestRemotePlayLuaScriptText(t *testing.T) {
+func TestAppLuaScriptEnd(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
-		text     string
-		noLoader bool
-		wantErr  error
-		wantEnd  string
-		wantLogs []string
+		name         string
+		program      func() *fakeProgram
+		afterPlay    func(t *testing.T, a *App) // 再生を始めて知らせを取り出したあとにすること
+		wantStartMsg string                     // 再生を始めたときの知らせ
+		wantEnd      string                     // 最後に終わった理由（ScriptEnd.String）。空なら無い
+		wantLogs     []string
+		wantClosed   int
 	}{
 		{
-			name:     "when lua script text is given, play it and show end and logs in status",
-			text:     "ok",
-			wantEnd:  "stopped: done (script.lua:1)",
-			wantLogs: []string{"loaded script.lua"},
+			name:         "when script ends on first frame, tell it on start only once",
+			program:      func() *fakeProgram { return &fakeProgram{end: ScriptEnd{Kind: ScriptStopped, Reason: "done"}} },
+			afterPlay:    func(_ *testing.T, a *App) { a.Step(0) },
+			wantStartMsg: "自動操作スクリプトが止めました: done",
+			wantEnd:      "stopped: done",
+			wantLogs:     []string{"loaded b.lua"},
+			wantClosed:   1,
+		},
+		{
+			name:       "when person stops script, do not tell and keep canceled",
+			program:    func() *fakeProgram { return &fakeProgram{buttons: make([]machine.Buttons, 100)} },
+			afterPlay:  func(_ *testing.T, a *App) { a.Session().StopScript() },
+			wantEnd:    "canceled",
+			wantLogs:   []string{"loaded b.lua"},
+			wantClosed: 1,
+		},
+		{
+			name:    "when ROM is opened again, close program and forget logs",
+			program: func() *fakeProgram { return &fakeProgram{buttons: make([]machine.Buttons, 100)} },
+			afterPlay: func(t *testing.T, a *App) {
+				t.Helper()
+				if err := a.Open("/r/fake.nes"); err != nil {
+					t.Fatalf("failed to open ROM again: %v", err)
+				}
+			},
+			wantClosed: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var programs []*fakeProgram
+			a := openLuaApp(t, map[string]string{"/r/b.lua": "ok"}, fakeLuaLoader(tt.program, &programs))
+			if err := a.PlayScript("/r/b.lua", false); err != nil {
+				t.Fatalf("failed to play script: %v", err)
+			}
+			if got := a.TakeNotice(); got != tt.wantStartMsg {
+				t.Errorf("wrong notice on start\nwant:%q\ngot :%q", tt.wantStartMsg, got)
+			}
+			tt.afterPlay(t, a)
+			if got := a.TakeNotice(); got != "" {
+				t.Errorf("wrong notice after play\nwant:%q\ngot :%q", "", got)
+			}
+			st := a.windowStatus()
+			if st.ScriptEnd != tt.wantEnd || !reflect.DeepEqual(st.ScriptLogs, tt.wantLogs) {
+				t.Errorf("wrong status\nwant:end %q, logs %#v\ngot :end %q, logs %#v", tt.wantEnd, tt.wantLogs, st.ScriptEnd, st.ScriptLogs)
+			}
+			if len(programs) != 1 || programs[0].closed != tt.wantClosed {
+				t.Errorf("wrong close count\nwant:%d\ngot :%#v", tt.wantClosed, programs)
+			}
+		})
+	}
+}
+
+func TestAddScriptLog(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		n         int
+		wantLen   int
+		wantFirst string
+	}{
+		{name: "when fewer than max, keep all", n: maxScriptLogs - 1, wantLen: maxScriptLogs - 1, wantFirst: "a"},
+		{name: "when exactly max, keep all", n: maxScriptLogs, wantLen: maxScriptLogs, wantFirst: "a"},
+		{name: "when more than max, keep newest", n: maxScriptLogs + 2, wantLen: maxScriptLogs, wantFirst: "c"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := newTestApp(t, false)
+			for i := range tt.n {
+				a.addScriptLog(string(rune('a' + i)))
+			}
+			if len(a.scriptLogs) != tt.wantLen || a.scriptLogs[0] != tt.wantFirst {
+				t.Errorf("wrong logs\nwant:%d logs from %q\ngot :%#v", tt.wantLen, tt.wantFirst, a.scriptLogs)
+			}
+		})
+	}
+}
+
+func TestRemoteLuaScript(t *testing.T) {
+	t.Parallel()
+
+	state, err := SaveState(&fakeMachine{frames: 1}, []byte("rom"))
+	if err != nil {
+		t.Fatalf("failed to make state: %v", err)
+	}
+	files := map[string]string{"/r/b.lua": "ok", "/r/broken.lua": "broken", "/r/s.state": string(state)}
+	playText := func(text string) func(ctx context.Context, r *Remote) error {
+		return func(ctx context.Context, r *Remote) error { return r.PlayScriptText(ctx, text, true, false) }
+	}
+	loadState := func(path, script string) func(ctx context.Context, r *Remote) error {
+		return func(ctx context.Context, r *Remote) error { return r.LoadState(ctx, path, script) }
+	}
+
+	tests := []struct {
+		name       string
+		op         func(ctx context.Context, r *Remote) error
+		noLoader   bool
+		wantErr    error
+		wantPlayed bool // 偽のプログラムを読み込んで最後まで再生したか
+		wantEnd    string
+		wantLogs   []string
+		wantClosed int // 読み込んだプログラムを閉じた回数（読み込んだときだけ確かめる）
+	}{
+		{
+			name:       "when lua script text is given, play it and show end and logs in status",
+			op:         playText("ok"),
+			wantPlayed: true,
+			wantEnd:    "stopped: done (script.lua:1)",
+			wantLogs:   []string{"loaded script.lua"},
+			wantClosed: 1,
 		},
 		{
 			name:    "when lua script text is broken, fail",
-			text:    "broken",
+			op:      playText("broken"),
 			wantErr: errScriptFormat,
 		},
 		{
 			name:     "when lua is not supported, fail",
-			text:     "ok",
+			op:       playText("ok"),
 			noLoader: true,
 			wantErr:  errLuaUnsupported,
+		},
+		{
+			name:       "when state is loaded with lua script, play it",
+			op:         loadState("/r/s.state", "/r/b.lua"),
+			wantPlayed: true,
+			wantEnd:    "stopped: done (script.lua:1)",
+			wantLogs:   []string{"loaded b.lua"},
+			wantClosed: 1,
+		},
+		{
+			name:       "when state cannot be loaded, close lua script without playing",
+			op:         loadState("/r/missing.state", "/r/b.lua"),
+			wantErr:    fs.ErrNotExist,
+			wantClosed: 1,
+		},
+		{
+			name:    "when lua script for state is broken, fail",
+			op:      loadState("/r/s.state", "/r/broken.lua"),
+			wantErr: errScriptFormat,
 		},
 	}
 
@@ -260,26 +343,35 @@ func TestRemotePlayLuaScriptText(t *testing.T) {
 					}
 				}, &programs)
 			}
-			a := openLuaApp(t, nil, loader)
+			a := openLuaApp(t, files, loader)
 			a.ToggleMenu() // 人のメニューを閉じておく
 			stop := runLoop(t, a, 0)
-			defer stop()
-			err := a.Remote().PlayScriptText(t.Context(), tt.text, true, false)
+			err := tt.op(t.Context(), a.Remote())
 			if !errors.Is(err, tt.wantErr) {
+				stop()
 				t.Fatalf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
 			}
-			if err != nil {
-				return
-			}
-			if err := a.Remote().WaitScript(t.Context()); err != nil {
-				t.Fatalf("failed to wait script: %v", err)
+			if tt.wantPlayed {
+				if err := a.Remote().WaitScript(t.Context()); err != nil {
+					stop()
+					t.Fatalf("failed to wait script: %v", err)
+				}
 			}
 			st, err := a.Remote().Status(t.Context())
+			stop()
 			if err != nil {
 				t.Fatalf("failed to get status: %v", err)
 			}
 			if st.Script || st.ScriptEnd != tt.wantEnd || !reflect.DeepEqual(st.ScriptLogs, tt.wantLogs) {
 				t.Errorf("wrong status\nwant:not playing, end %q, logs %#v\ngot :%#v", tt.wantEnd, tt.wantLogs, st)
+			}
+			if tt.wantPlayed && !a.scriptByRemote {
+				t.Errorf("wrong started by\nwant:remote\ngot :person")
+			}
+			for _, p := range programs {
+				if p.closed != tt.wantClosed {
+					t.Errorf("wrong close count\nwant:%d\ngot :%d", tt.wantClosed, p.closed)
+				}
 			}
 		})
 	}
