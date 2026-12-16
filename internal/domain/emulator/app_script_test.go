@@ -45,7 +45,7 @@ func TestAppPlayScript(t *testing.T) {
 		},
 		{
 			name:       "when no script exists, show it",
-			wantItems:  []string{"ROM と同じフォルダに .txt がありません", "戻る"},
+			wantItems:  []string{"ROM と同じフォルダに .txt・.lua がありません", "戻る"},
 			wantFrames: 3,
 		},
 		{

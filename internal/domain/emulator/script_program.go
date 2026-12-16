@@ -20,6 +20,11 @@ type ScriptProgram interface {
 	Close()
 }
 
+// ScriptProgramLoader はプログラムの自動操作スクリプトを読み込む（ポート。internal/infra/lua が実装する）。
+// name はファイル名（エラーの場所に使う）、src は中身。スクリプトが記録に残す文（Lua の log）は log に渡す。
+// 構文の誤りはここでエラーにする。
+type ScriptProgramLoader func(name string, src []byte, log func(msg string)) (ScriptProgram, error)
+
 // ScriptEndKind は自動操作スクリプトが終わった理由の種類。
 type ScriptEndKind int
 

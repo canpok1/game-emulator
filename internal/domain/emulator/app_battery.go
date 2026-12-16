@@ -46,6 +46,10 @@ func (a *App) switchSession(romPath string, rom []byte, s *Session) {
 		a.stopAlwaysSegment()
 		a.alwaysFailed = false
 	}
+	if a.session != nil {
+		// 前のハードで再生していた自動操作スクリプトを止める（Lua のスクリプトはここで後片付けする）
+		a.session.StopScript()
+	}
 	a.romPath, a.rom, a.session = romPath, rom, s
 	// 外から押したままのボタンと前の画面は、新しく電源を入れたゲームには持ち込まない
 	a.remote.reset()

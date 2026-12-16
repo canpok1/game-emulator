@@ -69,7 +69,10 @@ func (f *fakeController) PlayScript(_ context.Context, path string, fromPowerOn 
 	}
 	return f.record("play " + path)
 }
-func (f *fakeController) PlayScriptText(_ context.Context, text string, fromPowerOn bool) error {
+func (f *fakeController) PlayScriptText(_ context.Context, text string, lua, fromPowerOn bool) error {
+	if lua {
+		text = "(lua) " + text
+	}
 	if fromPowerOn {
 		return f.record("play text " + text + " from power-on")
 	}
@@ -464,6 +467,19 @@ func TestTools(t *testing.T) {
 			wantError: true,
 		},
 		{
+			name:      "when play_script with lua script text, play it as lua",
+			tool:      "play_script",
+			args:      map[string]any{"script": "press('A', 2)", "lua": true},
+			wantCalls: []string{"play text (lua) press('A', 2)"},
+			wantText:  "playing the script",
+		},
+		{
+			name:      "when play_script has lua with path, fail without playing",
+			tool:      "play_script",
+			args:      map[string]any{"path": "/r/a.lua", "lua": true},
+			wantError: true,
+		},
+		{
 			name:      "when play_script has neither path nor script, fail",
 			tool:      "play_script",
 			args:      map[string]any{},
@@ -553,6 +569,16 @@ func TestFormatStatus(t *testing.T) {
 			name:   "when autoplay script is playing, show progress",
 			status: emulator.WindowStatus{Running: true, ROM: "/r/a.nes", Script: true, ScriptFrame: 10, ScriptTotal: 100},
 			want:   "ROM: /r/a.nes\ngame: running\nautoplay script: playing (10/100 frames)",
+		},
+		{
+			name:   "when lua script is playing, show frames so far and logs",
+			status: emulator.WindowStatus{Running: true, ROM: "/r/a.nes", Script: true, ScriptFrame: 10, ScriptLogs: []string{"battle 1", "battle 2"}},
+			want:   "ROM: /r/a.nes\ngame: running\nautoplay script: playing (10 frames so far)\nautoplay script log:\n  battle 1\n  battle 2",
+		},
+		{
+			name:   "when autoplay script has ended, show why",
+			status: emulator.WindowStatus{Running: true, ROM: "/r/a.nes", ScriptEnd: "stopped: HP low (play.lua:3)"},
+			want:   "ROM: /r/a.nes\ngame: running\nautoplay script: stopped: HP low (play.lua:3)",
 		},
 	}
 

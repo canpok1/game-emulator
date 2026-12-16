@@ -38,6 +38,8 @@ type AppOptions struct {
 	AlwaysRecord AlwaysRecordOverride
 	// Folders は常時録画の保存先をファイルマネージャで開くもの。nil なら設定のページに「保存先のフォルダを開く」を出さない。
 	Folders FolderOpener
+	// LoadScriptProgram は Lua の自動操作スクリプト（.lua）を読み込むもの（internal/infra/lua）。nil なら .lua を再生しない。
+	LoadScriptProgram ScriptProgramLoader
 }
 
 // ShortcutKeys はメニューと同じことをするショートカットキーの表記（F9 など）。空ならその項目には添えない。
@@ -71,10 +73,14 @@ type App struct {
 	// AI が始めた再生では、画面の下に「再生中」の案内を出さない（AI の様子は帯に出す。PlayingRemoteScript）。人が始める再生（playScript）は false に、
 	// AI が始める再生（Remote の PlayScript・PlayScriptText・LoadState）は始めたあとで true にする
 	scriptByRemote bool
-	quit           bool
-	err            error   // メニューの操作で起きた、ログに出すエラー。TakeError で取り出す
-	display        Display // いま効いている表示の設定。起動時に設定から読んで起動オプションで上書きし、設定のページで変える
-	savedDisplay   Display // 設定のファイルにある表示の設定。display と違えば、保存していない変更がある
+	// scriptLogs は、再生している（最後に再生した）自動操作スクリプトが記録に残した文（Lua の log）。新しいものが後ろ
+	scriptLogs []string
+	// reportedEnd は、知らせに出した（出さないと決めた）自動操作スクリプトの終わった理由（reportScriptEnd）
+	reportedEnd  *ScriptEnd
+	quit         bool
+	err          error   // メニューの操作で起きた、ログに出すエラー。TakeError で取り出す
+	display      Display // いま効いている表示の設定。起動時に設定から読んで起動オプションで上書きし、設定のページで変える
+	savedDisplay Display // 設定のファイルにある表示の設定。display と違えば、保存していない変更がある
 
 	always         AlwaysRecord   // いま効いている常時録画の設定。display と同じく起動オプションで上書きし、設定のページで変える
 	savedAlways    AlwaysRecord   // 設定のファイルにある常時録画の設定

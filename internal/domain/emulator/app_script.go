@@ -11,26 +11,83 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
-// scriptExt は自動操作スクリプトのファイルの拡張子。
-const scriptExt = ".txt"
+// 自動操作スクリプトのファイルの拡張子。
+const (
+	scriptExt    = ".txt" // テキスト
+	luaScriptExt = ".lua" // Lua
+)
 
 // errEmptyScript は自動操作スクリプトに操作が 1 フレームも無いときのエラー。
 var errEmptyScript = errors.New("autoplay script has no frame")
 
-// readScriptFile は path の自動操作スクリプトを読む。
-func (a *App) readScriptFile(path string) (*Script, error) {
+// errLuaUnsupported は、Lua の自動操作スクリプトを読み込むもの（AppOptions.LoadScriptProgram）が無いときのエラー。
+var errLuaUnsupported = errors.New("lua autoplay script is not supported")
+
+// maxScriptLogs は、自動操作スクリプトが記録に残した文（Lua の log）を覚えておく数。古いものから捨てる。
+const maxScriptLogs = 20
+
+// autoplay は読み込んだ自動操作スクリプト。テキストかプログラム（Lua）のどちらか一方。
+type autoplay struct {
+	text    *Script
+	program ScriptProgram
+}
+
+// close はプログラムを読み込んだまま再生しなかったときに後片付けをする。
+func (p autoplay) close() {
+	if p.program != nil {
+		p.program.Close()
+	}
+}
+
+// isLuaScriptPath は path が Lua の自動操作スクリプト（.lua）かを返す。
+func isLuaScriptPath(path string) bool {
+	return strings.EqualFold(filepath.Ext(path), luaScriptExt)
+}
+
+// readScriptFile は path の自動操作スクリプトを読む。.lua は Lua のスクリプトとして読み込む。
+func (a *App) readScriptFile(path string) (autoplay, error) {
 	data, err := a.st.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read autoplay script; path: %v: %w", path, err)
+		return autoplay{}, fmt.Errorf("failed to read autoplay script; path: %v: %w", path, err)
 	}
+	if isLuaScriptPath(path) {
+		return a.loadLuaScript(filepath.Base(path), data)
+	}
+	return parseTextScript(path, data)
+}
+
+// parseTextScript はテキストの自動操作スクリプトを読む。name はエラーに添える名前。
+func parseTextScript(name string, data []byte) (autoplay, error) {
 	script, err := ParseScript(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse autoplay script; path: %v: %w", path, err)
+		return autoplay{}, fmt.Errorf("failed to parse autoplay script; path: %v: %w", name, err)
 	}
 	if script.TotalFrames() == 0 {
-		return nil, fmt.Errorf("failed to play autoplay script; path: %v: %w", path, errEmptyScript)
+		return autoplay{}, fmt.Errorf("failed to play autoplay script; path: %v: %w", name, errEmptyScript)
 	}
-	return script, nil
+	return autoplay{text: script}, nil
+}
+
+// loadLuaScript は Lua の自動操作スクリプトを読み込む。スクリプトの log は scriptLogs に残す。
+func (a *App) loadLuaScript(name string, data []byte) (autoplay, error) {
+	if a.opts.LoadScriptProgram == nil {
+		return autoplay{}, fmt.Errorf("failed to load autoplay script; name: %v: %w", name, errLuaUnsupported)
+	}
+	// 読み込むときに残す記録もあるので、前の再生の記録はここで消す
+	a.scriptLogs = nil
+	program, err := a.opts.LoadScriptProgram(name, data, a.addScriptLog)
+	if err != nil {
+		return autoplay{}, fmt.Errorf("failed to load lua autoplay script; name: %v: %w: %w", name, errScriptFormat, err)
+	}
+	return autoplay{program: program}, nil
+}
+
+// addScriptLog は自動操作スクリプトが記録に残した文を覚える（MCP の screenshot などで見せる）。
+func (a *App) addScriptLog(msg string) {
+	if len(a.scriptLogs) >= maxScriptLogs {
+		a.scriptLogs = slices.Delete(a.scriptLogs, 0, len(a.scriptLogs)-maxScriptLogs+1)
+	}
+	a.scriptLogs = append(a.scriptLogs, msg)
 }
 
 // PlayScript は path の自動操作スクリプトを再生し、メニューを閉じる。fromPowerOn なら電源を入れ直してから再生する。
@@ -50,20 +107,57 @@ func (a *App) PlayScript(path string, fromPowerOn bool) error {
 }
 
 // playScript は読み込んだ自動操作スクリプト script を再生し、メニューを閉じる（ファイルを読まない PlayScript）。
-// a.session が nil でないこと（ROM を開いていること）を呼ぶ側で確かめておく。
-func (a *App) playScript(script *Script, fromPowerOn bool) error {
+// a.session が nil でないこと（ROM を開いていること）を呼ぶ側で確かめておく。失敗したときはプログラムを閉じる。
+func (a *App) playScript(script autoplay, fromPowerOn bool) error {
 	if fromPowerOn {
 		if err := a.PowerCycle(); err != nil {
+			script.close()
 			return fmt.Errorf("failed to power cycle: %w", err)
 		}
 	}
-	a.session.PlayScript(script)
+	a.startScript(script)
 	// 人が始めた再生とする。AI が始めたときは、呼んだ側（Remote）が始めたあとで true にする
 	a.scriptByRemote = false
 	// 外から押したままのボタンは再生中はゲームに届かず、再生が終わったときに残っていると思わぬ入力になるので離す
 	a.remote.release()
 	a.menu.close()
 	return nil
+}
+
+// startScript は読み込んだ自動操作スクリプトを、次の Step から再生する。前の再生の終わった理由は消す。
+// 前の再生の記録は、テキストならここで、Lua なら読み込むとき（loadLuaScript）に消す。
+func (a *App) startScript(script autoplay) {
+	a.reportedEnd = nil
+	if script.program != nil {
+		a.session.PlayProgram(script.program)
+		// 読み込んだだけで終わった（最初の Next で誤りが出た）ときも、終わった理由を知らせる
+		a.reportScriptEnd()
+		return
+	}
+	a.scriptLogs = nil
+	a.session.PlayScript(script.text)
+}
+
+// reportScriptEnd は、自動操作スクリプトが止まった（stop・誤り）ときに、その理由を知らせる（tell。ゲームの画面とメニューの下）。
+// 最後まで再生したときと、人や AI が止めたときは出さない。1 度の再生で 1 回だけ出す。
+func (a *App) reportScriptEnd() {
+	end := a.session.ScriptEnd()
+	if end == nil || end == a.reportedEnd {
+		return
+	}
+	a.reportedEnd = end
+	switch end.Kind {
+	case ScriptStopped:
+		msg := "自動操作スクリプトが止めました: " + end.Reason
+		if end.Where != "" {
+			msg += "（" + end.Where + "）"
+		}
+		a.tell(msg)
+	case ScriptFailed:
+		a.tell("自動操作スクリプトの誤りで止まりました: " + end.Err.Error())
+		a.addErr(fmt.Errorf("failed to play autoplay script: %w", end.Err))
+	case ScriptFinished, ScriptCanceled:
+	}
 }
 
 // PlayingRemoteScript は、AI（MCP）が始めた自動操作スクリプトを再生しているかを返す。
@@ -82,7 +176,7 @@ func (a *App) RemoteButtons() machine.Buttons {
 	return bs
 }
 
-// scripts は開いている ROM のフォルダの自動操作スクリプト（.txt）のファイル名を、名前の順に返す。
+// scripts は開いている ROM のフォルダの自動操作スクリプト（.txt・.lua）のファイル名を、名前の順に返す。
 func (a *App) scripts() ([]string, error) {
 	entries, err := a.st.ReadDir(filepath.Dir(a.romPath))
 	if err != nil {
@@ -90,7 +184,7 @@ func (a *App) scripts() ([]string, error) {
 	}
 	var names []string
 	for _, e := range entries {
-		if !e.IsDir && strings.EqualFold(filepath.Ext(e.Name), scriptExt) {
+		if ext := filepath.Ext(e.Name); !e.IsDir && (strings.EqualFold(ext, scriptExt) || strings.EqualFold(ext, luaScriptExt)) {
 			names = append(names, e.Name)
 		}
 	}
@@ -110,7 +204,7 @@ func (a *App) scriptsPage() *menuPage {
 		case err != nil:
 			p.add("フォルダを開けません", nil)
 		case len(names) == 0:
-			p.add("ROM と同じフォルダに .txt がありません", nil)
+			p.add("ROM と同じフォルダに .txt・.lua がありません", nil)
 		}
 		dir := filepath.Dir(a.romPath)
 		for _, name := range names {
@@ -145,6 +239,8 @@ func scriptErrorReason(err error) string {
 		return "書き方が正しくありません"
 	case errors.Is(err, errEmptyScript):
 		return "操作が書かれていません"
+	case errors.Is(err, errLuaUnsupported):
+		return "Lua のスクリプトは再生できません"
 	default:
 		return fileErrorReason(err)
 	}

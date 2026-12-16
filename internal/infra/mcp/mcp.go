@@ -34,7 +34,7 @@ type Controller interface {
 	ListROMs(ctx context.Context) (emulator.ROMList, error)
 	PowerCycle(ctx context.Context) error
 	PlayScript(ctx context.Context, path string, fromPowerOn bool) error
-	PlayScriptText(ctx context.Context, text string, fromPowerOn bool) error
+	PlayScriptText(ctx context.Context, text string, lua, fromPowerOn bool) error
 	WaitScript(ctx context.Context) error
 	StopScript(ctx context.Context) error
 	SaveState(ctx context.Context) (string, error)
@@ -83,8 +83,9 @@ type pathInput struct {
 
 // scriptInput は play_script の引数。
 type scriptInput struct {
-	Path               string `json:"path,omitempty" jsonschema:"path of the autoplay script (.txt) on this computer. give either path or script"`
-	Script             string `json:"script,omitempty" jsonschema:"the autoplay script itself, in the same format as the file: one line per step, 'FRAMES BUTTON...' or 'FRAMES -' for no button (for example the lines '2 A', '20 -', '2 DOWN' separated by newlines). at most 1000 lines including comments, 100 KB and 600 seconds. give either path or script"`
+	Path               string `json:"path,omitempty" jsonschema:"path of the autoplay script on this computer: .txt (text) or .lua (Lua). give either path or script"`
+	Script             string `json:"script,omitempty" jsonschema:"the autoplay script itself. text (default): one line per step, 'FRAMES BUTTON...' or 'FRAMES -' for no button (for example the lines '2 A', '20 -', '2 DOWN' separated by newlines), at most 600 seconds. Lua (with lua true): a Lua 5.1 program that can use press(buttons, frames), idle(frames), rgb(x, y), is_color(x, y, '#RRGGBB', tolerance), color_ratio(x, y, w, h, '#RRGGBB', tolerance), wait_until(cond, max_frames, action), watch(fn), stop(reason), log(...) and frame_count(); coordinates are those of screenshot at scale 1. at most 1000 lines including comments and 100 KB. give either path or script"`
+	Lua                bool   `json:"lua,omitempty" jsonschema:"optional, only with script: true if script is Lua, false (default) if it is text"`
 	FromPowerOn        bool   `json:"from_power_on,omitempty" jsonschema:"true to turn the ROM off and on and play from power-on, false to play from the current game"`
 	Wait               bool   `json:"wait,omitempty" jsonschema:"true to wait until the script ends or is stopped (at most about 10 minutes) and return the screen after it, false to return right after it starts"`
 	SnapshotIntervalMs int    `json:"snapshot_interval_ms,omitempty" jsonschema:"optional, only with wait: also return the screens while playing, taken every this many milliseconds (50 to 10000; 500 is a good start), as one image. omit for only the screen after it"`
@@ -94,7 +95,7 @@ type scriptInput struct {
 // loadStateInput は load_state の引数。
 type loadStateInput struct {
 	Path       string `json:"path" jsonschema:"path of the state file (.state) on this computer"`
-	ScriptPath string `json:"script_path,omitempty" jsonschema:"optional autoplay script (.txt) to play right after loading"`
+	ScriptPath string `json:"script_path,omitempty" jsonschema:"optional autoplay script (.txt or .lua) to play right after loading"`
 }
 
 // NewServer は c を操作する MCP サーバーを作る。version はアプリの版。
@@ -116,7 +117,7 @@ func NewServer(c Controller, version string) *sdk.Server {
 	sdk.AddTool(s, &sdk.Tool{Name: "open_rom", Description: "Open a ROM file and run it from power-on, or open a folder of ROMs (same as dropping it on the window)."}, h.openROM)
 	sdk.AddTool(s, &sdk.Tool{Name: "list_roms", Description: "List the recently used ROMs and the ROMs in the ROM folder, as the menu shows them."}, h.listROMs)
 	sdk.AddTool(s, &sdk.Tool{Name: "power_cycle", Description: "Turn the running ROM off and on again."}, h.powerCycle)
-	sdk.AddTool(s, &sdk.Tool{Name: "play_script", Description: "Play an autoplay script from a file (path) or given as text (script), for a series of inputs such as menu selections in one call. With wait, returns the screen after it (with scale, made larger). With wait and snapshot_interval_ms, also returns the screens while playing, to see what happened on the way (a battle that started, a wall that stopped you, messages that are gone). After it ends, the controller goes back to manual input."}, h.playScript)
+	sdk.AddTool(s, &sdk.Tool{Name: "play_script", Description: "Play an autoplay script from a file (path) or given as text (script), for a series of inputs such as menu selections in one call. A Lua script (.lua, or script with lua) can look at screen colors to wait, repeat and stop by itself, for example to keep fighting until a party member falls; the status after it says why it ended (finished, stopped: reason, failed: error) and shows its log lines. With wait, returns the screen after it (with scale, made larger). With wait and snapshot_interval_ms, also returns the screens while playing, to see what happened on the way (a battle that started, a wall that stopped you, messages that are gone). After it ends, the controller goes back to manual input."}, h.playScript)
 	sdk.AddTool(s, &sdk.Tool{Name: "stop_script", Description: "Stop playing the autoplay script."}, h.stopScript)
 	sdk.AddTool(s, &sdk.Tool{Name: "save_state", Description: "Save the game state to a file next to the ROM. Returns the path."}, h.saveState)
 	sdk.AddTool(s, &sdk.Tool{Name: "list_states", Description: "List the state files (.state) in the folder of the running ROM: first the ones saved for this ROM, newest first, then the others (named by hand or for another ROM) by name."}, h.listStates)
@@ -169,8 +170,19 @@ func FormatStatus(st emulator.WindowStatus) string {
 	} else {
 		sb.WriteString("ROM: none (no ROM is running)\n")
 	}
-	if st.Script {
+	switch {
+	case st.Script && st.ScriptTotal == 0:
+		fmt.Fprintf(&sb, "autoplay script: playing (%v frames so far)\n", st.ScriptFrame)
+	case st.Script:
 		fmt.Fprintf(&sb, "autoplay script: playing (%v/%v frames)\n", st.ScriptFrame, st.ScriptTotal)
+	case st.ScriptEnd != "":
+		fmt.Fprintf(&sb, "autoplay script: %v\n", st.ScriptEnd)
+	}
+	if len(st.ScriptLogs) > 0 {
+		sb.WriteString("autoplay script log:\n")
+		for _, l := range st.ScriptLogs {
+			fmt.Fprintf(&sb, "  %v\n", l)
+		}
 	}
 	if st.MenuVisible {
 		fmt.Fprintf(&sb, "menu: %v\n", st.MenuTitle)
@@ -385,9 +397,15 @@ func (h *handlers) powerCycle(ctx context.Context, _ *sdk.CallToolRequest, _ noI
 // errScriptSource は play_script に path と script の両方を渡したか、どちらも渡さなかったときのエラー。
 var errScriptSource = errors.New("give either path or script")
 
+// errLuaWithoutScript は play_script に lua を script なしで渡したときのエラー（path は拡張子で見分ける）。
+var errLuaWithoutScript = errors.New("lua is only for script; a path is read as Lua when it ends with .lua")
+
 func (h *handlers) playScript(ctx context.Context, _ *sdk.CallToolRequest, in scriptInput) (*sdk.CallToolResult, any, error) {
 	if (in.Path == "") == (in.Script == "") {
 		return nil, nil, fmt.Errorf("failed to run tool; tool: play_script: %w", errScriptSource)
+	}
+	if in.Lua && in.Script == "" {
+		return nil, nil, fmt.Errorf("failed to run tool; tool: play_script: %w", errLuaWithoutScript)
 	}
 	scale, err := screenScale(in.Scale)
 	if err != nil {
@@ -403,7 +421,7 @@ func (h *handlers) playScript(ctx context.Context, _ *sdk.CallToolRequest, in sc
 		return nil, nil, fmt.Errorf("failed to run tool; tool: play_script: %w", err)
 	}
 	if in.Script != "" {
-		err = h.c.PlayScriptText(ctx, in.Script, in.FromPowerOn)
+		err = h.c.PlayScriptText(ctx, in.Script, in.Lua, in.FromPowerOn)
 	} else {
 		err = h.c.PlayScript(ctx, in.Path, in.FromPowerOn)
 	}

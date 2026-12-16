@@ -7,6 +7,7 @@ import (
 	"image"
 	"math"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -107,8 +108,12 @@ type WindowStatus struct {
 	Script bool
 	// ScriptFrame は再生しているスクリプトの何フレーム目か。
 	ScriptFrame int
-	// ScriptTotal は再生しているスクリプトのフレーム数。
+	// ScriptTotal は再生しているスクリプトのフレーム数。Lua のスクリプトは長さが分からないので 0。
 	ScriptTotal int
+	// ScriptEnd は、最後に終わった自動操作スクリプトの終わった理由（ScriptEnd.String）。再生中か、まだ何も再生していなければ空。
+	ScriptEnd string
+	// ScriptLogs は、再生している（最後に再生した）自動操作スクリプトが記録に残した文（Lua の log。新しい 20 件）。
+	ScriptLogs []string
 }
 
 // ROMList はメニューに出る ROM の一覧。
@@ -202,6 +207,7 @@ func (a *App) Step(hand machine.Buttons) machine.Output {
 		return machine.Output{}
 	}
 	out := a.session.Step(withoutOpposites(hand | a.remote.Buttons()))
+	a.reportScriptEnd()
 	out.Frame = visibleFrame(out.Frame, a.session.Machine().Info().Visible)
 	a.remote.frame(out.Frame)
 	a.recordFrame(out)
@@ -537,6 +543,10 @@ func (a *App) windowStatus() WindowStatus {
 	}
 	if a.session != nil {
 		st.Script, st.ScriptFrame, st.ScriptTotal = a.session.ScriptProgress()
+		if end := a.session.ScriptEnd(); end != nil {
+			st.ScriptEnd = end.String()
+		}
+		st.ScriptLogs = slices.Clone(a.scriptLogs)
 	}
 	return st
 }
@@ -683,10 +693,11 @@ func (r *Remote) PlayScript(ctx context.Context, path string, fromPowerOn bool) 
 	})
 }
 
-// PlayScriptText は文字列 text で渡された自動操作スクリプト（ファイルと同じ書式）を再生する。fromPowerOn なら電源を入れ直してから再生する。
-// 人がファイルを書いてメニューから再生するのと同じことを、ファイルを書かずに行う。長すぎるもの（MaxScriptTextLines 行・
-// MaxScriptTextDuration を超えるもの）は断る。外から押しているボタンは離す。
-func (r *Remote) PlayScriptText(ctx context.Context, text string, fromPowerOn bool) error {
+// PlayScriptText は文字列 text で渡された自動操作スクリプト（ファイルと同じ書式）を再生する。lua なら Lua のスクリプトとして読む。
+// fromPowerOn なら電源を入れ直してから再生する。人がファイルを書いてメニューから再生するのと同じことを、ファイルを書かずに行う。
+// 長すぎるもの（MaxScriptTextBytes・MaxScriptTextLines を超えるもの。テキストは MaxScriptTextDuration も）は断る。
+// Lua のスクリプトは長さが動かすまで分からないので、時間では断らない（待つときは WaitScript の上限で打ち切る）。外から押しているボタンは離す。
+func (r *Remote) PlayScriptText(ctx context.Context, text string, lua, fromPowerOn bool) error {
 	// 大きさと行数は読む前に確かめる（コメントと空行も 1 行と数える）
 	if len(text) > MaxScriptTextBytes {
 		return fmt.Errorf("failed to play autoplay script text; bytes: %v, max: %v: %w", len(text), MaxScriptTextBytes, errRemoteScriptLong)
@@ -694,12 +705,12 @@ func (r *Remote) PlayScriptText(ctx context.Context, text string, fromPowerOn bo
 	if lines := strings.Count(strings.TrimRight(text, "\n"), "\n") + 1; lines > MaxScriptTextLines {
 		return fmt.Errorf("failed to play autoplay script text; lines: %v, max: %v: %w", lines, MaxScriptTextLines, errRemoteScriptLong)
 	}
-	script, err := ParseScript(strings.NewReader(text))
-	if err != nil {
-		return fmt.Errorf("failed to parse autoplay script text: %w", err)
-	}
-	if script.TotalFrames() == 0 {
-		return fmt.Errorf("failed to play autoplay script text: %w", errEmptyScript)
+	var parsed autoplay
+	if !lua {
+		var err error
+		if parsed, err = parseTextScript("script", []byte(text)); err != nil {
+			return fmt.Errorf("failed to parse autoplay script text: %w", err)
+		}
 	}
 	return r.do(ctx, func(a *App) error {
 		if a.session == nil {
@@ -708,9 +719,16 @@ func (r *Remote) PlayScriptText(ctx context.Context, text string, fromPowerOn bo
 		if err := a.checkNotPersonMenu(); err != nil {
 			return fmt.Errorf("failed to play autoplay script text: %w", err)
 		}
-		// 長さの上限はハードの FPS でフレーム数に直すので、ROM を開いているゲームループの中で確かめる
-		if maxFrames := durationToFrames(MaxScriptTextDuration, a.session.Machine().Info().FPS); script.TotalFrames() > maxFrames {
-			return fmt.Errorf("failed to play autoplay script text; frames: %v, max: %v: %w", script.TotalFrames(), maxFrames, errRemoteScriptLong)
+		script := parsed
+		if lua {
+			// Lua の状態はゲームループの goroutine で作って使う
+			var err error
+			if script, err = a.loadLuaScript("script.lua", []byte(text)); err != nil {
+				return fmt.Errorf("failed to play autoplay script text: %w", err)
+			}
+		} else if maxFrames := durationToFrames(MaxScriptTextDuration, a.session.Machine().Info().FPS); script.text.TotalFrames() > maxFrames {
+			// 長さの上限はハードの FPS でフレーム数に直すので、ROM を開いているゲームループの中で確かめる
+			return fmt.Errorf("failed to play autoplay script text; frames: %v, max: %v: %w", script.text.TotalFrames(), maxFrames, errRemoteScriptLong)
 		}
 		if err := a.playScript(script, fromPowerOn); err != nil {
 			return fmt.Errorf("failed to play autoplay script text: %w", err)
@@ -819,7 +837,7 @@ func (r *Remote) LoadState(ctx context.Context, path, scriptPath string) error {
 		if err := a.checkNotPersonMenu(); err != nil {
 			return fmt.Errorf("failed to load state: %w", err)
 		}
-		var script *Script
+		var script autoplay
 		if scriptPath != "" {
 			s, err := a.readScriptFile(scriptPath)
 			if err != nil {
@@ -828,10 +846,11 @@ func (r *Remote) LoadState(ctx context.Context, path, scriptPath string) error {
 			script = s
 		}
 		if err := a.LoadState(path); err != nil {
+			script.close()
 			return fmt.Errorf("failed to load state from remote: %w", err)
 		}
-		if script != nil {
-			a.session.PlayScript(script)
+		if scriptPath != "" {
+			a.startScript(script)
 			a.scriptByRemote = true
 		}
 		return nil
