@@ -153,13 +153,23 @@ func isLuaScript(path string) bool {
 	return strings.EqualFold(filepath.Ext(path), ".lua")
 }
 
-// readLuaScript は path の Lua の自動操作スクリプトを読み込む。スクリプトの log と print は logf に渡す。
+// readLuaScript は path の Lua の自動操作スクリプトを読み込む。スクリプトの log と print は logf に渡し、照合に使う画像（match）は
+// スクリプトと同じフォルダから読む。
 func readLuaScript(st emulator.Storage, path string, logf func(msg string)) (*lua.Program, error) {
 	data, err := st.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read autoplay script: %w", err)
 	}
-	program, err := lua.Load(data, lua.Options{Name: filepath.Base(path), Log: logf})
+	dir := filepath.Dir(path)
+	readFile := func(name string) ([]byte, error) {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		data, err := st.ReadFile(p)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read file for autoplay script; path: %v: %w", p, err)
+		}
+		return data, nil
+	}
+	program, err := lua.Load(data, lua.Options{Name: filepath.Base(path), Log: logf, ReadFile: readFile})
 	if err != nil {
 		return nil, fmt.Errorf("failed to load lua autoplay script; path: %v: %w", path, err)
 	}

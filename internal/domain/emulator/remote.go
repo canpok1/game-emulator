@@ -721,9 +721,9 @@ func (r *Remote) PlayScriptText(ctx context.Context, text string, lua, fromPower
 		}
 		script := parsed
 		if lua {
-			// Lua の状態はゲームループの goroutine で作って使う
+			// Lua の状態はゲームループの goroutine で作って使う。ファイルが無いので、照合の画像（match）は ROM のフォルダから読む
 			var err error
-			if script, err = a.loadLuaScript("script.lua", []byte(text)); err != nil {
+			if script, err = a.loadLuaScript("script.lua", filepath.Dir(a.romPath), []byte(text)); err != nil {
 				return fmt.Errorf("failed to play autoplay script text: %w", err)
 			}
 		} else if maxFrames := durationToFrames(MaxScriptTextDuration, a.session.Machine().Info().FPS); script.text.TotalFrames() > maxFrames {

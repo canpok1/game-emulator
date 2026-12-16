@@ -51,7 +51,7 @@ func (a *App) readScriptFile(path string) (autoplay, error) {
 		return autoplay{}, fmt.Errorf("failed to read autoplay script; path: %v: %w", path, err)
 	}
 	if isLuaScriptPath(path) {
-		return a.loadLuaScript(filepath.Base(path), data)
+		return a.loadLuaScript(filepath.Base(path), filepath.Dir(path), data)
 	}
 	return parseTextScript(path, data)
 }
@@ -68,12 +68,24 @@ func parseTextScript(name string, data []byte) (autoplay, error) {
 	return autoplay{text: script}, nil
 }
 
-// loadLuaScript は Lua の自動操作スクリプトを読み込む。スクリプトの log は scriptLogs に残す。
-func (a *App) loadLuaScript(name string, data []byte) (autoplay, error) {
+// loadLuaScript は Lua の自動操作スクリプトを読み込む。スクリプトの log は scriptLogs に残し、照合に使う画像（match）は
+// フォルダ dir から読む。
+func (a *App) loadLuaScript(name, dir string, data []byte) (autoplay, error) {
 	if a.opts.LoadScriptProgram == nil {
 		return autoplay{}, fmt.Errorf("failed to load autoplay script; name: %v: %w", name, errLuaUnsupported)
 	}
-	program, err := a.opts.LoadScriptProgram(name, data, a.addScriptLog)
+	env := ScriptEnv{
+		Log: a.addScriptLog,
+		ReadFile: func(n string) ([]byte, error) {
+			path := filepath.Join(dir, filepath.FromSlash(n))
+			data, err := a.st.ReadFile(path)
+			if err != nil {
+				return nil, fmt.Errorf("failed to read file for autoplay script; path: %v: %w", path, err)
+			}
+			return data, nil
+		},
+	}
+	program, err := a.opts.LoadScriptProgram(name, data, env)
 	if err != nil {
 		return autoplay{}, fmt.Errorf("failed to load lua autoplay script; name: %v: %w: %w", name, errScriptFormat, err)
 	}

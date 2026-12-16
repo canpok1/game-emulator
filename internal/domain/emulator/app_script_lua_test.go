@@ -14,12 +14,12 @@ import (
 // src が "broken" なら読み込みに失敗し、それ以外は最初の Next で log へ "loaded <name>" を残す。
 // programs には読み込んだプログラムを順に足す。
 func fakeLuaLoader(newProgram func() *fakeProgram, programs *[]*fakeProgram) ScriptProgramLoader {
-	return func(name string, src []byte, log func(string)) (ScriptProgram, error) {
+	return func(name string, src []byte, env ScriptEnv) (ScriptProgram, error) {
 		if string(src) == "broken" {
 			return nil, errors.New("syntax error")
 		}
 		p := newProgram()
-		p.log, p.logMsg = log, "loaded "+name
+		p.log, p.logMsg = env.Log, "loaded "+name
 		*programs = append(*programs, p)
 		return p, nil
 	}
@@ -372,6 +372,66 @@ func TestRemoteLuaScript(t *testing.T) {
 				if p.closed != tt.wantClosed {
 					t.Errorf("wrong close count\nwant:%d\ngot :%d", tt.wantClosed, p.closed)
 				}
+			}
+		})
+	}
+}
+
+func TestAppLuaScriptReadFile(t *testing.T) {
+	t.Parallel()
+
+	files := map[string]string{
+		"/r/sub/play.lua":    "ok",
+		"/r/sub/img/cmd.png": "sub",
+		"/r/img/cmd.png":     "rom folder",
+	}
+	tests := []struct {
+		name string
+		play func(t *testing.T, a *App)
+		want string
+	}{
+		{
+			name: "when script is a file, read images from its folder",
+			play: func(t *testing.T, a *App) {
+				t.Helper()
+				if err := a.PlayScript("/r/sub/play.lua", false); err != nil {
+					t.Fatalf("failed to play script: %v", err)
+				}
+			},
+			want: "sub",
+		},
+		{
+			name: "when script is text from MCP, read images from ROM folder",
+			play: func(t *testing.T, a *App) {
+				t.Helper()
+				a.ToggleMenu()
+				stop := runLoop(t, a, 0)
+				defer stop()
+				if err := a.Remote().PlayScriptText(t.Context(), "ok", true, false); err != nil {
+					t.Fatalf("failed to play script: %v", err)
+				}
+			},
+			want: "rom folder",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var env ScriptEnv
+			loader := func(_ string, _ []byte, e ScriptEnv) (ScriptProgram, error) {
+				env = e
+				return &fakeProgram{buttons: make([]machine.Buttons, 100)}, nil
+			}
+			a := openLuaApp(t, files, loader)
+			tt.play(t, a)
+			got, err := env.ReadFile("img/cmd.png")
+			if err != nil || string(got) != tt.want {
+				t.Errorf("wrong file\nwant:%q\ngot :%q, %v", tt.want, got, err)
+			}
+			if _, err := env.ReadFile("img/missing.png"); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("wrong error for missing file\nwant:%v\ngot :%v", fs.ErrNotExist, err)
 			}
 		})
 	}
