@@ -1,7 +1,9 @@
 // Package lua は Lua（gopher-lua）で書いた自動操作スクリプトを動かす（emulator.ScriptProgram の実装。docs/usage/autoplay-script.md）。
 //
 // スクリプトはコルーチンの中で動かし、フレームを進めるたびに止めて Go に戻る。スクリプトから使えるのは、ボタンを押して
-// フレームを進めることと、画面の色を見ることだけ（人と同じ情報・操作）。ファイル・時刻・メモリには触れない。
+// フレームを進めることと、画面の色を見ること（色と、用意した画像との照合）だけ（人と同じ情報・操作）。読めるファイルは、
+// 照合に使う画像（スクリプトのフォルダの .png。MCP に文字列で渡したスクリプトは ROM のフォルダ）だけで、書けるファイルは無い。
+// 時刻・メモリには触れない。
 package lua
 
 import (
@@ -11,7 +13,11 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/draw"
+	"image/png"
+	"io/fs"
 	"math/rand/v2"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -39,6 +45,9 @@ type Options struct {
 	Log func(msg string)
 	// FrameTimeout は、フレームを進めずに動き続けてよい時間。0 なら DefaultFrameTimeout。
 	FrameTimeout time.Duration
+	// ReadFile は match が使う画像のファイルを読む。name はスクリプトのフォルダからの相対パス（区切りは「/」）で、フォルダの外を
+	// 指さないことを match が確かめてから渡す（emulator.ScriptFolderReader も確かめる）。nil なら match はエラーにする。
+	ReadFile func(name string) ([]byte, error)
 }
 
 // Program は読み込んだ Lua の自動操作スクリプト。emulator.ScriptProgram を満たす。
@@ -54,6 +63,7 @@ type Program struct {
 	frames  int  // Next で進めたフレームの数（frame_count）
 	started bool // 1 度でも Next を呼んだか
 	watches []*lua.LFunction
+	images  map[string]*image.NRGBA // match で読んだ画像（スクリプトのフォルダからの相対パスごと）
 
 	stopped   bool // stop が呼ばれた
 	stopMsg   string
@@ -92,8 +102,8 @@ func Load(src []byte, opts Options) (*Program, error) {
 }
 
 // LoadProgram は Load を emulator.ScriptProgramLoader の形にしたもの（ウィンドウ版の emulator.AppOptions に渡す）。
-func LoadProgram(name string, src []byte, log func(msg string)) (emulator.ScriptProgram, error) {
-	p, err := Load(src, Options{Name: name, Log: log})
+func LoadProgram(name string, src []byte, env emulator.ScriptEnv) (emulator.ScriptProgram, error) {
+	p, err := Load(src, Options{Name: name, Log: env.Log, ReadFile: env.ReadFile})
 	if err != nil {
 		return nil, err
 	}
@@ -130,6 +140,7 @@ func (p *Program) open() error {
 		"rgb":            p.luaRGB,
 		"is_color":       p.luaIsColor,
 		"color_ratio":    p.luaColorRatio,
+		"match":          p.luaMatch,
 		"watch":          p.luaWatch,
 		"stop":           p.luaStop,
 		"log":            p.luaLog,
@@ -350,7 +361,7 @@ func (p *Program) luaColorRatio(l *lua.LState) int {
 		l.ArgError(3, "width and height must be 1 or more")
 		return 0
 	}
-	// 四隅を先に確かめて、範囲の外ならエラーにする
+	// 左上と右下の点を先に確かめて、範囲の外ならエラーにする（この 2 点が中なら四角全体が中）
 	p.at(l, x, y)
 	p.at(l, x+w-1, y+h-1)
 	hit := 0
@@ -433,4 +444,95 @@ func (p *Program) luaRandomSeed(l *lua.LState) int {
 	seed := uint64(l.CheckInt64(1))
 	p.rnd = rand.New(rand.NewPCG(seed, seed))
 	return 0
+}
+
+// maxMatchImageSize は match の画像の幅と高さの上限。画面より大きい画像は画面に収まらないので、読み込む前に断る。
+const maxMatchImageSize = 256
+
+// loadMatchImage は match の画像 name を読む。読んだ画像は覚えておき、2 回目からは読まない。誤りは Lua のエラーにする。
+func (p *Program) loadMatchImage(l *lua.LState, name string) *image.NRGBA {
+	if img, ok := p.images[name]; ok {
+		return img
+	}
+	if !validImagePath(name) {
+		l.ArgError(1, "image must be a .png path relative to the script folder, without \"..\"")
+		return nil
+	}
+	if p.opts.ReadFile == nil {
+		l.RaiseError("failed to read image, files cannot be read in this script; image: %v", name)
+		return nil
+	}
+	data, err := p.opts.ReadFile(name)
+	if err != nil {
+		l.RaiseError("failed to read image; image: %v: %v", name, err)
+		return nil
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		l.RaiseError("failed to read image as png; image: %v: %v", name, err)
+		return nil
+	}
+	if cfg.Width > maxMatchImageSize || cfg.Height > maxMatchImageSize {
+		l.RaiseError("failed to read image, image is too large; image: %v, width: %d, height: %d, max: %d", name, cfg.Width, cfg.Height, maxMatchImageSize)
+		return nil
+	}
+	src, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		l.RaiseError("failed to read image as png; image: %v: %v", name, err)
+		return nil
+	}
+	img := image.NewNRGBA(image.Rect(0, 0, src.Bounds().Dx(), src.Bounds().Dy()))
+	draw.Draw(img, img.Bounds(), src, src.Bounds().Min, draw.Src)
+	if p.images == nil {
+		p.images = map[string]*image.NRGBA{}
+	}
+	p.images[name] = img
+	return img
+}
+
+// validImagePath は、match の画像の名前がスクリプトのフォルダの中の .png を指すかを返す。フォルダの外（..）・絶対パス・
+// 「\」と「:」・Windows の予約された名前（CON・NUL・COM1 など。拡張子が付いていてもデバイスとして開かれる）は、
+// どの OS でも断る（同じスクリプトをどこでも同じように動かすため）。
+func validImagePath(name string) bool {
+	if !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, `\:`) || !strings.EqualFold(path.Ext(name), ".png") {
+		return false
+	}
+	for elem := range strings.SplitSeq(name, "/") {
+		base := strings.ToUpper(strings.TrimRight(strings.SplitN(elem, ".", 2)[0], " "))
+		switch {
+		case base == "CON" || base == "PRN" || base == "AUX" || base == "NUL" || base == "CONIN$" || base == "CONOUT$":
+			return false
+		case len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) && base[3] >= '0' && base[3] <= '9':
+			return false
+		}
+	}
+	return true
+}
+
+// luaMatch は match(画像, x, y, 許容幅)。画像の左上を画面の (x, y) に重ね、画像の透明でない点がすべて許容幅の中で同じ色かを返す。
+// 透明な点（アルファが 0）は比べない（文字の形だけを比べるときなど）。
+func (p *Program) luaMatch(l *lua.LState) int {
+	name := l.CheckString(1)
+	x, y := l.CheckInt(2), l.CheckInt(3)
+	tol := checkTolerance(l, 4)
+	img := p.loadMatchImage(l, name)
+	w, h := img.Bounds().Dx(), img.Bounds().Dy()
+	// 左上と右下の点を先に確かめて、画面からはみ出すならエラーにする（この 2 点が中なら画像全体が中）
+	p.at(l, x, y)
+	p.at(l, x+w-1, y+h-1)
+	for j := range h {
+		for i := range w {
+			c := img.NRGBAAt(i, j)
+			if c.A == 0 {
+				continue
+			}
+			r, g, b := p.at(l, x+i, y+j)
+			if !(colorSpec{c.R, c.G, c.B}).matches(r, g, b, tol) {
+				l.Push(lua.LFalse)
+				return 1
+			}
+		}
+	}
+	l.Push(lua.LTrue)
+	return 1
 }

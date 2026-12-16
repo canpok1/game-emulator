@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"image"
+	"image/png"
 	"net"
 	"os"
 	"os/exec"
@@ -386,6 +388,16 @@ func TestRunHeadlessFiles(t *testing.T) {
 	}
 }
 
+// transparentPNG は 1 × 1 の透明な PNG を作る（match で比べる点が無いので、どの画面とも一致する）。
+func transparentPNG(t *testing.T) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatalf("failed to encode png: %v", err)
+	}
+	return buf.Bytes()
+}
+
 // TestRunHeadlessLua は、headless で Lua の自動操作スクリプトを再生し、終わったフレームで止めて理由を書くかを確かめる。
 func TestRunHeadlessLua(t *testing.T) {
 	t.Parallel()
@@ -393,7 +405,8 @@ func TestRunHeadlessLua(t *testing.T) {
 	tests := []struct {
 		name       string
 		script     string
-		args       []string // -autoplay と ROM の間に入れるもの
+		args       []string          // -autoplay と ROM の間に入れるもの
+		files      map[string][]byte // スクリプトと同じフォルダに置くファイル（フォルダからの相対パス）
 		wantCode   int
 		wantStdout []string // 標準出力の行（dir は <dir> と書く）
 		wantStderr string   // 標準エラーに含まれるはずの文字列（空なら標準エラーに何も出ないこと）
@@ -439,6 +452,19 @@ stop("done")`,
 			wantStderr: "autoplay script ended before requested frames",
 		},
 		{
+			name:       "when lua script uses match, read image from script folder",
+			script:     `idle(1) if match("img/any.png", 0, 0) then log("matched") end`,
+			files:      map[string][]byte{"img/any.png": transparentPNG(t)},
+			wantStdout: []string{"frame 2: log: matched", "frame 2: autoplay finished", "frame 2: done"},
+		},
+		{
+			name:       "when image for match does not exist, fail with its path",
+			script:     `idle(1) match("missing.png", 0, 0)`,
+			wantCode:   1,
+			wantStdout: []string{"frame 2: autoplay failed: failed to run lua script: play.lua:1: failed to read image; image: missing.png: failed to read file for autoplay script; path: <dir>/missing.png: failed to read file; path: <dir>/missing.png: open <dir>/missing.png: no such file or directory", "frame 2: done"},
+			wantStderr: "autoplay script failed",
+		},
+		{
 			name:       "when lua script has a syntax error, fail before running",
 			script:     `press("A", 1`,
 			wantCode:   1,
@@ -455,6 +481,15 @@ stop("done")`,
 			play := filepath.Join(sub, "play.lua")
 			if err := os.WriteFile(play, []byte(tt.script), 0o644); err != nil {
 				t.Fatalf("failed to write script: %v", err)
+			}
+			for name, data := range tt.files {
+				path := filepath.Join(sub, filepath.FromSlash(name))
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatalf("failed to make folder: %v", err)
+				}
+				if err := os.WriteFile(path, data, 0o644); err != nil {
+					t.Fatalf("failed to write file: %v", err)
+				}
 			}
 			args := []string{"headless", "-autoplay", play}
 			for _, a := range tt.args {

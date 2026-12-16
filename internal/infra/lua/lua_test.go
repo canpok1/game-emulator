@@ -1,8 +1,11 @@
 package lua
 
 import (
+	"bytes"
 	"image"
 	"image/color"
+	"image/png"
+	"io/fs"
 	"reflect"
 	"strings"
 	"testing"
@@ -360,7 +363,7 @@ func TestLoadProgram(t *testing.T) {
 			t.Parallel()
 
 			var logs []string
-			p, err := LoadProgram("grind.lua", []byte(tt.src), func(msg string) { logs = append(logs, msg) })
+			p, err := LoadProgram("grind.lua", []byte(tt.src), emulator.ScriptEnv{Log: func(msg string) { logs = append(logs, msg) }})
 			if tt.wantErr != "" {
 				// 失敗したときは nil のインターフェースを返す（中身が nil の *Program ではない）
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || p != nil {
@@ -375,6 +378,104 @@ func TestLoadProgram(t *testing.T) {
 			p.Next(nil)
 			if !reflect.DeepEqual(logs, tt.wantLogs) {
 				t.Errorf("wrong logs\nwant:%#v\ngot :%#v", tt.wantLogs, logs)
+			}
+		})
+	}
+}
+
+// pngOf は幅 w の点の並び pix（左上から行ごと）の PNG を作る。
+func pngOf(t *testing.T, w int, pix ...color.NRGBA) []byte {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, w, len(pix)/w))
+	for i, c := range pix {
+		img.SetNRGBA(i%w, i/w, c)
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("failed to encode png: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func TestMatch(t *testing.T) {
+	t.Parallel()
+
+	w := color.NRGBA{0xFC, 0xFC, 0xFC, 0xFF}
+	k := color.NRGBA{0, 0, 0, 0xFF}
+	clear := color.NRGBA{}
+	// 画面（screenOf(white)）は左上 (0, 0) だけ白で、ほかは黒の 4 × 4
+	files := map[string][]byte{
+		"corner.png":     pngOf(t, 2, w, k, k, k),
+		"UPPER.PNG":      pngOf(t, 2, w, k, k, k),
+		"img/corner.png": pngOf(t, 2, w, k, k, k),
+		"gray.png":       pngOf(t, 1, color.NRGBA{0xF0, 0xF0, 0xF0, 0xFF}),
+		"hole.png":       pngOf(t, 2, clear, k, k, k), // 左上は透明なので比べない
+		"large.png":      pngOf(t, 257, make([]color.NRGBA, 257)...),
+		"broken.png":     []byte("not png"),
+	}
+	a, b := buttons(machine.ButtonA), buttons(machine.ButtonB)
+
+	tests := []struct {
+		name      string
+		call      string // idle(1) のあとに if <call> then A else B を動かす
+		noRead    bool
+		want      machine.Buttons
+		wantErr   string
+		wantReads int // ReadFile を呼んだ回数
+	}{
+		{name: "when image matches screen, return true", call: `match("corner.png", 0, 0)`, want: a, wantReads: 1},
+		{name: "when image is in a sub folder, read it", call: `match("img/corner.png", 0, 0)`, want: a, wantReads: 1},
+		{name: "when image does not match screen, return false", call: `match("corner.png", 1, 1)`, want: b, wantReads: 1},
+		{name: "when color is within tolerance, return true", call: `match("gray.png", 0, 0, 12)`, want: a, wantReads: 1},
+		{name: "when color is out of tolerance, return false", call: `match("gray.png", 0, 0, 11)`, want: b, wantReads: 1},
+		{name: "when image has transparent points, skip them", call: `match("hole.png", 1, 1)`, want: a, wantReads: 1},
+		{name: "when same image is used twice, read it once", call: `match("corner.png", 1, 1) or match("corner.png", 0, 0)`, want: a, wantReads: 1},
+		{name: "when image goes out of screen, fail", call: `match("corner.png", 3, 3)`, wantErr: "play.lua:1: point is out of the screen", wantReads: 1},
+		{name: "when path goes out of script folder, fail", call: `match("../corner.png", 0, 0)`, wantErr: "relative to the script folder"},
+		{name: "when path is absolute, fail", call: `match("/corner.png", 0, 0)`, wantErr: "relative to the script folder"},
+		{name: "when file is not png, fail", call: `match("corner.txt", 0, 0)`, wantErr: "relative to the script folder"},
+		{name: "when file does not exist, fail", call: `match("missing.png", 0, 0)`, wantErr: "failed to read image; image: missing.png", wantReads: 1},
+		{name: "when file is broken, fail", call: `match("broken.png", 0, 0)`, wantErr: "failed to read image as png", wantReads: 1},
+		{name: "when image is too large, fail", call: `match("large.png", 0, 0)`, wantErr: "image is too large", wantReads: 1},
+		{name: "when files cannot be read, fail", call: `match("corner.png", 0, 0)`, noRead: true, wantErr: "files cannot be read in this script"},
+		{name: "when extension is upper case, read it", call: `match("UPPER.PNG", 0, 0)`, want: a, wantReads: 1},
+		{name: "when image goes out of left side, fail", call: `match("corner.png", -1, 0)`, wantErr: "point is out of the screen", wantReads: 1},
+		{name: "when path has backslash, fail", call: `match("img\\corner.png", 0, 0)`, wantErr: "relative to the script folder"},
+		{name: "when path is dot, fail", call: `match(".", 0, 0)`, wantErr: "relative to the script folder"},
+		{name: "when path is a device name on windows, fail", call: `match("CON.png", 0, 0)`, wantErr: "relative to the script folder"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			reads := 0
+			opts := Options{Name: "play.lua"}
+			if !tt.noRead {
+				opts.ReadFile = func(name string) ([]byte, error) {
+					reads++
+					data, ok := files[name]
+					if !ok {
+						return nil, fs.ErrNotExist
+					}
+					return data, nil
+				}
+			}
+			src := `idle(1) if ` + tt.call + ` then press("A", 1) else press("B", 1) end`
+			p, err := Load([]byte(src), opts)
+			if err != nil {
+				t.Fatalf("failed to load: %v", err)
+			}
+			got, end := play(t, p, func(int) image.Image { return screenOf(white) }, 10)
+			if tt.wantErr != "" {
+				if end.Kind != emulator.ScriptFailed || !strings.Contains(end.Err.Error(), tt.wantErr) {
+					t.Errorf("wrong end\nwant:failed with %q\ngot :%v", tt.wantErr, end)
+				}
+			} else if want := []machine.Buttons{0, tt.want}; !reflect.DeepEqual(got, want) || end.Kind != emulator.ScriptFinished {
+				t.Errorf("wrong result\nwant:%v, finished\ngot :%v, %v", want, got, end)
+			}
+			if reads != tt.wantReads {
+				t.Errorf("wrong reads\nwant:%d\ngot :%d", tt.wantReads, reads)
 			}
 		})
 	}
