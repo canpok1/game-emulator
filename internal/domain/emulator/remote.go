@@ -25,6 +25,10 @@ const remoteTimeout = 10 * time.Second
 // MaxPressDuration は Remote.Press で一度に押せる長さの上限。
 const MaxPressDuration = 10 * time.Second
 
+// ThoughtDuration は Remote.SetThought で覚えた考えを出しておく長さ。AI がほかの操作を続けていても、出してからこの長さが過ぎたら出さない
+// （AI が考えを渡さずに操作を続けたときに、古い考えを出しっぱなしにしないため）。
+const ThoughtDuration = 30 * time.Second
+
 // MaxThoughtRunes は Remote.SetThought で覚える考えの長さ（文字数）の上限。超えたぶんは切って「…」を付ける。
 const MaxThoughtRunes = 200
 
@@ -153,6 +157,7 @@ type Remote struct {
 	resets    uint64            // reset した回数。Press のあいだに離されたかを見分ける（mu で守る）
 	screen    *image.RGBA       // 最後に描いた画面の写し。まだ無ければ nil（mu で守る）
 	thought   string            // AI が考えていること（SetThought）。空なら無い（mu で守る）
+	thoughtAt time.Time         // thought を覚えた時刻（mu で守る）
 	snaps     *snapshotRecorder // StartSnapshots で撮り始めた画面。撮っていなければ nil（mu で守る）
 }
 
@@ -356,16 +361,20 @@ func (r *Remote) SetThought(thought string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.thought = thought
+	r.thoughtAt = r.now()
 }
 
-// Thought は AI が考えていること（SetThought）を返す。外から使われていない（Active が false の）ときは空を返す
-// （AI がいなくなったあとに、古い考えを出し続けないため）。
+// Thought は AI が考えていること（SetThought）を返す。外から使われていない（Active が false の）ときと、
+// 覚えてから ThoughtDuration が過ぎたときは空を返す（AI がいなくなったあとや、考えを渡さずに操作を続けたときに、古い考えを出し続けないため）。
 func (r *Remote) Thought() string {
 	if !r.Active() {
 		return ""
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.now().Sub(r.thoughtAt) >= ThoughtDuration {
+		return ""
+	}
 	return r.thought
 }
 
