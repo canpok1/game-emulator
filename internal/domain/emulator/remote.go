@@ -211,7 +211,9 @@ func (a *App) Step(hand machine.Buttons) machine.Output {
 	if a.session == nil {
 		return machine.Output{}
 	}
-	out := a.session.Step(withoutOpposites(hand | a.remote.Buttons()))
+	// 外から押したボタンは、押す長さが終わると Step のあと（remote.frame）で離すので、入れたものをここで覚えておく（StepRemoteButtons）
+	a.steppedRemote = a.remote.Buttons()
+	out := a.session.Step(withoutOpposites(hand | a.steppedRemote))
 	a.reportScriptEnd()
 	out.Frame = visibleFrame(out.Frame, a.session.Machine().Info().Visible)
 	a.remote.frame(out.Frame)

@@ -119,6 +119,7 @@ func (a *App) playScript(script autoplay, fromPowerOn bool) error {
 	a.startScript(script)
 	// 人が始めた再生とする。AI が始めたときは、呼んだ側（Remote）が始めたあとで true にする
 	a.scriptByRemote = false
+	a.remoteScriptName = ""
 	// 外から押したままのボタンは再生中はゲームに届かず、再生が終わったときに残っていると思わぬ入力になるので離す
 	a.remote.release()
 	a.menu.close()
@@ -172,6 +173,17 @@ func (a *App) PlayingRemoteScript() bool {
 // AI が始めた自動操作スクリプトが最後のフレームで入れたボタンを合わせる。
 func (a *App) RemoteButtons() machine.Buttons {
 	bs := a.remote.Buttons()
+	if a.PlayingRemoteScript() {
+		bs |= a.session.ScriptButtons()
+	}
+	return bs
+}
+
+// StepRemoteButtons は、最後の Step で AI（MCP）が入れたボタンを返す（画面に出すため）。外から押していたボタンと、
+// AI が始めた自動操作スクリプトが入れたボタンを合わせる。RemoteButtons と違い、その Step のあとで離したボタンも含む
+// （1 フレームだけの押下も画面に出せるように、Step のたびに呼ぶ）。
+func (a *App) StepRemoteButtons() machine.Buttons {
+	bs := a.steppedRemote
 	if a.PlayingRemoteScript() {
 		bs |= a.session.ScriptButtons()
 	}

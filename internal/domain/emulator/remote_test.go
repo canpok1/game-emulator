@@ -1175,6 +1175,24 @@ func TestAppStepCombinesButtons(t *testing.T) {
 	}
 }
 
+func TestAppStepRemoteButtons(t *testing.T) {
+	t.Parallel()
+
+	a := newTestApp(t, true)
+	// AI が 1 フレームだけ押した（Step のあとで離れる）
+	a.remote.buttons.Store(uint32(machine.ButtonA))
+	a.remote.releaseAt = a.remote.frames + 1
+	a.Step(0)
+	if got, gotNow := a.StepRemoteButtons(), a.RemoteButtons(); got != machine.Buttons(machine.ButtonA) || gotNow != 0 {
+		t.Errorf("wrong remote buttons after one-frame press\nwant:step %#v, now 0\ngot :step %#v, now %#v", machine.Buttons(machine.ButtonA), got, gotNow)
+	}
+	// 次の Step では、もう押していない
+	a.Step(0)
+	if got := a.StepRemoteButtons(); got != 0 {
+		t.Errorf("wrong remote buttons after release\nwant:0\ngot :%#v", got)
+	}
+}
+
 func TestAppStepVisibleFrame(t *testing.T) {
 	t.Parallel()
 

@@ -338,7 +338,8 @@ func formatPlayTime(d time.Duration) string {
 }
 
 // remoteScriptText は、AI が始めた自動操作スクリプトの様子 st を、face で描いた幅が width に収まる「▶ スクリプト 名前 0:12 / 0:30」にする。
-// 収まらないときは、経過時間を残すように名前から「…」で切る。全体の長さが分からない（Lua）ときは経過時間だけ出す。
+// 収まらないときは、時間を残すように名前を「…」で切り、それでも入らなければ名前を外す（それでも入らないほど狭ければ右を切る）。
+// 全体の長さが分からない（Lua）ときは経過時間だけ出す。
 func remoteScriptText(st emulator.RemoteScriptStatus, width float64, face text.Face) string {
 	name := st.Name
 	if name == "" {
@@ -357,7 +358,7 @@ func remoteScriptText(st emulator.RemoteScriptStatus, width float64, face text.F
 }
 
 // AI の様子を出す帯の大きさ。ハードの画面の高さの aiPanelRatioNum/aiPanelRatioDen にし、全部で aiPanelLines 行に分ける。
-// 1 行目は「AI 操作中」と押している入力、残りの aiPanelLines-1 行は考えていること。GB（高さ 144）でも、考えを 3 行出せる高さにする。
+// 1 行目は AI が操作していること（AI が始めたスクリプトの再生中はその名前と時間）と入れているボタン、残りの aiPanelLines-1 行は考えていること。GB（高さ 144）でも、考えを 3 行出せる高さにする。
 const (
 	aiPanelRatioNum = 3
 	aiPanelRatioDen = 10
@@ -396,7 +397,7 @@ func aiPanelHeight(h int) int {
 }
 
 // drawAIPanel は a に、AI の様子（操作しているか・押している入力・考えていること）を描く。
-// 1 行目は、AI が使われていれば色を付けて「AI 操作中」と押している入力を、使われていなければ「AI 待機中」を出す。2 行目からは考えていることを折り返して出す。
+// 1 行目は、AI が使われていれば色を付けて「AI 操作中」（AI が始めたスクリプトの再生中はその名前と時間）と入れているボタンを（drawRemoteLine）、使われていなければ「AI 待機中」を出す。2 行目からは考えていることを折り返して出す。
 // lines は考えを折り返した行を覚えておくもの（ウィンドウと録画で大きさが違うので、別々に持つ）。
 func (g *game) drawAIPanel(screen *ebiten.Image, a area, lines *thoughtLines) {
 	if a.h <= 0 {
@@ -422,7 +423,7 @@ func (g *game) drawAIPanel(screen *ebiten.Image, a area, lines *thoughtLines) {
 }
 
 // drawRemoteLine は AI の帯の 1 行目 a に、AI が操作していること（AI が始めたスクリプトを再生していれば、その名前と時間）を左に、
-// 入れているボタン（離したあとも少し残す。remoteButtons）を右にそろえて描く。文字は左右に margin だけ空け、上端を y にする。
+// 入れているボタン（離したあとも少し残す。shownButtons）を右にそろえて描く。文字は左右に margin だけ空け、上端を y にする。
 func (g *game) drawRemoteLine(screen *ebiten.Image, a area, margin, y float64) {
 	st, playing := g.app.RemoteScript()
 	back := remoteBackColor
@@ -432,11 +433,11 @@ func (g *game) drawRemoteLine(screen *ebiten.Image, a area, margin, y float64) {
 	vector.FillRect(screen, float32(a.x), float32(a.y), float32(a.w), float32(a.h), back, false)
 
 	width := a.w - margin*2
-	buttons := truncateRight(buttonsLabel(g.remoteButtons.buttons, g.remoteButtons.count), width, g.face)
+	buttons := truncateRight(buttonsLabel(g.shownButtons.buttons, g.shownButtons.count), width, g.face)
 	if buttons != "" {
 		bw := textWidth(buttons, g.face)
 		c := color.Color(menuTextColor)
-		if !g.remoteButtons.held {
+		if !g.shownButtons.held {
 			c = releasedButtonsColor
 		}
 		g.drawText(screen, buttons, a.x+a.w-margin-bw, y, c)

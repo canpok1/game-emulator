@@ -244,6 +244,12 @@ func TestRemoteScriptText(t *testing.T) {
 			width: textWidth("▶ スクリプト 0:12", face),
 			want:  "▶ スクリプト 0:12",
 		},
+		{
+			name:  "when even label and time do not fit, cut end",
+			st:    emulator.RemoteScriptStatus{Name: "fight.lua", Elapsed: 12 * time.Second},
+			width: textWidth("▶ スク…", face),
+			want:  "▶ スク…",
+		},
 	}
 
 	for _, tt := range tests {
