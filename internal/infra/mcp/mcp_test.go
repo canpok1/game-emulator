@@ -321,6 +321,12 @@ func TestTools(t *testing.T) {
 			wantError: true,
 		},
 		{
+			name:      "when hold_buttons has only spaces as thought, fail without holding",
+			tool:      "hold_buttons",
+			args:      map[string]any{"buttons": []string{"RIGHT"}, "thought": "  "},
+			wantError: true,
+		},
+		{
 			name:      "when hold_buttons has both thought and no_thought, fail without holding",
 			tool:      "hold_buttons",
 			args:      map[string]any{"buttons": []string{"RIGHT"}, "thought": "右へ進む", "no_thought": true},
@@ -358,6 +364,13 @@ func TestTools(t *testing.T) {
 			name:      "when hold_buttons is empty, release all",
 			tool:      "hold_buttons",
 			args:      map[string]any{"buttons": []string{}, "no_thought": true},
+			wantCalls: []string{"hold "},
+			wantText:  "released all buttons",
+		},
+		{
+			name:      "when hold_buttons is empty without thought, still release all",
+			tool:      "hold_buttons",
+			args:      map[string]any{"buttons": []string{}},
 			wantCalls: []string{"hold "},
 			wantText:  "released all buttons",
 		},

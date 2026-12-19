@@ -69,7 +69,7 @@ type pressInput struct {
 // holdInput は hold_buttons の引数。
 type holdInput struct {
 	Buttons   []string `json:"buttons" jsonschema:"buttons to keep pressed. an empty list releases all buttons"`
-	Thought   string   `json:"thought,omitempty" jsonschema:"required unless no_thought is true: a short note on what you are thinking, shown to the person watching below the game screen for up to 30 seconds or until the next thought"`
+	Thought   string   `json:"thought,omitempty" jsonschema:"required unless no_thought is true (not required when releasing all): a short note on what you are thinking, shown to the person watching below the game screen for up to 30 seconds or until the next thought"`
 	NoThought bool     `json:"no_thought,omitempty" jsonschema:"true to hold or release without a thought, keeping the current one. use it only when there is nothing new to tell; omit thought then"`
 }
 
@@ -112,7 +112,7 @@ func NewServer(c Controller, version string) *sdk.Server {
 	h := &handlers{c: c}
 	sdk.AddTool(s, &sdk.Tool{Name: "screenshot", Description: "Look at the window: the current game screen (PNG; with scale, made larger) and what the window shows (ROM, paused or not, menu items, message, autoplay script progress)."}, h.screenshot)
 	sdk.AddTool(s, &sdk.Tool{Name: "press_buttons", Description: "Press controller buttons together for a while, then release them. The duration is converted to frames of the console (about 16.7 ms per frame on NES; at least 1 frame) and the buttons are pressed for exactly that many frames. Shows what you are thinking (thought, required unless no_thought is true) before pressing. Returns the screen after releasing (with scale, made larger); with snapshot_interval_ms, also the screens while pressing. Fails while the game is paused or an autoplay script is playing."}, h.press)
-	sdk.AddTool(s, &sdk.Tool{Name: "hold_buttons", Description: "Keep controller buttons pressed until the next hold_buttons or press_buttons. An empty list releases all buttons. Shows what you are thinking (thought, required unless no_thought is true)."}, h.hold)
+	sdk.AddTool(s, &sdk.Tool{Name: "hold_buttons", Description: "Keep controller buttons pressed until the next hold_buttons or press_buttons. An empty list releases all buttons (thought is not required to release). Shows what you are thinking (thought, required unless no_thought is true, except when releasing all)."}, h.hold)
 	sdk.AddTool(s, &sdk.Tool{Name: "show_thought", Description: "Show what you are thinking to the person watching, below the game screen, without pressing buttons. It stays for up to 30 seconds or until the next thought. press_buttons and hold_buttons can also show a thought."}, h.showThought)
 	sdk.AddTool(s, &sdk.Tool{Name: "pause", Description: "Open the menu and pause the game (same as pressing Esc while the menu is closed)."}, h.pause)
 	sdk.AddTool(s, &sdk.Tool{Name: "resume", Description: "Close the menu and resume the game. Fails when the person watching opened the menu (wait until they close it)."}, h.resume)
@@ -318,8 +318,11 @@ func (h *handlers) hold(ctx context.Context, _ *sdk.CallToolRequest, in holdInpu
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to run tool; tool: hold_buttons: %w", err)
 	}
-	if err := checkThought(in.Thought, in.NoThought); err != nil {
-		return nil, nil, fmt.Errorf("failed to run tool; tool: hold_buttons: %w", err)
+	// 全部離すのは考えが無くても断らない（渡し忘れで押したままになり、ゲームが進んでしまうのを防ぐため）
+	if bs != 0 {
+		if err := checkThought(in.Thought, in.NoThought); err != nil {
+			return nil, nil, fmt.Errorf("failed to run tool; tool: hold_buttons: %w", err)
+		}
 	}
 	h.showIfGiven(in.Thought)
 	if err := h.c.Hold(ctx, bs); err != nil {
@@ -331,7 +334,7 @@ func (h *handlers) hold(ctx context.Context, _ *sdk.CallToolRequest, in holdInpu
 	return textResult("holding: %v", strings.Join(emulator.ButtonNames(bs), " ")), nil, nil
 }
 
-// errNoThought は press_buttons・hold_buttons に thought も no_thought も無いときのエラー。
+// errNoThought は press_buttons・hold_buttons（全部離すときを除く）に thought も no_thought も無いときのエラー。
 // 見ている人に考えを伝え忘れないよう、考えを出さないときは no_thought で明示させる。
 var errNoThought = errors.New("thought is required: tell the person watching what you are thinking, or pass no_thought true to go on without one")
 
@@ -340,6 +343,7 @@ var errThoughtWithNoThought = errors.New("thought and no_thought cannot be given
 
 // checkThought は press_buttons・hold_buttons の thought と no_thought の組み合わせを確かめる。
 // thought は必須で、出さないときだけ no_thought を true にする。空白だけの thought は無いのと同じに扱う。
+// jsonschema の必須には入れず（no_thought のときは省くため）、ここで確かめる。
 func checkThought(thought string, noThought bool) error {
 	given := strings.TrimSpace(thought) != ""
 	switch {
