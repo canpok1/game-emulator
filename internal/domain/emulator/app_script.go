@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
@@ -118,6 +119,7 @@ func (a *App) playScript(script autoplay, fromPowerOn bool) error {
 	a.startScript(script)
 	// 人が始めた再生とする。AI が始めたときは、呼んだ側（Remote）が始めたあとで true にする
 	a.scriptByRemote = false
+	a.remoteScriptName = ""
 	// 外から押したままのボタンは再生中はゲームに届かず、再生が終わったときに残っていると思わぬ入力になるので離す
 	a.remote.release()
 	a.menu.close()
@@ -175,6 +177,40 @@ func (a *App) RemoteButtons() machine.Buttons {
 		bs |= a.session.ScriptButtons()
 	}
 	return bs
+}
+
+// StepRemoteButtons は、最後の Step で AI（MCP）が入れたボタンを返す（画面に出すため）。外から押していたボタンと、
+// AI が始めた自動操作スクリプトが入れたボタンを合わせる。RemoteButtons と違い、その Step のあとで離したボタンや、
+// その Step で終わったスクリプトが最後のフレームに入れたボタンも含む
+// （1 フレームだけの押下も画面に出せるように、Step のたびに呼ぶ）。
+func (a *App) StepRemoteButtons() machine.Buttons {
+	return a.steppedRemote
+}
+
+// RemoteScriptStatus は、AI（MCP）が始めた自動操作スクリプトの再生の様子（AI の帯に出すため）。
+type RemoteScriptStatus struct {
+	Name    string        // スクリプトのファイル名。AI が文字列で渡したスクリプトなら空
+	Elapsed time.Duration // 再生を始めてから進めたゲームの時間
+	Total   time.Duration // スクリプト全体の長さ。長さの決まっていないもの（Lua）なら 0
+}
+
+// RemoteScript は、AI（MCP）が始めた自動操作スクリプトを再生していれば、その様子と true を返す。再生していなければ false。
+// 時間は、使ったフレームの数をハードの FPS で割って求める。
+func (a *App) RemoteScript() (RemoteScriptStatus, bool) {
+	if !a.PlayingRemoteScript() {
+		return RemoteScriptStatus{}, false
+	}
+	_, frame, total := a.session.ScriptProgress()
+	fps := a.session.Machine().Info().FPS
+	return RemoteScriptStatus{Name: a.remoteScriptName, Elapsed: framesToDuration(frame, fps), Total: framesToDuration(total, fps)}, true
+}
+
+// framesToDuration は n フレームのゲームの時間を返す（durationToFrames の逆）。fps が 0 以下なら 0。
+func framesToDuration(n int, fps float64) time.Duration {
+	if fps <= 0 {
+		return 0
+	}
+	return time.Duration(float64(n) / fps * float64(time.Second))
 }
 
 // scripts は開いている ROM のフォルダの自動操作スクリプト（.txt・.lua）のファイル名を、名前の順に返す。
