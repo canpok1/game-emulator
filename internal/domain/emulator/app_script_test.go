@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
@@ -223,6 +224,31 @@ func TestScriptErrorReason(t *testing.T) {
 
 			if got := scriptErrorReason(tt.err); got != tt.want {
 				t.Errorf("wrong reason\nwant:%q\ngot :%q", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestFramesToDuration(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		n    int
+		fps  float64
+		want time.Duration
+	}{
+		{name: "when 60 frames at 60 fps, one second", n: 60, fps: 60, want: time.Second},
+		{name: "when length is unknown (0 frames), zero", n: 0, fps: 60, want: 0},
+		{name: "when fps is zero, zero", n: 60, fps: 0, want: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := framesToDuration(tt.n, tt.fps); got != tt.want {
+				t.Errorf("wrong duration\nwant:%v\ngot :%v", tt.want, got)
 			}
 		})
 	}

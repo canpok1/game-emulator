@@ -1265,21 +1265,24 @@ func TestRemoteScriptStartedByAIOrPerson(t *testing.T) {
 		start       func(ctx context.Context, r *Remote) error
 		wantRemote  bool
 		wantButtons machine.Buttons
+		wantName    string // AI の帯に出すスクリプトの名前（RemoteScript）
 	}{
 		{
-			name:        "when AI plays script text, it is AI's script and its buttons are shown",
+			name:        "when AI plays script text, it is AI's script and its buttons are shown without name",
 			start:       func(ctx context.Context, r *Remote) error { return r.PlayScriptText(ctx, "30000 A", false, false) },
 			wantRemote:  true,
 			wantButtons: machine.Buttons(machine.ButtonA),
+			wantName:    "",
 		},
 		{
-			name:        "when AI plays script file, it is AI's script",
+			name:        "when AI plays script file, it is AI's script with file name",
 			start:       func(ctx context.Context, r *Remote) error { return r.PlayScript(ctx, "/r/play.txt", false) },
 			wantRemote:  true,
 			wantButtons: machine.Buttons(machine.ButtonA),
+			wantName:    "play.txt",
 		},
 		{
-			name: "when AI loads state with script, it is AI's script",
+			name: "when AI loads state with script, it is AI's script with file name",
 			start: func(ctx context.Context, r *Remote) error {
 				path, err := r.SaveState(ctx)
 				if err != nil {
@@ -1289,6 +1292,7 @@ func TestRemoteScriptStartedByAIOrPerson(t *testing.T) {
 			},
 			wantRemote:  true,
 			wantButtons: machine.Buttons(machine.ButtonA),
+			wantName:    "play.txt",
 		},
 		{
 			name:  "when person plays script from menu, it is not AI's script",
@@ -1321,16 +1325,25 @@ func TestRemoteScriptStartedByAIOrPerson(t *testing.T) {
 				t.Fatalf("failed to start script: %v", err)
 			}
 			waitFrames(t, r, 3)
-			var gotRemote bool
+			var gotRemote, gotStatusOK bool
 			var gotButtons machine.Buttons
+			var gotStatus RemoteScriptStatus
 			if err := r.do(t.Context(), func(a *App) error {
 				gotRemote, gotButtons = a.PlayingRemoteScript(), a.RemoteButtons()
+				gotStatus, gotStatusOK = a.RemoteScript()
 				return nil
 			}); err != nil {
 				t.Fatalf("failed to read app: %v", err)
 			}
 			if gotRemote != tt.wantRemote || gotButtons != tt.wantButtons {
 				t.Errorf("wrong remote script\nwant:%v, %#v\ngot :%v, %#v", tt.wantRemote, tt.wantButtons, gotRemote, gotButtons)
+			}
+			// スクリプトは 30000 フレーム（FPS 60 で 500 秒）。経過はゲームループの進み具合で変わるので、進んでいることだけ見る
+			if gotStatusOK != tt.wantRemote || gotStatus.Name != tt.wantName {
+				t.Errorf("wrong remote script status\nwant:%v, %q\ngot :%v, %q", tt.wantRemote, tt.wantName, gotStatusOK, gotStatus.Name)
+			}
+			if tt.wantRemote && (gotStatus.Total != 500*time.Second || gotStatus.Elapsed <= 0) {
+				t.Errorf("wrong remote script time\nwant:total 500s, elapsed > 0\ngot :total %v, elapsed %v", gotStatus.Total, gotStatus.Elapsed)
 			}
 			if tt.wantRemote && !r.Active() {
 				t.Error("wrong active while AI's script is playing\nwant:true\ngot :false")

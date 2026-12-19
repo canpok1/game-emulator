@@ -128,11 +128,18 @@ type game struct {
 	// メニューで「ゲームに戻る」を選んだ A ボタンが、そのままゲームに入らないようにする
 	holdUntilRelease bool
 
+	// remoteButtons は AI の帯に出す、AI が入れたボタン（離したあとも少し残す）
+	remoteButtons remoteButtons
+
 	quit <-chan struct{} // close されたら終わる（Options.Quit）
 }
 
 func (g *game) Update() error {
 	hand := pressedButtons(defaultKeyBindings, ebiten.IsKeyPressed) | g.gamepads.pressedButtons()
+	if g.aiPanel {
+		// 前のティックまでに AI が入れたボタンで決める（メニューを開いて止めているあいだも、離したボタンは消えていく）
+		g.remoteButtons.update(g.app.RemoteButtons())
+	}
 
 	wasMenu := g.app.MenuVisible()
 	if paths := droppedPaths(ebiten.DroppedFiles()); len(paths) > 0 {

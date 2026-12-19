@@ -73,6 +73,9 @@ type App struct {
 	// AI が始めた再生では、画面の下に「再生中」の案内を出さない（AI の様子は帯に出す。PlayingRemoteScript）。人が始める再生（playScript）は false に、
 	// AI が始める再生（Remote の PlayScript・PlayScriptText・LoadState）は始めたあとで true にする
 	scriptByRemote bool
+	// remoteScriptName は、AI が始めた再生の自動操作スクリプトのファイル名（帯に出すため）。文字列で渡されたときは空。
+	// scriptByRemote が true のときだけ意味を持つ
+	remoteScriptName string
 	// scriptLogs は、再生している（最後に再生した）自動操作スクリプトが記録に残した文（Lua の log）。新しいものが後ろ
 	scriptLogs []string
 	// reportedEnd は、知らせに出した（出さないと決めた）自動操作スクリプトの終わった理由（reportScriptEnd）

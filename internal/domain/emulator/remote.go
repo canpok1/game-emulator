@@ -695,6 +695,7 @@ func (r *Remote) PlayScript(ctx context.Context, path string, fromPowerOn bool) 
 			return fmt.Errorf("failed to play autoplay script from remote: %w", err)
 		}
 		a.scriptByRemote = true
+		a.remoteScriptName = filepath.Base(path)
 		// do はこの関数が終わった時点で戻り、RunRemote が状態を写すより先になりうる。続けて WaitScript を呼んだときに
 		// 再生を始めたことが見えるように、ここで写す
 		r.updateState()
@@ -743,6 +744,7 @@ func (r *Remote) PlayScriptText(ctx context.Context, text string, lua, fromPower
 			return fmt.Errorf("failed to play autoplay script text: %w", err)
 		}
 		a.scriptByRemote = true
+		a.remoteScriptName = ""
 		// do はこの関数が終わった時点で戻り、RunRemote が状態を写すより先になりうる。続けて WaitScript を呼んだときに
 		// 再生を始めたことが見えるように、ここで写す
 		r.updateState()
@@ -861,6 +863,7 @@ func (r *Remote) LoadState(ctx context.Context, path, scriptPath string) error {
 		if scriptPath != "" {
 			a.startScript(script)
 			a.scriptByRemote = true
+			a.remoteScriptName = filepath.Base(scriptPath)
 		}
 		return nil
 	})

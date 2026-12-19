@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"image/color"
+	"strings"
 	"time"
 
 	"github.com/hajimehoshi/ebiten/v2"
@@ -68,6 +69,10 @@ var (
 	menuSeparatorColor = color.Gray{Y: 0x60}
 	// remoteBackColor は AI の様子を出す帯の「AI 操作中」の行の下地。人の操作の案内と見分けられるように色を付ける
 	remoteBackColor = color.RGBA{R: 0x20, G: 0x70, B: 0x40, A: 0xe0}
+	// remoteScriptBackColor は、AI が始めた自動操作スクリプトを再生しているあいだの、AI の帯の 1 行目の下地。AI がボタンを押しているときと見分けられるように色を変える
+	remoteScriptBackColor = color.RGBA{R: 0x50, G: 0x38, B: 0x90, A: 0xe0}
+	// releasedButtonsColor は、AI の帯に残している、AI が離したボタンの文字の色。いま押しているボタン（白）と見分けるため
+	releasedButtonsColor = color.Gray{Y: 0xa8}
 )
 
 // menuLayout はメニューを描く位置と大きさ。画面の大きさから決め、描くときとマウスの位置を行に直すときで同じものを使う。
@@ -295,19 +300,60 @@ func (g *game) drawTopRight(screen *ebiten.Image, s string, y float64, c color.C
 	return y + h
 }
 
-// remoteSymbols は「AI 操作中」の横に出すボタンの名前のうち、記号にするもの。
+// remoteSymbols は AI の帯に出すボタンの名前のうち、記号にするもの。
 var remoteSymbols = map[string]string{"UP": "↑", "DOWN": "↓", "LEFT": "←", "RIGHT": "→"}
 
-// remoteLabel は AI（MCP）が操作しているあいだに出す文。押しているボタン bs を並べる。
-func remoteLabel(bs machine.Buttons) string {
-	label := "AI 操作中"
+// remoteLabel は AI（MCP）が操作しているあいだ、AI の帯の 1 行目の左に出す文（スクリプトを再生していないとき）。
+const remoteLabel = "AI 操作中"
+
+// remoteScriptLabel は、AI が始めた自動操作スクリプトを再生しているあいだ、AI の帯の 1 行目の左に、スクリプトの名前の前に出す文。
+const remoteScriptLabel = "▶ スクリプト"
+
+// remoteScriptTextName は、AI が文字列で渡した（ファイル名の無い）自動操作スクリプトの名前の代わりに出す文。
+const remoteScriptTextName = "（AI が書いたスクリプト）"
+
+// buttonsLabel は、AI の帯の 1 行目の右に出す、ボタン bs を並べた文。count が 2 以上なら、続けて押した回数を「×3」のように添える。
+func buttonsLabel(bs machine.Buttons, count int) string {
+	var names []string
 	for _, n := range emulator.ButtonNames(bs) {
 		if s, ok := remoteSymbols[n]; ok {
 			n = s
 		}
-		label += " " + n
+		names = append(names, n)
+	}
+	label := strings.Join(names, " ")
+	if label != "" && count >= 2 {
+		label += fmt.Sprintf(" ×%d", count)
 	}
 	return label
+}
+
+// formatPlayTime は d を「分:秒」（1 時間を超えたら「時:分:秒」）にする。秒より細かいぶんは切り捨てる。
+func formatPlayTime(d time.Duration) string {
+	sec := int(d / time.Second)
+	if sec >= 3600 {
+		return fmt.Sprintf("%d:%02d:%02d", sec/3600, sec/60%60, sec%60)
+	}
+	return fmt.Sprintf("%d:%02d", sec/60, sec%60)
+}
+
+// remoteScriptText は、AI が始めた自動操作スクリプトの様子 st を、face で描いた幅が width に収まる「▶ スクリプト 名前 0:12 / 0:30」にする。
+// 収まらないときは、経過時間を残すように名前から「…」で切る。全体の長さが分からない（Lua）ときは経過時間だけ出す。
+func remoteScriptText(st emulator.RemoteScriptStatus, width float64, face text.Face) string {
+	name := st.Name
+	if name == "" {
+		name = remoteScriptTextName
+	}
+	elapsed := formatPlayTime(st.Elapsed)
+	if st.Total > 0 {
+		elapsed += " / " + formatPlayTime(st.Total)
+	}
+	head, tail := remoteScriptLabel+" ", " "+elapsed
+	if nameWidth := width - textWidth(head, face) - textWidth(tail, face); nameWidth >= textWidth(ellipsis, face) {
+		return head + truncateRight(printable(name), nameWidth, face) + tail
+	}
+	// 名前を「…」にしても入らないほど狭いときは、名前を外し、それでも入らなければ右を切る
+	return truncateRight(remoteScriptLabel+tail, width, face)
 }
 
 // AI の様子を出す帯の大きさ。ハードの画面の高さの aiPanelRatioNum/aiPanelRatioDen にし、全部で aiPanelLines 行に分ける。
@@ -369,10 +415,40 @@ func (g *game) drawAIPanel(screen *ebiten.Image, a area, lines *thoughtLines) {
 		g.drawText(screen, truncateRight(aiIdleText, width, g.face), a.x+margin, textY(0), aiIdleTextColor)
 		return
 	}
-	vector.FillRect(screen, float32(a.x), float32(a.y), float32(a.w), float32(line), remoteBackColor, false)
-	g.drawText(screen, truncateRight(remoteLabel(g.app.RemoteButtons()), width, g.face), a.x+margin, textY(0), menuTextColor)
+	g.drawRemoteLine(screen, area{x: a.x, y: a.y, w: a.w, h: line}, margin, textY(0))
 	for i, s := range lines.get(r.Thought(), width, g.face) {
 		g.drawText(screen, s, a.x+margin, textY(i+1), menuTextColor)
+	}
+}
+
+// drawRemoteLine は AI の帯の 1 行目 a に、AI が操作していること（AI が始めたスクリプトを再生していれば、その名前と時間）を左に、
+// 入れているボタン（離したあとも少し残す。remoteButtons）を右にそろえて描く。文字は左右に margin だけ空け、上端を y にする。
+func (g *game) drawRemoteLine(screen *ebiten.Image, a area, margin, y float64) {
+	st, playing := g.app.RemoteScript()
+	back := remoteBackColor
+	if playing {
+		back = remoteScriptBackColor
+	}
+	vector.FillRect(screen, float32(a.x), float32(a.y), float32(a.w), float32(a.h), back, false)
+
+	width := a.w - margin*2
+	buttons := truncateRight(buttonsLabel(g.remoteButtons.buttons, g.remoteButtons.count), width, g.face)
+	if buttons != "" {
+		bw := textWidth(buttons, g.face)
+		c := color.Color(menuTextColor)
+		if !g.remoteButtons.held {
+			c = releasedButtonsColor
+		}
+		g.drawText(screen, buttons, a.x+a.w-margin-bw, y, c)
+		// 左の文とのあいだに 1 文字ぶん空ける
+		width -= bw + g.face.Size
+	}
+	left := truncateRight(remoteLabel, width, g.face)
+	if playing {
+		left = remoteScriptText(st, width, g.face)
+	}
+	if width > 0 {
+		g.drawText(screen, left, a.x+margin, y, menuTextColor)
 	}
 }
 
