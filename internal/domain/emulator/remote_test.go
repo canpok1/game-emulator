@@ -1175,6 +1175,72 @@ func TestAppStepCombinesButtons(t *testing.T) {
 	}
 }
 
+func TestAppStepRemoteButtons(t *testing.T) {
+	t.Parallel()
+
+	aButton := machine.Buttons(machine.ButtonA)
+	// playOneFrame は A を 1 フレームだけ入れるスクリプトを再生する。byRemote なら AI が始めたことにする
+	playOneFrame := func(a *App, byRemote bool) error {
+		script, err := ParseScript(strings.NewReader("1 A\n"))
+		if err != nil {
+			return err
+		}
+		if err := a.playScript(autoplay{text: script}, false); err != nil {
+			return err
+		}
+		a.scriptByRemote = byRemote
+		return nil
+	}
+	tests := []struct {
+		name     string
+		start    func(a *App) error
+		want     machine.Buttons // 1 回目の Step のあとの StepRemoteButtons
+		wantNow  machine.Buttons // 1 回目の Step のあとの RemoteButtons
+		wantNext machine.Buttons // 2 回目の Step のあとの StepRemoteButtons
+	}{
+		{
+			name: "when AI presses for one frame, show it for that step though it is released",
+			start: func(a *App) error {
+				a.remote.buttons.Store(uint32(aButton))
+				a.remote.releaseAt = a.remote.frames + 1
+				return nil
+			},
+			want: aButton,
+		},
+		{
+			name:  "when AI's script ends on its frame, show its last buttons",
+			start: func(a *App) error { return playOneFrame(a, true) },
+			want:  aButton,
+		},
+		{
+			name:  "when person's script plays, do not show its buttons",
+			start: func(a *App) error { return playOneFrame(a, false) },
+			want:  0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := newTestApp(t, true)
+			// 電源を入れた直後はスクリプトの入力を 1 回遅らせるので、先に 1 回進めておく
+			a.Step(0)
+			if err := tt.start(a); err != nil {
+				t.Fatalf("failed to start: %v", err)
+			}
+			a.Step(0)
+			if got, gotNow := a.StepRemoteButtons(), a.RemoteButtons(); got != tt.want || gotNow != tt.wantNow {
+				t.Errorf("wrong remote buttons\nwant:step %#v, now %#v\ngot :step %#v, now %#v", tt.want, tt.wantNow, got, gotNow)
+			}
+			a.Step(0)
+			if got := a.StepRemoteButtons(); got != tt.wantNext {
+				t.Errorf("wrong remote buttons on next step\nwant:%#v\ngot :%#v", tt.wantNext, got)
+			}
+		})
+	}
+}
+
 func TestAppStepVisibleFrame(t *testing.T) {
 	t.Parallel()
 
@@ -1265,21 +1331,24 @@ func TestRemoteScriptStartedByAIOrPerson(t *testing.T) {
 		start       func(ctx context.Context, r *Remote) error
 		wantRemote  bool
 		wantButtons machine.Buttons
+		wantName    string // AI の帯に出すスクリプトの名前（RemoteScript）
 	}{
 		{
-			name:        "when AI plays script text, it is AI's script and its buttons are shown",
+			name:        "when AI plays script text, it is AI's script and its buttons are shown without name",
 			start:       func(ctx context.Context, r *Remote) error { return r.PlayScriptText(ctx, "30000 A", false, false) },
 			wantRemote:  true,
 			wantButtons: machine.Buttons(machine.ButtonA),
+			wantName:    "",
 		},
 		{
-			name:        "when AI plays script file, it is AI's script",
+			name:        "when AI plays script file, it is AI's script with file name",
 			start:       func(ctx context.Context, r *Remote) error { return r.PlayScript(ctx, "/r/play.txt", false) },
 			wantRemote:  true,
 			wantButtons: machine.Buttons(machine.ButtonA),
+			wantName:    "play.txt",
 		},
 		{
-			name: "when AI loads state with script, it is AI's script",
+			name: "when AI loads state with script, it is AI's script with file name",
 			start: func(ctx context.Context, r *Remote) error {
 				path, err := r.SaveState(ctx)
 				if err != nil {
@@ -1289,6 +1358,7 @@ func TestRemoteScriptStartedByAIOrPerson(t *testing.T) {
 			},
 			wantRemote:  true,
 			wantButtons: machine.Buttons(machine.ButtonA),
+			wantName:    "play.txt",
 		},
 		{
 			name:  "when person plays script from menu, it is not AI's script",
@@ -1321,16 +1391,25 @@ func TestRemoteScriptStartedByAIOrPerson(t *testing.T) {
 				t.Fatalf("failed to start script: %v", err)
 			}
 			waitFrames(t, r, 3)
-			var gotRemote bool
+			var gotRemote, gotStatusOK bool
 			var gotButtons machine.Buttons
+			var gotStatus RemoteScriptStatus
 			if err := r.do(t.Context(), func(a *App) error {
 				gotRemote, gotButtons = a.PlayingRemoteScript(), a.RemoteButtons()
+				gotStatus, gotStatusOK = a.RemoteScript()
 				return nil
 			}); err != nil {
 				t.Fatalf("failed to read app: %v", err)
 			}
 			if gotRemote != tt.wantRemote || gotButtons != tt.wantButtons {
 				t.Errorf("wrong remote script\nwant:%v, %#v\ngot :%v, %#v", tt.wantRemote, tt.wantButtons, gotRemote, gotButtons)
+			}
+			// スクリプトは 30000 フレーム（FPS 60 で 500 秒）。経過はゲームループの進み具合で変わるので、進んでいることだけ見る
+			if gotStatusOK != tt.wantRemote || gotStatus.Name != tt.wantName {
+				t.Errorf("wrong remote script status\nwant:%v, %q\ngot :%v, %q", tt.wantRemote, tt.wantName, gotStatusOK, gotStatus.Name)
+			}
+			if tt.wantRemote && (gotStatus.Total != 500*time.Second || gotStatus.Elapsed <= 0) {
+				t.Errorf("wrong remote script time\nwant:total 500s, elapsed > 0\ngot :total %v, elapsed %v", gotStatus.Total, gotStatus.Elapsed)
 			}
 			if tt.wantRemote && !r.Active() {
 				t.Error("wrong active while AI's script is playing\nwant:true\ngot :false")

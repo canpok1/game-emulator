@@ -128,11 +128,18 @@ type game struct {
 	// メニューで「ゲームに戻る」を選んだ A ボタンが、そのままゲームに入らないようにする
 	holdUntilRelease bool
 
+	// shownButtons は AI の帯に出す、AI が入れたボタン（離したあとも少し残す）
+	shownButtons shownButtons
+
 	quit <-chan struct{} // close されたら終わる（Options.Quit）
 }
 
 func (g *game) Update() error {
 	hand := pressedButtons(defaultKeyBindings, ebiten.IsKeyPressed) | g.gamepads.pressedButtons()
+	if g.aiPanel {
+		// メニューを開いてゲームを止めているあいだも、離したボタンは消えていく
+		g.shownButtons.tick(g.app.RemoteButtons())
+	}
 
 	wasMenu := g.app.MenuVisible()
 	if paths := droppedPaths(ebiten.DroppedFiles()); len(paths) > 0 {
@@ -177,7 +184,15 @@ func (g *game) Update() error {
 	// 録画に入れる帯は、このティックで最初にフレームを書くときに描き直す（composeVideoFrame）
 	g.video.panelFresh = false
 	// キーボード・ゲームパッドのボタンと AI が押しているボタンは、App.Step が合わせて（左右・上下の同時押しを除いて）1P に入れる
-	if frame := g.pacer.Tick(func() machine.Output { return g.app.Step(hand) }); frame != nil {
+	step := func() machine.Output {
+		out := g.app.Step(hand)
+		if g.aiPanel {
+			// AI のボタンはフレームごとに見る（1 フレームだけの押下も帯に出すため）
+			g.shownButtons.observe(g.app.StepRemoteButtons())
+		}
+		return out
+	}
+	if frame := g.pacer.Tick(step); frame != nil {
 		// 画面が来なかったときは前の画面を出し続ける
 		g.frame = frame
 	}
@@ -248,7 +263,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 	case g.noticeLeft > 0:
 		g.drawHint(screen, g.notice)
 	case s.Playing() && !g.app.PlayingRemoteScript():
-		// AI が始めた再生では案内を出さない。AI の帯に「AI 操作中」と、スクリプトが入れているボタンを出すため
+		// AI が始めた再生では案内を出さない。AI の帯に、スクリプトの名前と時間と、スクリプトが入れているボタンを出すため
 		// （Draw は Update と同じ goroutine で呼ばれるので、App を直接読んでよい）
 		g.drawHint(screen, playingText)
 	case g.hintLeft > 0:

@@ -1,8 +1,11 @@
 package desktop
 
 import (
+	"reflect"
 	"testing"
+	"time"
 
+	"github.com/canpok1/game-emulator/internal/domain/emulator"
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
@@ -143,19 +146,46 @@ func TestIsRepeat(t *testing.T) {
 	}
 }
 
-func TestRemoteLabel(t *testing.T) {
+func TestButtonsLabel(t *testing.T) {
 	t.Parallel()
 
+	aButton := machine.Buttons(machine.ButtonA)
+	right := machine.Buttons(machine.ButtonRight)
 	tests := []struct {
-		name    string
-		buttons machine.Buttons
-		want    string
+		name  string
+		shown machine.Buttons
+		held  machine.Buttons
+		count int
+		want  []buttonsPart
 	}{
-		{name: "when no button is pressed, show label only", buttons: 0, want: "AI 操作中"},
+		{name: "when no button is shown, label is empty", want: nil},
 		{
-			name:    "when buttons are pressed, show them with arrows",
-			buttons: machine.Buttons(machine.ButtonRight | machine.ButtonUp | machine.ButtonA),
-			want:    "AI 操作中 ↑ → A",
+			name:  "when buttons are held, show them with arrows as held",
+			shown: machine.Buttons(machine.ButtonRight | machine.ButtonUp | machine.ButtonA),
+			held:  machine.Buttons(machine.ButtonRight | machine.ButtonUp | machine.ButtonA),
+			count: 1,
+			want:  []buttonsPart{{text: "↑", held: true}, {text: "→", held: true}, {text: "A", held: true}},
+		},
+		{
+			name:  "when button is released, show it as released",
+			shown: right | aButton,
+			held:  right,
+			count: 1,
+			want:  []buttonsPart{{text: "→", held: true}, {text: "A", held: false}},
+		},
+		{
+			name:  "when same button is pressed repeatedly and is held, show count as held",
+			shown: aButton,
+			held:  aButton,
+			count: 3,
+			want:  []buttonsPart{{text: "A", held: true}, {text: "×3", held: true}},
+		},
+		{
+			name:  "when some shown button is released, show count as released",
+			shown: right | aButton,
+			held:  right,
+			count: 3,
+			want:  []buttonsPart{{text: "→", held: true}, {text: "A", held: false}, {text: "×3", held: false}},
 		},
 	}
 
@@ -163,8 +193,96 @@ func TestRemoteLabel(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			if got := remoteLabel(tt.buttons); got != tt.want {
-				t.Errorf("wrong label\nwant:%q\ngot :%q", tt.want, got)
+			if got := buttonsLabel(tt.shown, tt.held, tt.count); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("wrong label\nwant:%#v\ngot :%#v", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestFormatPlayTime(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		d    time.Duration
+		want string
+	}{
+		{name: "when zero, show 0:00", d: 0, want: "0:00"},
+		{name: "when under a minute, cut off fraction", d: 12*time.Second + 900*time.Millisecond, want: "0:12"},
+		{name: "when over a minute, show minutes", d: 10*time.Minute + 5*time.Second, want: "10:05"},
+		{name: "when over an hour, show hours", d: time.Hour + 2*time.Minute + 3*time.Second, want: "1:02:03"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := formatPlayTime(tt.d); got != tt.want {
+				t.Errorf("wrong time\nwant:%q\ngot :%q", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestRemoteScriptText(t *testing.T) {
+	t.Parallel()
+
+	face, err := newMenuFace()
+	if err != nil {
+		t.Fatalf("failed to load font: %v", err)
+	}
+	face.Size = 20
+	tests := []struct {
+		name  string
+		st    emulator.RemoteScriptStatus
+		width float64
+		want  string
+	}{
+		{
+			name:  "when script file has length, show name and elapsed with total",
+			st:    emulator.RemoteScriptStatus{Name: "fight.lua", Elapsed: 12 * time.Second, Total: 30 * time.Second},
+			width: 1000,
+			want:  "▶ スクリプト fight.lua 0:12 / 0:30",
+		},
+		{
+			name:  "when script has no length, show elapsed only",
+			st:    emulator.RemoteScriptStatus{Name: "fight.lua", Elapsed: 12 * time.Second},
+			width: 1000,
+			want:  "▶ スクリプト fight.lua 0:12",
+		},
+		{
+			name:  "when script was given as text, show placeholder name",
+			st:    emulator.RemoteScriptStatus{Elapsed: 12 * time.Second},
+			width: 1000,
+			want:  "▶ スクリプト （AI が書いたスクリプト） 0:12",
+		},
+		{
+			name:  "when name does not fit, cut name and keep time",
+			st:    emulator.RemoteScriptStatus{Name: "a-very-long-script-name.lua", Elapsed: 12 * time.Second},
+			width: textWidth("▶ スクリプト a-ve… 0:12", face),
+			want:  "▶ スクリプト a-ve… 0:12",
+		},
+		{
+			name:  "when even ellipsis does not fit, drop name",
+			st:    emulator.RemoteScriptStatus{Name: "fight.lua", Elapsed: 12 * time.Second},
+			width: textWidth("▶ スクリプト 0:12", face),
+			want:  "▶ スクリプト 0:12",
+		},
+		{
+			name:  "when even label and time do not fit, cut end",
+			st:    emulator.RemoteScriptStatus{Name: "fight.lua", Elapsed: 12 * time.Second},
+			width: textWidth("▶ スク…", face),
+			want:  "▶ スク…",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := remoteScriptText(tt.st, tt.width, face); got != tt.want {
+				t.Errorf("wrong text\nwant:%q\ngot :%q", tt.want, got)
 			}
 		})
 	}

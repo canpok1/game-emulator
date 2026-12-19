@@ -211,7 +211,14 @@ func (a *App) Step(hand machine.Buttons) machine.Output {
 	if a.session == nil {
 		return machine.Output{}
 	}
-	out := a.session.Step(withoutOpposites(hand | a.remote.Buttons()))
+	// AI が入れたボタンを、この Step のぶんだけ覚えておく（StepRemoteButtons）。外から押したボタンは押す長さが終わると
+	// Step のあと（remote.frame）で離し、AI が始めたスクリプトは最後のフレームの Step で再生が終わるので、あとからでは分からない
+	remote, remoteScript := a.remote.Buttons(), a.PlayingRemoteScript()
+	out := a.session.Step(withoutOpposites(hand | remote))
+	a.steppedRemote = remote
+	if remoteScript {
+		a.steppedRemote |= a.session.ScriptButtons()
+	}
 	a.reportScriptEnd()
 	out.Frame = visibleFrame(out.Frame, a.session.Machine().Info().Visible)
 	a.remote.frame(out.Frame)
@@ -695,6 +702,7 @@ func (r *Remote) PlayScript(ctx context.Context, path string, fromPowerOn bool) 
 			return fmt.Errorf("failed to play autoplay script from remote: %w", err)
 		}
 		a.scriptByRemote = true
+		a.remoteScriptName = filepath.Base(path)
 		// do はこの関数が終わった時点で戻り、RunRemote が状態を写すより先になりうる。続けて WaitScript を呼んだときに
 		// 再生を始めたことが見えるように、ここで写す
 		r.updateState()
@@ -743,6 +751,7 @@ func (r *Remote) PlayScriptText(ctx context.Context, text string, lua, fromPower
 			return fmt.Errorf("failed to play autoplay script text: %w", err)
 		}
 		a.scriptByRemote = true
+		a.remoteScriptName = ""
 		// do はこの関数が終わった時点で戻り、RunRemote が状態を写すより先になりうる。続けて WaitScript を呼んだときに
 		// 再生を始めたことが見えるように、ここで写す
 		r.updateState()
@@ -861,6 +870,7 @@ func (r *Remote) LoadState(ctx context.Context, path, scriptPath string) error {
 		if scriptPath != "" {
 			a.startScript(script)
 			a.scriptByRemote = true
+			a.remoteScriptName = filepath.Base(scriptPath)
 		}
 		return nil
 	})
