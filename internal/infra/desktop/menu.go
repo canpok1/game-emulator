@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"image/color"
+	"slices"
 	"strings"
 	"time"
 
@@ -312,20 +313,28 @@ const remoteScriptLabel = "▶ スクリプト"
 // remoteScriptTextName は、AI が文字列で渡した（ファイル名の無い）自動操作スクリプトの名前の代わりに出す文。
 const remoteScriptTextName = "（AI が書いたスクリプト）"
 
-// buttonsLabel は、AI の帯の 1 行目の右に出す、ボタン bs を並べた文。count が 2 以上なら、続けて押した回数を「×3」のように添える。
-func buttonsLabel(bs machine.Buttons, count int) string {
-	var names []string
-	for _, n := range emulator.ButtonNames(bs) {
+// buttonsPart は AI の帯の 1 行目の右に出す文の一部（ボタン 1 つか、押した回数）。held なら白、でなければ灰色で描く。
+type buttonsPart struct {
+	text string
+	held bool
+}
+
+// buttonsLabel は、AI の帯の 1 行目の右に出す、ボタン shown を並べた文を、ボタンごとに分けて返す。held は shown のうちいま押しているボタン。
+// count が 2 以上なら、続けて押した回数を「×3」のように添える（出しているボタンをすべて押しているときだけ白）。
+func buttonsLabel(shown, held machine.Buttons, count int) []buttonsPart {
+	heldNames := emulator.ButtonNames(held)
+	var parts []buttonsPart
+	for _, n := range emulator.ButtonNames(shown) {
+		p := buttonsPart{text: n, held: slices.Contains(heldNames, n)}
 		if s, ok := remoteSymbols[n]; ok {
-			n = s
+			p.text = s
 		}
-		names = append(names, n)
+		parts = append(parts, p)
 	}
-	label := strings.Join(names, " ")
-	if label != "" && count >= 2 {
-		label += fmt.Sprintf(" ×%d", count)
+	if len(parts) > 0 && count >= 2 {
+		parts = append(parts, buttonsPart{text: fmt.Sprintf("×%d", count), held: shown&^held == 0})
 	}
-	return label
+	return parts
 }
 
 // formatPlayTime は d を「分:秒」（1 時間を超えたら「時:分:秒」）にする。秒より細かいぶんは切り捨てる。
@@ -433,15 +442,8 @@ func (g *game) drawRemoteLine(screen *ebiten.Image, a area, margin, y float64) {
 	vector.FillRect(screen, float32(a.x), float32(a.y), float32(a.w), float32(a.h), back, false)
 
 	width := a.w - margin*2
-	buttons := truncateRight(buttonsLabel(g.shownButtons.buttons, g.shownButtons.count), width, g.face)
-	if buttons != "" {
-		bw := textWidth(buttons, g.face)
-		c := color.Color(menuTextColor)
-		if !g.shownButtons.held {
-			c = releasedButtonsColor
-		}
-		g.drawText(screen, buttons, a.x+a.w-margin-bw, y, c)
-		// 左の文とのあいだに 1 文字ぶん空ける
+	if bw := g.drawButtonsLabel(screen, a.x+a.w-margin, y, width); bw > 0 {
+		// 左の文とのあいだに 1 文字ぶん（文字の大きさ）空ける
 		width -= bw + g.face.Size
 	}
 	left := truncateRight(remoteLabel, width, g.face)
@@ -451,6 +453,37 @@ func (g *game) drawRemoteLine(screen *ebiten.Image, a area, margin, y float64) {
 	if width > 0 {
 		g.drawText(screen, left, a.x+margin, y, menuTextColor)
 	}
+}
+
+// drawButtonsLabel は AI が入れたボタン（shownButtons）を、右端を right、上端を y にして、押しているボタンは白、離したあとの残りは灰色で描く。
+// 描いた幅を返す。幅 width に入りきらないときは、まとめて灰色で右を切って描く。
+func (g *game) drawButtonsLabel(screen *ebiten.Image, right, y, width float64) float64 {
+	parts := buttonsLabel(g.shownButtons.buttons(), g.shownButtons.held, g.shownButtons.count)
+	if len(parts) == 0 {
+		return 0
+	}
+	texts := make([]string, len(parts))
+	for i, p := range parts {
+		texts[i] = p.text
+	}
+	all := strings.Join(texts, " ")
+	if w := textWidth(all, g.face); w > width {
+		all = truncateRight(all, width, g.face)
+		w = textWidth(all, g.face)
+		g.drawText(screen, all, right-w, y, releasedButtonsColor)
+		return w
+	}
+	w := textWidth(all, g.face)
+	x := right - w
+	for _, p := range parts {
+		c := color.Color(menuTextColor)
+		if !p.held {
+			c = releasedButtonsColor
+		}
+		g.drawText(screen, p.text, x, y, c)
+		x += textWidth(p.text+" ", g.face)
+	}
+	return w
 }
 
 // drawText は s を (x, y) を左上にして描く。s は printable と truncateRight を通しておく。

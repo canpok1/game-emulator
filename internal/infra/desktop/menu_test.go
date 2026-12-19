@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -148,28 +149,52 @@ func TestIsRepeat(t *testing.T) {
 func TestButtonsLabel(t *testing.T) {
 	t.Parallel()
 
+	aButton := machine.Buttons(machine.ButtonA)
+	right := machine.Buttons(machine.ButtonRight)
 	tests := []struct {
-		name    string
-		buttons machine.Buttons
-		count   int
-		want    string
+		name  string
+		shown machine.Buttons
+		held  machine.Buttons
+		count int
+		want  []buttonsPart
 	}{
-		{name: "when no button is shown, label is empty", buttons: 0, count: 0, want: ""},
+		{name: "when no button is shown, label is empty", want: nil},
 		{
-			name:    "when buttons are pressed once, show them with arrows",
-			buttons: machine.Buttons(machine.ButtonRight | machine.ButtonUp | machine.ButtonA),
-			count:   1,
-			want:    "↑ → A",
+			name:  "when buttons are held, show them with arrows as held",
+			shown: machine.Buttons(machine.ButtonRight | machine.ButtonUp | machine.ButtonA),
+			held:  machine.Buttons(machine.ButtonRight | machine.ButtonUp | machine.ButtonA),
+			count: 1,
+			want:  []buttonsPart{{text: "↑", held: true}, {text: "→", held: true}, {text: "A", held: true}},
 		},
-		{name: "when same button is pressed repeatedly, show count", buttons: machine.Buttons(machine.ButtonA), count: 3, want: "A ×3"},
+		{
+			name:  "when button is released, show it as released",
+			shown: right | aButton,
+			held:  right,
+			count: 1,
+			want:  []buttonsPart{{text: "→", held: true}, {text: "A", held: false}},
+		},
+		{
+			name:  "when same button is pressed repeatedly and is held, show count as held",
+			shown: aButton,
+			held:  aButton,
+			count: 3,
+			want:  []buttonsPart{{text: "A", held: true}, {text: "×3", held: true}},
+		},
+		{
+			name:  "when some shown button is released, show count as released",
+			shown: right | aButton,
+			held:  right,
+			count: 3,
+			want:  []buttonsPart{{text: "→", held: true}, {text: "A", held: false}, {text: "×3", held: false}},
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			if got := buttonsLabel(tt.buttons, tt.count); got != tt.want {
-				t.Errorf("wrong label\nwant:%q\ngot :%q", tt.want, got)
+			if got := buttonsLabel(tt.shown, tt.held, tt.count); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("wrong label\nwant:%#v\ngot :%#v", tt.want, got)
 			}
 		})
 	}

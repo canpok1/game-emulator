@@ -22,57 +22,71 @@ func TestShownButtons(t *testing.T) {
 	tests := []struct {
 		name      string
 		ticks     []buttonsTick
-		want      machine.Buttons
+		want      machine.Buttons // 出すボタン
 		wantCount int
-		wantHeld  bool
+		wantHeld  machine.Buttons // いま押しているボタン
 	}{
-		{name: "when nothing is pressed, show nothing", ticks: oneFrameTicks(0, 0), want: 0, wantCount: 0, wantHeld: false},
-		{name: "when button is held, show it as held", ticks: oneFrameTicks(a, a), want: a, wantCount: 1, wantHeld: true},
+		{name: "when nothing is pressed, show nothing", ticks: oneFrameTicks(0, 0), want: 0, wantCount: 0, wantHeld: 0},
+		{name: "when button is held, show it as held", ticks: oneFrameTicks(a, a), want: a, wantCount: 1, wantHeld: a},
 		{
 			name:      "when button was released shortly before, keep showing it as released",
 			ticks:     append(repeatTicks(a, 6), repeatTicks(0, shownButtonsTicks-1)...),
 			want:      a,
 			wantCount: 1,
-			wantHeld:  false,
+			wantHeld:  0,
 		},
 		{
 			name:      "when button was released long enough ago, show nothing",
 			ticks:     append(repeatTicks(a, 6), repeatTicks(0, shownButtonsTicks)...),
 			want:      0,
 			wantCount: 0,
-			wantHeld:  false,
+			wantHeld:  0,
 		},
-		{name: "when same button is pressed again while shown, count up", ticks: oneFrameTicks(a, 0, 0, a, 0, a), want: a, wantCount: 3, wantHeld: true},
+		{name: "when same button is pressed again while shown, count up", ticks: oneFrameTicks(a, 0, 0, a, 0, a), want: a, wantCount: 3, wantHeld: a},
 		{
 			name:      "when same button is pressed again after it disappeared, count from one",
 			ticks:     append(append(oneFrameTicks(a), repeatTicks(0, shownButtonsTicks)...), oneFrameTicks(a)...),
 			want:      a,
 			wantCount: 1,
-			wantHeld:  true,
+			wantHeld:  a,
 		},
-		{name: "when other button is pressed, replace and count from one", ticks: oneFrameTicks(a, 0, a, 0, b), want: b, wantCount: 1, wantHeld: true},
-		{name: "when button is added while holding, show both", ticks: oneFrameTicks(a, a|up), want: a | up, wantCount: 1, wantHeld: true},
-		{name: "when one of held buttons is released, show the rest and count from one", ticks: oneFrameTicks(a|up, a), want: a, wantCount: 1, wantHeld: true},
+		{name: "when other button is pressed, replace and count from one", ticks: oneFrameTicks(a, 0, a, 0, b), want: b, wantCount: 1, wantHeld: b},
+		{name: "when button is added while holding, show both", ticks: oneFrameTicks(a, a|up), want: a | up, wantCount: 1, wantHeld: a | up},
+		{name: "when one of held buttons is released, keep showing it as released", ticks: oneFrameTicks(a|up, a), want: a | up, wantCount: 1, wantHeld: a},
+		{
+			name:      "when button is tapped repeatedly while other is held, keep it and count up",
+			ticks:     oneFrameTicks(up, up|a, up, up|a, up, up|a, up),
+			want:      a | up,
+			wantCount: 3,
+			wantHeld:  up,
+		},
+		{
+			name:      "when tapped button was released long enough ago while other is held, show only held one",
+			ticks:     append(oneFrameTicks(up|a), repeatTicks(up, shownButtonsTicks)...),
+			want:      up,
+			wantCount: 1,
+			wantHeld:  up,
+		},
 		{
 			name:      "when button is pressed for only one of two frames in a tick, show it as released",
 			ticks:     []buttonsTick{{frames: []machine.Buttons{a, 0}, cur: 0}, {frames: []machine.Buttons{0, 0}, cur: 0}},
 			want:      a,
 			wantCount: 1,
-			wantHeld:  false,
+			wantHeld:  0,
 		},
 		{
 			name:      "when button is tapped twice within one tick, count both",
 			ticks:     []buttonsTick{{frames: []machine.Buttons{a, 0, a, 0}, cur: 0}},
 			want:      a,
 			wantCount: 2,
-			wantHeld:  false,
+			wantHeld:  0,
 		},
 		{
 			name:      "when button is released while game is stopped, show it as released",
 			ticks:     []buttonsTick{{frames: []machine.Buttons{a}, cur: a}, {cur: a}, {cur: 0}},
 			want:      a,
 			wantCount: 1,
-			wantHeld:  false,
+			wantHeld:  0,
 		},
 	}
 
@@ -88,8 +102,8 @@ func TestShownButtons(t *testing.T) {
 					s.observe(bs)
 				}
 			}
-			if s.buttons != tt.want || s.count != tt.wantCount || s.held != tt.wantHeld {
-				t.Errorf("wrong shown buttons\nwant:%#v, %v, %v\ngot :%#v, %v, %v", tt.want, tt.wantCount, tt.wantHeld, s.buttons, s.count, s.held)
+			if got := s.buttons(); got != tt.want || s.count != tt.wantCount || s.held != tt.wantHeld {
+				t.Errorf("wrong shown buttons\nwant:%#v, %v, %#v\ngot :%#v, %v, %#v", tt.want, tt.wantCount, tt.wantHeld, got, s.count, s.held)
 			}
 		})
 	}
