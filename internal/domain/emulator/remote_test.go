@@ -1061,6 +1061,40 @@ func TestRemoteThoughtWhenInactive(t *testing.T) {
 	}
 }
 
+func TestRemoteThoughtExpires(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		elapsed time.Duration   // 考えを出してから過ぎた時間
+		after   func(r *Remote) // 時間が過ぎたあとに行うこと
+		want    string
+	}{
+		{name: "when AI keeps operating before thought expires, show it", elapsed: ThoughtDuration - time.Second, after: func(r *Remote) { _ = r.Screenshot() }, want: "穴を飛び越える"},
+		{name: "when thought expires while AI keeps operating, hide it", elapsed: ThoughtDuration, after: func(r *Remote) { _ = r.Screenshot() }, want: ""},
+		{name: "when new thought is given after expiry, show it", elapsed: ThoughtDuration, after: func(r *Remote) { r.SetThought("次へ進む") }, want: "次へ進む"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			clock := testClock()
+			app := NewApp(NewCatalog(fakeFactory{system: machine.SystemNES, ext: ".nes"}), newFakeStorage(nil), AppOptions{Clock: clock})
+			r := app.Remote()
+			r.SetThought("穴を飛び越える")
+			// AI が使い続けている（Active）ことにするため、過ぎる直前にも操作しておく
+			setClock(clock, clock.now.Add(tt.elapsed-time.Second))
+			_ = r.Screenshot()
+			setClock(clock, clock.now.Add(time.Second))
+			tt.after(r)
+			if got := r.Thought(); got != tt.want {
+				t.Errorf("wrong thought\nwant:%q\ngot :%q", tt.want, got)
+			}
+		})
+	}
+}
+
 func TestWithoutOpposites(t *testing.T) {
 	t.Parallel()
 
