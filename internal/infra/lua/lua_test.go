@@ -282,6 +282,64 @@ log(r, g, b, is_color(0, 0, "#F8F8F8", 4), is_color(0, 0, "F8F8F8", 3), color_ra
 			wantLogs:    []string{"0", "3"},
 		},
 		{
+			name:        "when the screen changes after capture, diff returns the changed dots and their ratio",
+			src:         `idle(1); local s = capture(); idle(5); print(diff(s))`,
+			screens:     whiteFrom5,
+			wantButtons: repeat(0, 6),
+			wantEnd:     emulator.ScriptEnd{Kind: emulator.ScriptFinished},
+			wantLogs:    []string{"1\t0.0625"},
+		},
+		{
+			name:        "when capture is given a rect, diff compares only the rect",
+			src:         `idle(1); local s = capture(1, 1, 2, 2); idle(5); print(diff(s))`,
+			screens:     whiteFrom5,
+			wantButtons: repeat(0, 6),
+			wantEnd:     emulator.ScriptEnd{Kind: emulator.ScriptFinished},
+			wantLogs:    []string{"0\t0"},
+		},
+		{
+			name:        "when the change is within the tolerance, diff does not count it",
+			src:         `idle(1); local s = capture(); idle(5); print(diff(s, 252))`,
+			screens:     whiteFrom5,
+			wantButtons: repeat(0, 6),
+			wantEnd:     emulator.ScriptEnd{Kind: emulator.ScriptFinished},
+			wantLogs:    []string{"0\t0"},
+		},
+		{
+			name: "when diff is used as a wait_until condition, press until the screen changes",
+			src: `
+idle(1)
+local s = capture()
+wait_until(function() return diff(s) >= 1 end, 100, function() while true do press("RIGHT", 1) end end)
+press("A", 1)`,
+			screens:     whiteFrom5,
+			wantButtons: concat(repeat(0, 1), repeat(right, 4), repeat(a, 1)),
+			wantEnd:     emulator.ScriptEnd{Kind: emulator.ScriptFinished},
+		},
+		{
+			name:        "when diff is given a value not from capture, fail",
+			src:         `idle(1); diff({})`,
+			screens:     allBlack,
+			wantButtons: repeat(0, 1),
+			wantEnd:     emulator.ScriptEnd{Kind: emulator.ScriptFailed},
+			wantErr:     "play.lua:1",
+		},
+		{
+			name:    "when capture is called before any frame, fail",
+			src:     `capture()`,
+			screens: allBlack,
+			wantEnd: emulator.ScriptEnd{Kind: emulator.ScriptFailed},
+			wantErr: "no screen yet",
+		},
+		{
+			name:        "when capture is given a rect out of the screen, fail",
+			src:         `idle(1); capture(0, 0, 5, 5)`,
+			screens:     allBlack,
+			wantButtons: repeat(0, 1),
+			wantEnd:     emulator.ScriptEnd{Kind: emulator.ScriptFailed},
+			wantErr:     "out of the screen",
+		},
+		{
 			name:     "when math.random is used, the results are the same every time",
 			src:      `print(math.random(1, 1000000), math.random(3) <= 3)`,
 			screens:  allBlack,
