@@ -141,6 +141,8 @@ func (p *Program) open() error {
 		"is_color":       p.luaIsColor,
 		"color_ratio":    p.luaColorRatio,
 		"match":          p.luaMatch,
+		"capture":        p.luaCapture,
+		"diff":           p.luaDiff,
 		"watch":          p.luaWatch,
 		"stop":           p.luaStop,
 		"log":            p.luaLog,
@@ -288,10 +290,18 @@ func (p *Program) luaHasScreen(l *lua.LState) int {
 	return 1
 }
 
-// at はスクリプトの座標（画面の左上が 0, 0）の点の色を返す。画面が無いか範囲の外なら Lua のエラーにする。
-func (p *Program) at(l *lua.LState, x, y int) (r, g, b uint8) {
+// requireScreen は、まだ画面が無い（フレームを進めていない）とき Lua のエラーにする。画面があれば true。
+func (p *Program) requireScreen(l *lua.LState) bool {
 	if p.screen == nil {
 		l.RaiseError("no screen yet; advance a frame with press or idle first")
+		return false
+	}
+	return true
+}
+
+// at はスクリプトの座標（画面の左上が 0, 0）の点の色を返す。画面が無いか範囲の外なら Lua のエラーにする。
+func (p *Program) at(l *lua.LState, x, y int) (r, g, b uint8) {
+	if !p.requireScreen(l) {
 		return 0, 0, 0
 	}
 	bounds := p.screen.Bounds()
@@ -375,6 +385,78 @@ func (p *Program) luaColorRatio(l *lua.LState) int {
 	}
 	l.Push(lua.LNumber(float64(hit) / float64(w*h)))
 	return 1
+}
+
+// captureTypeName は capture が返す値（Lua の userdata）の metatable の名前（スクリプトの type() やエラーの表示用）。
+// diff が capture の値かを確かめるのは、userdata の中身の Go の型で見る。
+const captureTypeName = "capture"
+
+// capturedScreen は capture で覚えた画面の四角の色。diff が、いまの画面の同じ四角と比べる。
+type capturedScreen struct {
+	x, y, w, h int
+	pix        []uint8 // 左上から横に並べた点の R・G・B
+}
+
+// checkRect は n 番目からの引数の四角（x, y, 幅, 高さ）を読む。引数がひとつも無ければ画面全体。画面が無い・幅か高さが 1 未満・
+// 範囲の外なら Lua のエラーにする。
+func (p *Program) checkRect(l *lua.LState, n int) (x, y, w, h int) {
+	if !p.requireScreen(l) {
+		return 0, 0, 0, 0
+	}
+	if l.GetTop() < n {
+		b := p.screen.Bounds()
+		return 0, 0, b.Dx(), b.Dy()
+	}
+	x, y, w, h = l.CheckInt(n), l.CheckInt(n+1), l.CheckInt(n+2), l.CheckInt(n+3)
+	if w < 1 || h < 1 {
+		l.ArgError(n+2, "width and height must be 1 or more")
+		return 0, 0, 0, 0
+	}
+	// 左上と右下の点を確かめて、範囲の外ならエラーにする（この 2 点が中なら四角全体が中）
+	p.at(l, x, y)
+	p.at(l, x+w-1, y+h-1)
+	return x, y, w, h
+}
+
+func (p *Program) luaCapture(l *lua.LState) int {
+	x, y, w, h := p.checkRect(l, 1)
+	c := &capturedScreen{x: x, y: y, w: w, h: h, pix: make([]uint8, 0, w*h*3)}
+	for j := range h {
+		for i := range w {
+			r, g, b := p.at(l, x+i, y+j)
+			c.pix = append(c.pix, r, g, b)
+		}
+	}
+	ud := l.NewUserData()
+	ud.Value = c
+	l.SetMetatable(ud, l.NewTypeMetatable(captureTypeName))
+	l.Push(ud)
+	return 1
+}
+
+func (p *Program) luaDiff(l *lua.LState) int {
+	ud := l.CheckUserData(1)
+	c, ok := ud.Value.(*capturedScreen)
+	if !ok {
+		l.ArgError(1, "must be a value returned by capture")
+		return 0
+	}
+	tol := checkTolerance(l, 2)
+	// 覚えたあとで画面が小さくなり、四角がはみ出すようになっていたら（GB の ROM に替えたなど）、ここで範囲の外のエラーになる
+	p.at(l, c.x+c.w-1, c.y+c.h-1)
+	changed := 0
+	for j := range c.h {
+		for i := range c.w {
+			r, g, b := p.at(l, c.x+i, c.y+j)
+			k := (j*c.w + i) * 3 // pix の中の、この点の R の位置
+			if !near(c.pix[k], r, tol) || !near(c.pix[k+1], g, tol) || !near(c.pix[k+2], b, tol) {
+				changed++
+			}
+		}
+	}
+	l.Push(lua.LNumber(changed))
+	l.Push(lua.LNumber(float64(changed) / float64(c.w*c.h)))
+	return 2
 }
 
 func (p *Program) luaWatch(l *lua.LState) int {
