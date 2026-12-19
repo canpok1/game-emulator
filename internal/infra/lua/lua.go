@@ -290,10 +290,18 @@ func (p *Program) luaHasScreen(l *lua.LState) int {
 	return 1
 }
 
-// at はスクリプトの座標（画面の左上が 0, 0）の点の色を返す。画面が無いか範囲の外なら Lua のエラーにする。
-func (p *Program) at(l *lua.LState, x, y int) (r, g, b uint8) {
+// requireScreen は、まだ画面が無い（フレームを進めていない）とき Lua のエラーにする。画面があれば true。
+func (p *Program) requireScreen(l *lua.LState) bool {
 	if p.screen == nil {
 		l.RaiseError("no screen yet; advance a frame with press or idle first")
+		return false
+	}
+	return true
+}
+
+// at はスクリプトの座標（画面の左上が 0, 0）の点の色を返す。画面が無いか範囲の外なら Lua のエラーにする。
+func (p *Program) at(l *lua.LState, x, y int) (r, g, b uint8) {
+	if !p.requireScreen(l) {
 		return 0, 0, 0
 	}
 	bounds := p.screen.Bounds()
@@ -379,7 +387,8 @@ func (p *Program) luaColorRatio(l *lua.LState) int {
 	return 1
 }
 
-// captureTypeName は capture が返す値（Lua の userdata）の型の名前。diff が、渡された値が capture のものかを確かめるのに使う。
+// captureTypeName は capture が返す値（Lua の userdata）の metatable の名前（スクリプトの type() やエラーの表示用）。
+// diff が capture の値かを確かめるのは、userdata の中身の Go の型で見る。
 const captureTypeName = "capture"
 
 // capturedScreen は capture で覚えた画面の四角の色。diff が、いまの画面の同じ四角と比べる。
@@ -388,10 +397,10 @@ type capturedScreen struct {
 	pix        []uint8 // 左上から横に並べた点の R・G・B
 }
 
-// checkRect は n 番目からの引数の四角（x, y, 幅, 高さ）を読む。4 つとも省くと画面全体。範囲の外なら Lua のエラーにする。
+// checkRect は n 番目からの引数の四角（x, y, 幅, 高さ）を読む。引数がひとつも無ければ画面全体。画面が無い・幅か高さが 1 未満・
+// 範囲の外なら Lua のエラーにする。
 func (p *Program) checkRect(l *lua.LState, n int) (x, y, w, h int) {
-	if p.screen == nil {
-		l.RaiseError("no screen yet; advance a frame with press or idle first")
+	if !p.requireScreen(l) {
 		return 0, 0, 0, 0
 	}
 	if l.GetTop() < n {
@@ -433,21 +442,16 @@ func (p *Program) luaDiff(l *lua.LState) int {
 		return 0
 	}
 	tol := checkTolerance(l, 2)
-	if p.screen == nil {
-		l.RaiseError("no screen yet; advance a frame with press or idle first")
-		return 0
-	}
-	// 覚えたあとで画面の大きさが変わっていたら（別の ROM を開いたなど）、ここで範囲の外のエラーになる
+	// 覚えたあとで画面が小さくなり、四角がはみ出すようになっていたら（GB の ROM に替えたなど）、ここで範囲の外のエラーになる
 	p.at(l, c.x+c.w-1, c.y+c.h-1)
 	changed := 0
-	k := 0
 	for j := range c.h {
 		for i := range c.w {
 			r, g, b := p.at(l, c.x+i, c.y+j)
+			k := (j*c.w + i) * 3 // pix の中の、この点の R の位置
 			if !near(c.pix[k], r, tol) || !near(c.pix[k+1], g, tol) || !near(c.pix[k+2], b, tol) {
 				changed++
 			}
-			k += 3
 		}
 	}
 	l.Push(lua.LNumber(changed))

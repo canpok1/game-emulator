@@ -120,18 +120,21 @@ local function settle()
 end
 
 -- 1 マス進む。60 フレーム押してもスクロールしなければ（壁など）false
+-- 1 フレームで 4000 点以上変わったらスクロールが始まったと見る（下の測った数の、窓が閉じる 1,700 点とスクロールの 1 万点のあいだ）
 local function step(dir)
   settle()
   local prev = capture()
   return wait_until(function()
     local n = diff(prev); prev = capture(); return n >= 4000
   end, 60, function()
-    while true do press(dir, 1) end
+    while true do press(dir, 1) end  -- 押し続ける。条件が成り立ったフレームで wait_until が打ち切る
   end)
 end
 
 idle(1)
-step("LEFT"); step("LEFT"); step("UP")
+for _, dir in ipairs({"LEFT", "LEFT", "UP"}) do
+  if not step(dir) then stop("could not move " .. dir) end
+end
 ```
 
 数は、NES の RPG の塔の中（240 × 224）で測った例。足踏みは 1 フレームに 50 点まで、状態の窓が閉じるのは 1,700 点くらい、スクロールは 1 万点くらいだった。暗い所や床が一色の所では、スクロールしても変わる点が少ない。歩き出すと戦闘が始まることもあるので、`false` が返ったら画面を確かめる。

@@ -298,6 +298,22 @@ log(r, g, b, is_color(0, 0, "#F8F8F8", 4), is_color(0, 0, "F8F8F8", 3), color_ra
 			wantLogs:    []string{"0\t0"},
 		},
 		{
+			name:        "when capture is given a rect containing the change, diff counts it and the ratio is in the rect",
+			src:         `idle(1); local s = capture(0, 0, 2, 2); idle(5); print(diff(s))`,
+			screens:     whiteFrom5,
+			wantButtons: repeat(0, 6),
+			wantEnd:     emulator.ScriptEnd{Kind: emulator.ScriptFinished},
+			wantLogs:    []string{"1\t0.25"},
+		},
+		{
+			name:        "when capture is given a zero width, fail",
+			src:         `idle(1); capture(0, 0, 0, 1)`,
+			screens:     allBlack,
+			wantButtons: repeat(0, 1),
+			wantEnd:     emulator.ScriptEnd{Kind: emulator.ScriptFailed},
+			wantErr:     "width and height must be 1 or more",
+		},
+		{
 			name:        "when the change is within the tolerance, diff does not count it",
 			src:         `idle(1); local s = capture(); idle(5); print(diff(s, 252))`,
 			screens:     whiteFrom5,
