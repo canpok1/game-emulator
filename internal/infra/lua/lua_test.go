@@ -87,6 +87,19 @@ func TestProgram(t *testing.T) {
 		return screenOf(black)
 	}
 	allBlack := func(int) image.Image { return screenOf(black) }
+	// frame（Next の番号、0 から）が 5 以上で、左上の白い点が (dx, dy) だけずれる画面（景色がスクロールしたつもり）
+	shiftFrom5 := func(dx, dy int) func(frame int) image.Image {
+		return func(frame int) image.Image {
+			img := image.NewRGBA(image.Rect(8, 8, 12, 12))
+			if frame >= 5 {
+				img.SetRGBA(8+dx, 8+dy, white)
+			} else {
+				img.SetRGBA(8, 8, white)
+			}
+			return img
+		}
+	}
+	shiftRightFrom5 := shiftFrom5(1, 0)
 	// frame（Next の番号、0 から）が 5 以上で左上が白く、7 だけ黒い画面（描きかけで一度だけ消える窓のつもり）
 	flickerAt7 := func(frame int) image.Image {
 		if frame >= 5 && frame != 7 {
@@ -312,6 +325,40 @@ log(r, g, b, is_color(0, 0, "#F8F8F8", 4), is_color(0, 0, "F8F8F8", 3), color_ra
 			wantButtons: repeat(0, 1),
 			wantEnd:     emulator.ScriptEnd{Kind: emulator.ScriptFailed},
 			wantErr:     "width and height must be 1 or more",
+		},
+		{
+			name:        "when diff is given the shift of the scroll, the shifted screen matches",
+			src:         `idle(1); local s = capture(); idle(5); print(diff(s, 0, 0, 0)); print(diff(s, 0, 1, 0))`,
+			screens:     shiftRightFrom5,
+			wantButtons: repeat(0, 6),
+			wantEnd:     emulator.ScriptEnd{Kind: emulator.ScriptFinished},
+			wantLogs:    []string{"2\t0.125", "0\t0"},
+		},
+		{
+			// ずらさないと白い点の元と先の 2 点が違う（16 点中 2 点）。下へ 1 ずらすと、比べる 12 点がすべて合う
+			name:        "when diff is given a vertical shift, the shifted screen matches",
+			src:         `idle(1); local s = capture(); idle(5); print(diff(s, 0, 0, 0)); print(diff(s, 0, 0, 1))`,
+			screens:     shiftFrom5(0, 1),
+			wantButtons: repeat(0, 6),
+			wantEnd:     emulator.ScriptEnd{Kind: emulator.ScriptFinished},
+			wantLogs:    []string{"2\t0.125", "0\t0"},
+		},
+		{
+			name:        "when diff is given a tolerance and a shift, both are used",
+			src:         `idle(1); local s = capture(); idle(5); print(diff(s, 252, 0, 1)); print(diff(s, 251, 1, 0))`,
+			screens:     shiftFrom5(0, 1),
+			wantButtons: repeat(0, 6),
+			wantEnd:     emulator.ScriptEnd{Kind: emulator.ScriptFinished},
+			wantLogs:    []string{"0\t0", "1\t0.08333333333333333"},
+		},
+		{
+			// 左へ 1 ずらすと比べるのは 12 点で、いまの白い点 (1, 0) と覚えた黒い点 (2, 0) の 1 点だけ違う。右へ 4 ずらすと比べる点が無い
+			name:        "when diff is given a shift, points shifted out of the screen are not compared",
+			src:         `idle(1); local s = capture(); idle(5); print(diff(s, 0, -1, 0)); print(diff(s, 0, 4, 0))`,
+			screens:     shiftRightFrom5,
+			wantButtons: repeat(0, 6),
+			wantEnd:     emulator.ScriptEnd{Kind: emulator.ScriptFinished},
+			wantLogs:    []string{"1\t0.08333333333333333", "0\t0"},
 		},
 		{
 			name:        "when the change is within the tolerance, diff does not count it",

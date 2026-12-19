@@ -442,20 +442,33 @@ func (p *Program) luaDiff(l *lua.LState) int {
 		return 0
 	}
 	tol := checkTolerance(l, 2)
+	// dx, dy は、覚えた点がいまの画面でどれだけずれた所にあるはずか（右・下が正）。歩いて景色がスクロールしたかを見るのに使う
+	dx, dy := l.OptInt(3, 0), l.OptInt(4, 0)
 	// 覚えたあとで画面が小さくなり、四角がはみ出すようになっていたら（GB の ROM に替えたなど）、ここで範囲の外のエラーになる
 	p.at(l, c.x+c.w-1, c.y+c.h-1)
-	changed := 0
+	bounds := p.screen.Bounds()
+	changed, compared := 0, 0
 	for j := range c.h {
 		for i := range c.w {
-			r, g, b := p.at(l, c.x+i, c.y+j)
+			// ずらした先が画面の外の点は比べない
+			x, y := c.x+i+dx, c.y+j+dy
+			if !image.Pt(bounds.Min.X+x, bounds.Min.Y+y).In(bounds) {
+				continue
+			}
+			compared++
+			r, g, b := p.at(l, x, y)
 			k := (j*c.w + i) * 3 // pix の中の、この点の R の位置
 			if !near(c.pix[k], r, tol) || !near(c.pix[k+1], g, tol) || !near(c.pix[k+2], b, tol) {
 				changed++
 			}
 		}
 	}
+	ratio := 0.0
+	if compared > 0 {
+		ratio = float64(changed) / float64(compared)
+	}
 	l.Push(lua.LNumber(changed))
-	l.Push(lua.LNumber(float64(changed) / float64(c.w*c.h)))
+	l.Push(lua.LNumber(ratio))
 	return 2
 }
 
