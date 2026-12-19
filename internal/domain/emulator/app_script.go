@@ -180,14 +180,11 @@ func (a *App) RemoteButtons() machine.Buttons {
 }
 
 // StepRemoteButtons は、最後の Step で AI（MCP）が入れたボタンを返す（画面に出すため）。外から押していたボタンと、
-// AI が始めた自動操作スクリプトが入れたボタンを合わせる。RemoteButtons と違い、その Step のあとで離したボタンも含む
+// AI が始めた自動操作スクリプトが入れたボタンを合わせる。RemoteButtons と違い、その Step のあとで離したボタンや、
+// その Step で終わったスクリプトが最後のフレームに入れたボタンも含む
 // （1 フレームだけの押下も画面に出せるように、Step のたびに呼ぶ）。
 func (a *App) StepRemoteButtons() machine.Buttons {
-	bs := a.steppedRemote
-	if a.PlayingRemoteScript() {
-		bs |= a.session.ScriptButtons()
-	}
-	return bs
+	return a.steppedRemote
 }
 
 // RemoteScriptStatus は、AI（MCP）が始めた自動操作スクリプトの再生の様子（AI の帯に出すため）。

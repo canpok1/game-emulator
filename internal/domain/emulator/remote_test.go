@@ -1178,18 +1178,63 @@ func TestAppStepCombinesButtons(t *testing.T) {
 func TestAppStepRemoteButtons(t *testing.T) {
 	t.Parallel()
 
-	a := newTestApp(t, true)
-	// AI が 1 フレームだけ押した（Step のあとで離れる）
-	a.remote.buttons.Store(uint32(machine.ButtonA))
-	a.remote.releaseAt = a.remote.frames + 1
-	a.Step(0)
-	if got, gotNow := a.StepRemoteButtons(), a.RemoteButtons(); got != machine.Buttons(machine.ButtonA) || gotNow != 0 {
-		t.Errorf("wrong remote buttons after one-frame press\nwant:step %#v, now 0\ngot :step %#v, now %#v", machine.Buttons(machine.ButtonA), got, gotNow)
+	aButton := machine.Buttons(machine.ButtonA)
+	// playOneFrame は A を 1 フレームだけ入れるスクリプトを再生する。byRemote なら AI が始めたことにする
+	playOneFrame := func(t *testing.T, a *App, byRemote bool) {
+		t.Helper()
+		script, err := ParseScript(strings.NewReader("1 A\n"))
+		if err != nil {
+			t.Fatalf("failed to parse script: %v", err)
+		}
+		if err := a.playScript(autoplay{text: script}, false); err != nil {
+			t.Fatalf("failed to play script: %v", err)
+		}
+		a.scriptByRemote = byRemote
 	}
-	// 次の Step では、もう押していない
-	a.Step(0)
-	if got := a.StepRemoteButtons(); got != 0 {
-		t.Errorf("wrong remote buttons after release\nwant:0\ngot :%#v", got)
+	tests := []struct {
+		name     string
+		start    func(t *testing.T, a *App)
+		want     machine.Buttons // 1 回目の Step のあとの StepRemoteButtons
+		wantNow  machine.Buttons // 1 回目の Step のあとの RemoteButtons
+		wantNext machine.Buttons // 2 回目の Step のあとの StepRemoteButtons
+	}{
+		{
+			name: "when AI presses for one frame, show it for that step though it is released",
+			start: func(t *testing.T, a *App) {
+				a.remote.buttons.Store(uint32(aButton))
+				a.remote.releaseAt = a.remote.frames + 1
+			},
+			want: aButton,
+		},
+		{
+			name:  "when AI's script ends on its frame, show its last buttons",
+			start: func(t *testing.T, a *App) { playOneFrame(t, a, true) },
+			want:  aButton,
+		},
+		{
+			name:  "when person's script plays, do not show its buttons",
+			start: func(t *testing.T, a *App) { playOneFrame(t, a, false) },
+			want:  0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := newTestApp(t, true)
+			// 電源を入れた直後はスクリプトの入力を 1 回遅らせるので、先に 1 回進めておく
+			a.Step(0)
+			tt.start(t, a)
+			a.Step(0)
+			if got, gotNow := a.StepRemoteButtons(), a.RemoteButtons(); got != tt.want || gotNow != tt.wantNow {
+				t.Errorf("wrong remote buttons\nwant:step %#v, now %#v\ngot :step %#v, now %#v", tt.want, tt.wantNow, got, gotNow)
+			}
+			a.Step(0)
+			if got := a.StepRemoteButtons(); got != tt.wantNext {
+				t.Errorf("wrong remote buttons on next step\nwant:%#v\ngot :%#v", tt.wantNext, got)
+			}
+		})
 	}
 }
 

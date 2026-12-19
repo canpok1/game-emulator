@@ -76,7 +76,7 @@ type App struct {
 	// remoteScriptName は、AI が始めた再生の自動操作スクリプトのファイル名（帯に出すため）。文字列で渡されたときは空。
 	// scriptByRemote が true のときだけ意味を持つ
 	remoteScriptName string
-	// steppedRemote は、最後の Step で外から（AI が MCP で）押していたボタン（StepRemoteButtons）
+	// steppedRemote は、最後の Step で AI（MCP）が入れたボタン（外から押したボタンと、AI が始めたスクリプトのボタン。StepRemoteButtons）
 	steppedRemote machine.Buttons
 	// scriptLogs は、再生している（最後に再生した）自動操作スクリプトが記録に残した文（Lua の log）。新しいものが後ろ
 	scriptLogs []string

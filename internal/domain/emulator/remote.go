@@ -211,9 +211,14 @@ func (a *App) Step(hand machine.Buttons) machine.Output {
 	if a.session == nil {
 		return machine.Output{}
 	}
-	// 外から押したボタンは、押す長さが終わると Step のあと（remote.frame）で離すので、入れたものをここで覚えておく（StepRemoteButtons）
-	a.steppedRemote = a.remote.Buttons()
-	out := a.session.Step(withoutOpposites(hand | a.steppedRemote))
+	// AI が入れたボタンを、この Step のぶんだけ覚えておく（StepRemoteButtons）。外から押したボタンは押す長さが終わると
+	// Step のあと（remote.frame）で離し、AI が始めたスクリプトは最後のフレームの Step で再生が終わるので、あとからでは分からない
+	remote, remoteScript := a.remote.Buttons(), a.PlayingRemoteScript()
+	out := a.session.Step(withoutOpposites(hand | remote))
+	a.steppedRemote = remote
+	if remoteScript {
+		a.steppedRemote |= a.session.ScriptButtons()
+	}
 	a.reportScriptEnd()
 	out.Frame = visibleFrame(out.Frame, a.session.Machine().Info().Visible)
 	a.remote.frame(out.Frame)
