@@ -421,8 +421,8 @@ func TestAppAlwaysRecordSettings(t *testing.T) {
 	keysOn := []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter}
 	keysMinutes := []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter}
 	keysKeep := []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter}
-	// 「保存先」の 2 行は選べないので、「残す世代」の次は「保存する」
-	keysSave := []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter}
+	// 「保存先」の 2 行は選べないので、「残す世代」の次は「ボタンの割り当て...」、その次が「保存する」
+	keysSave := []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter}
 	tests := []struct {
 		name       string
 		config     string
@@ -440,15 +440,15 @@ func TestAppAlwaysRecordSettings(t *testing.T) {
 			wantItems: []string{
 				"ウィンドウの大きさ: 2 倍", "フルスクリーン: オフ", "FPS を表示: オフ",
 				"常時録画: オフ", "1ファイルの長さ: 5 分", "残す世代: 3", "保存先:", "  ~/always",
-				"保存する", "戻る",
+				"ボタンの割り当て...", "保存する", "戻る",
 			},
-			wantKeys: []string{"", "", "", "", "", "", "", "", "", ""},
+			wantKeys: []string{"", "", "", "", "", "", "", "", "", "", ""},
 		},
 		{
 			name:      "when always recording is not available, do not show items",
 			noDir:     true,
 			want:      AlwaysRecord{Minutes: 5, Keep: 3},
-			wantItems: []string{"ウィンドウの大きさ: 2 倍", "フルスクリーン: オフ", "FPS を表示: オフ", "保存する", "戻る"},
+			wantItems: []string{"ウィンドウの大きさ: 2 倍", "フルスクリーン: オフ", "FPS を表示: オフ", "ボタンの割り当て...", "保存する", "戻る"},
 		},
 		{
 			name:   "when config has settings, use them",
@@ -464,7 +464,7 @@ func TestAppAlwaysRecordSettings(t *testing.T) {
 			name:     "when on is chosen, turn on but not saved",
 			keys:     keysOn,
 			want:     AlwaysRecord{On: true, Minutes: 5, Keep: 3},
-			wantKeys: []string{"", "", "", "", "", "", "", "", "未保存", ""},
+			wantKeys: []string{"", "", "", "", "", "", "", "", "", "未保存", ""},
 		},
 		{
 			name:   "when minutes is chosen at last choice, go back to first",
@@ -482,14 +482,14 @@ func TestAppAlwaysRecordSettings(t *testing.T) {
 			name:       "when changed and saved, write shown values",
 			keys:       append(append(slices.Clone(keysOn), MenuKeyUp, MenuKeyUp, MenuKeyUp), keysSave...),
 			want:       AlwaysRecord{On: true, Minutes: 5, Keep: 3},
-			wantKeys:   []string{"", "", "", "", "", "", "", "", "", ""},
+			wantKeys:   []string{"", "", "", "", "", "", "", "", "", "", ""},
 			wantConfig: "{\n  \"window_scale\": 2,\n  \"always_record\": true,\n  \"always_record_minutes\": 5,\n  \"always_record_keep\": 3\n}\n",
 		},
 		{
 			name:     "when overridden, use override value as unsaved",
 			override: AlwaysRecordOverride{On: &on},
 			want:     AlwaysRecord{On: true, Minutes: 5, Keep: 3},
-			wantKeys: []string{"", "", "", "", "", "", "", "", "未保存", ""},
+			wantKeys: []string{"", "", "", "", "", "", "", "", "", "未保存", ""},
 		},
 	}
 	for _, tt := range tests {

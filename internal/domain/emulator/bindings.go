@@ -37,8 +37,19 @@ func (b Bindings) Clone() Bindings {
 	return Bindings{Keyboard: b.Keyboard.clone(), Gamepad: b.Gamepad.clone()}
 }
 
+// equal は ib と o が同じ割り当てかを返す。割り当てが無い論理ボタンは、書いていなくても空のリストでも同じとみなす。
 func (ib InputBindings) equal(o InputBindings) bool {
-	return maps.EqualFunc(ib, o, slices.Equal)
+	for b, names := range ib {
+		if !slices.Equal(names, o[b]) {
+			return false
+		}
+	}
+	for b, names := range o {
+		if !slices.Equal(names, ib[b]) {
+			return false
+		}
+	}
+	return true
 }
 
 func (ib InputBindings) clone() InputBindings {
@@ -67,6 +78,10 @@ type InputNames struct {
 	Keyboard func(string) []string
 	// Gamepad はゲームパッドのボタンの名前を、そろえた名前のリストにする。Keyboard と同じ。
 	Gamepad func(string) []string
+	// KeyboardLabel はキーの名前を、メニューに出す表記にする（↑ など）。nil なら名前のまま出す。
+	KeyboardLabel func(string) string
+	// GamepadLabel はゲームパッドのボタンの名前を、メニューに出す表記にする。nil なら名前のまま出す。
+	GamepadLabel func(string) string
 }
 
 // expandInput は入力の名前を expand でそろえる。expand が nil か、知らない名前なら、名前のまま返す。

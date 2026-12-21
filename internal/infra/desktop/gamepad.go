@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"log/slog"
+	"slices"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
@@ -146,4 +147,16 @@ func isMenuCombo(home, selectButton, start int) bool {
 		return true
 	}
 	return selectButton > 0 && start > 0 && (selectButton == 1 || start == 1)
+}
+
+// justPressedButtonName は、つながっている標準配置のゲームパッドのどれかで押した瞬間のボタンの名前を返す（割り当てに使う）。
+// エミュレータの操作に使うボタン（ホーム）は飛ばす。無ければ空。
+func (g *gamepads) justPressedButtonName() string {
+	for b := ebiten.StandardGamepadButton(0); b <= ebiten.StandardGamepadButtonMax; b++ {
+		if slices.Contains(reservedGamepadButtons, b) || !g.justPressed(b) {
+			continue
+		}
+		return gamepadButtonNames[b]
+	}
+	return ""
 }

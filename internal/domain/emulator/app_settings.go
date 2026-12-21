@@ -7,16 +7,18 @@ import (
 	"strings"
 )
 
-// 設定のページ（メニューの「設定...」）。表示の設定（app_display.go）と常時録画の設定（app_always_record.go）を変える。
+// 設定のページ（メニューの「設定...」）。表示の設定（app_display.go）・ボタンの割り当て（app_bindings.go）と常時録画の設定（app_always_record.go）を変える。
 // 選ぶたびに値が切り替わってすぐ効き、「保存する」を選んだときだけ設定のファイルに書く。
 // 項目を足すときは、同じ意味の起動オプションも足す（cmd/game-emulator/settings_flags.go、docs/development/coding-rules.md）。
+// ボタンの割り当ては例外で、起動オプションは作らない（coding-rules.md）。
 
 // SettingsUnsaved は、いま効いている設定が、起動したときに設定のファイルから読んだ値（保存したらその値）と違うかを返す。
 // 起動オプションで上書きした項目があれば、起動した直後から違う（起動オプションの値は保存していないため）。
 // 倍率はどちらもモニタに収まるように絞ってから比べる（小さいモニタで、設定のファイルの倍率を絞っただけなら変更とみなさない）。
 // 常時録画の項目を出していないとき（CanAlwaysRecord が false）は、常時録画の設定は比べない。
 func (a *App) SettingsUnsaved() bool {
-	return a.Display() != a.limitScale(a.savedDisplay) || (a.CanAlwaysRecord() && a.always != a.savedAlways)
+	return a.Display() != a.limitScale(a.savedDisplay) || (a.CanAlwaysRecord() && a.always != a.savedAlways) ||
+		!a.bindings.Equal(a.savedBindings)
 }
 
 // saveSettings は、いま効いている設定（設定のページに出している値。倍率は絞ったもの）を設定のファイルに書き、
@@ -34,6 +36,8 @@ func (a *App) saveSettings() {
 	err := UpdateConfig(a.st, a.opts.ConfigPath, func(c *Config) {
 		c.WindowScale, c.Fullscreen, c.ShowFPS = d.Scale, d.Fullscreen, d.ShowFPS
 		c.AlwaysRecord, c.AlwaysRecordMinutes, c.AlwaysRecordKeep = r.On, r.Minutes, r.Keep
+		c.KeyBindings = bindingsToConfig(a.bindings.Keyboard, a.defaultInputBindings(InputKeyboard))
+		c.GamepadBindings = bindingsToConfig(a.bindings.Gamepad, a.defaultInputBindings(InputGamepad))
 	})
 	if err != nil {
 		a.addErr(err)
@@ -43,6 +47,7 @@ func (a *App) saveSettings() {
 	// 保存した値と、いま効いている値をそろえる（モニタを替えても、絞る前の倍率に戻らないように）
 	a.display, a.savedDisplay = d, d
 	a.always, a.savedAlways = r, r
+	a.savedBindings = a.bindings
 	a.message = "設定を保存しました"
 }
 
@@ -69,6 +74,8 @@ func (a *App) settingsPage() *menuPage {
 		if a.CanAlwaysRecord() {
 			a.addAlwaysRecordItems(p)
 		}
+		p.sep()
+		p.add("ボタンの割り当て...", func() { a.menu.push(a.bindingsPage()) })
 		p.sep()
 		unsaved := ""
 		if a.SettingsUnsaved() {

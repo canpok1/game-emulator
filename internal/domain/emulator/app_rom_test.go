@@ -517,8 +517,8 @@ func TestAppGameMenuGroups(t *testing.T) {
 			name:      "when settings is chosen, show fullscreen key",
 			keys:      []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
 			wantTitle: "設定",
-			wantItems: []string{"ウィンドウの大きさ: 2 倍", "フルスクリーン: オフ", "FPS を表示: オフ", "保存する", "戻る"},
-			wantKeys:  []string{"", "F11", "", "", ""}, wantSeparated: []bool{false, false, false, true, false},
+			wantItems: []string{"ウィンドウの大きさ: 2 倍", "フルスクリーン: オフ", "FPS を表示: オフ", "ボタンの割り当て...", "保存する", "戻る"},
+			wantKeys:  []string{"", "F11", "", "", "", ""}, wantSeparated: []bool{false, false, false, true, true, false},
 		},
 	}
 
