@@ -1,0 +1,185 @@
+package desktop
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/hajimehoshi/ebiten/v2"
+
+	"github.com/canpok1/game-emulator/internal/domain/emulator"
+	"github.com/canpok1/game-emulator/internal/domain/machine"
+)
+
+// 人の入力の割り当て（emulator.Bindings）を、Ebitengine のキーとゲームパッドのボタンに直す。
+// 割り当ての名前は、キーボードは Ebitengine のキー名（ebiten.Key の String と同じ。大文字小文字は問わない）、
+// ゲームパッドは gamepadButtonNames の名前にする。
+
+// reservedKeys はメニューを開くなど、エミュレータの操作に使うキー。割り当てを間違えても操作できなくならないように、ゲームのボタンには割り当てない。
+// game.Update・menuInput で使うキーを変えたら、ここも合わせる。
+var reservedKeys = []ebiten.Key{ebiten.KeyEscape, ebiten.KeyF9, ebiten.KeyF11}
+
+// reservedGamepadButtons はメニューを開くのに使うゲームパッドのボタン（ホームボタン）。ゲームのボタンには割り当てない。
+var reservedGamepadButtons = []ebiten.StandardGamepadButton{ebiten.StandardGamepadButtonCenterCenter}
+
+// gamepadButtonNames は設定のファイルに書くゲームパッドのボタンの名前。標準配置のボタンの位置を表す（Ebitengine の StandardGamepadButton の名前から頭を除いたもの）。
+var gamepadButtonNames = map[ebiten.StandardGamepadButton]string{
+	ebiten.StandardGamepadButtonRightBottom:      "RightBottom",
+	ebiten.StandardGamepadButtonRightRight:       "RightRight",
+	ebiten.StandardGamepadButtonRightLeft:        "RightLeft",
+	ebiten.StandardGamepadButtonRightTop:         "RightTop",
+	ebiten.StandardGamepadButtonFrontTopLeft:     "FrontTopLeft",
+	ebiten.StandardGamepadButtonFrontTopRight:    "FrontTopRight",
+	ebiten.StandardGamepadButtonFrontBottomLeft:  "FrontBottomLeft",
+	ebiten.StandardGamepadButtonFrontBottomRight: "FrontBottomRight",
+	ebiten.StandardGamepadButtonCenterLeft:       "CenterLeft",
+	ebiten.StandardGamepadButtonCenterRight:      "CenterRight",
+	ebiten.StandardGamepadButtonLeftStick:        "LeftStick",
+	ebiten.StandardGamepadButtonRightStick:       "RightStick",
+	ebiten.StandardGamepadButtonLeftTop:          "LeftTop",
+	ebiten.StandardGamepadButtonLeftBottom:       "LeftBottom",
+	ebiten.StandardGamepadButtonLeftLeft:         "LeftLeft",
+	ebiten.StandardGamepadButtonLeftRight:        "LeftRight",
+	ebiten.StandardGamepadButtonCenterCenter:     "CenterCenter",
+}
+
+// DefaultBindings は既定の割り当て（defaultKeyBindings・defaultGamepadBindings）を名前にしたもの。emulator.NewApp に渡す。
+func DefaultBindings() emulator.Bindings {
+	b := emulator.Bindings{Keyboard: emulator.InputBindings{}, Gamepad: emulator.InputBindings{}}
+	for _, kb := range defaultKeyBindings {
+		b.Keyboard[kb.button] = append(b.Keyboard[kb.button], kb.key.String())
+	}
+	for _, gb := range defaultGamepadBindings {
+		b.Gamepad[gb.button] = append(b.Gamepad[gb.button], gamepadButtonNames[gb.gamepad])
+	}
+	return b
+}
+
+// parseKey はキーの名前を Ebitengine のキーにする。
+func parseKey(name string) (ebiten.Key, error) {
+	var k ebiten.Key
+	if err := k.UnmarshalText([]byte(name)); err != nil {
+		return 0, fmt.Errorf("failed to parse key name; key: %v: %w", name, err)
+	}
+	if slices.Contains(reservedKeys, k) {
+		return 0, fmt.Errorf("failed to parse key name, key is reserved for emulator; key: %v", name)
+	}
+	return k, nil
+}
+
+// parseGamepadButton はゲームパッドのボタンの名前を、標準配置のボタンにする。
+func parseGamepadButton(name string) (ebiten.StandardGamepadButton, error) {
+	for b, n := range gamepadButtonNames {
+		if !strings.EqualFold(n, name) {
+			continue
+		}
+		if slices.Contains(reservedGamepadButtons, b) {
+			return 0, fmt.Errorf("failed to parse gamepad button name, button is reserved for emulator; button: %v", name)
+		}
+		return b, nil
+	}
+	return 0, fmt.Errorf("failed to parse gamepad button name, name is unknown; button: %v", name)
+}
+
+// keyBindingsFrom は割り当てを、キーボードの割り当ての表にする。読めない名前と、エミュレータの操作に使うキーは飛ばし、ほかを使ったうえでエラーを返す。
+func keyBindingsFrom(ib emulator.InputBindings) ([]keyBinding, error) {
+	var got []keyBinding
+	var errs []error
+	for _, b := range emulator.BindingButtons {
+		for _, name := range ib[b] {
+			k, err := parseKey(name)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			got = append(got, keyBinding{button: b, key: k})
+		}
+	}
+	return got, errors.Join(errs...)
+}
+
+// gamepadBindingsFrom は割り当てを、ゲームパッドの割り当ての表にする。読めない名前と、エミュレータの操作に使うボタンは飛ばし、ほかを使ったうえでエラーを返す。
+func gamepadBindingsFrom(ib emulator.InputBindings) ([]gamepadBinding, error) {
+	var got []gamepadBinding
+	var errs []error
+	for _, b := range emulator.BindingButtons {
+		for _, name := range ib[b] {
+			gb, err := parseGamepadButton(name)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			got = append(got, gamepadBinding{button: b, gamepad: gb})
+		}
+	}
+	return got, errors.Join(errs...)
+}
+
+// inputBindings は、いま使っている割り当て（App.Bindings を Ebitengine のキーとボタンに直したもの）。
+type inputBindings struct {
+	applied  bool              // 一度でも割り当てを映したか
+	bindings emulator.Bindings // 映した割り当ての写し。App の割り当てと比べて、変わったら映し直す
+	keys     []keyBinding
+	gamepad  []gamepadBinding
+}
+
+// update は App の割り当て b が、映した割り当てと違えば映し直す。読めない名前があれば、ほかを映したうえでエラーを返す。
+func (ib *inputBindings) update(b emulator.Bindings) error {
+	if ib.applied && ib.bindings.Equal(b) {
+		return nil
+	}
+	ib.applied = true
+	ib.bindings = b.Clone()
+	var errKeys, errPad error
+	ib.keys, errKeys = keyBindingsFrom(b.Keyboard)
+	ib.gamepad, errPad = gamepadBindingsFrom(b.Gamepad)
+	if err := errors.Join(errKeys, errPad); err != nil {
+		return fmt.Errorf("failed to apply bindings: %w", err)
+	}
+	return nil
+}
+
+// keyLabels はメニューの「操作方法」で、キーの名前の代わりに出す表記。無いキーは名前のまま出す。
+var keyLabels = map[string]string{"ArrowUp": "↑", "ArrowDown": "↓", "ArrowLeft": "←", "ArrowRight": "→"}
+
+// gamepadLabels はメニューの「操作方法」に出すゲームパッドのボタンの表記。右側の 4 つは位置で呼ぶ。
+var gamepadLabels = map[string]string{
+	"RightBottom": "下", "RightRight": "右", "RightLeft": "左", "RightTop": "上",
+	"FrontTopLeft": "LB", "FrontTopRight": "RB", "FrontBottomLeft": "LT", "FrontBottomRight": "RT",
+	"CenterLeft": "セレクト", "CenterRight": "スタート", "LeftStick": "左スティック押し込み", "RightStick": "右スティック押し込み",
+	"LeftTop": "十字↑", "LeftBottom": "十字↓", "LeftLeft": "十字←", "LeftRight": "十字→",
+}
+
+// bindingLabel は 1 つの論理ボタンに割り当てた入力を、label で表記に直して並べる。割り当てが無ければ「なし」。
+func bindingLabel(names []string, label func(string) string) string {
+	if len(names) == 0 {
+		return "なし"
+	}
+	labels := make([]string, len(names))
+	for i, n := range names {
+		labels[i] = label(n)
+	}
+	return strings.Join(labels, "/")
+}
+
+// bindingLines は割り当てを、メニューの「操作方法」の行にする（十字・A〜R・START と SELECT の 3 行）。
+func bindingLines(ib emulator.InputBindings, label func(string) string) []string {
+	l := func(b machine.Button) string { return bindingLabel(ib[b], label) }
+	return []string{
+		"十字: " + strings.Join([]string{l(machine.ButtonUp), l(machine.ButtonDown), l(machine.ButtonLeft), l(machine.ButtonRight)}, " "),
+		fmt.Sprintf("A: %s  B: %s  X: %s  Y: %s  L: %s  R: %s",
+			l(machine.ButtonA), l(machine.ButtonB), l(machine.ButtonX), l(machine.ButtonY), l(machine.ButtonL), l(machine.ButtonR)),
+		fmt.Sprintf("START: %s  SELECT: %s", l(machine.ButtonStart), l(machine.ButtonSelect)),
+	}
+}
+
+// labelOf は names にある表記を返す。無ければ name のまま返す（大文字小文字は問わない）。
+func labelOf(names map[string]string, name string) string {
+	for n, label := range names {
+		if strings.EqualFold(n, name) {
+			return label
+		}
+	}
+	return name
+}

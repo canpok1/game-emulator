@@ -104,6 +104,7 @@ type game struct {
 	romPath  string            // ウィンドウのタイトルに出している ROM
 	title    string
 	gamepads gamepads
+	inputs   inputBindings    // 人の入力の割り当て（App.Bindings を映したもの）
 	display  emulator.Display // ウィンドウに映した表示の設定
 	face     *text.GoTextFace
 
@@ -135,7 +136,10 @@ type game struct {
 }
 
 func (g *game) Update() error {
-	hand := pressedButtons(defaultKeyBindings, ebiten.IsKeyPressed) | g.gamepads.pressedButtons()
+	if err := g.inputs.update(g.app.Bindings()); err != nil {
+		slog.Warn("some bindings are ignored", slog.Any("error", err))
+	}
+	hand := pressedButtons(g.inputs.keys, ebiten.IsKeyPressed) | g.gamepads.pressedButtons(g.inputs.gamepad)
 	if g.aiPanel {
 		// メニューを開いてゲームを止めているあいだも、離したボタンは消えていく
 		g.shownButtons.tick(g.app.RemoteButtons())

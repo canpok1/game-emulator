@@ -10,7 +10,7 @@ import (
 )
 
 // testControls は操作方法のページに出す行（テスト用）。
-var testControls = []string{"■ キーボード", "十字: 矢印キー"}
+func testControls(Bindings) []string { return []string{"■ キーボード", "十字: 矢印キー"} }
 
 // newTestApp は fake.nes を開ける App を作る。open が true なら開いておく。
 func newTestApp(t *testing.T, open bool) *App {

@@ -17,8 +17,10 @@ var errNoROMInFolder = errors.New("no rom in folder")
 type AppOptions struct {
 	// Machine はハードを作るときに渡す（サンプルレートなど）。
 	Machine machine.Options
-	// Controls はメニューの「操作方法」に出す行（キーとボタンの割り当て）。「■」で始まる行は見出しとして使う。
-	Controls []string
+	// Controls はメニューの「操作方法」に出す行を、いまの割り当てから作る。「■」で始まる行は見出しとして使う。nil なら割り当ての行を出さない。
+	Controls func(Bindings) []string
+	// DefaultBindings は設定のファイルに割り当てを書いていないときの、人の入力の割り当て（インフラ層が決める）。
+	DefaultBindings Bindings
 	// ConfigPath は設定のファイルのパス。空なら設定を読み書きしない（最近使った ROM・ROM のフォルダを覚えない）。
 	ConfigPath string
 	// HomeDir は「フォルダをたどって選ぶ」で、ほかに手がかりが無いときに最初に開くフォルダ。
@@ -93,6 +95,8 @@ type App struct {
 	alwaysFailed   bool           // 常時録画を始められなかった。オンにし直すか別の ROM を開くまで試さない
 	maxWindowScale int            // モニタに収まる倍率の上限。0 なら決めていない（MaxWindowScale）
 
+	bindings Bindings // いま効いている人の入力の割り当て。起動時に設定から読む
+
 	battery batteryFile // 開いている ROM の電池付き RAM と .sav
 
 	remote *Remote // 外（MCP など）から操作する窓口
@@ -116,6 +120,7 @@ func NewApp(catalog *Catalog, st Storage, opts AppOptions) *App {
 	a.display = opts.Display.apply(a.savedDisplay)
 	a.savedAlways = alwaysRecordFromConfig(c)
 	a.always = opts.AlwaysRecord.apply(a.savedAlways)
+	a.bindings = a.bindingsFromConfig(c)
 	if a.always.On {
 		// 前に起動したときの区切りのうち、多すぎるぶんを消す（オフで起動したときは消さない）
 		a.pruneAlwaysRecord()
@@ -561,8 +566,10 @@ func (a *App) browsePage(dir string) *menuPage {
 // controlsPage はキーボードとゲームパッドの割り当てを見せるページ。
 func (a *App) controlsPage() *menuPage {
 	return &menuPage{title: "操作方法", build: func(p *menuPage) {
-		for _, line := range a.opts.Controls {
-			p.add(line, nil)
+		if a.opts.Controls != nil {
+			for _, line := range a.opts.Controls(a.bindings) {
+				p.add(line, nil)
+			}
 		}
 		p.add("戻る", a.menu.back)
 	}}

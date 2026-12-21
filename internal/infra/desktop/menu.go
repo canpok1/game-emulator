@@ -28,27 +28,24 @@ func MenuShortcutKeys() emulator.ShortcutKeys {
 	return emulator.ShortcutKeys{Fullscreen: "F11", Record: "F9"}
 }
 
-// Controls はメニューの「操作方法」に出す行（キーボードとゲームパッドの割り当て）。emulator.NewApp に渡す。
-// 割り当て（defaultKeyBindings・defaultGamepadBindings・メニューのボタン）を変えたら、ここも合わせる。
-func Controls() []string {
-	return []string{
-		"■ キーボード",
-		"十字: 矢印キー",
-		"A・B・X・Y・L・R: 同じ文字のキー",
-		"START: Space　SELECT: Shift",
+// Controls はメニューの「操作方法」に出す行を、いまの割り当て b から作る。emulator.NewApp に渡す。
+// メニューのボタン（menuInput・reservedKeys）を変えたら、ここも合わせる。
+func Controls(b emulator.Bindings) []string {
+	lines := []string{"■ キーボード"}
+	lines = append(lines, bindingLines(b.Keyboard, func(n string) string { return labelOf(keyLabels, n) })...)
+	lines = append(lines,
 		"メニュー: Esc（決定 Enter・戻る Esc）",
 		"フルスクリーン: F11（macOS は fn+F11）",
 		"録画: F9（もう一度押すと止めて保存。macOS は fn+F9）",
-		"■ ゲームパッド",
-		"十字: 十字ボタン・左スティック",
-		"A・B・X・Y: 右・下・上・左のボタン",
-		"L・R: LB・RB",
-		"START・SELECT: スタート・セレクト",
+		"■ ゲームパッド（左スティックは十字）",
+	)
+	lines = append(lines, bindingLines(b.Gamepad, func(n string) string { return labelOf(gamepadLabels, n) })...)
+	return append(lines,
 		"メニュー: ホーム・SELECT+START",
 		"メニューの中: 十字ボタン・決定 右・戻る 下",
 		"■ マウス（メニュー）",
 		"左クリック: 決定　右クリック: 戻る",
-	}
+	)
 }
 
 // キーを押し続けたときに繰り返す間隔（ティック数）。

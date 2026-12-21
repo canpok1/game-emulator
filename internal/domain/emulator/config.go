@@ -30,6 +30,11 @@ type Config struct {
 	AlwaysRecordMinutes int `json:"always_record_minutes,omitempty"`
 	// AlwaysRecordKeep は常時録画で残す区切りの数。0 なら決めていない（DefaultAlwaysRecordKeep）。
 	AlwaysRecordKeep int `json:"always_record_keep,omitempty"`
+	// KeyBindings はキーボードの割り当て。論理ボタンの名前（A・START など）ごとの、キーの名前のリスト。
+	// 書いていない論理ボタンは既定の割り当てを使う（bindings.go の resolveBindings）。
+	KeyBindings map[string][]string `json:"key_bindings,omitempty"`
+	// GamepadBindings はゲームパッドの割り当て。論理ボタンの名前ごとの、ゲームパッドのボタンの名前のリスト。
+	GamepadBindings map[string][]string `json:"gamepad_bindings,omitempty"`
 }
 
 // LoadConfig は path の設定を読む。ファイルが無ければ空の設定を返す。
