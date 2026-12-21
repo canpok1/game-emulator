@@ -159,34 +159,106 @@ func TestInputBindingsUpdate(t *testing.T) {
 	}
 }
 
+func TestExpandKeyName(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		in   string
+		want []string
+	}{
+		{name: "when name is formal, return it", in: "ArrowUp", want: []string{"ArrowUp"}},
+		{name: "when name is alias or lower case, return formal name", in: "up", want: []string{"ArrowUp"}},
+		{name: "when name is digit alias, return formal name", in: "0", want: []string{"Digit0"}},
+		{name: "when key covers both sides, return left and right keys", in: "Shift", want: []string{"ShiftLeft", "ShiftRight"}},
+		{name: "when name is unknown, return nil", in: "NoSuchKey", want: nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := expandKeyName(tt.in); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("wrong names\nwant:%#v\ngot :%#v", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestExpandGamepadButtonName(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		in   string
+		want []string
+	}{
+		{name: "when name is lower case, return formal name", in: "rightright", want: []string{"RightRight"}},
+		{name: "when name is unknown, return nil", in: "Turbo", want: nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := expandGamepadButtonName(tt.in); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("wrong names\nwant:%#v\ngot :%#v", tt.want, got)
+			}
+		})
+	}
+}
+
 func TestControls(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
-		bindings  emulator.Bindings
-		wantLines map[int]string // 行の位置と、その行の文
+		name     string
+		bindings emulator.Bindings
+		want     []string
 	}{
 		{
 			name:     "when default bindings, show keys and gamepad buttons",
 			bindings: DefaultBindings(),
-			wantLines: map[int]string{
-				1:  "十字: ↑ ↓ ← →",
-				2:  "A: A  B: B  X: X  Y: Y  L: L  R: R",
-				3:  "START: Space  SELECT: Shift",
-				8:  "十字: 十字↑ 十字↓ 十字← 十字→",
-				9:  "A: 右  B: 下  X: 上  Y: 左  L: LB  R: RB",
-				10: "START: スタート  SELECT: セレクト",
+			want: []string{
+				"■ キーボード",
+				"十字: ↑ ↓ ← →",
+				"A: A  B: B  X: X  Y: Y  L: L  R: R",
+				"START: Space  SELECT: Shift",
+				"メニュー: Esc（決定 Enter・戻る Esc）",
+				"フルスクリーン: F11（macOS は fn+F11）",
+				"録画: F9（もう一度押すと止めて保存。macOS は fn+F9）",
+				"■ ゲームパッド（左スティックは十字）",
+				"十字: 十字↑ 十字↓ 十字← 十字→",
+				"A: 右  B: 下  X: 上  Y: 左  L: LB  R: RB",
+				"START: スタート  SELECT: セレクト",
+				"メニュー: ホーム・SELECT+START",
+				"メニューの中: 十字ボタン・決定 右・戻る 下",
+				"■ マウス（メニュー）",
+				"左クリック: 決定　右クリック: 戻る",
 			},
 		},
 		{
 			name: "when several inputs or none are bound, join them or show none",
 			bindings: emulator.Bindings{
-				Keyboard: emulator.InputBindings{machine.ButtonA: {"Z", "K"}},
+				Keyboard: emulator.InputBindings{machine.ButtonA: {"Z", "K"}, machine.ButtonSelect: {"ShiftLeft", "ShiftRight"}},
+				Gamepad:  emulator.InputBindings{machine.ButtonStart: {"CenterRight", "FrontBottomRight"}},
 			},
-			wantLines: map[int]string{
-				2:  "A: Z/K  B: なし  X: なし  Y: なし  L: なし  R: なし",
-				10: "START: なし  SELECT: なし",
+			want: []string{
+				"■ キーボード",
+				"十字: なし なし なし なし",
+				"A: Z/K  B: なし  X: なし  Y: なし  L: なし  R: なし",
+				"START: なし  SELECT: 左Shift/右Shift",
+				"メニュー: Esc（決定 Enter・戻る Esc）",
+				"フルスクリーン: F11（macOS は fn+F11）",
+				"録画: F9（もう一度押すと止めて保存。macOS は fn+F9）",
+				"■ ゲームパッド（左スティックは十字）",
+				"十字: なし なし なし なし",
+				"A: なし  B: なし  X: なし  Y: なし  L: なし  R: なし",
+				"START: スタート/RT  SELECT: なし",
+				"メニュー: ホーム・SELECT+START",
+				"メニューの中: 十字ボタン・決定 右・戻る 下",
+				"■ マウス（メニュー）",
+				"左クリック: 決定　右クリック: 戻る",
 			},
 		},
 	}
@@ -195,11 +267,8 @@ func TestControls(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := Controls(tt.bindings)
-			for i, want := range tt.wantLines {
-				if i >= len(got) || got[i] != want {
-					t.Errorf("wrong line %d\nwant:%q\ngot :%q", i, want, got)
-				}
+			if got := Controls(tt.bindings); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("wrong lines\nwant:%#v\ngot :%#v", tt.want, got)
 			}
 		})
 	}

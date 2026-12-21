@@ -56,11 +56,52 @@ func DefaultBindings() emulator.Bindings {
 	return b
 }
 
+// InputNames は割り当ての入力の名前をそろえるもの。emulator.NewApp に渡す。
+func InputNames() emulator.InputNames {
+	return emulator.InputNames{Keyboard: expandKeyName, Gamepad: expandGamepadButtonName}
+}
+
+// bothSideKeys は左右どちらを押しても押したことになるキーと、その左右のキー。
+var bothSideKeys = map[ebiten.Key][]ebiten.Key{
+	ebiten.KeyShift:   {ebiten.KeyShiftLeft, ebiten.KeyShiftRight},
+	ebiten.KeyControl: {ebiten.KeyControlLeft, ebiten.KeyControlRight},
+	ebiten.KeyAlt:     {ebiten.KeyAltLeft, ebiten.KeyAltRight},
+	ebiten.KeyMeta:    {ebiten.KeyMetaLeft, ebiten.KeyMetaRight},
+}
+
+// expandKeyName はキーの名前を正式な名前にする（Up は ArrowUp に、0 は Digit0 に）。左右どちらでもよいキー（Shift など）は、
+// 左と右のキーの 2 つにする（ShiftLeft を別のボタンに割り当てたときに、重なりに気づけるように）。読めない名前なら nil。
+func expandKeyName(name string) []string {
+	var k ebiten.Key
+	if err := k.UnmarshalText([]byte(name)); err != nil {
+		return nil
+	}
+	sides, ok := bothSideKeys[k]
+	if !ok {
+		return []string{k.String()}
+	}
+	names := make([]string, len(sides))
+	for i, side := range sides {
+		names[i] = side.String()
+	}
+	return names
+}
+
+// expandGamepadButtonName はゲームパッドのボタンの名前を、gamepadButtonNames の書き方にそろえる。読めない名前なら nil。
+func expandGamepadButtonName(name string) []string {
+	for _, n := range gamepadButtonNames {
+		if strings.EqualFold(n, name) {
+			return []string{n}
+		}
+	}
+	return nil
+}
+
 // parseKey はキーの名前を Ebitengine のキーにする。
 func parseKey(name string) (ebiten.Key, error) {
 	var k ebiten.Key
 	if err := k.UnmarshalText([]byte(name)); err != nil {
-		return 0, fmt.Errorf("failed to parse key name; key: %v: %w", name, err)
+		return 0, fmt.Errorf("failed to parse key name, name is unknown; key: %v: %w", name, err)
 	}
 	if slices.Contains(reservedKeys, k) {
 		return 0, fmt.Errorf("failed to parse key name, key is reserved for emulator; key: %v", name)
@@ -141,7 +182,11 @@ func (ib *inputBindings) update(b emulator.Bindings) error {
 }
 
 // keyLabels はメニューの「操作方法」で、キーの名前の代わりに出す表記。無いキーは名前のまま出す。
-var keyLabels = map[string]string{"ArrowUp": "↑", "ArrowDown": "↓", "ArrowLeft": "←", "ArrowRight": "→"}
+var keyLabels = map[string]string{
+	"ArrowUp": "↑", "ArrowDown": "↓", "ArrowLeft": "←", "ArrowRight": "→",
+	"ShiftLeft": "左Shift", "ShiftRight": "右Shift", "ControlLeft": "左Control", "ControlRight": "右Control",
+	"AltLeft": "左Alt", "AltRight": "右Alt", "MetaLeft": "左Meta", "MetaRight": "右Meta",
+}
 
 // gamepadLabels はメニューの「操作方法」に出すゲームパッドのボタンの表記。右側の 4 つは位置で呼ぶ。
 var gamepadLabels = map[string]string{

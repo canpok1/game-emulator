@@ -17,10 +17,13 @@ var errNoROMInFolder = errors.New("no rom in folder")
 type AppOptions struct {
 	// Machine はハードを作るときに渡す（サンプルレートなど）。
 	Machine machine.Options
-	// Controls はメニューの「操作方法」に出す行を、いまの割り当てから作る。「■」で始まる行は見出しとして使う。nil なら割り当ての行を出さない。
+	// Controls はメニューの「操作方法」に出す行を、いまの割り当てから作る関数。「■」で始まる行は見出しとして使う。
+	// nil なら操作方法のページには「戻る」だけを出す。
 	Controls func(Bindings) []string
 	// DefaultBindings は設定のファイルに割り当てを書いていないときの、人の入力の割り当て（インフラ層が決める）。
 	DefaultBindings Bindings
+	// InputNames は割り当ての入力の名前をそろえるもの（インフラ層が決める）。
+	InputNames InputNames
 	// ConfigPath は設定のファイルのパス。空なら設定を読み書きしない（最近使った ROM・ROM のフォルダを覚えない）。
 	ConfigPath string
 	// HomeDir は「フォルダをたどって選ぶ」で、ほかに手がかりが無いときに最初に開くフォルダ。

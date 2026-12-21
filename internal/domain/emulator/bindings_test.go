@@ -15,12 +15,26 @@ var testDefaultBindings = InputBindings{
 	machine.ButtonStart: {"Space"},
 }
 
+// testExpandInput は入力の名前をそろえる（テスト用）。Up は ArrowUp の別名、Shift は左右の 2 つ。
+func testExpandInput(name string) []string {
+	switch name {
+	case "Up", "ArrowUp":
+		return []string{"ArrowUp"}
+	case "Shift":
+		return []string{"ShiftLeft", "ShiftRight"}
+	case "ShiftLeft", "B", "Space", "Z":
+		return []string{name}
+	}
+	return nil
+}
+
 func TestResolveBindings(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name    string
 		conf    map[string][]string
+		expand  func(string) []string
 		want    InputBindings
 		wantErr bool
 	}{
@@ -111,13 +125,45 @@ func TestResolveBindings(t *testing.T) {
 			},
 			wantErr: true,
 		},
+		{
+			name: "when the same input is written twice for a button, bind it once without error",
+			conf: map[string][]string{"A": {"Z", "z"}},
+			want: InputBindings{
+				machine.ButtonUp:    {"ArrowUp"},
+				machine.ButtonA:     {"Z"},
+				machine.ButtonB:     {"B"},
+				machine.ButtonStart: {"Space"},
+			},
+		},
+		{
+			name:   "when an alias of a default input is written to another button, move the input",
+			conf:   map[string][]string{"A": {"Up"}},
+			expand: testExpandInput,
+			want: InputBindings{
+				machine.ButtonA:     {"ArrowUp"},
+				machine.ButtonB:     {"B"},
+				machine.ButtonStart: {"Space"},
+			},
+		},
+		{
+			name:   "when an input covering both sides overlaps another button, keep the overlap on the first button and return error",
+			conf:   map[string][]string{"A": {"ShiftLeft"}, "START": {"Shift"}},
+			expand: testExpandInput,
+			want: InputBindings{
+				machine.ButtonUp:    {"ArrowUp"},
+				machine.ButtonA:     {"ShiftLeft"},
+				machine.ButtonB:     {"B"},
+				machine.ButtonStart: {"ShiftRight"},
+			},
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := resolveBindings(tt.conf, testDefaultBindings)
+			got, err := resolveBindings(tt.conf, testDefaultBindings, tt.expand)
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("wrong bindings\nwant:%#v\ngot :%#v", tt.want, got)
 			}
