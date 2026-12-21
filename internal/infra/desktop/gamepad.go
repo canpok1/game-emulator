@@ -15,7 +15,7 @@ type gamepadBinding struct {
 	gamepad ebiten.StandardGamepadButton
 }
 
-// defaultGamepadBindings はゲームパッドの既定の割り当て。右側の 4 つのボタンは、刻印ではなく位置で割り当てる
+// defaultGamepadBindings はゲームパッドの既定の割り当て（設定のファイルの gamepad_bindings に書いていない論理ボタンに使う。bindings.go）。右側の 4 つのボタンは、刻印ではなく位置で割り当てる
 // （右＝A・下＝B・上＝X・左＝Y。SFC のコントローラと同じ並び）。Xbox 系のパッドでは刻印の A と B、X と Y がそれぞれ入れ替わる。
 var defaultGamepadBindings = []gamepadBinding{
 	{button: machine.ButtonUp, gamepad: ebiten.StandardGamepadButtonLeftTop},
@@ -69,9 +69,9 @@ type gamepads struct {
 	ignored map[ebiten.GamepadID]bool
 }
 
-// pressedButtons は、つながっているゲームパッドすべてで押されている論理ボタンの組を返す（どれで押しても 1P になる）。
+// pressedButtons は、つながっているゲームパッドすべてで押されている論理ボタンの組を、割り当て bindings で返す（どれで押しても 1P になる）。
 // 標準配置として認識できないゲームパッドは使わない。
-func (g *gamepads) pressedButtons() machine.Buttons {
+func (g *gamepads) pressedButtons(bindings []gamepadBinding) machine.Buttons {
 	g.ids = ebiten.AppendGamepadIDs(g.ids[:0])
 	var bs machine.Buttons
 	for _, id := range g.ids {
@@ -81,7 +81,7 @@ func (g *gamepads) pressedButtons() machine.Buttons {
 		}
 		pressed := func(b ebiten.StandardGamepadButton) bool { return ebiten.IsStandardGamepadButtonPressed(id, b) }
 		axis := func(a ebiten.StandardGamepadAxis) float64 { return ebiten.StandardGamepadAxisValue(id, a) }
-		bs |= gamepadButtons(defaultGamepadBindings, pressed, axis)
+		bs |= gamepadButtons(bindings, pressed, axis)
 	}
 	return bs
 }

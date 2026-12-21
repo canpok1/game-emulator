@@ -25,6 +25,8 @@ ROM を指定せずに起動すると、ROM を選ぶ画面から始まる。ROM
 
 ## 操作
 
+下の表は既定の割り当て。ゲームのボタン（十字・A・B・X・Y・L・R・START・SELECT）の割り当ては[設定のファイル](#ボタンの割り当てを変える)で変えられる。
+
 ### キーボード
 
 | ボタン | キー |
@@ -51,6 +53,8 @@ GB は十字・A・B・START・SELECT だけを使う（X・Y・L・R は無視�
 | START | スタートボタン（右の中央のボタン） |
 | SELECT | セレクトボタン（左の中央のボタン） |
 | メニューを開く | ホームボタンか SELECT+START |
+
+ジョイコン（Nintendo Switch）は、macOS では 2 つを 1 台のコントローラとしても、1 つだけを横持ちでも使える見込み（実機では確かめていない）。2 つをまとめるときは、つないだあとでキャプチャボタンとホームボタンを数秒押し続けて、OS 側で 1 台にまとめる。まとめずに 2 つのまま使うと、どちらも横持ちのボタン配置になり、左のジョイコンの十字の 4 つのボタンが A・B・X・Y になる見込み（これも実機では確かめていない）。
 
 キーボードとゲームパッドを合わせて左右（上下）が両方押されたときは、両方とも離したことにする。電源を入れてから数秒は、画面の下にメニューの開き方を出す。
 
@@ -156,3 +160,36 @@ GB の MBC3 の時計は、ゲームを動かしているあいだはゲーム�
 | Linux | `$XDG_CONFIG_HOME`（未設定なら `~/.config`） |
 | macOS | `~/Library/Application Support` |
 | Windows | `%AppData%` |
+
+### ボタンの割り当てを変える
+
+キーボードとゲームパッドのボタンを、ゲームのどのボタンに割り当てるかは、設定のファイルに `key_bindings`（キーボード）と `gamepad_bindings`（ゲームパッド）を書いて変える。ゲームのボタンの名前（`UP`・`DOWN`・`LEFT`・`RIGHT`・`A`・`B`・`X`・`Y`・`L`・`R`・`START`・`SELECT`）ごとに、割り当てる入力の名前をリストで書く。
+
+```json
+{
+  "key_bindings": {"A": ["Z"], "B": ["X"], "UP": ["ArrowUp", "W"]},
+  "gamepad_bindings": {"A": ["RightBottom"], "B": ["RightLeft"]}
+}
+```
+
+- リストに入れた入力のどれを押しても、そのボタンを押したことになる。空のリスト `[]` を書くと、そのボタンには何も割り当てない
+- 書いていないボタンは既定の割り当てのまま。ただし既定の入力のうち、別のボタンに書いた入力はそちらへ移る（上の例では、既定で B に割り当てている B のキーは割り当てが無くなり、X のキーは B になる）
+- 1 つの入力は 1 つのボタンにだけ割り当てる。2 つのボタンに同じ入力を書いたら、`UP`・`DOWN`・`LEFT`・`RIGHT`・`A`・`B`・`X`・`Y`・`L`・`R`・`START`・`SELECT` の順で先のボタンに割り当てる
+- 名前の大文字小文字は問わない。読めない名前は飛ばしてログに出し、ほかの割り当ては使う
+- 左右どちらでもよいキー（`Shift`・`Control`・`Alt`・`Meta`）は、左と右のキー（`ShiftLeft` と `ShiftRight` など）を両方書いたのと同じ。別のボタンに `ShiftLeft` を書くと、`Shift` のボタンには `ShiftRight` だけが残る。キーの別名（`Up` は `ArrowUp`、`0` は `Digit0`）も同じキーとして扱う
+- メニューやエミュレータの操作に使う Esc・F9・F11 とゲームパッドのホームボタンは割り当てられない。メニューの中の操作（矢印キー・Enter、ゲームパッドの十字ボタン・右・下）と、ゲームパッドの SELECT+START でメニューを開く操作は、割り当てに関わらず決まったボタンのまま。割り当てを間違えても、メニューは開ける
+- ゲームパッドの割り当ては、つないでいるゲームパッドすべてに同じように効く。左スティックは割り当てに関わらず十字として使う
+- 設定のファイルを書き換えたら、起動し直すと効く。いまの割り当ては、メニューの「操作方法...」で見られる
+
+キーの名前は Ebitengine のキー名で、キーの位置（US 配列での位置）を表す。英字は `A`〜`Z`、数字は `Digit0`〜`Digit9`、ほかに `ArrowUp`・`ArrowDown`・`ArrowLeft`・`ArrowRight`・`Space`・`Enter`・`Tab`・`Shift`（左右どちらでも）・`ShiftLeft`・`ShiftRight`・`Control`・`Alt`・`Comma`・`Period`・`Slash`・`Semicolon`・`Numpad0`〜`Numpad9` など（一覧は [Ebitengine の Key](https://pkg.go.dev/github.com/hajimehoshi/ebiten/v2#Key) の名前から頭の `Key` を除いたもの）。
+
+ゲームパッドのボタンの名前は、標準の配置でのボタンの位置を表す。
+
+| 名前 | ボタン |
+|---|---|
+| `RightRight`・`RightBottom`・`RightTop`・`RightLeft` | 右側の 4 つのボタンの右・下・上・左 |
+| `LeftTop`・`LeftBottom`・`LeftLeft`・`LeftRight` | 十字ボタンの上・下・左・右 |
+| `FrontTopLeft`・`FrontTopRight` | LB・RB（上の肩ボタン） |
+| `FrontBottomLeft`・`FrontBottomRight` | LT・RT（下の肩ボタン） |
+| `CenterLeft`・`CenterRight` | セレクト・スタート（中央の左・右） |
+| `LeftStick`・`RightStick` | 左・右のスティックの押し込み |

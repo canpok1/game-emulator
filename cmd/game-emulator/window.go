@@ -37,7 +37,7 @@ func runWindow(st emulator.Storage, path string, wo windowOptions, logger *slog.
 	if wo.disableSound {
 		mo.SampleRate = 0
 	}
-	ao := emulator.AppOptions{Machine: mo, Controls: desktop.Controls(), Keys: desktop.MenuShortcutKeys(), Clock: desktop.SystemClock{}, Video: ffmpeg.Encoder{},
+	ao := emulator.AppOptions{Machine: mo, Controls: desktop.Controls, DefaultBindings: desktop.DefaultBindings(), InputNames: desktop.InputNames(), Keys: desktop.MenuShortcutKeys(), Clock: desktop.SystemClock{}, Video: ffmpeg.Encoder{},
 		Folders: desktop.FileManager{}, Display: wo.settings.display, AlwaysRecord: wo.settings.always, LoadScriptProgram: lua.LoadProgram}
 	// 設定のフォルダやホームが分からなくても遊べるように、ログに出して続ける
 	if configPath, err := storage.ConfigPath(); err != nil {
