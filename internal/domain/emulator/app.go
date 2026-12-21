@@ -98,7 +98,9 @@ type App struct {
 	alwaysFailed   bool           // 常時録画を始められなかった。オンにし直すか別の ROM を開くまで試さない
 	maxWindowScale int            // モニタに収まる倍率の上限。0 なら決めていない（MaxWindowScale）
 
-	bindings Bindings // いま効いている人の入力の割り当て。起動時に設定から読む
+	bindings      Bindings // いま効いている人の入力の割り当て。起動時に設定から読み、設定のページで変える
+	savedBindings Bindings // 設定のファイルにある割り当て。bindings と違えば、保存していない変更がある
+	capture       *capture // 割り当てる入力を待っているところ。nil なら待っていない
 
 	battery batteryFile // 開いている ROM の電池付き RAM と .sav
 
@@ -123,7 +125,8 @@ func NewApp(catalog *Catalog, st Storage, opts AppOptions) *App {
 	a.display = opts.Display.apply(a.savedDisplay)
 	a.savedAlways = alwaysRecordFromConfig(c)
 	a.always = opts.AlwaysRecord.apply(a.savedAlways)
-	a.bindings = a.bindingsFromConfig(c)
+	a.savedBindings = a.bindingsFromConfig(c)
+	a.bindings = a.savedBindings
 	if a.always.On {
 		// 前に起動したときの区切りのうち、多すぎるぶんを消す（オフで起動したときは消さない）
 		a.pruneAlwaysRecord()

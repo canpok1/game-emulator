@@ -13,8 +13,8 @@ func TestAppDisplay(t *testing.T) {
 	t.Parallel()
 
 	three, on, off := 3, true, false
-	// 設定のページの「保存する」へ動かして選ぶキー（カーソルは「ウィンドウの大きさ」から始まる）
-	keysSave := []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter}
+	// 設定のページの「保存する」へ動かして選ぶキー（カーソルは「ウィンドウの大きさ」から始まり、「FPS を表示」の次は「ボタンの割り当て...」）
+	keysSave := []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter}
 
 	tests := []struct {
 		name       string
@@ -35,8 +35,8 @@ func TestAppDisplay(t *testing.T) {
 		{
 			name:      "when no config, default scale and others off",
 			want:      Display{Scale: DefaultWindowScale},
-			wantItems: []string{"ウィンドウの大きさ: 2 倍", "フルスクリーン: オフ", "FPS を表示: オフ", "保存する", "戻る"},
-			wantKeys:  []string{"", "F11", "", "", ""},
+			wantItems: []string{"ウィンドウの大きさ: 2 倍", "フルスクリーン: オフ", "FPS を表示: オフ", "ボタンの割り当て...", "保存する", "戻る"},
+			wantKeys:  []string{"", "F11", "", "", "", ""},
 		},
 		{
 			name:       "when config has settings, use them",
@@ -61,15 +61,15 @@ func TestAppDisplay(t *testing.T) {
 			config:     `{"window_scale":4}`,
 			maxScale:   2,
 			want:       Display{Scale: 2},
-			wantKeys:   []string{"", "F11", "", "", ""},
+			wantKeys:   []string{"", "F11", "", "", "", ""},
 			keepConfig: true,
 		},
 		{
 			name:      "when scale is chosen, next scale is used but not saved",
 			keys:      []MenuKey{MenuKeyEnter},
 			want:      Display{Scale: 3},
-			wantItems: []string{"ウィンドウの大きさ: 3 倍", "フルスクリーン: オフ", "FPS を表示: オフ", "保存する", "戻る"},
-			wantKeys:  []string{"", "F11", "", "未保存", ""},
+			wantItems: []string{"ウィンドウの大きさ: 3 倍", "フルスクリーン: オフ", "FPS を表示: オフ", "ボタンの割り当て...", "保存する", "戻る"},
+			wantKeys:  []string{"", "F11", "", "", "未保存", ""},
 		},
 		{
 			name:       "when scale is chosen at max, go back to 1",
@@ -84,14 +84,14 @@ func TestAppDisplay(t *testing.T) {
 			config:     `{"window_scale":2}`,
 			keys:       []MenuKey{MenuKeyDown, MenuKeyEnter, MenuKeyDown, MenuKeyEnter},
 			want:       Display{Scale: DefaultWindowScale, Fullscreen: true, ShowFPS: true},
-			wantItems:  []string{"ウィンドウの大きさ: 2 倍", "フルスクリーン: オン", "FPS を表示: オン", "保存する", "戻る"},
+			wantItems:  []string{"ウィンドウの大きさ: 2 倍", "フルスクリーン: オン", "FPS を表示: オン", "ボタンの割り当て...", "保存する", "戻る"},
 			keepConfig: true,
 		},
 		{
 			name:       "when changed and saved, write shown values",
 			keys:       append([]MenuKey{MenuKeyDown, MenuKeyEnter, MenuKeyDown, MenuKeyEnter, MenuKeyUp, MenuKeyUp}, keysSave...),
 			want:       Display{Scale: DefaultWindowScale, Fullscreen: true, ShowFPS: true},
-			wantKeys:   []string{"", "F11", "", "", ""},
+			wantKeys:   []string{"", "F11", "", "", "", ""},
 			wantConfig: "{\n  \"window_scale\": 2,\n  \"fullscreen\": true,\n  \"show_fps\": true,\n  \"always_record_minutes\": 5,\n  \"always_record_keep\": 3\n}\n",
 			wantMsg:    "設定を保存しました",
 		},
@@ -109,8 +109,8 @@ func TestAppDisplay(t *testing.T) {
 			config:     `{"window_scale":2,"show_fps":true}`,
 			override:   DisplayOverride{Scale: &three, Fullscreen: &on, ShowFPS: &off},
 			want:       Display{Scale: 3, Fullscreen: true},
-			wantItems:  []string{"ウィンドウの大きさ: 3 倍", "フルスクリーン: オン", "FPS を表示: オフ", "保存する", "戻る"},
-			wantKeys:   []string{"", "F11", "", "未保存", ""},
+			wantItems:  []string{"ウィンドウの大きさ: 3 倍", "フルスクリーン: オン", "FPS を表示: オフ", "ボタンの割り当て...", "保存する", "戻る"},
+			wantKeys:   []string{"", "F11", "", "", "未保存", ""},
 			keepConfig: true,
 		},
 		{
@@ -125,7 +125,7 @@ func TestAppDisplay(t *testing.T) {
 			override:   DisplayOverride{Scale: &three},
 			keys:       keysSave,
 			want:       Display{Scale: 3},
-			wantKeys:   []string{"", "F11", "", "", ""},
+			wantKeys:   []string{"", "F11", "", "", "", ""},
 			wantConfig: "{\n  \"window_scale\": 3,\n  \"always_record_minutes\": 5,\n  \"always_record_keep\": 3\n}\n",
 			wantMsg:    "設定を保存しました",
 		},
@@ -134,7 +134,7 @@ func TestAppDisplay(t *testing.T) {
 			noConfig: true,
 			keys:     append([]MenuKey{MenuKeyEnter}, keysSave...),
 			want:     Display{Scale: 3},
-			wantKeys: []string{"", "F11", "", "未保存", ""},
+			wantKeys: []string{"", "F11", "", "", "未保存", ""},
 			wantMsg:  "設定のフォルダが分からないので保存できません",
 		},
 		{
@@ -142,7 +142,7 @@ func TestAppDisplay(t *testing.T) {
 			writeErr: errors.New("disk full"),
 			keys:     append([]MenuKey{MenuKeyEnter}, keysSave...),
 			want:     Display{Scale: 3},
-			wantKeys: []string{"", "F11", "", "未保存", ""},
+			wantKeys: []string{"", "F11", "", "", "未保存", ""},
 			wantMsg:  "設定を保存できませんでした",
 			wantErr:  true,
 		},
@@ -264,7 +264,7 @@ func TestAppToggleFullscreen(t *testing.T) {
 				if got := v.Items[1]; got != tt.wantItem {
 					t.Errorf("wrong item\nwant:%q\ngot :%q", tt.wantItem, got)
 				}
-				if got := v.Keys[3]; got != tt.wantKey {
+				if got := v.Keys[4]; got != tt.wantKey {
 					t.Errorf("wrong save key\nwant:%q\ngot :%q", tt.wantKey, got)
 				}
 			}

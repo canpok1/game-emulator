@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/inpututil"
 
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
 	"github.com/canpok1/game-emulator/internal/domain/machine"
@@ -58,7 +59,10 @@ func DefaultBindings() emulator.Bindings {
 
 // InputNames は割り当ての入力の名前をそろえるもの。emulator.NewApp に渡す。
 func InputNames() emulator.InputNames {
-	return emulator.InputNames{Keyboard: expandKeyName, Gamepad: expandGamepadButtonName}
+	return emulator.InputNames{
+		Keyboard: expandKeyName, Gamepad: expandGamepadButtonName,
+		KeyboardLabel: keyLabel, GamepadLabel: gamepadLabel,
+	}
 }
 
 // bothSideKeys は左右どちらを押しても押したことになるキーと、その左右のキー。
@@ -219,6 +223,16 @@ func bindingLines(ib emulator.InputBindings, label func(string) string) []string
 	}
 }
 
+// keyLabel はキーの名前を、メニューに出す表記にする。
+func keyLabel(name string) string {
+	return labelOf(keyLabels, name)
+}
+
+// gamepadLabel はゲームパッドのボタンの名前を、メニューに出す表記にする。
+func gamepadLabel(name string) string {
+	return labelOf(gamepadLabels, name)
+}
+
 // labelOf は names にある表記を返す。無ければ name のまま返す（大文字小文字は問わない）。
 func labelOf(names map[string]string, name string) string {
 	for n, label := range names {
@@ -227,4 +241,50 @@ func labelOf(names map[string]string, name string) string {
 		}
 	}
 	return name
+}
+
+// inputCapture は、割り当てる入力を待っているあいだ（App.Capturing）に押された入力を App に渡す。
+type inputCapture struct {
+	ticks int // 待ち始めてからのティック数
+	keys  []ebiten.Key
+}
+
+// update は 1 ティックぶん、割り当てる入力を待つ。待っていなければ false を返す（そのときはメニューの操作をする）。
+// どちらの種類も Esc と emulator.CaptureTimeoutTicks の時間切れで取り消す。エミュレータの操作に使うキー・ボタンは飛ばす。
+func (c *inputCapture) update(app *emulator.App, pads *gamepads) bool {
+	kind, ok := app.Capturing()
+	if !ok {
+		c.ticks = 0
+		return false
+	}
+	c.ticks++
+	if c.ticks > emulator.CaptureTimeoutTicks || inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
+		app.CancelCapture()
+		c.ticks = 0
+		return true
+	}
+	var name string
+	if kind == emulator.InputGamepad {
+		name = pads.justPressedButtonName()
+	} else {
+		c.keys = inpututil.AppendJustPressedKeys(c.keys[:0])
+		name = capturedKeyName(c.keys)
+	}
+	if name != "" {
+		app.Capture(name)
+		c.ticks = 0
+	}
+	return true
+}
+
+// capturedKeyName は押した瞬間のキーから、割り当てるキーの名前を選ぶ。エミュレータの操作に使うキーと、
+// 左右どちらでもよいキー（Shift など。同時に左か右のキーも押されているので、そちらを使う）は飛ばす。無ければ空。
+func capturedKeyName(keys []ebiten.Key) string {
+	for _, k := range keys {
+		if _, both := bothSideKeys[k]; both || slices.Contains(reservedKeys, k) {
+			continue
+		}
+		return k.String()
+	}
+	return ""
 }

@@ -199,6 +199,14 @@ func TestBindingsEqual(t *testing.T) {
 			want:  false,
 		},
 		{
+			name: "when a button has empty list instead of no entry, return true",
+			other: Bindings{
+				Keyboard: InputBindings{machine.ButtonA: {"A"}, machine.ButtonB: {}},
+				Gamepad:  InputBindings{machine.ButtonA: {"RightRight"}},
+			},
+			want: true,
+		},
+		{
 			name:  "when a button is missing, return false",
 			other: Bindings{Keyboard: InputBindings{machine.ButtonA: {"A"}}},
 			want:  false,

@@ -273,3 +273,28 @@ func TestControls(t *testing.T) {
 		})
 	}
 }
+
+func TestCapturedKeyName(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		keys []ebiten.Key
+		want string
+	}{
+		{name: "when no key is pressed, return empty", keys: nil, want: ""},
+		{name: "when a key is pressed, return its name", keys: []ebiten.Key{ebiten.KeyZ}, want: "Z"},
+		{name: "when shift is pressed, return the side key", keys: []ebiten.Key{ebiten.KeyShift, ebiten.KeyShiftLeft}, want: "ShiftLeft"},
+		{name: "when only keys used by emulator are pressed, return empty", keys: []ebiten.Key{ebiten.KeyF9, ebiten.KeyF11}, want: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := capturedKeyName(tt.keys); got != tt.want {
+				t.Errorf("wrong name\nwant:%q\ngot :%q", tt.want, got)
+			}
+		})
+	}
+}
