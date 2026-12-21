@@ -105,6 +105,85 @@ func TestAppBindingsPage(t *testing.T) {
 			wantMsg: "割り当てを取り消しました",
 		},
 		{
+			name: "when the page is left while waiting, stop waiting",
+			do: func(a *App) {
+				press(a, keysToBindings...)
+				press(a, keysToKeyboardA...)
+				press(a, MenuKeyEnter, MenuKeyBack)
+				a.Capture("Z")
+			},
+			want:    Bindings{Keyboard: testDefaultBindings, Gamepad: InputBindings{machine.ButtonA: {"RightRight"}}},
+			wantMsg: "",
+		},
+		{
+			name: "when not waiting, ignore captured input",
+			do: func(a *App) {
+				press(a, keysToBindings...)
+				a.Capture("Z")
+				a.CancelCapture()
+			},
+			want: Bindings{Keyboard: testDefaultBindings, Gamepad: InputBindings{machine.ButtonA: {"RightRight"}}},
+		},
+		{
+			name: "when remove all is chosen, unbind all inputs of the button",
+			// 「足す...」「外す: Z」「外す: K」「全部外す」の順
+			config: `{"key_bindings":{"A":["Z","K"]}}`,
+			do: func(a *App) {
+				press(a, keysToBindings...)
+				press(a, keysToKeyboardA...)
+				press(a, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter)
+			},
+			want: Bindings{
+				Keyboard: InputBindings{
+					machine.ButtonUp: {"ArrowUp"}, machine.ButtonB: {"B"}, machine.ButtonStart: {"Space"},
+				},
+				Gamepad: InputBindings{machine.ButtonA: {"RightRight"}},
+			},
+			wantItems:   []string{"足す...", "戻る"},
+			wantUnsaved: true,
+		},
+		{
+			name: "when an input is removed and added back, it is not unsaved",
+			do: func(a *App) {
+				press(a, keysToBindings...)
+				press(a, keysToKeyboardA...)
+				press(a, MenuKeyDown, MenuKeyEnter, MenuKeyUp, MenuKeyEnter)
+				a.Capture("A")
+			},
+			want:    Bindings{Keyboard: testDefaultBindings, Gamepad: InputBindings{machine.ButtonA: {"RightRight"}}},
+			wantMsg: "A を A に割り当てました",
+		},
+		{
+			name: "when waiting for a gamepad button, tell how to cancel",
+			do: func(a *App) {
+				press(a, keysToBindings...)
+				press(a, keysToGamepadA...)
+				press(a, MenuKeyEnter)
+			},
+			wantKind: InputGamepad,
+			want:     Bindings{Keyboard: testDefaultBindings, Gamepad: InputBindings{machine.ButtonA: {"RightRight"}}},
+			wantMsg:  "割り当てるゲームパッドのボタンを押してください（Esc か 5 秒で取り消し）",
+		},
+		{
+			name: "when gamepad is changed and saved, write only gamepad bindings",
+			do: func(a *App) {
+				press(a, keysToBindings...)
+				press(a, keysToGamepadA...)
+				press(a, MenuKeyEnter)
+				a.Capture("RightBottom")
+				press(a, keysBackToSave...)
+			},
+			want: Bindings{
+				Keyboard: testDefaultBindings,
+				Gamepad:  InputBindings{machine.ButtonA: {"RightRight", "RightBottom"}},
+			},
+			wantMsg: "設定を保存しました",
+			wantConfig: "{\n  \"window_scale\": 2,\n  \"always_record_minutes\": 5,\n  \"always_record_keep\": 3,\n  \"gamepad_bindings\": {\n" +
+				"    \"A\": [\n      \"RightRight\",\n      \"RightBottom\"\n    ],\n    \"B\": [],\n    \"DOWN\": [],\n    \"L\": [],\n" +
+				"    \"LEFT\": [],\n    \"R\": [],\n    \"RIGHT\": [],\n    \"SELECT\": [],\n    \"START\": [],\n    \"UP\": [],\n" +
+				"    \"X\": [],\n    \"Y\": []\n  }\n}\n",
+		},
+		{
 			name: "when a gamepad button is captured, add it to the gamepad bindings",
 			do: func(a *App) {
 				press(a, keysToBindings...)
@@ -230,6 +309,23 @@ func TestAppBindingsPage(t *testing.T) {
 				t.Errorf("unexpected error: %v", err)
 			}
 		})
+	}
+}
+
+func TestAppSaveSettingsKeepsUnchangedBindings(t *testing.T) {
+	t.Parallel()
+
+	st := newFakeStorage(map[string]string{testConfigPath: `{"key_bindings":{"A":["Z"]}}`})
+	a := newBindingsTestApp(st)
+	a.MenuView(40)
+	// 起動中に設定のファイルの割り当てを手で書き換えてから、FPS の表示だけを変えて保存する
+	st.files[testConfigPath] = []byte(`{"key_bindings":{"A":["K"]}}`)
+	press(a, keysToSettings...)
+	press(a, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyDown, MenuKeyDown, MenuKeyEnter)
+	want := "{\n  \"window_scale\": 2,\n  \"show_fps\": true,\n  \"always_record_minutes\": 5,\n  \"always_record_keep\": 3,\n" +
+		"  \"key_bindings\": {\n    \"A\": [\n      \"K\"\n    ]\n  }\n}\n"
+	if got := string(st.files[testConfigPath]); got != want {
+		t.Errorf("wrong config\nwant:%q\ngot :%q", want, got)
 	}
 }
 

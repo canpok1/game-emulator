@@ -20,7 +20,7 @@ const (
 	InputGamepad
 )
 
-// CaptureTimeoutTicks は、割り当てる入力を待ち始めてから、何も押されなければ取り消すまでのティック数（約 5 秒）。
+// CaptureTimeoutTicks は、割り当てる入力を待ち始めてから、何も押されなければ取り消すまでのティック数（1 秒 60 ティックで約 5 秒）。
 // ゲームパッドだけで操作しているときに、待つのをやめられなくならないようにする。インフラ層が数えて CancelCapture を呼ぶ。
 const CaptureTimeoutTicks = 300
 
@@ -28,24 +28,27 @@ const CaptureTimeoutTicks = 300
 type capture struct {
 	kind   InputKind
 	button machine.Button
+	page   *menuPage // 「足す...」を選んだページ。メニューがほかのページへ移ったら、もう待たない
 }
 
 // Capturing は、割り当てる入力を待っているか（「足す...」を選んだあと）と、待っている入力の種類を返す。
 // 待っているあいだ、インフラ層はメニューの操作をせず、押された入力の名前を Capture で渡す。
+// メニューが閉じたか、「足す...」を選んだページから移っていたら、待つのをやめて false を返す。
 func (a *App) Capturing() (InputKind, bool) {
-	if a.capture == nil || !a.menu.visible() {
+	if a.capture == nil || !a.menu.visible() || a.menu.top() != a.capture.page {
+		a.capture = nil
 		return 0, false
 	}
 	return a.capture.kind, true
 }
 
-// Capture は、待っている論理ボタンに入力 name（インフラ層が決める名前）を足し、待つのをやめる。
+// Capture は（「足す...」で待っているときに押された）入力を受け取り、待っている論理ボタンに入力 name（インフラ層が決める名前）を足し、待つのをやめる。
 // 別の論理ボタンに割り当てていた入力なら、そこから外して移す。待っていなければ何もしない。
 func (a *App) Capture(name string) {
-	c := a.capture
-	if c == nil {
+	if _, ok := a.Capturing(); !ok {
 		return
 	}
+	c := a.capture
 	a.capture = nil
 	from := a.bindInput(c.kind, c.button, name)
 	label := a.inputsLabel(c.kind, expandInput(a.expandOf(c.kind), name))
@@ -59,7 +62,7 @@ func (a *App) Capture(name string) {
 
 // CancelCapture は割り当てる入力を待つのをやめる（Esc・時間切れ）。
 func (a *App) CancelCapture() {
-	if a.capture == nil {
+	if _, ok := a.Capturing(); !ok {
 		return
 	}
 	a.capture = nil
@@ -117,7 +120,9 @@ func (a *App) inputsLabel(kind InputKind, names []string) string {
 }
 
 // bindInput は論理ボタン b に入力 name を足す。名前は InputNames でそろえ、別の論理ボタンに割り当てていたらそこから外す。
-// 外した論理ボタンを返す（無ければ 0）。割り当ては新しい map で置き換える（インフラ層が写しと比べて変わったことに気づけるように）。
+// 外した論理ボタンを返す（無ければ 0）。割り当ては写しを書き換えてから置き換える（App.Bindings が前に返した map は変えない。
+// インフラ層は前に受け取った割り当ての写しと比べて、変わったことに気づく）。外して入力が無くなった論理ボタンは空のリストになる
+// （equal は書いていないのと同じとみなす）。
 func (a *App) bindInput(kind InputKind, b machine.Button, name string) machine.Button {
 	ib := a.bindings.inputBindings(kind).clone()
 	if ib == nil {
@@ -151,7 +156,7 @@ func (a *App) unbindInput(kind InputKind, b machine.Button, name string) {
 	kept := []string{}
 	if name != "" {
 		for _, existing := range ib[b] {
-			if existing != name {
+			if !strings.EqualFold(existing, name) {
 				kept = append(kept, existing)
 			}
 		}
@@ -204,11 +209,12 @@ func (a *App) kindBindingsPage(kind InputKind) *menuPage {
 
 // buttonBindingsPage は論理ボタン b に割り当てた入力のページ。入力を足す・外す。
 func (a *App) buttonBindingsPage(kind InputKind, b machine.Button) *menuPage {
-	return &menuPage{title: ButtonName(b) + "（" + kindName(kind) + "）", build: func(p *menuPage) {
+	page := &menuPage{title: ButtonName(b) + "（" + kindName(kind) + "）"}
+	page.build = func(p *menuPage) {
 		p.add("足す...", func() {
-			a.capture = &capture{kind: kind, button: b}
+			a.capture = &capture{kind: kind, button: b, page: page}
 			if kind == InputGamepad {
-				a.message = "割り当てるゲームパッドのボタンを押してください（5 秒で取り消し）"
+				a.message = "割り当てるゲームパッドのボタンを押してください（Esc か 5 秒で取り消し）"
 			} else {
 				a.message = "割り当てるキーを押してください（Esc で取り消し）"
 			}
@@ -225,7 +231,8 @@ func (a *App) buttonBindingsPage(kind InputKind, b machine.Button) *menuPage {
 		}
 		p.sep()
 		p.add("戻る", a.menu.back)
-	}}
+	}
+	return page
 }
 
 // bindingsToConfig は割り当てを、設定のファイルに書く形（論理ボタンの名前ごとの入力の名前）にする。

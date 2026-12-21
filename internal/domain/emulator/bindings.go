@@ -181,7 +181,9 @@ func (a *App) bindingsFromConfig(c *Config) Bindings {
 	return Bindings{Keyboard: keyboard, Gamepad: gamepad}
 }
 
-// Bindings はいまの人の入力の割り当てを返す。割り当ては NewApp で設定のファイルから一度だけ読む（起動中に設定のファイルを書き換えても変わらない）。インフラ層は毎ティック見て、変わっていれば入力の読み方に映す。返した値は書き換えない。
+// Bindings はいまの人の入力の割り当てを返す。割り当ては NewApp で設定のファイルから読み（起動中に設定のファイルを書き換えても変わらない）、
+// 設定のページで変わる（app_bindings.go）。インフラ層は毎ティック見て、変わっていれば入力の読み方に映す。
+// 返した map は App と共有しているので、呼ぶ側は書き換えない。
 func (a *App) Bindings() Bindings {
 	return a.bindings
 }

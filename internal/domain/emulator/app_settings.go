@@ -36,8 +36,13 @@ func (a *App) saveSettings() {
 	err := UpdateConfig(a.st, a.opts.ConfigPath, func(c *Config) {
 		c.WindowScale, c.Fullscreen, c.ShowFPS = d.Scale, d.Fullscreen, d.ShowFPS
 		c.AlwaysRecord, c.AlwaysRecordMinutes, c.AlwaysRecordKeep = r.On, r.Minutes, r.Keep
-		c.KeyBindings = bindingsToConfig(a.bindings.Keyboard, a.defaultInputBindings(InputKeyboard))
-		c.GamepadBindings = bindingsToConfig(a.bindings.Gamepad, a.defaultInputBindings(InputGamepad))
+		// 割り当ては、変えた種類だけ書く（設定のファイルを手で書き換えた割り当てを、ほかの設定の保存で消さないように）
+		if !a.bindings.Keyboard.equal(a.savedBindings.Keyboard) {
+			c.KeyBindings = bindingsToConfig(a.bindings.Keyboard, a.defaultInputBindings(InputKeyboard))
+		}
+		if !a.bindings.Gamepad.equal(a.savedBindings.Gamepad) {
+			c.GamepadBindings = bindingsToConfig(a.bindings.Gamepad, a.defaultInputBindings(InputGamepad))
+		}
 	})
 	if err != nil {
 		a.addErr(err)

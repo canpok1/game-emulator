@@ -250,7 +250,6 @@ func (a *App) MenuVisible() bool {
 func (a *App) OpenMenu() {
 	if !a.menu.visible() {
 		a.message = ""
-		a.capture = nil // 前に開いたメニューで待っていた入力は、もう待たない
 		a.menu.open(a.mainPage())
 		// 人のメニューとして開く。AI が開いたとき（Remote.Pause・Remote.OpenPath）は、呼んだ側が開いたあとで false にする
 		a.menuByPerson = true

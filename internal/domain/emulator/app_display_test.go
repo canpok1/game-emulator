@@ -13,7 +13,7 @@ func TestAppDisplay(t *testing.T) {
 	t.Parallel()
 
 	three, on, off := 3, true, false
-	// 設定のページの「保存する」へ動かして選ぶキー（カーソルは「ウィンドウの大きさ」から始まる）
+	// 設定のページの「保存する」へ動かして選ぶキー（カーソルは「ウィンドウの大きさ」から始まり、「FPS を表示」の次は「ボタンの割り当て...」）
 	keysSave := []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter}
 
 	tests := []struct {

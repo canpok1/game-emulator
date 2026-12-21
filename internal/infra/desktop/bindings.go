@@ -250,7 +250,7 @@ type inputCapture struct {
 }
 
 // update は 1 ティックぶん、割り当てる入力を待つ。待っていなければ false を返す（そのときはメニューの操作をする）。
-// キーボードは Esc で取り消し、ゲームパッドはエミュレータの操作に使うボタンを飛ばす。どちらも emulator.CaptureTimeoutTicks で取り消す。
+// どちらの種類も Esc と emulator.CaptureTimeoutTicks の時間切れで取り消す。エミュレータの操作に使うキー・ボタンは飛ばす。
 func (c *inputCapture) update(app *emulator.App, pads *gamepads) bool {
 	kind, ok := app.Capturing()
 	if !ok {
