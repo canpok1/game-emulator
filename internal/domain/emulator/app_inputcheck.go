@@ -1,0 +1,112 @@
+package emulator
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/canpok1/game-emulator/internal/domain/machine"
+)
+
+// 「ボタンの割り当て」のページの「入力を確かめる...」。いま押しているキーとゲームパッドのボタン、つながっているゲームパッドの名前と
+// 使えるか、それぞれが割り当てでどの論理ボタンになるかを出す。ゲームパッドが認識されないとき、どこで止まっているかを見分けるため。
+// 押している入力はインフラ層が毎ティック集めて ShowInputs で渡す。
+
+// InputDevice は人の入力の機器 1 つの、いまの様子。
+type InputDevice struct {
+	// Name は機器の名前（ゲームパッドの名前）。キーボードでは使わない。
+	Name string
+	// Ignored は、標準の配置として読めないので使っていないか（ゲームパッドだけ）。
+	Ignored bool
+	// Pressed は押している入力の表記（↑・左Shift・右・ボタン 3 など）。
+	Pressed []string
+	// Buttons は Pressed を割り当てで論理ボタンにしたもの。
+	Buttons machine.Buttons
+}
+
+// InputStatus は人の入力のいまの様子。
+type InputStatus struct {
+	// Keyboard はキーボード。
+	Keyboard InputDevice
+	// Gamepads はつながっているゲームパッド。
+	Gamepads []InputDevice
+}
+
+// CheckingInputs は「入力を確かめる」のページを出しているかを返す。出しているあいだ、インフラ層は押した入力をメニューの操作に使わず
+// （ゲームのボタンを試すとメニューが動いてしまうため）、ShowInputs で入力の様子を渡す。戻るのは MenuKeyBack で。
+func (a *App) CheckingInputs() bool {
+	return a.menu.visible() && a.inputCheck != nil && a.menu.top() == a.inputCheck
+}
+
+// ShowInputs は入力の様子 s を「入力を確かめる」のページに映す。ページを出していなければ何もしない。
+func (a *App) ShowInputs(s InputStatus) {
+	if !a.CheckingInputs() {
+		return
+	}
+	a.inputStatus = s
+	a.inputCheck.rebuild()
+}
+
+// inputCheckPage は「入力を確かめる」のページ。
+func (a *App) inputCheckPage() *menuPage {
+	a.inputStatus = InputStatus{}
+	a.inputCheck = &menuPage{title: "入力を確かめる", build: func(p *menuPage) {
+		p.add("戻る", a.menu.back)
+		p.add("Esc か、パッドの下のボタンを長押しで戻ります", nil)
+		p.sep()
+		s := a.inputStatus
+		p.add("キーボード: "+devicePressed(s.Keyboard), nil)
+		if len(s.Gamepads) == 0 {
+			p.add("ゲームパッドはつながっていません", nil)
+		}
+		for i, d := range s.Gamepads {
+			p.add("パッド "+strconv.Itoa(i+1)+": "+d.Name, nil)
+			if d.Ignored {
+				p.add("  標準の配置で読めないので使いません", nil)
+			}
+			p.add("  "+devicePressed(d), nil)
+		}
+		p.sep()
+		p.add("ゲームに届く: "+buttonsLabel(a.reachingButtons()), nil)
+	}}
+	return a.inputCheck
+}
+
+// reachingButtons は、いま押している入力のうちゲームに届く論理ボタンの組を返す（使わないゲームパッドの入力は入れない）。
+func (a *App) reachingButtons() machine.Buttons {
+	bs := a.inputStatus.Keyboard.Buttons
+	for _, d := range a.inputStatus.Gamepads {
+		if !d.Ignored {
+			bs |= d.Buttons
+		}
+	}
+	return bs
+}
+
+// devicePressed は機器 d で押している入力と、それがなる論理ボタンを 1 行にする。
+func devicePressed(d InputDevice) string {
+	if len(d.Pressed) == 0 {
+		return "押していません"
+	}
+	pressed := strings.Join(d.Pressed, " ")
+	if d.Ignored {
+		return "押している: " + pressed
+	}
+	if d.Buttons == 0 {
+		return pressed + " → 割り当てなし"
+	}
+	return pressed + " → " + buttonsLabel(d.Buttons)
+}
+
+// buttonsLabel は論理ボタンの組を BindingButtons の順に並べる。無ければ「なし」。
+func buttonsLabel(bs machine.Buttons) string {
+	var names []string
+	for _, b := range BindingButtons {
+		if bs.Has(b) {
+			names = append(names, ButtonName(b))
+		}
+	}
+	if len(names) == 0 {
+		return "なし"
+	}
+	return strings.Join(names, " ")
+}

@@ -160,3 +160,13 @@ func (g *gamepads) justPressedButtonName() string {
 	}
 	return ""
 }
+
+// heldFor は、つながっている標準配置のゲームパッドのどれかで、b をちょうど ticks ティック押し続けたかを返す（押し続けても 1 回だけ true）。
+func (g *gamepads) heldFor(b ebiten.StandardGamepadButton, ticks int) bool {
+	for _, id := range g.ids {
+		if ebiten.IsStandardGamepadLayoutAvailable(id) && inpututil.StandardGamepadButtonPressDuration(id, b) == ticks {
+			return true
+		}
+	}
+	return false
+}

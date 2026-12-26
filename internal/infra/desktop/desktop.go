@@ -106,6 +106,7 @@ type game struct {
 	gamepads gamepads
 	inputs   inputBindings    // 人の入力の割り当て（App.Bindings を映したもの）
 	capture  inputCapture     // 割り当てる入力を待つ（設定のページの「足す...」）
+	check    inputCheck       // 押している入力を「入力を確かめる」のページに渡す
 	display  emulator.Display // ウィンドウに映した表示の設定
 	face     *text.GoTextFace
 
@@ -156,8 +157,8 @@ func (g *game) Update() error {
 	if inpututil.IsKeyJustPressed(ebiten.KeyF9) {
 		g.app.ToggleRecording()
 	}
-	// 割り当てる入力を待っているあいだは、押した入力をメニューの操作に使わない
-	if !g.capture.update(g.app, &g.gamepads) {
+	// 割り当てる入力を待っているあいだと、入力を確かめるページを出しているあいだは、押した入力をメニューの操作に使わない
+	if !g.capture.update(g.app, &g.gamepads) && !g.check.update(g.app, &g.gamepads, &g.inputs, g.menuLayout()) {
 		g.menuInput.update(g.app, &g.gamepads, g.menuLayout())
 	}
 	// AI（MCP）から頼まれた操作は、人のメニューの操作のあと、ゲームを進める前に行う

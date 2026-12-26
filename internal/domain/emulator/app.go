@@ -98,9 +98,11 @@ type App struct {
 	alwaysFailed   bool           // 常時録画を始められなかった。オンにし直すか別の ROM を開くまで試さない
 	maxWindowScale int            // モニタに収まる倍率の上限。0 なら決めていない（MaxWindowScale）
 
-	bindings      Bindings // いま効いている人の入力の割り当て。起動時に設定から読み、設定のページで変える
-	savedBindings Bindings // 設定のファイルにある割り当て。bindings と違えば、保存していない変更がある
-	capture       *capture // 割り当てる入力を待っているところ。nil なら待っていない
+	bindings      Bindings    // いま効いている人の入力の割り当て。起動時に設定から読み、設定のページで変える
+	savedBindings Bindings    // 設定のファイルにある割り当て。bindings と違えば、保存していない変更がある
+	capture       *capture    // 割り当てる入力を待っているところ。nil なら待っていない
+	inputCheck    *menuPage   // 最後に開いた「入力を確かめる」のページ。nil なら開いていない
+	inputStatus   InputStatus // 「入力を確かめる」のページに出す、人の入力の様子
 
 	battery batteryFile // 開いている ROM の電池付き RAM と .sav
 
