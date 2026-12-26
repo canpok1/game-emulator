@@ -52,8 +52,8 @@ func (a *App) ShowInputs(s InputStatus) {
 func (a *App) inputCheckPage() *menuPage {
 	a.inputStatus = InputStatus{}
 	a.inputCheck = &menuPage{title: "入力を確かめる", build: func(p *menuPage) {
-		p.add("戻る", a.menu.back)
-		p.add("Esc か、パッドの下のボタンを長押しで戻ります", nil)
+		p.addKey("戻る", a.opts.Keys.Back, a.menu.back)
+		p.add("パッドは下のボタンを 1 秒押し続けて戻る", nil)
 		p.sep()
 		// ゲームパッドが多くて下が切れても見えるように、まとめを先に出す
 		s := a.inputStatus

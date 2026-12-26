@@ -13,7 +13,7 @@ var keysToInputCheck = []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyEnter}
 func TestAppInputCheckPage(t *testing.T) {
 	t.Parallel()
 
-	head := []string{"戻る", "Esc か、パッドの下のボタンを長押しで戻ります"}
+	head := []string{"戻る", "パッドは下のボタンを 1 秒押し続けて戻る"}
 	tests := []struct {
 		name         string
 		do           func(a *App)
@@ -143,6 +143,9 @@ func TestAppInputCheckPage(t *testing.T) {
 				want := append(append([]string{}, head...), tt.wantItems...)
 				if !reflect.DeepEqual(v.Items, want) {
 					t.Errorf("wrong items\nwant:%#v\ngot :%#v", want, v.Items)
+				}
+				if v.Keys[0] != "Esc" {
+					t.Errorf("wrong key of back\nwant:%q\ngot :%q", "Esc", v.Keys[0])
 				}
 				if v.Cursor != 0 {
 					t.Errorf("wrong cursor\nwant:0\ngot :%d", v.Cursor)

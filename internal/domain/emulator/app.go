@@ -53,6 +53,8 @@ type ShortcutKeys struct {
 	Fullscreen string
 	// Record は録画を始める・止めるキー。
 	Record string
+	// Back は前のページへ戻るキー（「入力を確かめる」のページの「戻る」に添える。ほかのページでは戻るキーが多いので添えない）。
+	Back string
 }
 
 // App はウィンドウ版のエミュレータの機能（ROM を選んで開く・回す・メニュー・終了）をまとめる。ebiten を使わないので、

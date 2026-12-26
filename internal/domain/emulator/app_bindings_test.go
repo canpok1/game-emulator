@@ -24,7 +24,7 @@ var (
 // newBindingsTestApp は割り当てを試す App を作る。キーボードの既定は testDefaultBindings、ゲームパッドの既定は A だけ。
 func newBindingsTestApp(st *fakeStorage) *App {
 	return NewApp(NewCatalog(badROMFactory{}), st, AppOptions{
-		ConfigPath: testConfigPath, Clock: testClock(),
+		ConfigPath: testConfigPath, Clock: testClock(), Keys: ShortcutKeys{Back: "Esc"},
 		DefaultBindings: Bindings{Keyboard: testDefaultBindings, Gamepad: InputBindings{machine.ButtonA: {"RightRight"}}},
 		InputNames: InputNames{
 			Keyboard:      testExpandInput,
