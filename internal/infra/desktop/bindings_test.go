@@ -306,3 +306,44 @@ func TestCapturedKeyName(t *testing.T) {
 		})
 	}
 }
+
+func TestInputCaptureOneDirectionPerStick(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		names []string // 続けて拾った入力の名前
+		want  []string // それぞれを通したあとの名前
+	}{
+		{
+			name:  "when a stick is tilted diagonally, keep only the first direction",
+			names: []string{"LeftStickUp", "LeftStickRight"},
+			want:  []string{"LeftStickUp", ""},
+		},
+		{
+			name:  "when both sticks are tilted, keep one direction of each",
+			names: []string{"LeftStickUp", "RightStickLeft", "RightStickDown"},
+			want:  []string{"LeftStickUp", "RightStickLeft", ""},
+		},
+		{
+			name:  "when buttons are pressed, keep all of them",
+			names: []string{"RightRight", "LeftTop", "RightRight"},
+			want:  []string{"RightRight", "LeftTop", "RightRight"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := inputCapture{sticks: map[string]bool{}}
+			var got []string
+			for _, n := range tt.names {
+				got = append(got, c.oneDirectionPerStick(n))
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("wrong names\nwant:%#v\ngot :%#v", tt.want, got)
+			}
+		})
+	}
+}
