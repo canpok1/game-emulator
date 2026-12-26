@@ -146,19 +146,24 @@ func TestGamepadsUpdateSticks(t *testing.T) {
 	tests := []struct {
 		name string
 		axes []map[ebiten.StandardGamepadAxis]float64 // ティックごとの軸の値
-		want [2]uint8
+		want map[ebiten.StandardGamepadButton]int     // 最後のティックのあと、倒し続けているティック数（書いていない向きは 0）
 	}{
 		{
-			name: "when right stick is tilted up after nothing, keep the last tick as before",
+			name: "when right stick is tilted up after nothing, count one tick",
 			axes: []map[ebiten.StandardGamepadAxis]float64{{}, {ebiten.StandardGamepadAxisRightStickVertical: -1}},
-			want: [2]uint8{0, stickBit(gamepadRightStickUp)},
+			want: map[ebiten.StandardGamepadButton]int{gamepadRightStickUp: 1},
 		},
 		{
-			name: "when left stick is kept tilted right, both ticks have it",
+			name: "when left stick is kept tilted right, count the ticks",
 			axes: []map[ebiten.StandardGamepadAxis]float64{
 				{ebiten.StandardGamepadAxisLeftStickHorizontal: 1}, {ebiten.StandardGamepadAxisLeftStickHorizontal: 1},
 			},
-			want: [2]uint8{stickBit(gamepadLeftStickRight), stickBit(gamepadLeftStickRight)},
+			want: map[ebiten.StandardGamepadButton]int{gamepadLeftStickRight: 2},
+		},
+		{
+			name: "when left stick is released, reset the count",
+			axes: []map[ebiten.StandardGamepadAxis]float64{{ebiten.StandardGamepadAxisLeftStickHorizontal: 1}, {}},
+			want: map[ebiten.StandardGamepadButton]int{},
 		},
 	}
 
@@ -170,8 +175,12 @@ func TestGamepadsUpdateSticks(t *testing.T) {
 			for _, axes := range tt.axes {
 				g.updateSticks(0, func(a ebiten.StandardGamepadAxis) float64 { return axes[a] })
 			}
-			if got := g.sticks[0]; got != tt.want {
-				t.Errorf("wrong sticks\nwant:%v\ngot :%v", tt.want, got)
+			var want [stickDirectionCount]int
+			for b, n := range tt.want {
+				want[stickIndex(b)] = n
+			}
+			if got := g.sticks[0]; got != want {
+				t.Errorf("wrong sticks\nwant:%v\ngot :%v", want, got)
 			}
 		})
 	}
