@@ -10,8 +10,8 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
 )
 
-// inputCheckBackTicks は「入力を確かめる」のページで、ゲームパッドの下のボタン（メニューで戻るボタン）を押し続けて戻るまでのティック数（約 1 秒）。
-// 押した瞬間に戻ると、そのボタンを試せないため。
+// inputCheckBackTicks は「入力を確かめる」のページで、Esc・Backspace かゲームパッドの下のボタン（メニューで戻るボタン）を押し続けて
+// 戻るまでのティック数（約 1 秒）。押した瞬間に戻ると、そのキーやボタンを試せないため（短く押すと、押した入力として出す）。
 const inputCheckBackTicks = 60
 
 // inputCheck は「入力を確かめる」のページ（App.CheckingInputs）を出しているあいだ、押している入力を集めて App に渡す。
@@ -20,7 +20,7 @@ type inputCheck struct {
 }
 
 // update は 1 ティックぶん、入力の様子を App に渡す。ページを出していなければ false を返す（そのときはメニューの操作をする）。
-// 出しているあいだは押した入力をメニューの操作に使わず、戻るのは Esc・Backspace・マウスの右ボタン・ゲームパッドの下のボタンの長押し・
+// 出しているあいだは押した入力をメニューの操作に使わず、戻るのは Esc・Backspace・ゲームパッドの下のボタンの長押しと、マウスの右ボタン・
 // 「戻る」のクリックだけ。メニューを開く・閉じる操作（ホームボタン・SELECT と START）はいつもどおり効く。
 func (c *inputCheck) update(app *emulator.App, pads *gamepads, ib *inputBindings, l menuLayout) bool {
 	if !app.CheckingInputs() {
@@ -30,7 +30,7 @@ func (c *inputCheck) update(app *emulator.App, pads *gamepads, ib *inputBindings
 	case pads.justPressedMenuButton():
 		app.ToggleMenu()
 		return true
-	case inpututil.IsKeyJustPressed(ebiten.KeyEscape), inpututil.IsKeyJustPressed(ebiten.KeyBackspace),
+	case inpututil.KeyPressDuration(ebiten.KeyEscape) == inputCheckBackTicks, inpututil.KeyPressDuration(ebiten.KeyBackspace) == inputCheckBackTicks,
 		inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonRight), pads.heldFor(menuBackButton, inputCheckBackTicks):
 		app.Press(emulator.MenuKeyBack)
 		return true

@@ -190,6 +190,7 @@ var keyLabels = map[string]string{
 	"ArrowUp": "↑", "ArrowDown": "↓", "ArrowLeft": "←", "ArrowRight": "→",
 	"ShiftLeft": "左Shift", "ShiftRight": "右Shift", "ControlLeft": "左Control", "ControlRight": "右Control",
 	"AltLeft": "左Alt", "AltRight": "右Alt", "MetaLeft": "左Meta", "MetaRight": "右Meta",
+	"Escape": "Esc",
 }
 
 // gamepadLabels はメニューの「操作方法」に出すゲームパッドのボタンの表記。右側の 4 つは位置で呼ぶ。

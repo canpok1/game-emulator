@@ -25,7 +25,7 @@ const hintText = "Esc / ホームボタン / SELECT+START: メニュー"
 // MenuShortcutKeys はメニューの項目の右端に添える、同じことをするキーの表記。emulator.NewApp に渡す。
 // キーの割り当て（game.Update の F9・F11、menuInput と inputCheck の Esc）を変えたら、ここと Controls も合わせる。
 func MenuShortcutKeys() emulator.ShortcutKeys {
-	return emulator.ShortcutKeys{Fullscreen: "F11", Record: "F9", Back: "Esc"}
+	return emulator.ShortcutKeys{Fullscreen: "F11", Record: "F9", Back: "Esc 長押し"}
 }
 
 // Controls はメニューの「操作方法」に出す行を、いまの割り当て b から作る。emulator.NewApp に渡す。
