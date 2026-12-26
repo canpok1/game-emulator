@@ -15,8 +15,8 @@ import (
 type InputDevice struct {
 	// Name は機器の名前（ゲームパッドの名前）。キーボードでは使わない。
 	Name string
-	// Ignored は、標準の配置として読めないので使っていないか（ゲームパッドだけ）。
-	Ignored bool
+	// Unusable は、標準の配置として読めないので使えない（使っていない）か（ゲームパッドだけ）。
+	Unusable bool
 	// Pressed は押している入力の表記（↑・左Shift・右・ボタン 3 など）。
 	Pressed []string
 	// Buttons は Pressed を割り当てで論理ボタンにしたもの。
@@ -32,12 +32,14 @@ type InputStatus struct {
 }
 
 // CheckingInputs は「入力を確かめる」のページを出しているかを返す。出しているあいだ、インフラ層は押した入力をメニューの操作に使わず
-// （ゲームのボタンを試すとメニューが動いてしまうため）、ShowInputs で入力の様子を渡す。戻るのは MenuKeyBack で。
+// （ゲームのボタンを試すとメニューが動いてしまうため）、毎ティック ShowInputs で入力の様子を渡す。インフラ層が戻る操作（Esc など）を
+// 受けたら、Press(MenuKeyBack) で前のページへ戻す。
 func (a *App) CheckingInputs() bool {
 	return a.menu.visible() && a.inputCheck != nil && a.menu.top() == a.inputCheck
 }
 
-// ShowInputs は入力の様子 s を「入力を確かめる」のページに映す。ページを出していなければ何もしない。
+// ShowInputs は入力の様子 s を「入力を確かめる」のページに映す（ページの build は作り直すたびに a.inputStatus を読む）。
+// ページを出していなければ何もしない。
 func (a *App) ShowInputs(s InputStatus) {
 	if !a.CheckingInputs() {
 		return
@@ -53,43 +55,44 @@ func (a *App) inputCheckPage() *menuPage {
 		p.add("戻る", a.menu.back)
 		p.add("Esc か、パッドの下のボタンを長押しで戻ります", nil)
 		p.sep()
+		// ゲームパッドが多くて下が切れても見えるように、まとめを先に出す
 		s := a.inputStatus
+		p.add("ゲームに届く: "+buttonsLabel(a.reachingButtons()), nil)
 		p.add("キーボード: "+devicePressed(s.Keyboard), nil)
 		if len(s.Gamepads) == 0 {
 			p.add("ゲームパッドはつながっていません", nil)
 		}
 		for i, d := range s.Gamepads {
 			p.add("パッド "+strconv.Itoa(i+1)+": "+d.Name, nil)
-			if d.Ignored {
-				p.add("  標準の配置で読めないので使いません", nil)
-			}
 			p.add("  "+devicePressed(d), nil)
 		}
-		p.sep()
-		p.add("ゲームに届く: "+buttonsLabel(a.reachingButtons()), nil)
 	}}
 	return a.inputCheck
 }
 
-// reachingButtons は、いま押している入力のうちゲームに届く論理ボタンの組を返す（使わないゲームパッドの入力は入れない）。
+// reachingButtons は、いま押している入力のうちゲームに届く論理ボタンの組を返す。使えないゲームパッドの入力は入れず、
+// 左右（上下）の同時押しは App.Step と同じく両方とも除く。
 func (a *App) reachingButtons() machine.Buttons {
 	bs := a.inputStatus.Keyboard.Buttons
 	for _, d := range a.inputStatus.Gamepads {
-		if !d.Ignored {
+		if !d.Unusable {
 			bs |= d.Buttons
 		}
 	}
-	return bs
+	return withoutOpposites(bs)
 }
 
 // devicePressed は機器 d で押している入力と、それがなる論理ボタンを 1 行にする。
 func devicePressed(d InputDevice) string {
-	if len(d.Pressed) == 0 {
-		return "押していません"
-	}
 	pressed := strings.Join(d.Pressed, " ")
-	if d.Ignored {
-		return "押している: " + pressed
+	if len(d.Pressed) == 0 {
+		pressed = "押していません"
+	}
+	if d.Unusable {
+		return "標準の配置で読めず使えません: " + pressed
+	}
+	if len(d.Pressed) == 0 {
+		return pressed
 	}
 	if d.Buttons == 0 {
 		return pressed + " → 割り当てなし"

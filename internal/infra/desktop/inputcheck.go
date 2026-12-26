@@ -111,7 +111,7 @@ func standardGamepadDevice(name string, bindings []gamepadBinding, pressed func(
 // rawGamepadDevice は標準の配置で読めないゲームパッド（使わない）で押しているボタンを、ライブラリが付けた番号で返す。
 // 割り当てには使えないが、OS には見えていることが分かる。count はボタンの数、pressed は ebiten.IsGamepadButtonPressed。
 func rawGamepadDevice(name string, count int, pressed func(ebiten.GamepadButton) bool) emulator.InputDevice {
-	d := emulator.InputDevice{Name: name, Ignored: true}
+	d := emulator.InputDevice{Name: name, Unusable: true}
 	for b := range count {
 		if pressed(ebiten.GamepadButton(b)) {
 			d.Pressed = append(d.Pressed, "ボタン "+strconv.Itoa(b))

@@ -7,7 +7,7 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
-// keysToInputCheck は「ボタンの割り当て」から「入力を確かめる...」
+// keysToInputCheck は「ボタンの割り当て」のページから「入力を確かめる...」を開くキー。
 var keysToInputCheck = []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyEnter}
 
 func TestAppInputCheckPage(t *testing.T) {
@@ -26,7 +26,7 @@ func TestAppInputCheckPage(t *testing.T) {
 			do:           func(a *App) { press(a, keysToInputCheck...) },
 			wantChecking: true,
 			wantTitle:    "入力を確かめる",
-			wantItems:    []string{"キーボード: 押していません", "ゲームパッドはつながっていません", "ゲームに届く: なし"},
+			wantItems:    []string{"ゲームに届く: なし", "キーボード: 押していません", "ゲームパッドはつながっていません"},
 		},
 		{
 			name: "when inputs are shown, show each device and the buttons that reach the game",
@@ -37,19 +37,49 @@ func TestAppInputCheckPage(t *testing.T) {
 					Gamepads: []InputDevice{
 						{Name: "Pad One", Pressed: []string{"右", "十字↑"}, Buttons: machine.Buttons(0).With(machine.ButtonA).With(machine.ButtonUp)},
 						{Name: "Pad Two"},
-						{Name: "Odd Pad", Ignored: true, Pressed: []string{"ボタン 3"}, Buttons: machine.Buttons(0).With(machine.ButtonB)},
+						{Name: "Odd Pad", Unusable: true, Pressed: []string{"ボタン 3"}, Buttons: machine.Buttons(0).With(machine.ButtonB)},
 					},
 				})
 			},
 			wantChecking: true,
 			wantTitle:    "入力を確かめる",
 			wantItems: []string{
+				"ゲームに届く: UP A SELECT",
 				"キーボード: Z 左Shift → A SELECT",
 				"パッド 1: Pad One", "  右 十字↑ → UP A",
 				"パッド 2: Pad Two", "  押していません",
-				"パッド 3: Odd Pad", "  標準の配置で読めないので使いません", "  押している: ボタン 3",
-				"ゲームに届く: UP A SELECT",
+				"パッド 3: Odd Pad", "  標準の配置で読めず使えません: ボタン 3",
 			},
+		},
+		{
+			name: "when an unusable gamepad has nothing pressed, still say it cannot be used",
+			do: func(a *App) {
+				press(a, keysToInputCheck...)
+				a.ShowInputs(InputStatus{Gamepads: []InputDevice{{Name: "Odd Pad", Unusable: true}}})
+			},
+			wantChecking: true,
+			wantTitle:    "入力を確かめる",
+			wantItems:    []string{"ゲームに届く: なし", "キーボード: 押していません", "パッド 1: Odd Pad", "  標準の配置で読めず使えません: 押していません"},
+		},
+		{
+			name: "when left and right are pressed together, neither reaches the game",
+			do: func(a *App) {
+				press(a, keysToInputCheck...)
+				a.ShowInputs(InputStatus{
+					Keyboard: InputDevice{Pressed: []string{"←", "→", "A"}, Buttons: machine.Buttons(0).With(machine.ButtonLeft).With(machine.ButtonRight).With(machine.ButtonA)},
+				})
+			},
+			wantChecking: true,
+			wantTitle:    "入力を確かめる",
+			wantItems:    []string{"ゲームに届く: A", "キーボード: ← → A → LEFT RIGHT A", "ゲームパッドはつながっていません"},
+		},
+		{
+			name: "when the menu button is pressed on the page, stop checking (without a ROM, go back to the first page)",
+			do: func(a *App) {
+				press(a, keysToInputCheck...)
+				a.ToggleMenu()
+			},
+			wantTitle: "game-emulator",
 		},
 		{
 			name: "when a pressed key is not bound, say so",
@@ -59,7 +89,7 @@ func TestAppInputCheckPage(t *testing.T) {
 			},
 			wantChecking: true,
 			wantTitle:    "入力を確かめる",
-			wantItems:    []string{"キーボード: Q → 割り当てなし", "ゲームパッドはつながっていません", "ゲームに届く: なし"},
+			wantItems:    []string{"ゲームに届く: なし", "キーボード: Q → 割り当てなし", "ゲームパッドはつながっていません"},
 		},
 		{
 			name: "when back is pressed, leave the page",
@@ -77,7 +107,7 @@ func TestAppInputCheckPage(t *testing.T) {
 			},
 			wantChecking: true,
 			wantTitle:    "入力を確かめる",
-			wantItems:    []string{"キーボード: 押していません", "ゲームパッドはつながっていません", "ゲームに届く: なし"},
+			wantItems:    []string{"ゲームに届く: なし", "キーボード: 押していません", "ゲームパッドはつながっていません"},
 		},
 		{
 			name: "when the page is opened again, forget the last inputs",
@@ -89,7 +119,7 @@ func TestAppInputCheckPage(t *testing.T) {
 			},
 			wantChecking: true,
 			wantTitle:    "入力を確かめる",
-			wantItems:    []string{"キーボード: 押していません", "ゲームパッドはつながっていません", "ゲームに届く: なし"},
+			wantItems:    []string{"ゲームに届く: なし", "キーボード: 押していません", "ゲームパッドはつながっていません"},
 		},
 	}
 

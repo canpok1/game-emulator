@@ -66,7 +66,13 @@ func TestStandardGamepadDevice(t *testing.T) {
 			want:    emulator.InputDevice{Name: "pad", Pressed: []string{"右", "LT"}, Buttons: machine.Buttons(0).With(machine.ButtonA)},
 		},
 		{
-			name:   "when left stick is tilted, show its direction and return the d-pad button",
+			name:   "when left stick is tilted down left, show its direction and return the d-pad button",
+			stickX: -1,
+			stickY: 1,
+			want:   emulator.InputDevice{Name: "pad", Pressed: []string{"スティック←", "スティック↓"}, Buttons: machine.Buttons(0).With(machine.ButtonDown).With(machine.ButtonLeft)},
+		},
+		{
+			name:   "when left stick is tilted up right, show its direction and return the d-pad button",
 			stickX: 1,
 			stickY: -1,
 			want:   emulator.InputDevice{Name: "pad", Pressed: []string{"スティック→", "スティック↑"}, Buttons: machine.Buttons(0).With(machine.ButtonUp).With(machine.ButtonRight)},
@@ -105,12 +111,12 @@ func TestRawGamepadDevice(t *testing.T) {
 	}{
 		{
 			name: "when nothing is pressed, return the name as ignored",
-			want: emulator.InputDevice{Name: "odd", Ignored: true},
+			want: emulator.InputDevice{Name: "odd", Unusable: true},
 		},
 		{
 			name:    "when buttons are pressed, label them by number",
 			pressed: []ebiten.GamepadButton{0, 3},
-			want:    emulator.InputDevice{Name: "odd", Ignored: true, Pressed: []string{"ボタン 0", "ボタン 3"}},
+			want:    emulator.InputDevice{Name: "odd", Unusable: true, Pressed: []string{"ボタン 0", "ボタン 3"}},
 		},
 	}
 
