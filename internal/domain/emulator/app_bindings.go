@@ -86,8 +86,8 @@ func (a *App) CancelCapture() {
 	a.endCapture(ButtonName(a.capture.button) + " の割り当てはそのままです")
 }
 
-// clearCapture は入力を待つのをやめ、論理ボタンの割り当てを空にして一覧へ戻る（「空にする」）。
-func (a *App) clearCapture() {
+// ClearCapture は入力を待つのをやめ、論理ボタンの割り当てを空にして一覧へ戻る（Esc の長押し・「空にする」）。
+func (a *App) ClearCapture() {
 	if _, ok := a.Capturing(); !ok {
 		return
 	}
@@ -239,10 +239,11 @@ func (a *App) startCapture(kind InputKind, b machine.Button) {
 		p.add("押した入力: "+pressed, nil)
 		p.add("割り当てたい入力を順に押してください", nil)
 		p.add("Esc か、5 秒押さなければ決定します", nil)
+		p.add("Esc を 1 秒押し続けると割り当てなしにします", nil)
 		p.sep()
 		p.add("決定", a.FinishCapture)
 		p.add("取り消す（今の割り当てのまま）", a.CancelCapture)
-		p.add("空にする（割り当てなし）", a.clearCapture)
+		p.add("空にする（割り当てなし）", a.ClearCapture)
 	}
 	a.capture = c
 	a.menu.push(page)

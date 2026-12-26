@@ -256,30 +256,48 @@ func labelOf(names map[string]string, name string) string {
 	return name
 }
 
+// captureClearTicks は、入力を待っているあいだに Esc を押し続けると、割り当てなしにするまでのティック数（約 1 秒）。
+const captureClearTicks = 60
+
 // inputCapture は、割り当てる入力を待っているあいだ（App.Capturing）に押された入力を App に渡す。
 type inputCapture struct {
-	ticks int // 最後に押してから（何も押していなければ待ち始めてから）のティック数
-	keys  []ebiten.Key
+	waiting  bool // 前のティックに入力を待っていたか（待ち始めを見分ける）
+	ticks    int  // 最後に押してから（何も押していなければ待ち始めてから）のティック数
+	escTicks int  // Esc を押し続けているティック数
+	keys     []ebiten.Key
+	sticks   map[string]bool // この待ちでもう向きを拾ったスティック（LeftStick・RightStick）
 }
 
 // update は 1 ティックぶん、割り当てる入力を待つ。待っていなければ false を返す（そのときはメニューの操作をする）。
-// どちらの種類も Esc と、emulator.CaptureTimeoutTicks のあいだ何も押さなかったときに決定する。マウスの右ボタンで取り消し、
-// 左ボタンでページの項目（決定・取り消す・空にする）を選ぶ。エミュレータの操作に使うキー・ボタンは飛ばす。
+// どちらの種類も Esc を短く押して離したときと、emulator.CaptureTimeoutTicks のあいだ何も押さなかったときに決定し、Esc を
+// captureClearTicks 押し続けると割り当てなしにする。マウスの右ボタンで取り消し、左ボタンでページの項目（決定・取り消す・空にする）を選ぶ。
+// エミュレータの操作に使うキー・ボタンは飛ばす。
 func (c *inputCapture) update(app *emulator.App, pads *gamepads, l menuLayout) bool {
 	kind, ok := app.Capturing()
 	if !ok {
-		c.ticks = 0
+		c.waiting = false
 		return false
 	}
+	if !c.waiting {
+		*c = inputCapture{waiting: true, keys: c.keys[:0], sticks: map[string]bool{}}
+	}
 	c.ticks++
+	if ebiten.IsKeyPressed(ebiten.KeyEscape) {
+		c.escTicks++
+		c.ticks = 0 // 押し続けているあいだは時間切れにしない
+		if c.escTicks == captureClearTicks {
+			app.ClearCapture()
+		}
+		return true
+	}
+	escTicks := c.escTicks
+	c.escTicks = 0
 	switch {
-	case c.ticks > emulator.CaptureTimeoutTicks, inpututil.IsKeyJustPressed(ebiten.KeyEscape):
+	case escTicks > 0 && escTicks < captureClearTicks, c.ticks > emulator.CaptureTimeoutTicks:
 		app.FinishCapture()
-		c.ticks = 0
 		return true
 	case inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonRight):
 		app.CancelCapture()
-		c.ticks = 0
 		return true
 	case inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft):
 		x, y := ebiten.CursorPosition()
@@ -290,7 +308,7 @@ func (c *inputCapture) update(app *emulator.App, pads *gamepads, l menuLayout) b
 	}
 	var name string
 	if kind == emulator.InputGamepad {
-		name = pads.justPressedButtonName()
+		name = c.oneDirectionPerStick(pads.justPressedButtonName())
 	} else {
 		c.keys = inpututil.AppendJustPressedKeys(c.keys[:0])
 		name = capturedKeyName(c.keys)
@@ -300,6 +318,34 @@ func (c *inputCapture) update(app *emulator.App, pads *gamepads, l menuLayout) b
 		c.ticks = 0
 	}
 	return true
+}
+
+// oneDirectionPerStick は、この待ちですでに向きを拾ったスティックの別の向き name を空にする（それ以外はそのまま返す）。
+// 斜めに倒すと 2 つの向きが続けて入り、意図しない向きまで割り当てて、ほかのボタンから奪ってしまうため。
+func (c *inputCapture) oneDirectionPerStick(name string) string {
+	stick, ok := stickOf(name)
+	if !ok {
+		return name
+	}
+	if c.sticks[stick] {
+		return ""
+	}
+	c.sticks[stick] = true
+	return name
+}
+
+// stickOf はスティックの向きの名前（LeftStickUp など）から、スティックの名前（LeftStick・RightStick）を返す。スティックの向きでなければ false。
+func stickOf(name string) (string, bool) {
+	for b := gamepadLeftStickUp; b <= gamepadInputMax; b++ {
+		if gamepadButtonNames[b] != name {
+			continue
+		}
+		if b <= gamepadLeftStickRight {
+			return "LeftStick", true
+		}
+		return "RightStick", true
+	}
+	return "", false
 }
 
 // capturedKeyName は押した瞬間のキーから、割り当てるキーの名前を選ぶ。エミュレータの操作に使うキーと、

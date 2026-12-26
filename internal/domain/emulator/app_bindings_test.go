@@ -56,7 +56,7 @@ func TestAppBindingsPage(t *testing.T) {
 			want:     Bindings{Keyboard: testDefaultBindings, Gamepad: InputBindings{machine.ButtonA: {"RightRight"}}},
 			wantItems: []string{
 				"押した入力: まだ押していません", "割り当てたい入力を順に押してください", "Esc か、5 秒押さなければ決定します",
-				"決定", "取り消す（今の割り当てのまま）", "空にする（割り当てなし）",
+				"Esc を 1 秒押し続けると割り当てなしにします", "決定", "取り消す（今の割り当てのまま）", "空にする（割り当てなし）",
 			},
 		},
 		{
@@ -121,7 +121,7 @@ func TestAppBindingsPage(t *testing.T) {
 				press(a, keysToBindings...)
 				press(a, keysToKeyboardA...)
 				a.Capture("Z")
-				a.Click(4)
+				a.Click(5)
 			},
 			want:      Bindings{Keyboard: testDefaultBindings, Gamepad: InputBindings{machine.ButtonA: {"RightRight"}}},
 			wantMsg:   "A の割り当てはそのままです",
@@ -133,7 +133,7 @@ func TestAppBindingsPage(t *testing.T) {
 				press(a, keysToBindings...)
 				press(a, keysToKeyboardA...)
 				a.Capture("Z")
-				a.Click(3)
+				a.Click(4)
 			},
 			want: Bindings{
 				Keyboard: InputBindings{
@@ -151,7 +151,24 @@ func TestAppBindingsPage(t *testing.T) {
 				press(a, keysToBindings...)
 				press(a, keysToKeyboardA...)
 				a.Capture("Z")
-				a.Click(5)
+				a.Click(6)
+			},
+			want: Bindings{
+				Keyboard: InputBindings{
+					machine.ButtonUp: {"ArrowUp"}, machine.ButtonA: {}, machine.ButtonB: {"B"}, machine.ButtonStart: {"Space"},
+				},
+				Gamepad: InputBindings{machine.ButtonA: {"RightRight"}},
+			},
+			wantMsg:     "A の割り当てを空にしました",
+			wantTitle:   "キーボードの割り当て",
+			wantUnsaved: true,
+		},
+		{
+			name: "when cleared by holding escape, unbind all keys of the button",
+			do: func(a *App) {
+				press(a, keysToBindings...)
+				press(a, keysToKeyboardA...)
+				a.ClearCapture()
 			},
 			want: Bindings{
 				Keyboard: InputBindings{
