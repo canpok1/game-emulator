@@ -53,6 +53,8 @@ type ShortcutKeys struct {
 	Fullscreen string
 	// Record は録画を始める・止めるキー。
 	Record string
+	// Back は前のページへ戻るキー（「入力を確かめる」のページの「戻る」に添える。ほかのページでは戻るキーが多いので添えない）。
+	Back string
 }
 
 // App はウィンドウ版のエミュレータの機能（ROM を選んで開く・回す・メニュー・終了）をまとめる。ebiten を使わないので、
@@ -98,9 +100,11 @@ type App struct {
 	alwaysFailed   bool           // 常時録画を始められなかった。オンにし直すか別の ROM を開くまで試さない
 	maxWindowScale int            // モニタに収まる倍率の上限。0 なら決めていない（MaxWindowScale）
 
-	bindings      Bindings // いま効いている人の入力の割り当て。起動時に設定から読み、設定のページで変える
-	savedBindings Bindings // 設定のファイルにある割り当て。bindings と違えば、保存していない変更がある
-	capture       *capture // 割り当てる入力を待っているところ。nil なら待っていない
+	bindings      Bindings    // いま効いている人の入力の割り当て。起動時に設定から読み、設定のページで変える
+	savedBindings Bindings    // 設定のファイルにある割り当て。bindings と違えば、保存していない変更がある
+	capture       *capture    // 割り当てる入力を待っているところ。nil なら待っていない
+	inputCheck    *menuPage   // 最後に開いた「入力を確かめる」のページ（閉じても残す。出しているかは CheckingInputs で見る）。nil なら開いたことがない
+	inputStatus   InputStatus // 「入力を確かめる」のページに出す、人の入力の様子
 
 	battery batteryFile // 開いている ROM の電池付き RAM と .sav
 

@@ -17,7 +17,7 @@
 | パッケージ | 中身 |
 |---|---|
 | `cmd/game-emulator` | バイナリは1つ。`main.go`（引数の振り分け・ハードの登録・ROM を開く処理）・`window.go`（ウィンドウの起動と、終了のシグナルを受けて終わらせるチャネル。ROM を選んで開くのは `emulator.App`）・`mcp.go`（`-mcp-listen-addr` で MCP のサーバーを HTTP で待ち受ける）・`headless.go`（`game-emulator headless`、画面なし）。`main` は `run()` を呼ぶだけにし、`main_test.go` から通しで動かす |
-| `internal/infra/desktop` | ebiten を包む。ウィンドウへの描画・入力（割り当ての名前と ebiten のキー・ボタンの対応、既定の割り当て）・音・メニューの描画・録画に入れる画面（AI の様子を出す帯を足す）を作る。OS のファイルマネージャでフォルダを開く（`emulator.FolderOpener` の実装、常時録画の保存先を開く）（日本語のフォント M PLUS 1p を `fonts/` に同梱、OFL）。名前はライブラリ名と重ねない |
+| `internal/infra/desktop` | ebiten を包む。ウィンドウへの描画・入力（割り当ての名前と ebiten のキー・ボタンの対応、既定の割り当て、押している入力とゲームパッドの認識の様子を集める）・音・メニューの描画・録画に入れる画面（AI の様子を出す帯を足す）を作る。OS のファイルマネージャでフォルダを開く（`emulator.FolderOpener` の実装、常時録画の保存先を開く）（日本語のフォント M PLUS 1p を `fonts/` に同梱、OFL）。名前はライブラリ名と重ねない |
 | `internal/infra/headless` | 画面なしで全速で動かし、画面を PNG に、画面と音を MP4 に（`emulator.VideoEncoder` を通す）、状態をファイルに、実行ログ（`machine.Tracer`）をファイルに書く。自動操作スクリプトの解析と再生は `emulator`。スクリプトが終わった理由をログに書き、誤りで止まったときと、頼まれたフレームより前に止まったとき（`StopWhenScriptEnds`）はエラーを返す |
 | `internal/infra/ffmpeg` | ffmpeg を外部のコマンドとして動かし、画面と音を MP4 に書く。`emulator.VideoEncoder` の実装で、ウィンドウ版の録画と画面なしの `-video-file` が使う |
 | `internal/infra/lua` | gopher-lua を包み、Lua で書いた自動操作スクリプトを動かす（`emulator.ScriptProgram` の実装）。スクリプトはコルーチンの中で動かし、フレームを進めるたびに Go へ戻る。スクリプトからできるのは、ボタンを押してフレームを進めることと、画面の色を見ること（用意した画像との照合を含む）、それを使って待つ・止める・記録することだけ。読めるファイルは照合の画像（スクリプトのフォルダの .png。`emulator.ScriptFolderReader` で読む）だけで、時刻・メモリには触れない（[自動操作スクリプト](../usage/autoplay-script.md#lua-で書く)） |
@@ -26,7 +26,7 @@
 | `internal/domain/machine` | ハードに共通の interface（`Machine`・`Factory`、任意の `Battery`・`MemoryReader`・`Tracer`）と入出力の型 |
 | `internal/domain/nes` | NES。CPU・PPU・APU・カートリッジはファイルで分ける |
 | `internal/domain/gb` | GB（白黒）と GBC（カラー）。NES と同じく部品ごとにファイルで分ける。GBC は同じパッケージの CGB モード（GBC として動かすときの呼び名）で、GBC だけの部品は `*_cgb.go`・`bus_vdma.go` に置く |
-| `internal/domain/emulator` | エミュレータの機能（ハードを回すセッション・ウィンドウ版の速さ合わせ（音の再生か経過時間に合わせて 1 ティックに 0〜2 フレーム進める）・メニュー・ROM の判定と一覧・設定・人の入力の割り当て（設定のファイルの割り当てを既定に重ねる。入力の名前はインフラ層が決める）・自動操作スクリプト（テキストの再生と、プログラム（Lua）のポート `ScriptProgram` と、それを読み込む `ScriptProgramLoader`。ウィンドウ版は `AppOptions` で受け取る）・ステートのファイル・電池付き RAM の `.sav`（書き込みと控え）・録画（いつ始めて止めるか・ファイル名。動画を書くのはポートの `VideoEncoder`。`App.Step` が進めたフレームを書く）・常時録画（区切りの切り替えと古い区切りを消す。フォルダを開くのはポートの `FolderOpener`）・外からの操作（`Remote`。どの goroutine からも呼べ、App を変える操作はゲームループが `App.RunRemote` で順に行う。外から押すボタンは `App.Step` が手の入力と OR する））。ファイルで分ける |
+| `internal/domain/emulator` | エミュレータの機能（ハードを回すセッション・ウィンドウ版の速さ合わせ（音の再生か経過時間に合わせて 1 ティックに 0〜2 フレーム進める）・メニュー・ROM の判定と一覧・設定・人の入力の割り当て（設定のファイルの割り当てを既定に重ねる。入力の名前はインフラ層が決める。押している入力の様子はインフラ層が集めて `App.ShowInputs` で渡し、「入力を確かめる」のページに出す）・自動操作スクリプト（テキストの再生と、プログラム（Lua）のポート `ScriptProgram` と、それを読み込む `ScriptProgramLoader`。ウィンドウ版は `AppOptions` で受け取る）・ステートのファイル・電池付き RAM の `.sav`（書き込みと控え）・録画（いつ始めて止めるか・ファイル名。動画を書くのはポートの `VideoEncoder`。`App.Step` が進めたフレームを書く）・常時録画（区切りの切り替えと古い区切りを消す。フォルダを開くのはポートの `FolderOpener`）・外からの操作（`Remote`。どの goroutine からも呼べ、App を変える操作はゲームループが `App.RunRemote` で順に行う。外から押すボタンは `App.Step` が手の入力と OR する））。ファイルで分ける |
 
 - 層の外に、開発用のパッケージが3つある。`tools/ruleguard`（golangci-lint の ruleguard のルール。ruleguard が dsl パッケージを go.mod から探すのでモジュールに含める）、`test/rules`（リポジトリの構成のテスト）、`test/it`（結合テスト。ハードは公開している `Factory` だけを使う）。テストの置き場所は [testing.md](./testing.md)、テスト用 ROM は `test/roms/` に置く
 - パッケージは細かく分けない。`nes`・`gb`・`emulator` はそれぞれ1パッケージで、部品はファイルで分ける。分けるのはインフラ（外部依存ごと）だけ
