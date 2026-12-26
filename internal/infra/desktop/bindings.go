@@ -270,7 +270,7 @@ type inputCapture struct {
 
 // update は 1 ティックぶん、割り当てる入力を待つ。待っていなければ false を返す（そのときはメニューの操作をする）。
 // どちらの種類も Esc を短く押して離したときと、emulator.CaptureTimeoutTicks のあいだ何も押さなかったときに決定し、Esc を
-// captureClearTicks 押し続けると割り当てなしにする。マウスの右ボタンで取り消し、左ボタンでページの項目（決定・取り消す・空にする）を選ぶ。
+// captureClearTicks 押し続けると割り当てなしにする。マウスの右ボタンで取り消し、左ボタンで一覧の項目（待っている行で決定・取り消す・空にする）を選ぶ。
 // エミュレータの操作に使うキー・ボタンは飛ばす。
 func (c *inputCapture) update(app *emulator.App, pads *gamepads, l menuLayout) bool {
 	kind, ok := app.Capturing()
