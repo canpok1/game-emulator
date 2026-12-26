@@ -74,13 +74,13 @@ func TestStandardGamepadDevice(t *testing.T) {
 			name:   "when left stick is tilted down left, show its direction and return the d-pad button",
 			stickX: -1,
 			stickY: 1,
-			want:   emulator.InputDevice{Name: "pad", Pressed: []string{"スティック←", "スティック↓"}, Buttons: machine.Buttons(0).With(machine.ButtonDown).With(machine.ButtonLeft)},
+			want:   emulator.InputDevice{Name: "pad", Pressed: []string{"左スティック↓", "左スティック←"}, Buttons: machine.Buttons(0).With(machine.ButtonDown).With(machine.ButtonLeft)},
 		},
 		{
 			name:   "when left stick is tilted up right, show its direction and return the d-pad button",
 			stickX: 1,
 			stickY: -1,
-			want:   emulator.InputDevice{Name: "pad", Pressed: []string{"スティック→", "スティック↑"}, Buttons: machine.Buttons(0).With(machine.ButtonUp).With(machine.ButtonRight)},
+			want:   emulator.InputDevice{Name: "pad", Pressed: []string{"左スティック↑", "左スティック→"}, Buttons: machine.Buttons(0).With(machine.ButtonUp).With(machine.ButtonRight)},
 		},
 	}
 

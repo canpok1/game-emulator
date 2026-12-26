@@ -19,10 +19,15 @@ type gamepadBinding struct {
 // defaultGamepadBindings はゲームパッドの既定の割り当て（設定のファイルの gamepad_bindings に書いていない論理ボタンに使う。bindings.go）。右側の 4 つのボタンは、刻印ではなく位置で割り当てる
 // （右＝A・下＝B・上＝X・左＝Y。SFC のコントローラと同じ並び）。Xbox 系のパッドでは刻印の A と B、X と Y がそれぞれ入れ替わる。
 var defaultGamepadBindings = []gamepadBinding{
+	// 十字は十字ボタンと左スティック
 	{button: machine.ButtonUp, gamepad: ebiten.StandardGamepadButtonLeftTop},
+	{button: machine.ButtonUp, gamepad: gamepadLeftStickUp},
 	{button: machine.ButtonDown, gamepad: ebiten.StandardGamepadButtonLeftBottom},
+	{button: machine.ButtonDown, gamepad: gamepadLeftStickDown},
 	{button: machine.ButtonLeft, gamepad: ebiten.StandardGamepadButtonLeftLeft},
+	{button: machine.ButtonLeft, gamepad: gamepadLeftStickLeft},
 	{button: machine.ButtonRight, gamepad: ebiten.StandardGamepadButtonLeftRight},
+	{button: machine.ButtonRight, gamepad: gamepadLeftStickRight},
 	{button: machine.ButtonA, gamepad: ebiten.StandardGamepadButtonRightRight},
 	{button: machine.ButtonB, gamepad: ebiten.StandardGamepadButtonRightBottom},
 	{button: machine.ButtonX, gamepad: ebiten.StandardGamepadButtonRightTop},
@@ -33,32 +38,64 @@ var defaultGamepadBindings = []gamepadBinding{
 	{button: machine.ButtonSelect, gamepad: ebiten.StandardGamepadButtonCenterLeft},
 }
 
-// stickThreshold は左スティックを十字ボタンとみなす傾きの大きさ（-1.0〜1.0 のうち）。
+// スティックの向き。標準配置のボタン（ebiten.StandardGamepadButton）の続きの番号に置き、ボタンと同じように名前を付けて割り当てる。
+// 倒した大きさが stickThreshold 以上なら押したとみなす。
+const (
+	gamepadLeftStickUp ebiten.StandardGamepadButton = ebiten.StandardGamepadButtonMax + 1 + iota
+	gamepadLeftStickDown
+	gamepadLeftStickLeft
+	gamepadLeftStickRight
+	gamepadRightStickUp
+	gamepadRightStickDown
+	gamepadRightStickLeft
+	gamepadRightStickRight
+	// gamepadInputMax は割り当てられるゲームパッドの入力（ボタンとスティックの向き）の最後の番号。
+	gamepadInputMax = gamepadRightStickRight
+)
+
+// stickThreshold はスティックの向きを押したとみなす傾きの大きさ（-1.0〜1.0 のうち）。
 const stickThreshold = 0.5
 
-// gamepadButtons は 1 台のゲームパッドで押されているボタンと左スティックの傾きから、論理ボタンの組を返す。
+// stickDirection はスティックの向き 1 つが見る軸と、その向き（上・左が負）。
+type stickDirection struct {
+	axis     ebiten.StandardGamepadAxis
+	negative bool
+}
+
+// stickDirections はスティックの向きごとの軸と向き。
+var stickDirections = map[ebiten.StandardGamepadButton]stickDirection{
+	gamepadLeftStickUp:     {axis: ebiten.StandardGamepadAxisLeftStickVertical, negative: true},
+	gamepadLeftStickDown:   {axis: ebiten.StandardGamepadAxisLeftStickVertical},
+	gamepadLeftStickLeft:   {axis: ebiten.StandardGamepadAxisLeftStickHorizontal, negative: true},
+	gamepadLeftStickRight:  {axis: ebiten.StandardGamepadAxisLeftStickHorizontal},
+	gamepadRightStickUp:    {axis: ebiten.StandardGamepadAxisRightStickVertical, negative: true},
+	gamepadRightStickDown:  {axis: ebiten.StandardGamepadAxisRightStickVertical},
+	gamepadRightStickLeft:  {axis: ebiten.StandardGamepadAxisRightStickHorizontal, negative: true},
+	gamepadRightStickRight: {axis: ebiten.StandardGamepadAxisRightStickHorizontal},
+}
+
+// gamepadInputPressed は、ゲームパッドの入力 b（ボタンかスティックの向き）が押されているかを返す。pressed・axis は gamepadButtons と同じ。
+func gamepadInputPressed(b ebiten.StandardGamepadButton, pressed func(ebiten.StandardGamepadButton) bool, axis func(ebiten.StandardGamepadAxis) float64) bool {
+	d, ok := stickDirections[b]
+	if !ok {
+		return pressed(b)
+	}
+	v := axis(d.axis)
+	if d.negative {
+		return v <= -stickThreshold
+	}
+	return v >= stickThreshold
+}
+
+// gamepadButtons は 1 台のゲームパッドで押されているボタンとスティックの傾きから、割り当て bindings で論理ボタンの組を返す。
 // pressed は ebiten.IsStandardGamepadButtonPressed、axis は ebiten.StandardGamepadAxisValue を 1 台ぶんに包んだもの。
 // テストでは偽の関数を渡す。
 func gamepadButtons(bindings []gamepadBinding, pressed func(ebiten.StandardGamepadButton) bool, axis func(ebiten.StandardGamepadAxis) float64) machine.Buttons {
 	var bs machine.Buttons
 	for _, b := range bindings {
-		if pressed(b.gamepad) {
+		if gamepadInputPressed(b.gamepad, pressed, axis) {
 			bs = bs.With(b.button)
 		}
-	}
-	// 左スティックも十字ボタンとして使う（上が負）
-	x, y := axis(ebiten.StandardGamepadAxisLeftStickHorizontal), axis(ebiten.StandardGamepadAxisLeftStickVertical)
-	switch {
-	case x <= -stickThreshold:
-		bs = bs.With(machine.ButtonLeft)
-	case x >= stickThreshold:
-		bs = bs.With(machine.ButtonRight)
-	}
-	switch {
-	case y <= -stickThreshold:
-		bs = bs.With(machine.ButtonUp)
-	case y >= stickThreshold:
-		bs = bs.With(machine.ButtonDown)
 	}
 	return bs
 }
@@ -68,6 +105,13 @@ type gamepads struct {
 	ids []ebiten.GamepadID
 	// ignored は標準配置として認識できず、使わないことをログに出したゲームパッド。同じパッドで何度も出さない
 	ignored map[ebiten.GamepadID]bool
+	// sticks はゲームパッドごとの、前のティックといまのティックに倒していたスティックの向き（stickBit の組）。倒した瞬間を見るのに使う
+	sticks map[ebiten.GamepadID][2]uint8
+}
+
+// stickBit はスティックの向き b を、gamepads.sticks の組のビットにする。
+func stickBit(b ebiten.StandardGamepadButton) uint8 {
+	return 1 << (b - gamepadLeftStickUp)
 }
 
 // pressedButtons は、つながっているゲームパッドすべてで押されている論理ボタンの組を、割り当て bindings で返す（どれで押しても 1P になる）。
@@ -83,8 +127,23 @@ func (g *gamepads) pressedButtons(bindings []gamepadBinding) machine.Buttons {
 		pressed := func(b ebiten.StandardGamepadButton) bool { return ebiten.IsStandardGamepadButtonPressed(id, b) }
 		axis := func(a ebiten.StandardGamepadAxis) float64 { return ebiten.StandardGamepadAxisValue(id, a) }
 		bs |= gamepadButtons(bindings, pressed, axis)
+		g.updateSticks(id, axis)
 	}
 	return bs
+}
+
+// updateSticks はゲームパッド id で倒しているスティックの向きを覚え、前のティックのぶんを残す（毎ティック呼ぶ）。
+func (g *gamepads) updateSticks(id ebiten.GamepadID, axis func(ebiten.StandardGamepadAxis) float64) {
+	if g.sticks == nil {
+		g.sticks = map[ebiten.GamepadID][2]uint8{}
+	}
+	var now uint8
+	for b := gamepadLeftStickUp; b <= gamepadInputMax; b++ {
+		if gamepadInputPressed(b, nil, axis) {
+			now |= stickBit(b)
+		}
+	}
+	g.sticks[id] = [2]uint8{g.sticks[id][1], now}
 }
 
 // logIgnored は、標準配置として認識できないゲームパッドを使わないことを、パッドごとに 1 回だけログに出す。
@@ -149,11 +208,25 @@ func isMenuCombo(home, selectButton, start int) bool {
 	return selectButton > 0 && start > 0 && (selectButton == 1 || start == 1)
 }
 
-// justPressedButtonName は、つながっている標準配置のゲームパッドのどれかで押した瞬間のボタンの名前を返す（割り当てに使う）。
-// エミュレータの操作に使うボタン（ホーム）は飛ばす。無ければ空。
+// justPressedInput は、つながっている標準配置のゲームパッドのどれかで、入力 b（ボタンかスティックの向き）を押した（倒した）瞬間かを返す。
+func (g *gamepads) justPressedInput(b ebiten.StandardGamepadButton) bool {
+	if _, ok := stickDirections[b]; !ok {
+		return g.justPressed(b)
+	}
+	for _, id := range g.ids {
+		s := g.sticks[id]
+		if ebiten.IsStandardGamepadLayoutAvailable(id) && s[1]&stickBit(b) != 0 && s[0]&stickBit(b) == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// justPressedButtonName は、つながっている標準配置のゲームパッドのどれかで押した（倒した）瞬間の入力（ボタンかスティックの向き）の名前を返す
+// （割り当てに使う）。エミュレータの操作に使うボタン（ホーム）は飛ばす。無ければ空。
 func (g *gamepads) justPressedButtonName() string {
-	for b := ebiten.StandardGamepadButton(0); b <= ebiten.StandardGamepadButtonMax; b++ {
-		if slices.Contains(reservedGamepadButtons, b) || !g.justPressed(b) {
+	for b := ebiten.StandardGamepadButton(0); b <= gamepadInputMax; b++ {
+		if slices.Contains(reservedGamepadButtons, b) || !g.justPressedInput(b) {
 			continue
 		}
 		return gamepadButtonNames[b]

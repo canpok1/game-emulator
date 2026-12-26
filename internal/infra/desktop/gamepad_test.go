@@ -86,3 +86,93 @@ func TestGamepadButtons(t *testing.T) {
 		})
 	}
 }
+
+func TestGamepadInputPressed(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		input ebiten.StandardGamepadButton
+		axes  map[ebiten.StandardGamepadAxis]float64
+		want  bool
+	}{
+		{
+			name:  "when right stick is tilted left over threshold, right stick left is pressed",
+			input: gamepadRightStickLeft,
+			axes:  map[ebiten.StandardGamepadAxis]float64{ebiten.StandardGamepadAxisRightStickHorizontal: -stickThreshold},
+			want:  true,
+		},
+		{
+			name:  "when right stick is tilted left under threshold, right stick left is not pressed",
+			input: gamepadRightStickLeft,
+			axes:  map[ebiten.StandardGamepadAxis]float64{ebiten.StandardGamepadAxisRightStickHorizontal: -0.49},
+			want:  false,
+		},
+		{
+			name:  "when right stick is tilted down, right stick up is not pressed",
+			input: gamepadRightStickUp,
+			axes:  map[ebiten.StandardGamepadAxis]float64{ebiten.StandardGamepadAxisRightStickVertical: 1},
+			want:  false,
+		},
+		{
+			name:  "when only left stick is tilted down, right stick down is not pressed",
+			input: gamepadRightStickDown,
+			axes:  map[ebiten.StandardGamepadAxis]float64{ebiten.StandardGamepadAxisLeftStickVertical: 1},
+			want:  false,
+		},
+		{
+			name:  "when a button is pressed, the button is pressed",
+			input: ebiten.StandardGamepadButtonRightRight,
+			want:  true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			pressed := func(b ebiten.StandardGamepadButton) bool { return b == ebiten.StandardGamepadButtonRightRight }
+			axis := func(a ebiten.StandardGamepadAxis) float64 { return tt.axes[a] }
+			if got := gamepadInputPressed(tt.input, pressed, axis); got != tt.want {
+				t.Errorf("wrong pressed\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestGamepadsUpdateSticks(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		axes []map[ebiten.StandardGamepadAxis]float64 // ティックごとの軸の値
+		want [2]uint8
+	}{
+		{
+			name: "when right stick is tilted up after nothing, keep the last tick as before",
+			axes: []map[ebiten.StandardGamepadAxis]float64{{}, {ebiten.StandardGamepadAxisRightStickVertical: -1}},
+			want: [2]uint8{0, stickBit(gamepadRightStickUp)},
+		},
+		{
+			name: "when left stick is kept tilted right, both ticks have it",
+			axes: []map[ebiten.StandardGamepadAxis]float64{
+				{ebiten.StandardGamepadAxisLeftStickHorizontal: 1}, {ebiten.StandardGamepadAxisLeftStickHorizontal: 1},
+			},
+			want: [2]uint8{stickBit(gamepadLeftStickRight), stickBit(gamepadLeftStickRight)},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var g gamepads
+			for _, axes := range tt.axes {
+				g.updateSticks(0, func(a ebiten.StandardGamepadAxis) float64 { return axes[a] })
+			}
+			if got := g.sticks[0]; got != tt.want {
+				t.Errorf("wrong sticks\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
+	}
+}
