@@ -29,6 +29,11 @@ func TestKeyboardDevice(t *testing.T) {
 			want: emulator.InputDevice{Pressed: []string{"↑", "Q", "A"}, Buttons: machine.Buttons(0).With(machine.ButtonUp).With(machine.ButtonA)},
 		},
 		{
+			name: "when escape is pressed, show it as an unbound key",
+			keys: []ebiten.Key{ebiten.KeyEscape},
+			want: emulator.InputDevice{Pressed: []string{"Esc"}},
+		},
+		{
 			name: "when left shift is pressed, show it once and return the button bound to shift",
 			keys: []ebiten.Key{ebiten.KeyShift, ebiten.KeyShiftLeft},
 			want: emulator.InputDevice{Pressed: []string{"左Shift"}, Buttons: machine.Buttons(0).With(machine.ButtonSelect)},

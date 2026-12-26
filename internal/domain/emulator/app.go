@@ -53,7 +53,7 @@ type ShortcutKeys struct {
 	Fullscreen string
 	// Record は録画を始める・止めるキー。
 	Record string
-	// Back は前のページへ戻るキー（「入力を確かめる」のページの「戻る」に添える。ほかのページでは戻るキーが多いので添えない）。
+	// Back は「入力を確かめる」のページで前のページへ戻るキーの表記（そのページの「戻る」に添える。ほかのページでは戻るキーが多いので添えない）。
 	Back string
 }
 
