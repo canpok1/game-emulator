@@ -258,22 +258,34 @@ func labelOf(names map[string]string, name string) string {
 
 // inputCapture は、割り当てる入力を待っているあいだ（App.Capturing）に押された入力を App に渡す。
 type inputCapture struct {
-	ticks int // 待ち始めてからのティック数
+	ticks int // 最後に押してから（何も押していなければ待ち始めてから）のティック数
 	keys  []ebiten.Key
 }
 
 // update は 1 ティックぶん、割り当てる入力を待つ。待っていなければ false を返す（そのときはメニューの操作をする）。
-// どちらの種類も Esc と emulator.CaptureTimeoutTicks の時間切れで取り消す。エミュレータの操作に使うキー・ボタンは飛ばす。
-func (c *inputCapture) update(app *emulator.App, pads *gamepads) bool {
+// どちらの種類も Esc と、emulator.CaptureTimeoutTicks のあいだ何も押さなかったときに決定する。マウスの右ボタンで取り消し、
+// 左ボタンでページの項目（決定・取り消す・空にする）を選ぶ。エミュレータの操作に使うキー・ボタンは飛ばす。
+func (c *inputCapture) update(app *emulator.App, pads *gamepads, l menuLayout) bool {
 	kind, ok := app.Capturing()
 	if !ok {
 		c.ticks = 0
 		return false
 	}
 	c.ticks++
-	if c.ticks > emulator.CaptureTimeoutTicks || inpututil.IsKeyJustPressed(ebiten.KeyEscape) {
+	switch {
+	case c.ticks > emulator.CaptureTimeoutTicks, inpututil.IsKeyJustPressed(ebiten.KeyEscape):
+		app.FinishCapture()
+		c.ticks = 0
+		return true
+	case inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonRight):
 		app.CancelCapture()
 		c.ticks = 0
+		return true
+	case inpututil.IsMouseButtonJustPressed(ebiten.MouseButtonLeft):
+		x, y := ebiten.CursorPosition()
+		if r := l.row(float64(x), float64(y), app.MenuView(l.rows).Separated); r >= 0 {
+			app.Click(r)
+		}
 		return true
 	}
 	var name string
