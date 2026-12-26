@@ -44,20 +44,25 @@ func TestAppBindingsPage(t *testing.T) {
 		want        Bindings
 		wantMsg     string
 		wantItems   []string // 操作のあとのページの項目。nil なら確かめない
-		wantFirst   string   // 操作のあとのページの最初の項目。空なら確かめない
+		wantRow     string   // 操作のあとのページの A の行（5 番目の項目）。空なら確かめない
+		wantCursor  int      // 操作のあとのカーソルの位置。wantItems を確かめるときだけ見る
 		wantTitle   string   // 操作のあとのページの見出し。空なら確かめない
 		wantUnsaved bool
 		wantConfig  string // 操作のあとの設定のファイル。空なら元のまま
 	}{
 		{
-			name:     "when a button is chosen, wait for keys and show how to finish",
-			do:       func(a *App) { press(a, keysToBindings...); press(a, keysToKeyboardA...) },
-			wantKind: InputKeyboard,
-			want:     Bindings{Keyboard: testDefaultBindings, Gamepad: InputBindings{machine.ButtonA: {"RightRight"}}},
+			name:      "when a button is chosen, wait for keys on its row and show how to finish below the list",
+			do:        func(a *App) { press(a, keysToBindings...); press(a, keysToKeyboardA...) },
+			wantKind:  InputKeyboard,
+			want:      Bindings{Keyboard: testDefaultBindings, Gamepad: InputBindings{machine.ButtonA: {"RightRight"}}},
+			wantTitle: "キーボードの割り当て",
 			wantItems: []string{
-				"押した入力: まだ押していません", "割り当てたい入力を順に押してください", "Esc か、5 秒押さなければ決定します",
-				"Esc を 1 秒押し続けると割り当てなしにします", "決定", "取り消す（今の割り当てのまま）", "空にする（割り当てなし）",
+				"UP: ↑", "DOWN: なし", "LEFT: なし", "RIGHT: なし", "A: 押してください ◀ 入力待ち", "B: B", "X: なし", "Y: なし",
+				"L: なし", "R: なし", "START: Space", "SELECT: なし",
+				"取り消す（今の割り当てのまま）", "空にする（割り当てなし）",
 			},
+			wantCursor: 4,
+			wantMsg:    captureHint,
 		},
 		{
 			name: "when keys are pressed, list them in order once each",
@@ -68,10 +73,10 @@ func TestAppBindingsPage(t *testing.T) {
 				a.Capture("Up")
 				a.Capture("Z")
 			},
-			wantKind:  InputKeyboard,
-			want:      Bindings{Keyboard: testDefaultBindings, Gamepad: InputBindings{machine.ButtonA: {"RightRight"}}},
-			wantItems: nil,
-			wantFirst: "押した入力: Z/↑",
+			wantKind: InputKeyboard,
+			want:     Bindings{Keyboard: testDefaultBindings, Gamepad: InputBindings{machine.ButtonA: {"RightRight"}}},
+			wantRow:  "A: Z/↑ ◀ 入力待ち",
+			wantMsg:  captureHint,
 		},
 		{
 			name: "when finished, replace the button's keys and move keys bound to other buttons",
@@ -88,8 +93,13 @@ func TestAppBindingsPage(t *testing.T) {
 				},
 				Gamepad: InputBindings{machine.ButtonA: {"RightRight"}},
 			},
-			wantMsg:     "A を Z/↑ にしました（↑ を UP から移しました）",
-			wantTitle:   "キーボードの割り当て",
+			wantMsg:   "A を Z/↑ にしました（↑ を UP から移しました）",
+			wantTitle: "キーボードの割り当て",
+			wantItems: []string{
+				"UP: なし", "DOWN: なし", "LEFT: なし", "RIGHT: なし", "A: Z/↑", "B: B", "X: なし", "Y: なし",
+				"L: なし", "R: なし", "START: Space", "SELECT: なし", "既定に戻す", "戻る",
+			},
+			wantCursor:  4,
 			wantUnsaved: true,
 		},
 		{
@@ -121,19 +131,19 @@ func TestAppBindingsPage(t *testing.T) {
 				press(a, keysToBindings...)
 				press(a, keysToKeyboardA...)
 				a.Capture("Z")
-				a.Click(5)
+				a.Click(12)
 			},
 			want:      Bindings{Keyboard: testDefaultBindings, Gamepad: InputBindings{machine.ButtonA: {"RightRight"}}},
 			wantMsg:   "A の割り当てはそのままです",
 			wantTitle: "キーボードの割り当て",
 		},
 		{
-			name: "when finish is clicked, replace the button's keys",
+			name: "when the waiting row is clicked, replace the button's keys",
 			do: func(a *App) {
 				press(a, keysToBindings...)
 				press(a, keysToKeyboardA...)
 				a.Capture("Z")
-				a.Click(4)
+				a.Click(4) // 待っている A の行
 			},
 			want: Bindings{
 				Keyboard: InputBindings{
@@ -151,7 +161,7 @@ func TestAppBindingsPage(t *testing.T) {
 				press(a, keysToBindings...)
 				press(a, keysToKeyboardA...)
 				a.Capture("Z")
-				a.Click(6)
+				a.Click(13)
 			},
 			want: Bindings{
 				Keyboard: InputBindings{
@@ -333,8 +343,11 @@ func TestAppBindingsPage(t *testing.T) {
 			if tt.wantItems != nil && !reflect.DeepEqual(v.Items, tt.wantItems) {
 				t.Errorf("wrong items\nwant:%#v\ngot :%#v", tt.wantItems, v.Items)
 			}
-			if tt.wantFirst != "" && (len(v.Items) == 0 || v.Items[0] != tt.wantFirst) {
-				t.Errorf("wrong first item\nwant:%q\ngot :%#v", tt.wantFirst, v.Items)
+			if tt.wantItems != nil && v.Cursor != tt.wantCursor {
+				t.Errorf("wrong cursor\nwant:%d\ngot :%d", tt.wantCursor, v.Cursor)
+			}
+			if tt.wantRow != "" && (len(v.Items) < 5 || v.Items[4] != tt.wantRow) {
+				t.Errorf("wrong row of A\nwant:%q\ngot :%#v", tt.wantRow, v.Items)
 			}
 			if tt.wantTitle != "" && v.Title != tt.wantTitle {
 				t.Errorf("wrong title\nwant:%q\ngot :%q", tt.wantTitle, v.Title)

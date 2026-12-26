@@ -7,7 +7,7 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
-// 設定のページの「ボタンの割り当て...」。一覧で論理ボタンを選ぶとすぐ入力を待ち、押した入力を順に並べる。決定すると、その論理ボタンの割り当てを
+// 設定のページの「ボタンの割り当て...」。一覧で論理ボタンを選ぶと、ページを移らずにその行で入力を待ち、押した入力をその行に順に並べる。決定すると、その論理ボタンの割り当てを
 // 押した入力だけに置き換える。割り当てた時点で効き、設定のファイルに書くのは設定のページで「保存する」を選んだときだけ（ほかの設定と同じ）。
 
 // InputKind は人の入力の種類。
@@ -30,12 +30,12 @@ type capture struct {
 	kind   InputKind
 	button machine.Button
 	names  []string  // 押した入力の名前（InputNames でそろえたもの）。押した順
-	page   *menuPage // 入力を待つページ。メニューがほかのページへ移ったら、もう待たない
+	page   *menuPage // 入力を待っている一覧のページ。メニューがほかのページへ移ったら、もう待たない
 }
 
 // Capturing は、割り当てる入力を待っているか（一覧で論理ボタンを選んだあと）と、待っている入力の種類を返す。
 // 待っているあいだ、インフラ層はメニューの操作をせず、押された入力の名前を Capture で渡し、決定の操作で FinishCapture を呼ぶ。
-// メニューが閉じたか、入力を待つページから移っていたら、待つのをやめて false を返す。
+// メニューが閉じたか、入力を待っている一覧から移っていたら、待つのをやめて false を返す。
 func (a *App) Capturing() (InputKind, bool) {
 	if a.capture == nil || !a.menu.visible() || a.menu.top() != a.capture.page {
 		a.capture = nil
@@ -59,7 +59,7 @@ func (a *App) Capture(name string) {
 	c.page.rebuild()
 }
 
-// FinishCapture は入力を待つのをやめ、論理ボタンの割り当てを押した入力だけに置き換えて、一覧へ戻る（Esc・時間切れ・「決定」）。
+// FinishCapture は入力を待つのをやめ、論理ボタンの割り当てを押した入力だけに置き換える（Esc・時間切れ・待っている行のクリック）。
 // 別の論理ボタンに割り当てていた入力は、そこから外して移す。何も押していなければ、割り当てはそのまま。
 func (a *App) FinishCapture() {
 	if _, ok := a.Capturing(); !ok {
@@ -78,7 +78,7 @@ func (a *App) FinishCapture() {
 	a.endCapture(msg)
 }
 
-// CancelCapture は入力を待つのをやめ、割り当てを変えずに一覧へ戻る（マウスの右ボタン・「取り消す」）。
+// CancelCapture は入力を待つのをやめ、割り当てを変えない（マウスの右ボタン・「取り消す」）。
 func (a *App) CancelCapture() {
 	if _, ok := a.Capturing(); !ok {
 		return
@@ -86,7 +86,7 @@ func (a *App) CancelCapture() {
 	a.endCapture(ButtonName(a.capture.button) + " の割り当てはそのままです")
 }
 
-// ClearCapture は入力を待つのをやめ、論理ボタンの割り当てを空にして一覧へ戻る（Esc の長押し・「空にする」）。
+// ClearCapture は入力を待つのをやめ、論理ボタンの割り当てを空にする（Esc の長押し・「空にする」）。
 func (a *App) ClearCapture() {
 	if _, ok := a.Capturing(); !ok {
 		return
@@ -96,10 +96,11 @@ func (a *App) ClearCapture() {
 	a.endCapture(ButtonName(c.button) + " の割り当てを空にしました")
 }
 
-// endCapture は入力を待つのをやめ、知らせ msg を出して一覧へ戻る。
+// endCapture は入力を待つのをやめ、知らせ msg を出して一覧をふだんの形に戻す。カーソルは割り当てた行に残る。
 func (a *App) endCapture(msg string) {
+	page := a.capture.page
 	a.capture = nil
-	a.menu.back()
+	page.rebuild()
 	a.message = msg
 }
 
@@ -211,14 +212,36 @@ func (a *App) bindingsPage() *menuPage {
 	}}
 }
 
-// kindBindingsPage は種類 kind の割り当ての一覧。論理ボタンを選ぶと、その論理ボタンに割り当てる入力を待つ。
+// kindBindingsPage は種類 kind の割り当ての一覧。論理ボタンを選ぶと、その行で割り当てる入力を待つ。
+// 待っているあいだは、待っている行に押した入力を並べ、一覧の下にマウスで選ぶ「取り消す」「空にする」を出す
+// （ほかの行は選べない。待っている行を選ぶと決定）。決め方はメニューの下の知らせに出す（一覧が長く、下の行は画面に収まらないことがあるため）。
 func (a *App) kindBindingsPage(kind InputKind) *menuPage {
 	return &menuPage{title: kindName(kind) + "の割り当て", build: func(p *menuPage) {
+		c := a.capture
+		if c != nil && c.page != p {
+			c = nil
+		}
 		ib := a.bindings.inputBindings(kind)
 		for _, b := range BindingButtons {
-			p.add(ButtonName(b)+": "+a.inputsLabel(kind, ib[b]), func() { a.startCapture(kind, b) })
+			switch {
+			case c == nil:
+				p.add(ButtonName(b)+": "+a.inputsLabel(kind, ib[b]), func() { a.startCapture(p, kind, b) })
+			case c.button == b:
+				pressed := "押してください"
+				if len(c.names) > 0 {
+					pressed = a.inputsLabel(kind, c.names)
+				}
+				p.add(ButtonName(b)+": "+pressed+" ◀ 入力待ち", a.FinishCapture)
+			default:
+				p.add(ButtonName(b)+": "+a.inputsLabel(kind, ib[b]), nil)
+			}
 		}
 		p.sep()
+		if c != nil {
+			p.add("取り消す（今の割り当てのまま）", a.CancelCapture)
+			p.add("空にする（割り当てなし）", a.ClearCapture)
+			return
+		}
 		p.add("既定に戻す", func() {
 			a.bindings = a.bindings.withInputBindings(kind, a.defaultInputBindings(kind))
 			a.message = kindName(kind) + "の割り当てを既定に戻しました"
@@ -227,28 +250,15 @@ func (a *App) kindBindingsPage(kind InputKind) *menuPage {
 	}}
 }
 
-// startCapture は論理ボタン b に割り当てる入力を待つページを開き、待ち始める。
-func (a *App) startCapture(kind InputKind, b machine.Button) {
-	page := &menuPage{title: ButtonName(b) + "（" + kindName(kind) + "）"}
-	c := &capture{kind: kind, button: b, page: page}
-	page.build = func(p *menuPage) {
-		pressed := "まだ押していません"
-		if len(c.names) > 0 {
-			pressed = a.inputsLabel(kind, c.names)
-		}
-		p.add("押した入力: "+pressed, nil)
-		p.add("割り当てたい入力を順に押してください", nil)
-		p.add("Esc か、5 秒押さなければ決定します", nil)
-		p.add("Esc を 1 秒押し続けると割り当てなしにします", nil)
-		p.sep()
-		p.add("決定", a.FinishCapture)
-		p.add("取り消す（今の割り当てのまま）", a.CancelCapture)
-		p.add("空にする（割り当てなし）", a.ClearCapture)
-	}
-	a.capture = c
-	a.menu.push(page)
-	a.message = ""
+// startCapture は一覧 page の論理ボタン b の行で、割り当てる入力を待ち始める。
+func (a *App) startCapture(page *menuPage, kind InputKind, b machine.Button) {
+	a.capture = &capture{kind: kind, button: b, page: page}
+	page.rebuild()
+	a.message = captureHint
 }
+
+// captureHint は入力を待っているあいだ、メニューの下の知らせに出す決め方。
+const captureHint = "押して Esc か 5 秒で決定・Esc 長押しで空にする"
 
 // bindingsToConfig は割り当てを、設定のファイルに書く形（論理ボタンの名前ごとの入力の名前）にする。
 // 既定の割り当て def と同じなら nil（設定のファイルに書かない。既定が変わったときに追従させる）。
