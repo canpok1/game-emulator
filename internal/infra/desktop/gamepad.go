@@ -105,13 +105,17 @@ type gamepads struct {
 	ids []ebiten.GamepadID
 	// ignored は標準配置として認識できず、使わないことをログに出したゲームパッド。同じパッドで何度も出さない
 	ignored map[ebiten.GamepadID]bool
-	// sticks はゲームパッドごとの、前のティックといまのティックに倒していたスティックの向き（stickBit の組）。倒した瞬間を見るのに使う
-	sticks map[ebiten.GamepadID][2]uint8
+	// sticks はゲームパッドごとの、スティックの向きそれぞれを倒し続けているティック数（倒していなければ 0。添字は stickIndex）。
+	// 倒した瞬間と、倒し続けたときの繰り返し（メニュー）を見るのに使う
+	sticks map[ebiten.GamepadID][stickDirectionCount]int
 }
 
-// stickBit はスティックの向き b を、gamepads.sticks の組のビットにする。
-func stickBit(b ebiten.StandardGamepadButton) uint8 {
-	return 1 << (b - gamepadLeftStickUp)
+// stickDirectionCount はスティックの向きの数（左右のスティックの上下左右）。
+const stickDirectionCount = int(gamepadInputMax-gamepadLeftStickUp) + 1
+
+// stickIndex はスティックの向き b を、gamepads.sticks の添字にする。
+func stickIndex(b ebiten.StandardGamepadButton) int {
+	return int(b - gamepadLeftStickUp)
 }
 
 // pressedButtons は、つながっているゲームパッドすべてで押されている論理ボタンの組を、割り当て bindings で返す（どれで押しても 1P になる）。
@@ -132,18 +136,38 @@ func (g *gamepads) pressedButtons(bindings []gamepadBinding) machine.Buttons {
 	return bs
 }
 
-// updateSticks はゲームパッド id で倒しているスティックの向きを覚え、前のティックのぶんを残す（毎ティック呼ぶ）。
+// updateSticks はゲームパッド id でスティックの向きそれぞれを倒し続けているティック数を数える（毎ティック呼ぶ）。
 func (g *gamepads) updateSticks(id ebiten.GamepadID, axis func(ebiten.StandardGamepadAxis) float64) {
 	if g.sticks == nil {
-		g.sticks = map[ebiten.GamepadID][2]uint8{}
+		g.sticks = map[ebiten.GamepadID][stickDirectionCount]int{}
 	}
-	var now uint8
+	d := g.sticks[id]
 	for b := gamepadLeftStickUp; b <= gamepadInputMax; b++ {
 		if gamepadInputPressed(b, nil, axis) {
-			now |= stickBit(b)
+			d[stickIndex(b)]++
+		} else {
+			d[stickIndex(b)] = 0
 		}
 	}
-	g.sticks[id] = [2]uint8{g.sticks[id][1], now}
+	g.sticks[id] = d
+}
+
+// stickDuration は、ゲームパッド id でスティックの向き b を倒し続けているティック数を返す（標準配置で読めないパッドは 0）。
+func (g *gamepads) stickDuration(id ebiten.GamepadID, b ebiten.StandardGamepadButton) int {
+	if !ebiten.IsStandardGamepadLayoutAvailable(id) {
+		return 0
+	}
+	return g.sticks[id][stickIndex(b)]
+}
+
+// stickRepeated は、どれかのゲームパッドでスティックの向き b を倒した瞬間か、倒し続けたときの繰り返しかを返す（メニューで使う）。
+func (g *gamepads) stickRepeated(b ebiten.StandardGamepadButton) bool {
+	for _, id := range g.ids {
+		if isRepeat(g.stickDuration(id, b)) {
+			return true
+		}
+	}
+	return false
 }
 
 // logIgnored は、標準配置として認識できないゲームパッドを使わないことを、パッドごとに 1 回だけログに出す。
@@ -214,8 +238,7 @@ func (g *gamepads) justPressedInput(b ebiten.StandardGamepadButton) bool {
 		return g.justPressed(b)
 	}
 	for _, id := range g.ids {
-		s := g.sticks[id]
-		if ebiten.IsStandardGamepadLayoutAvailable(id) && s[1]&stickBit(b) != 0 && s[0]&stickBit(b) == 0 {
+		if g.stickDuration(id, b) == 1 {
 			return true
 		}
 	}

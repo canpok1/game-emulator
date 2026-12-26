@@ -42,7 +42,7 @@ func Controls(b emulator.Bindings) []string {
 	lines = append(lines, bindingLines(b.Gamepad, func(n string) string { return labelOf(gamepadLabels, n) })...)
 	return append(lines,
 		"メニュー: ホーム・SELECT+START",
-		"メニューの中: 十字ボタン・決定 右・戻る 下",
+		"メニューの中: 十字ボタン・左スティック・決定 右・戻る 下",
 		"■ マウス（メニュー）",
 		"左クリック: 決定　右クリック: 戻る",
 	)
@@ -171,13 +171,13 @@ func (in *menuInput) update(app *emulator.App, pads *gamepads, l menuLayout) {
 		app.Press(emulator.MenuKeyBack)
 	case inpututil.IsKeyJustPressed(ebiten.KeyEnter), inpututil.IsKeyJustPressed(ebiten.KeyNumpadEnter), pads.justPressed(menuEnterButton):
 		app.Press(emulator.MenuKeyEnter)
-	case keyRepeated(ebiten.KeyArrowUp), pads.repeated(ebiten.StandardGamepadButtonLeftTop):
+	case keyRepeated(ebiten.KeyArrowUp), pads.repeated(ebiten.StandardGamepadButtonLeftTop), pads.stickRepeated(gamepadLeftStickUp):
 		app.Press(emulator.MenuKeyUp)
-	case keyRepeated(ebiten.KeyArrowDown), pads.repeated(ebiten.StandardGamepadButtonLeftBottom):
+	case keyRepeated(ebiten.KeyArrowDown), pads.repeated(ebiten.StandardGamepadButtonLeftBottom), pads.stickRepeated(gamepadLeftStickDown):
 		app.Press(emulator.MenuKeyDown)
-	case keyRepeated(ebiten.KeyPageUp), keyRepeated(ebiten.KeyArrowLeft), pads.repeated(ebiten.StandardGamepadButtonLeftLeft):
+	case keyRepeated(ebiten.KeyPageUp), keyRepeated(ebiten.KeyArrowLeft), pads.repeated(ebiten.StandardGamepadButtonLeftLeft), pads.stickRepeated(gamepadLeftStickLeft):
 		app.Press(emulator.MenuKeyPageUp)
-	case keyRepeated(ebiten.KeyPageDown), keyRepeated(ebiten.KeyArrowRight), pads.repeated(ebiten.StandardGamepadButtonLeftRight):
+	case keyRepeated(ebiten.KeyPageDown), keyRepeated(ebiten.KeyArrowRight), pads.repeated(ebiten.StandardGamepadButtonLeftRight), pads.stickRepeated(gamepadLeftStickRight):
 		app.Press(emulator.MenuKeyPageDown)
 	}
 
