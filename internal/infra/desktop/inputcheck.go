@@ -82,27 +82,14 @@ func gamepadDevice(id ebiten.GamepadID, bindings []gamepadBinding) emulator.Inpu
 	return standardGamepadDevice(name, bindings, pressed, axis)
 }
 
-// standardGamepadDevice は標準の配置で読めるゲームパッドで押しているボタン（位置の表記）と左スティックの向き、
+// standardGamepadDevice は標準の配置で読めるゲームパッドで押しているボタン（位置の表記）とスティックの向き、
 // それを割り当て bindings で論理ボタンにしたものを返す。pressed・axis は gamepadButtons と同じ。
 func standardGamepadDevice(name string, bindings []gamepadBinding, pressed func(ebiten.StandardGamepadButton) bool, axis func(ebiten.StandardGamepadAxis) float64) emulator.InputDevice {
 	d := emulator.InputDevice{Name: name}
-	for b := ebiten.StandardGamepadButton(0); b <= ebiten.StandardGamepadButtonMax; b++ {
-		if pressed(b) {
+	for b := ebiten.StandardGamepadButton(0); b <= gamepadInputMax; b++ {
+		if gamepadInputPressed(b, pressed, axis) {
 			d.Pressed = append(d.Pressed, gamepadLabel(gamepadButtonNames[b]))
 		}
-	}
-	x, y := axis(ebiten.StandardGamepadAxisLeftStickHorizontal), axis(ebiten.StandardGamepadAxisLeftStickVertical)
-	switch {
-	case x <= -stickThreshold:
-		d.Pressed = append(d.Pressed, "スティック←")
-	case x >= stickThreshold:
-		d.Pressed = append(d.Pressed, "スティック→")
-	}
-	switch {
-	case y <= -stickThreshold:
-		d.Pressed = append(d.Pressed, "スティック↑")
-	case y >= stickThreshold:
-		d.Pressed = append(d.Pressed, "スティック↓")
 	}
 	d.Buttons = gamepadButtons(bindings, pressed, axis)
 	return d

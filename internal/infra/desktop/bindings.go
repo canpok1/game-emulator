@@ -43,6 +43,14 @@ var gamepadButtonNames = map[ebiten.StandardGamepadButton]string{
 	ebiten.StandardGamepadButtonLeftLeft:         "LeftLeft",
 	ebiten.StandardGamepadButtonLeftRight:        "LeftRight",
 	ebiten.StandardGamepadButtonCenterCenter:     "CenterCenter",
+	gamepadLeftStickUp:                           "LeftStickUp",
+	gamepadLeftStickDown:                         "LeftStickDown",
+	gamepadLeftStickLeft:                         "LeftStickLeft",
+	gamepadLeftStickRight:                        "LeftStickRight",
+	gamepadRightStickUp:                          "RightStickUp",
+	gamepadRightStickDown:                        "RightStickDown",
+	gamepadRightStickLeft:                        "RightStickLeft",
+	gamepadRightStickRight:                       "RightStickRight",
 }
 
 // DefaultBindings は既定の割り当て（defaultKeyBindings・defaultGamepadBindings）を名前にしたもの。emulator.NewApp に渡す。
@@ -199,6 +207,8 @@ var gamepadLabels = map[string]string{
 	"FrontTopLeft": "LB", "FrontTopRight": "RB", "FrontBottomLeft": "LT", "FrontBottomRight": "RT",
 	"CenterLeft": "セレクト", "CenterRight": "スタート", "LeftStick": "左スティック押し込み", "RightStick": "右スティック押し込み",
 	"LeftTop": "十字↑", "LeftBottom": "十字↓", "LeftLeft": "十字←", "LeftRight": "十字→",
+	"LeftStickUp": "左スティック↑", "LeftStickDown": "左スティック↓", "LeftStickLeft": "左スティック←", "LeftStickRight": "左スティック→",
+	"RightStickUp": "右スティック↑", "RightStickDown": "右スティック↓", "RightStickLeft": "右スティック←", "RightStickRight": "右スティック→",
 }
 
 // bindingLabel は 1 つの論理ボタンに割り当てた入力を、label で表記に直して並べる。割り当てが無ければ「なし」。
@@ -213,11 +223,13 @@ func bindingLabel(names []string, label func(string) string) string {
 	return strings.Join(labels, "/")
 }
 
-// bindingLines は割り当てを、メニューの「操作方法」の行にする（十字・A〜R・START と SELECT の 3 行）。
+// bindingLines は割り当てを、メニューの「操作方法」の行にする（十字の上下・左右、A〜R、START と SELECT の 4 行）。
 func bindingLines(ib emulator.InputBindings, label func(string) string) []string {
 	l := func(b machine.Button) string { return bindingLabel(ib[b], label) }
 	return []string{
-		"十字: " + strings.Join([]string{l(machine.ButtonUp), l(machine.ButtonDown), l(machine.ButtonLeft), l(machine.ButtonRight)}, " "),
+		// 十字は 1 つのボタンに十字ボタンとスティックの両方を割り当てると長くなるので、上下と左右の 2 行に分ける
+		"十字の上下: " + l(machine.ButtonUp) + " " + l(machine.ButtonDown),
+		"十字の左右: " + l(machine.ButtonLeft) + " " + l(machine.ButtonRight),
 		fmt.Sprintf("A: %s  B: %s  X: %s  Y: %s  L: %s  R: %s",
 			l(machine.ButtonA), l(machine.ButtonB), l(machine.ButtonX), l(machine.ButtonY), l(machine.ButtonL), l(machine.ButtonR)),
 		fmt.Sprintf("START: %s  SELECT: %s", l(machine.ButtonStart), l(machine.ButtonSelect)),

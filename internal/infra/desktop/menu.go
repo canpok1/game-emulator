@@ -37,7 +37,7 @@ func Controls(b emulator.Bindings) []string {
 		"メニュー: Esc（決定 Enter・戻る Esc）",
 		"フルスクリーン: F11（macOS は fn+F11）",
 		"録画: F9（もう一度押すと止めて保存。macOS は fn+F9）",
-		"■ ゲームパッド（左スティックは十字）",
+		"■ ゲームパッド",
 	)
 	lines = append(lines, bindingLines(b.Gamepad, func(n string) string { return labelOf(gamepadLabels, n) })...)
 	return append(lines,
