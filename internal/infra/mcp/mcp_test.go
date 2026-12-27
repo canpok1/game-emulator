@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -54,6 +55,10 @@ func (f *fakeController) SetThought(thought string) { _ = f.record("thought " + 
 
 func (f *fakeController) Pause(context.Context) error  { return f.record("pause") }
 func (f *fakeController) Resume(context.Context) error { return f.record("resume") }
+func (f *fakeController) SetSpeed(_ context.Context, speed int) error {
+	return f.record(fmt.Sprintf("speed %d", speed))
+}
+
 func (f *fakeController) OpenPath(_ context.Context, path string) error {
 	return f.record("open " + path)
 }
@@ -387,6 +392,21 @@ func TestTools(t *testing.T) {
 			wantText:  "resumed",
 		},
 		{
+			name:      "when set_speed, change speed",
+			tool:      "set_speed",
+			args:      map[string]any{"speed": 2},
+			wantCalls: []string{"speed 2"},
+			wantText:  "speed: 2x",
+		},
+		{
+			name:      "when set_speed fails, return error",
+			tool:      "set_speed",
+			args:      map[string]any{"speed": 3},
+			err:       errFake,
+			wantCalls: []string{"speed 3"},
+			wantError: true,
+		},
+		{
 			name:      "when open_rom, open path",
 			tool:      "open_rom",
 			args:      map[string]any{"path": "/r/a.nes"},
@@ -612,6 +632,11 @@ func TestFormatStatus(t *testing.T) {
 			want:   "ROM: /r/a.nes\ngame: paused (the person watching opened the menu; wait until they close it, you cannot close it)\nmenu: メニュー - a.nes",
 		},
 		{
+			name:   "when speed is not normal, show it",
+			status: emulator.WindowStatus{Running: true, ROM: "/r/a.nes", Speed: 4},
+			want:   "ROM: /r/a.nes\ngame: running\nspeed: 4x",
+		},
+		{
 			name:   "when autoplay script is playing, show progress",
 			status: emulator.WindowStatus{Running: true, ROM: "/r/a.nes", Script: true, ScriptFrame: 10, ScriptTotal: 100},
 			want:   "ROM: /r/a.nes\ngame: running\nautoplay script: playing (10/100 frames)",
@@ -651,8 +676,8 @@ func TestToolList(t *testing.T) {
 	for _, tool := range res.Tools {
 		got = append(got, tool.Name)
 	}
-	// 人にできない操作（メモリを読む・1 フレームずつ進める・速さを変える）とウィンドウを閉じる操作は出さない
-	want := []string{"hold_buttons", "list_roms", "list_states", "load_state", "open_rom", "pause", "play_script", "power_cycle", "press_buttons", "resume", "save_state", "screenshot", "show_thought", "stop_script"}
+	// 人にできない操作（メモリを読む・1 フレームずつ進める）とウィンドウを閉じる操作は出さない
+	want := []string{"hold_buttons", "list_roms", "list_states", "load_state", "open_rom", "pause", "play_script", "power_cycle", "press_buttons", "resume", "save_state", "screenshot", "set_speed", "show_thought", "stop_script"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("wrong tools\nwant:%#v\ngot :%#v", want, got)
 	}

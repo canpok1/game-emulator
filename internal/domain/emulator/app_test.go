@@ -108,29 +108,29 @@ func TestAppMenu(t *testing.T) {
 		},
 		{
 			name:        "when controls is chosen, controls page opens",
-			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
+			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
 			wantVisible: true,
 			wantFrames:  3,
 			wantTitle:   "操作方法",
 		},
 		{
 			name:        "when back key is pressed on controls page, first page shows again",
-			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyBack},
+			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyBack},
 			wantVisible: true,
 			wantFrames:  3,
 			wantTitle:   "メニュー - fake.nes",
 		},
 		{
 			name:        "when quit is chosen, quit is requested",
-			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
+			keys:        []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
 			wantVisible: true,
 			wantQuit:    true,
 			wantFrames:  3,
 			wantTitle:   "メニュー - fake.nes",
 		},
 		{
-			name:        "when page down then down, cursor stays at last item and quit is requested",
-			keys:        []MenuKey{MenuKeyPageDown, MenuKeyDown, MenuKeyEnter},
+			name:        "when page down twice then down, cursor stays at last item and quit is requested",
+			keys:        []MenuKey{MenuKeyPageDown, MenuKeyPageDown, MenuKeyDown, MenuKeyEnter},
 			wantVisible: true,
 			wantQuit:    true,
 			wantFrames:  3,
@@ -205,9 +205,9 @@ func TestAppMenuMouse(t *testing.T) {
 			wantRunning: true,
 		},
 		{
-			name:       "when eighth row is clicked, controls page opens",
+			name:       "when ninth row is clicked, controls page opens",
 			point:      -1,
-			click:      7,
+			click:      8,
 			wantCursor: 2,
 			wantTitle:  "操作方法",
 		},
@@ -314,7 +314,7 @@ func TestMenuPageView(t *testing.T) {
 
 // keysToPowerCycle はゲーム中のメニュー（時計あり・Video 未設定で録画の項目が無い）で「電源を入れ直す」を選ぶキー。
 // ゲームに戻る・ステートを保存する・ステートを読み込む...・自動操作スクリプトを再生... の次にある。
-var keysToPowerCycle = []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter}
+var keysToPowerCycle = []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter}
 
 func TestMenuPageViewSeparators(t *testing.T) {
 	t.Parallel()

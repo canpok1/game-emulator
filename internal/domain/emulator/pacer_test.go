@@ -1,6 +1,7 @@
 package emulator
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -106,6 +107,7 @@ func TestPacerFramesByClock(t *testing.T) {
 	frame := time.Second / 60
 	tests := []struct {
 		name  string
+		speed int             // 0 なら等速
 		steps []time.Duration // Frames を呼ぶたびに進める時間（最初の呼び出しは数え始め）
 		want  []int
 	}{
@@ -130,6 +132,18 @@ func TestPacerFramesByClock(t *testing.T) {
 			want:  []int{1, 2, 1},
 		},
 		{
+			name:  "when speed is 2, run 2 frames per tick",
+			speed: 2,
+			steps: []time.Duration{0, frame, frame},
+			want:  []int{1, 2, 2},
+		},
+		{
+			name:  "when speed is 4 and tick is very late, run 8 frames and do not catch up later",
+			speed: 4,
+			steps: []time.Duration{0, time.Second, frame},
+			want:  []int{1, 8, 4},
+		},
+		{
 			name:  "when clock goes back, run no frame",
 			steps: []time.Duration{0, -time.Second, frame},
 			want:  []int{1, 0, 1},
@@ -141,6 +155,7 @@ func TestPacerFramesByClock(t *testing.T) {
 			t.Parallel()
 
 			p := NewPacer(60, 6000, nil, &fakeClock{now: time.Unix(0, 0), steps: tt.steps})
+			p.SetSpeed(max(1, tt.speed))
 			var got []int
 			for range tt.want {
 				got = append(got, p.Frames())
@@ -237,5 +252,64 @@ func TestPacerTick(t *testing.T) {
 				t.Errorf("wrong frame\nwant:%v\ngot :%v", tt.wantFrame, frame != nil)
 			}
 		})
+	}
+}
+
+// TestPacerTickFast は倍速のときに、音を渡さずに経過時間で進め、fastTickBudget を過ぎたら残りのフレームをあきらめるかを確かめる。
+func TestPacerTickFast(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		stepTime  time.Duration // 1 フレームを進めるのにかかる時間
+		wantSteps int
+	}{
+		{name: "when frames are light, step all frames", stepTime: time.Millisecond, wantSteps: 4},
+		{name: "when frames are heavy, stop after budget", stepTime: 7 * time.Millisecond, wantSteps: 2},
+		{name: "when 1 frame is over budget, step 1 frame", stepTime: 20 * time.Millisecond, wantSteps: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// 音がたまりすぎていても（等速なら 0 フレーム）、倍速では見ない
+			audio := &fakeAudio{buffered: 1000, playing: true}
+			clock := &fakeClock{now: time.Unix(0, 0)}
+			p := NewPacer(60, 6000, audio, clock)
+			p.SetSpeed(4)
+			p.Frames() // 数え始め
+			clock.now = clock.now.Add(time.Second / 60)
+
+			steps := 0
+			p.Tick(func() machine.Output {
+				steps++
+				clock.now = clock.now.Add(tt.stepTime)
+				return machine.Output{Audio: make([]machine.StereoSample, 100)}
+			})
+			if steps != tt.wantSteps {
+				t.Errorf("wrong steps\nwant:%d\ngot :%d", tt.wantSteps, steps)
+			}
+			if audio.written != 0 {
+				t.Errorf("wrong written samples\nwant:0\ngot :%d", audio.written)
+			}
+		})
+	}
+}
+
+func TestPacerReturnsToAudioFromFast(t *testing.T) {
+	t.Parallel()
+
+	audio := &fakeAudio{buffered: 200, playing: true}
+	p := NewPacer(60, 6000, audio, &fakeClock{now: time.Unix(0, 0), steps: []time.Duration{0, time.Second / 60}})
+	p.SetSpeed(2)
+	got := []int{p.Frames(), p.Frames()}
+	p.SetSpeed(1)
+	got = append(got, p.Frames())
+	audio.buffered = 0
+	got = append(got, p.Frames())
+	want := []int{1, 2, 1, 2}
+	if !slices.Equal(got, want) {
+		t.Errorf("wrong frames\nwant:%v\ngot :%v", want, got)
 	}
 }

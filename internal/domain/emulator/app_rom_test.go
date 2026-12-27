@@ -420,17 +420,17 @@ func TestAppGameMenuGroups(t *testing.T) {
 			wantItems: []string{
 				"ゲームに戻る",
 				"ステートを保存する", "ステートを読み込む...",
-				"自動操作スクリプトを再生...", "録画を始める",
+				"自動操作スクリプトを再生...", "録画を始める", "速さ: 等速",
 				"電源を入れ直す", "別の ROM を開く...",
 				"設定...", "操作方法...", "終了する",
 			},
-			wantKeys:      []string{"", "", "", "", "F9", "", "", "", "", ""},
-			wantSeparated: []bool{false, true, false, true, false, true, false, true, false, false},
+			wantKeys:      []string{"", "", "", "", "F9", "F8", "", "", "", "", ""},
+			wantSeparated: []bool{false, true, false, true, false, false, true, false, true, false, false},
 		},
 		{
 			name:      "when other ROM is chosen, show ways to choose ROM",
 			config:    `{"recent_roms":["/g/a.nes"],"rom_dir":"/g"}`,
-			keys:      []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
+			keys:      []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
 			wantTitle: "別の ROM を開く",
 			wantItems: []string{"ROM を選ぶ...", "最近使った ROM...", "ROM のフォルダ: /g", "戻る"},
 			wantKeys:  []string{"", "", "", ""}, wantSeparated: []bool{false, false, false, false},
@@ -442,38 +442,38 @@ func TestAppGameMenuGroups(t *testing.T) {
 			wantItems: []string{
 				"ゲームに戻る",
 				"ステートを保存する", "ステートを読み込む...",
-				"自動操作スクリプトを再生...", "録画を止めて保存する",
+				"自動操作スクリプトを再生...", "録画を止めて保存する", "速さ: 等速",
 				"電源を入れ直す", "別の ROM を開く...",
 				"設定...", "操作方法...", "終了する",
 			},
-			wantKeys:      []string{"", "", "", "", "F9", "", "", "", "", ""},
-			wantSeparated: []bool{false, true, false, true, false, true, false, true, false, false},
+			wantKeys:      []string{"", "", "", "", "F9", "F8", "", "", "", "", ""},
+			wantSeparated: []bool{false, true, false, true, false, false, true, false, true, false, false},
 		},
 		{
 			name:      "when back is pressed on other ROM page, game menu shows again",
 			config:    `{"recent_roms":["/g/a.nes"],"rom_dir":"/g"}`,
-			keys:      []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyBack},
+			keys:      []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyBack},
 			wantTitle: "メニュー - a.nes",
 			wantItems: []string{
 				"ゲームに戻る",
 				"ステートを保存する", "ステートを読み込む...",
-				"自動操作スクリプトを再生...", "録画を始める",
+				"自動操作スクリプトを再生...", "録画を始める", "速さ: 等速",
 				"電源を入れ直す", "別の ROM を開く...",
 				"設定...", "操作方法...", "終了する",
 			},
-			wantKeys:      []string{"", "", "", "", "F9", "", "", "", "", ""},
-			wantSeparated: []bool{false, true, false, true, false, true, false, true, false, false},
+			wantKeys:      []string{"", "", "", "", "F9", "F8", "", "", "", "", ""},
+			wantSeparated: []bool{false, true, false, true, false, false, true, false, true, false, false},
 		},
 		{
 			name:   "when ROM in folder is chosen from other ROM page, open it and close menu",
 			config: `{"recent_roms":["/g/a.nes"],"rom_dir":"/g"}`,
 			// 別の ROM を開く... → ROM のフォルダ: /g → [NES] b.nes
-			keys:    []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyDown, MenuKeyEnter},
+			keys:    []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyDown, MenuKeyEnter},
 			wantROM: "/g/b.nes",
 		},
 		{
 			name:      "when settings is chosen, show fullscreen key",
-			keys:      []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
+			keys:      []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
 			wantTitle: "設定",
 			wantItems: []string{"ウィンドウの大きさ: 2 倍", "フルスクリーン: オフ", "FPS を表示: オフ", "ボタンの割り当て...", "保存する", "戻る"},
 			wantKeys:  []string{"", "F11", "", "", "", ""}, wantSeparated: []bool{false, false, false, true, true, false},
@@ -490,7 +490,7 @@ func TestAppGameMenuGroups(t *testing.T) {
 			}
 			opts := AppOptions{
 				ConfigPath: testConfigPath, ROMChooser: &fakeChooser{}, Clock: testClock(), Video: &fakeVideo{}, Machine: machine.Options{SampleRate: 48000},
-				Keys: ShortcutKeys{Fullscreen: "F11", Record: "F9"},
+				Keys: ShortcutKeys{Fullscreen: "F11", Record: "F9", Speed: "F8"},
 			}
 			a := NewApp(NewCatalog(fakeFactory{system: "nes", ext: ".nes"}), newFakeStorage(files), opts)
 			if err := a.Open("/g/a.nes"); err != nil {

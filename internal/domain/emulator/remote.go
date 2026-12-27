@@ -60,6 +60,7 @@ var (
 	errRemoteNoStateClock = errors.New("state cannot be saved in this window")
 	errRemoteReset        = errors.New("buttons were released because the game was restarted or a state was loaded")
 	errRemoteScriptLong   = errors.New("autoplay script is too long")
+	errRemoteSpeed        = errors.New("speed is not selectable")
 	errRemoteScriptWait   = errors.New("autoplay script is still playing after the longest wait, it keeps playing")
 )
 
@@ -100,6 +101,8 @@ type WindowStatus struct {
 	Paused bool
 	// PausedByPerson は、ゲームを止めているメニューを人が開いたか（AI はそのメニューを閉じられない）。
 	PausedByPerson bool
+	// Speed はゲームの速さ（実機の何倍か）。1 なら等速。
+	Speed int
 	// MenuVisible はメニューを開いているか。
 	MenuVisible bool
 	// MenuTitle はメニューのいまのページの見出し。
@@ -132,7 +135,7 @@ type ROMList struct {
 
 // Remote は、ゲームループの外（MCP のサーバーなど）から、人がウィンドウを見てキーボードやメニューでするのと同じ操作を頼む窓口。
 // メソッドはどの goroutine から呼んでもよい。App を変える操作は、ゲームループが App.RunRemote を呼んだときに順に行う。
-// 人にできない操作（メモリを読む・1 フレームずつ進める・速さを変える）は出さない。
+// 人にできない操作（メモリを読む・1 フレームずつ進める）は出さない。
 type Remote struct {
 	app  *App
 	reqs chan func(closed bool) // 頼まれたこと。closed が true なら行わずに断る
@@ -550,7 +553,7 @@ func (r *Remote) Status(ctx context.Context) (WindowStatus, error) {
 }
 
 func (a *App) windowStatus() WindowStatus {
-	st := WindowStatus{Running: a.session != nil, ROM: a.romPath, MenuVisible: a.menu.visible()}
+	st := WindowStatus{Running: a.session != nil, ROM: a.romPath, Speed: a.speed, MenuVisible: a.menu.visible()}
 	st.Paused = st.Running && st.MenuVisible
 	st.PausedByPerson = a.personMenuOpen()
 	if st.MenuVisible {
@@ -625,6 +628,24 @@ func (r *Remote) Resume(ctx context.Context) error {
 		}
 		a.message = ""
 		a.menu.close()
+		return nil
+	})
+}
+
+// SetSpeed はゲームの速さを speed 倍にする（メニューの「速さ」で選べる値だけ）。人が開いたメニューでゲームを止めているあいだは、
+// 人が選んでいる値を変えてしまわないように断る。
+func (r *Remote) SetSpeed(ctx context.Context, speed int) error {
+	return r.do(ctx, func(a *App) error {
+		if !slices.Contains(speeds, speed) {
+			return fmt.Errorf("failed to set speed; speed: %v, selectable: %v: %w", speed, speeds, errRemoteSpeed)
+		}
+		if a.session == nil {
+			return fmt.Errorf("failed to set speed: %w", errRemoteNotRunning)
+		}
+		if err := a.checkNotPersonMenu(); err != nil {
+			return fmt.Errorf("failed to set speed: %w", err)
+		}
+		a.setSpeed(speed)
 		return nil
 	})
 }

@@ -55,6 +55,8 @@ type ShortcutKeys struct {
 	Fullscreen string
 	// Record は録画を始める・止めるキー。
 	Record string
+	// Speed はゲームの速さを切り替えるキー。
+	Speed string
 	// Back は「入力を確かめる」のページで前のページへ戻るキーの表記（そのページの「戻る」に添える。ほかのページでは戻るキーが多いので添えない）。
 	Back string
 	// CloseChooser は、OS 標準のファイルを選ぶ画面を閉じるキーの表記（画面を出しているあいだの案内に添える）。
@@ -96,6 +98,7 @@ type App struct {
 	quit         bool
 	err          error   // メニューの操作で起きた、ログに出すエラー。TakeError で取り出す
 	display      Display // いま効いている表示の設定。起動時に設定から読んで起動オプションで上書きし、設定のページで変える
+	speed        int     // ゲームの速さ（実機の何倍か）。speeds のどれか
 	savedDisplay Display // 設定のファイルにある表示の設定。display と違えば、保存していない変更がある
 
 	always         AlwaysRecord   // いま効いている常時録画の設定。display と同じく起動オプションで上書きし、設定のページで変える
@@ -127,7 +130,7 @@ type App struct {
 
 // NewApp は App を作る。ROM を開いていないので、メニュー（ROM を選ぶ画面）を開いた状態で始まる。
 func NewApp(catalog *Catalog, st Storage, opts AppOptions) *App {
-	a := &App{catalog: catalog, st: st, opts: opts}
+	a := &App{catalog: catalog, st: st, opts: opts, speed: speeds[0]}
 	a.remote = newRemote(a)
 	a.menu.closable = func() bool { return a.session != nil }
 	c := a.config()
@@ -433,6 +436,11 @@ func (a *App) buildGameMenu(p *menuPage) {
 		}
 		p.addKey(label, a.opts.Keys.Record, a.recordAction)
 	}
+	speed := "等速"
+	if a.speed > 1 {
+		speed = fmt.Sprintf("%d 倍", a.speed)
+	}
+	p.addValue("速さ", speed, a.opts.Keys.Speed, a.CycleSpeed)
 	p.sep()
 	// 電源の入れ直しは進み具合が消えるので、押し間違えにくい下のほうに置く
 	p.add("電源を入れ直す", func() {

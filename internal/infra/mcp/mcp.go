@@ -1,6 +1,6 @@
 // Package mcp は MCP（Model Context Protocol）の SDK を包み、AI（Claude など）が、人がウィンドウを見てキーボードやメニューで
-// するのと同じ操作を行うためのサーバーを作る（docs/development/architecture.md）。人にできない操作（メモリを読む・1 フレームずつ進める・
-// 速さを変える）と、ウィンドウを閉じる操作は出さない。それらは headless で行う。
+// するのと同じ操作を行うためのサーバーを作る（docs/development/architecture.md）。人にできない操作（メモリを読む・1 フレームずつ進める）と、
+// ウィンドウを閉じる操作は出さない。それらは headless で行う。
 // MCP の SDK を import してよいのはこのパッケージと cmd/ だけ。
 package mcp
 
@@ -30,6 +30,7 @@ type Controller interface {
 	Press(ctx context.Context, bs machine.Buttons, d time.Duration) error
 	Pause(ctx context.Context) error
 	Resume(ctx context.Context) error
+	SetSpeed(ctx context.Context, speed int) error
 	OpenPath(ctx context.Context, path string) error
 	ListROMs(ctx context.Context) (emulator.ROMList, error)
 	PowerCycle(ctx context.Context) error
@@ -78,6 +79,11 @@ type thoughtInput struct {
 	Thought string `json:"thought" jsonschema:"what you are thinking, in one or two short sentences in the language the person uses. an empty string clears it"`
 }
 
+// speedInput は set_speed の引数。
+type speedInput struct {
+	Speed int `json:"speed" jsonschema:"how many times faster than the real console: 1 (normal), 2 or 4"`
+}
+
 // pathInput は open_rom の引数。
 type pathInput struct {
 	Path string `json:"path" jsonschema:"path of a ROM file or a folder of ROMs on this computer"`
@@ -105,7 +111,7 @@ func NewServer(c Controller, version string) *sdk.Server {
 	s := sdk.NewServer(&sdk.Implementation{Name: "game-emulator", Version: version}, &sdk.ServerOptions{
 		Instructions: "game-emulator is a game console emulator window that a person is watching. " +
 			"These tools do only what a person can do with the window: look at the screen, press controller buttons, and use the menu. " +
-			"The game keeps running in real time while you think; use pause to stop it. " +
+			"The game keeps running in real time while you think (2 or 4 times faster after set_speed); use pause to stop it. " +
 			"When the person watching opens the menu, wait until they close it: you cannot close it, and tools that would close it fail. " +
 			"The person cannot see your reasoning, so tell them what you are thinking with the thought argument (required by press_buttons and hold_buttons unless you pass no_thought true) or show_thought. " + buttonsSchema + ".",
 	})
@@ -116,6 +122,7 @@ func NewServer(c Controller, version string) *sdk.Server {
 	sdk.AddTool(s, &sdk.Tool{Name: "show_thought", Description: "Show what you are thinking to the person watching, below the game screen, without pressing buttons. It stays for up to 30 seconds or until the next thought. press_buttons and hold_buttons can also show a thought."}, h.showThought)
 	sdk.AddTool(s, &sdk.Tool{Name: "pause", Description: "Open the menu and pause the game (same as pressing Esc while the menu is closed)."}, h.pause)
 	sdk.AddTool(s, &sdk.Tool{Name: "resume", Description: "Close the menu and resume the game. Fails when the person watching opened the menu (wait until they close it)."}, h.resume)
+	sdk.AddTool(s, &sdk.Tool{Name: "set_speed", Description: "Change the game speed (same as the speed item in the menu): 1 is the real console speed, 2 and 4 are faster and play no sound. Good for long walks, level grinding, long messages and scripts. Durations in milliseconds of the other tools stay in game time, so inputs work the same and only the real time gets shorter. The game also runs faster while you think, so set it back to 1 (or pause) where standing still is dangerous, such as action games. It stays until changed, and the person can change it too; the status shows it when it is not 1. Fails when the person watching opened the menu."}, h.setSpeed)
 	sdk.AddTool(s, &sdk.Tool{Name: "open_rom", Description: "Open a ROM file and run it from power-on, or open a folder of ROMs (same as dropping it on the window)."}, h.openROM)
 	sdk.AddTool(s, &sdk.Tool{Name: "list_roms", Description: "List the recently used ROMs and the ROMs in the ROM folder, as the menu shows them."}, h.listROMs)
 	sdk.AddTool(s, &sdk.Tool{Name: "power_cycle", Description: "Turn the running ROM off and on again."}, h.powerCycle)
@@ -168,6 +175,9 @@ func FormatStatus(st emulator.WindowStatus) string {
 			sb.WriteString("game: paused (menu is open)\n")
 		default:
 			sb.WriteString("game: running\n")
+		}
+		if st.Speed > 1 {
+			fmt.Fprintf(&sb, "speed: %vx\n", st.Speed)
 		}
 	} else {
 		sb.WriteString("ROM: none (no ROM is running)\n")
@@ -383,6 +393,13 @@ func (h *handlers) resume(ctx context.Context, _ *sdk.CallToolRequest, _ noInput
 		return nil, nil, fmt.Errorf("failed to run tool; tool: resume: %w", err)
 	}
 	return textResult("resumed"), nil, nil
+}
+
+func (h *handlers) setSpeed(ctx context.Context, _ *sdk.CallToolRequest, in speedInput) (*sdk.CallToolResult, any, error) {
+	if err := h.c.SetSpeed(ctx, in.Speed); err != nil {
+		return nil, nil, fmt.Errorf("failed to run tool; tool: set_speed: %w", err)
+	}
+	return textResult("speed: %vx", in.Speed), nil, nil
 }
 
 func (h *handlers) openROM(ctx context.Context, _ *sdk.CallToolRequest, in pathInput) (*sdk.CallToolResult, any, error) {

@@ -31,8 +31,12 @@ const (
 	audioHighFrames = 4.0
 )
 
-// maxFramesPerTick は 1 回のティックで進める最大のフレーム数。処理が遅れたときに追いつこうとして、さらに遅れるのを防ぐ。
+// maxFramesPerTick は等速のときに 1 回のティックで進める最大のフレーム数（倍速では、これに倍率を掛ける）。処理が遅れたときに追いつこうとして、さらに遅れるのを防ぐ。
 const maxFramesPerTick = 2
+
+// fastTickBudget は倍速のときに、1 回のティックでフレームを進めるのに使ってよい時間。ティックの間隔（約 16.7 ミリ秒）より短くして、
+// 画面を描く時間を残す。PC の処理が倍率に追いつかないときは、画面を固まらせずに、出せる速さまでで進める。
+const fastTickBudget = 12 * time.Millisecond
 
 // owedEpsilon は経過時間から数えたフレーム数を切り捨てる前に足す値。ナノ秒の切り捨ての誤差を吸収する。
 const owedEpsilon = 1e-6
@@ -41,11 +45,13 @@ const owedEpsilon = 1e-6
 // ハードの実機の fps に速さを合わせる。
 //   - 音を鳴らしているとき: 音の再生を時計にする。列にたまっている量が少なければ 2、多すぎれば 0、そのほかは 1 フレーム
 //   - 音を鳴らしていないとき（オーディオデバイスが動いていない）: 経過時間と fps から決める
+//   - 倍速のとき（SetSpeed）: 音を鳴らさず、経過時間と、fps に倍率を掛けたものから決める
 type Pacer struct {
 	audio           AudioOut // nil なら音なし
 	clock           Clock
 	fps             float64
 	samplesPerFrame float64 // 1 フレームぶんのサンプル数
+	speed           int     // 実機の何倍の速さで進めるか（1 以上）
 
 	last time.Time // 経過時間で決めるとき、最後に Frames を呼んだ時刻。ゼロなら数え始めていない
 	owed float64   // 経過時間で決めるとき、まだ進めていないフレーム数（1 未満の端数）
@@ -58,12 +64,22 @@ func NewPacer(fps float64, sampleRate int, audio AudioOut, clock Clock) *Pacer {
 		clock:           clock,
 		fps:             fps,
 		samplesPerFrame: float64(sampleRate) / fps,
+		speed:           1,
 	}
 }
 
-// Frames はこのティックで進めるフレーム数（0〜2）を返す。ティックごとに 1 回呼ぶ。
+// SetSpeed は実機の何倍の速さで進めるかを決める（1 なら等速）。変わったときは経過時間を数え直す。同じ値なら何もしない。
+func (p *Pacer) SetSpeed(speed int) {
+	if speed == p.speed {
+		return
+	}
+	p.speed = speed
+	p.last = time.Time{}
+}
+
+// Frames はこのティックで進めるフレーム数（0〜2。倍速ではその倍率を掛けた数まで）を返す。ティックごとに 1 回呼ぶ。
 func (p *Pacer) Frames() int {
-	if p.audio != nil && p.audio.Playing() && p.samplesPerFrame > 0 {
+	if p.speed == 1 && p.audio != nil && p.audio.Playing() && p.samplesPerFrame > 0 {
 		// 音で合わせているあいだは経過時間を数えない。音が止まったら、そこから数え直す
 		p.last = time.Time{}
 		buffered := float64(p.audio.Buffered()) / p.samplesPerFrame
@@ -79,7 +95,7 @@ func (p *Pacer) Frames() int {
 	return p.framesByClock()
 }
 
-// framesByClock は前回からの経過時間と fps で進めるフレーム数を決める。
+// framesByClock は前回からの経過時間と、fps に倍率を掛けたもので進めるフレーム数を決める。
 func (p *Pacer) framesByClock() int {
 	now := p.clock.Now()
 	if p.last.IsZero() {
@@ -87,14 +103,14 @@ func (p *Pacer) framesByClock() int {
 		p.owed = 0
 		return 1
 	}
-	p.owed += now.Sub(p.last).Seconds() * p.fps
+	p.owed += now.Sub(p.last).Seconds() * p.fps * float64(p.speed)
 	p.last = now
 	// time.Duration はナノ秒で切り捨てるので、ちょうど 1 フレームの間隔でも 0.99999… になる。わずかに足してから切り捨てる
 	n := int(p.owed + owedEpsilon)
-	if n > maxFramesPerTick {
+	if limit := maxFramesPerTick * p.speed; n > limit {
 		// 大きく遅れたとき（ウィンドウを動かしていた・止まっていたなど）は追いつこうとせず、数え直す
 		p.owed = 0
-		return maxFramesPerTick
+		return limit
 	}
 	if n < 0 {
 		// 時計が戻ったときも数え直す
@@ -106,15 +122,24 @@ func (p *Pacer) framesByClock() int {
 }
 
 // Tick は Frames が決めた回数だけ step（Session.Step を包んだもの）を呼び、各フレームの音を AudioOut に渡す。
+// 倍速のときは、fastTickBudget を過ぎたら残りのフレームをあきらめる。
 // 最後のフレームの画面を返す。1 フレームも進めなかったときと、ハードが画面を返さなかったときは nil を返す。
 //
 // 音は再生が進んでいるときだけ渡す。止まっているあいだに渡すと列にたまり、再生が戻ったときにたまった分を鳴らし終えるまで
-// 進めなくなる（画面が止まり、音も遅れる）ため。
+// 進めなくなる（画面が止まり、音も遅れる）ため。倍速のときも、再生が追いつかずに同じことが起きるので渡さない（音は鳴らない）。
 func (p *Pacer) Tick(step func() machine.Output) *image.RGBA {
 	var frame *image.RGBA
-	for range p.Frames() {
+	frames := p.Frames()
+	var start time.Time
+	if p.speed > 1 {
+		start = p.clock.Now()
+	}
+	for i := range frames {
+		if p.speed > 1 && i > 0 && p.clock.Now().Sub(start) >= fastTickBudget {
+			break
+		}
 		out := step()
-		if p.audio != nil && p.audio.Playing() {
+		if p.speed == 1 && p.audio != nil && p.audio.Playing() {
 			p.audio.Write(out.Audio)
 		}
 		if out.Frame != nil {

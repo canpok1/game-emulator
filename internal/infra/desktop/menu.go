@@ -23,9 +23,9 @@ const hintFrames = 300
 const hintText = "Esc / ホームボタン / SELECT+START: メニュー"
 
 // MenuShortcutKeys はメニューの項目の右端に添える、同じことをするキーの表記。emulator.NewApp に渡す。
-// キーの割り当て（game.Update の F9・F11、menuInput と inputCheck の Esc）を変えたら、ここと Controls も合わせる。
+// キーの割り当て（game.Update の F8・F9・F11、menuInput と inputCheck の Esc）を変えたら、ここと Controls も合わせる。
 func MenuShortcutKeys() emulator.ShortcutKeys {
-	return emulator.ShortcutKeys{Fullscreen: "F11", Record: "F9", Back: "Esc 長押し", CloseChooser: "Esc"}
+	return emulator.ShortcutKeys{Fullscreen: "F11", Record: "F9", Speed: "F8", Back: "Esc 長押し", CloseChooser: "Esc"}
 }
 
 // Controls はメニューの「操作方法」に出す行を、いまの割り当て b から作る。emulator.NewApp に渡す。
@@ -37,6 +37,7 @@ func Controls(b emulator.Bindings) []string {
 		"メニュー: Esc（決定 Enter・戻る Esc）",
 		"フルスクリーン: F11（macOS は fn+F11）",
 		"録画: F9（もう一度押すと止めて保存。macOS は fn+F9）",
+		"速さ: F8（等速 → 2 倍 → 4 倍。macOS は fn+F8）",
 		"■ ゲームパッド",
 	)
 	lines = append(lines, bindingLines(b.Gamepad, func(n string) string { return labelOf(gamepadLabels, n) })...)
@@ -388,6 +389,14 @@ func (g *game) drawRecording(screen *ebiten.Image, t time.Duration, y float64) {
 func recordingLabel(t time.Duration) string {
 	sec := int(t / time.Second)
 	return fmt.Sprintf("● 録画中 %d:%02d", sec/60, sec%60)
+}
+
+// speedColor は倍速の印の色。
+var speedColor = color.RGBA{R: 0xff, G: 0xd0, B: 0x40, A: 0xff}
+
+// speedLabel は、ゲームの速さが実機の n 倍のときに画面の右上に出す印の文（「▶▶ 2 倍速」）。この印は動画には入らない。
+func speedLabel(n int) string {
+	return fmt.Sprintf("▶▶ %d 倍速", n)
 }
 
 // drawTopRight はハードの画面を置いた場所の右端の、y の高さに、下地を付けて s を 1 行描き、描いた行の下端を返す。
