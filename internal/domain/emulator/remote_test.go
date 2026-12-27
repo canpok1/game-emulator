@@ -459,6 +459,36 @@ func TestRemoteOperations(t *testing.T) {
 			check: wantROM("/r/fake.nes"),
 		},
 		{
+			name:    "when set speed without ROM, fail",
+			noROM:   true,
+			op:      func(ctx context.Context, r *Remote) error { return r.SetSpeed(ctx, 2) },
+			wantErr: errRemoteNotRunning,
+		},
+		{
+			name:    "when set speed not in menu, fail and keep speed",
+			op:      func(ctx context.Context, r *Remote) error { return r.SetSpeed(ctx, 3) },
+			wantErr: errRemoteSpeed,
+			check:   wantSpeed(1),
+		},
+		{
+			name:  "when set speed, change it and show it in status",
+			op:    func(ctx context.Context, r *Remote) error { return r.SetSpeed(ctx, 4) },
+			check: wantSpeed(4),
+		},
+		{
+			name:    "when set speed while person opened menu, fail and keep speed",
+			setup:   openPersonMenu,
+			op:      func(ctx context.Context, r *Remote) error { return r.SetSpeed(ctx, 2) },
+			wantErr: errRemotePersonMenu,
+			check:   wantSpeed(1),
+		},
+		{
+			name:  "when set speed while AI opened menu, change it",
+			setup: openRemoteMenu,
+			op:    func(ctx context.Context, r *Remote) error { return r.SetSpeed(ctx, 2) },
+			check: wantSpeed(2),
+		},
+		{
 			name: "when pause, open menu",
 			op:   func(ctx context.Context, r *Remote) error { return r.Pause(ctx) },
 			check: func(t *testing.T, a *App) {
@@ -758,6 +788,15 @@ func TestRemoteOperations(t *testing.T) {
 
 // errWrongResult は TestRemoteOperations の op が、結果が違うときに返すエラー。
 var errWrongResult = errors.New("wrong result")
+
+func wantSpeed(speed int) func(t *testing.T, a *App) {
+	return func(t *testing.T, a *App) {
+		t.Helper()
+		if a.Speed() != speed || a.windowStatus().Speed != speed {
+			t.Errorf("wrong speed\nwant:%d\ngot :%d (status: %d)", speed, a.Speed(), a.windowStatus().Speed)
+		}
+	}
+}
 
 func wantROM(path string) func(t *testing.T, a *App) {
 	return func(t *testing.T, a *App) {

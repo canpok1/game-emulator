@@ -46,7 +46,7 @@ type Options struct {
 // Run はウィンドウを開いて app を回し、ウィンドウが閉じられるか、メニューで「終了する」を選ぶまで戻らない。
 // app が ROM を開いていなければ、ROM を選ぶ画面から始まる。音を鳴らすなら、app のハードは SampleRate で音を作るように作っておく。
 //
-// ebiten の Update（1 秒に 60 回）ごとに、メニューを閉じていれば emulator.Pacer が決めた回数（0〜2 回）だけ Session.Step を呼び、
+// ebiten の Update（1 秒に 60 回）ごとに、メニューを閉じていれば emulator.Pacer が決めた回数（等速なら 0〜2 回）だけ Session.Step を呼び、
 // キーボードとゲームパッドの入力を 1P に入れる。メニューを開いているあいだは、入力をメニューの操作に使い、ゲームは止める。
 func Run(app *emulator.App, opts Options) error {
 	face, err := newMenuFace()
@@ -159,6 +159,9 @@ func (g *game) Update() error {
 	if inpututil.IsKeyJustPressed(ebiten.KeyF9) {
 		g.app.ToggleRecording()
 	}
+	if inpututil.IsKeyJustPressed(ebiten.KeyF8) {
+		g.app.CycleSpeed()
+	}
 	// 割り当てる入力を待っているあいだと、入力を確かめるページを出しているあいだは、押した入力をメニューの操作に使わない
 	if !g.capture.update(g.app, &g.gamepads, g.menuLayout()) && !g.check.update(g.app, &g.gamepads, &g.inputs, g.menuLayout()) {
 		g.menuInput.update(g.app, &g.gamepads, g.menuLayout())
@@ -203,6 +206,7 @@ func (g *game) Update() error {
 		}
 		return out
 	}
+	g.pacer.SetSpeed(g.app.Speed())
 	if frame := g.pacer.Tick(step); frame != nil {
 		// 画面が来なかったときは前の画面を出し続ける
 		g.frame = frame
@@ -284,6 +288,9 @@ func (g *game) Draw(screen *ebiten.Image) {
 		y := 0.0
 		if g.display.ShowFPS {
 			y = g.drawFPS(screen)
+		}
+		if n := g.app.Speed(); n > 1 {
+			y = g.drawTopRight(screen, speedLabel(n), y, speedColor)
 		}
 		if t, ok := g.app.Recording(); ok {
 			g.drawRecording(screen, t, y)

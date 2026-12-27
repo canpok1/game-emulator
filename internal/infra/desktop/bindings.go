@@ -19,7 +19,7 @@ import (
 
 // reservedKeys はメニューを開くなど、エミュレータの操作に使うキー。割り当てを間違えても操作できなくならないように、ゲームのボタンには割り当てない。
 // game.Update・menuInput で使うキーを変えたら、ここも合わせる。
-var reservedKeys = []ebiten.Key{ebiten.KeyEscape, ebiten.KeyF9, ebiten.KeyF11}
+var reservedKeys = []ebiten.Key{ebiten.KeyEscape, ebiten.KeyF8, ebiten.KeyF9, ebiten.KeyF11}
 
 // reservedGamepadButtons はメニューを開くのに使うゲームパッドのボタン（ホームボタン）。ゲームのボタンには割り当てない。
 var reservedGamepadButtons = []ebiten.StandardGamepadButton{ebiten.StandardGamepadButtonCenterCenter}

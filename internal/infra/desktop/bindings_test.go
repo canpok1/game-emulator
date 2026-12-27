@@ -58,7 +58,7 @@ func TestKeyBindingsFrom(t *testing.T) {
 		},
 		{
 			name:    "when key is used by emulator, skip it and return error",
-			in:      emulator.InputBindings{machine.ButtonStart: {"Escape", "F9", "F11", "Enter"}},
+			in:      emulator.InputBindings{machine.ButtonStart: {"Escape", "F8", "F9", "F11", "Enter"}},
 			want:    []keyBinding{{button: machine.ButtonStart, key: ebiten.KeyEnter}},
 			wantErr: true,
 		},
@@ -235,6 +235,7 @@ func TestControls(t *testing.T) {
 				"メニュー: Esc（決定 Enter・戻る Esc）",
 				"フルスクリーン: F11（macOS は fn+F11）",
 				"録画: F9（もう一度押すと止めて保存。macOS は fn+F9）",
+				"速さ: F8（等速 → 2 倍 → 4 倍。macOS は fn+F8）",
 				"■ ゲームパッド",
 				"十字の上下: 十字↑/左スティック↑ 十字↓/左スティック↓", "十字の左右: 十字←/左スティック← 十字→/左スティック→",
 				"A: 右  B: 下  X: 上  Y: 左  L: LB  R: RB",
@@ -259,6 +260,7 @@ func TestControls(t *testing.T) {
 				"メニュー: Esc（決定 Enter・戻る Esc）",
 				"フルスクリーン: F11（macOS は fn+F11）",
 				"録画: F9（もう一度押すと止めて保存。macOS は fn+F9）",
+				"速さ: F8（等速 → 2 倍 → 4 倍。macOS は fn+F8）",
 				"■ ゲームパッド",
 				"十字の上下: なし なし", "十字の左右: なし なし",
 				"A: なし  B: なし  X: なし  Y: なし  L: なし  R: なし",
@@ -293,7 +295,7 @@ func TestCapturedKeyName(t *testing.T) {
 		{name: "when no key is pressed, return empty", keys: nil, want: ""},
 		{name: "when a key is pressed, return its name", keys: []ebiten.Key{ebiten.KeyZ}, want: "Z"},
 		{name: "when shift is pressed, return the side key", keys: []ebiten.Key{ebiten.KeyShift, ebiten.KeyShiftLeft}, want: "ShiftLeft"},
-		{name: "when only keys used by emulator are pressed, return empty", keys: []ebiten.Key{ebiten.KeyF9, ebiten.KeyF11}, want: ""},
+		{name: "when only keys used by emulator are pressed, return empty", keys: []ebiten.Key{ebiten.KeyF8, ebiten.KeyF9, ebiten.KeyF11}, want: ""},
 	}
 
 	for _, tt := range tests {
