@@ -22,6 +22,7 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/gb"
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 	"github.com/canpok1/game-emulator/internal/domain/nes"
+	"github.com/canpok1/game-emulator/internal/infra/desktop"
 	"github.com/canpok1/game-emulator/internal/infra/storage"
 )
 
@@ -44,6 +45,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
+	// fail はウィンドウで動かすときのエラーを知らせて、終了コードを返す
+	fail := func(err error) int {
+		showWindowError(logger, stderr, err)
+		return exitCode(logger, err)
+	}
 	fs := flag.NewFlagSet("game-emulator", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
@@ -56,41 +62,52 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&wo.mcpAddr, "mcp-listen-addr", "", "AI（Claude など）が MCP でウィンドウを操作できるように、このアドレス（localhost:8765 など。自分の PC の中だけ）で待ち受ける")
 	sf := addSettingsFlags(fs)
 	if err := fs.Parse(args); err != nil {
+		if !errors.Is(err, flag.ErrHelp) {
+			showWindowError(logger, stderr, err)
+		}
 		return parseErrorCode(err)
 	}
 	if *showVersion {
 		if fs.NArg() > 0 {
-			return exitCode(logger, fmt.Errorf("failed to parse args, -version takes no args; args: %q: %w", fs.Args(), errWindowArgs))
+			return fail(fmt.Errorf("failed to parse args, -version takes no args; args: %q: %w", fs.Args(), errWindowArgs))
 		}
 		if _, err := fmt.Fprintln(stdout, version); err != nil {
-			return exitCode(logger, fmt.Errorf("failed to write version: %w", err))
+			return fail(fmt.Errorf("failed to write version: %w", err))
 		}
 		return 0
 	}
 	if fs.NArg() > 1 {
 		fs.Usage()
 		if strings.HasPrefix(fs.Arg(1), "-") {
-			return exitCode(logger, fmt.Errorf("failed to parse args, flags must come before rom or folder; args: %q: %w", fs.Args(), errWindowArgs))
+			return fail(fmt.Errorf("failed to parse args, flags must come before rom or folder; args: %q: %w", fs.Args(), errWindowArgs))
 		}
-		return exitCode(logger, fmt.Errorf("failed to parse args, want one rom or folder at most; args: %q: %w", fs.Args(), errWindowArgs))
+		return fail(fmt.Errorf("failed to parse args, want one rom or folder at most; args: %q: %w", fs.Args(), errWindowArgs))
 	}
 	settings, err := sf.override(fs)
 	if err != nil {
 		// 引数の誤りなので、ほかの引数の誤りと同じく使い方も出す
 		fs.Usage()
-		return exitCode(logger, err)
+		return fail(err)
 	}
 	wo.settings = settings
 	if wo.mcpAddr != "" {
 		if err := checkMCPAddr(wo.mcpAddr); err != nil {
-			return exitCode(logger, err)
+			return fail(err)
 		}
 	}
 
 	if err := runWindow(storage.OS{}, fs.Arg(0), wo, logger); err != nil {
-		return exitCode(logger, err)
+		return fail(err)
 	}
 	return 0
+}
+
+// showWindowError は、macOS のアプリとして開いていて標準エラーが見えないときに、エラーで終わる理由を画面に出す。
+func showWindowError(logger *slog.Logger, stderr io.Writer, err error) {
+	message := "くわしい理由:\n" + err.Error()
+	if derr := desktop.ShowErrorIfHidden(stderr, "game-emulator はエラーで終了しました", message); derr != nil {
+		logger.Warn("failed to show error dialog", slog.Any("error", derr))
+	}
 }
 
 // errParseFlags はフラグの解析に失敗したことを表す。flag パッケージがエラーと使い方を出しているので、ログには出さない。

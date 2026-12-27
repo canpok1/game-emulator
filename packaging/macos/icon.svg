@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- macOS のアイコンの決まりに合わせ、1024 の中に 824 の角丸の四角を置く -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4c5fd5"/>
+      <stop offset="1" stop-color="#232a6b"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <!-- 画面 -->
+  <rect x="212" y="204" width="600" height="380" rx="48" fill="#12163a"/>
+  <rect x="244" y="236" width="536" height="316" rx="22" fill="#a8f0c6"/>
+  <!-- ドットで描いた再生の三角（1 ます 28） -->
+  <g fill="#1d5c4a">
+    <rect x="442" y="268" width="28" height="252"/>
+    <rect x="470" y="296" width="28" height="196"/>
+    <rect x="498" y="324" width="28" height="140"/>
+    <rect x="526" y="352" width="28" height="84"/>
+    <rect x="554" y="380" width="28" height="28"/>
+  </g>
+  <!-- 十字ボタン -->
+  <g fill="#f4f5fb">
+    <rect x="292" y="632" width="68" height="204" rx="14"/>
+    <rect x="224" y="700" width="204" height="68" rx="14"/>
+  </g>
+  <!-- 丸いボタン -->
+  <circle cx="632" cy="774" r="54" fill="#ffc94d"/>
+  <circle cx="752" cy="694" r="54" fill="#ff7a6b"/>
+</svg>

@@ -1,6 +1,6 @@
 name: release
 
-# - v* タグの push: make check・make test を通してから、GoReleaser で GitHub Release にバイナリを登録する
+# - v* タグの push: make check・make test を通してから（check ジョブ）、GoReleaser で GitHub Release にバイナリを登録する
 # - ブランチ（main・作業ブランチ）の push / 手動実行: スナップショットをビルドして Artifacts に添付する
 #   PR のチェックにも、PR ブランチへの push で走ったこの結果が表示される
 on:
@@ -19,9 +19,27 @@ permissions:
   contents: write
 
 jobs:
-  goreleaser:
-    # ebiten は v2.10 からデスクトップのすべての OS で cgo が要らないため、ubuntu 1台からクロスビルドする（.goreleaser.yaml）
+  # タグのときは、リリースする前にチェックとテストを通す（ブランチの push では test.yml が同じことをする）
+  check:
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Check and test
+        run: make check test
+
+  goreleaser:
+    needs: check
+    # check は、ブランチの push では飛ばされる。タグのときは、check が通ったときだけ動かす
+    if: ${{ !cancelled() && (needs.check.result == 'success' || !startsWith(github.ref, 'refs/tags/')) }}
+    # ebiten は v2.10 からデスクトップのすべての OS で cgo が要らないため、1台からクロスビルドする。
+    # macOS なのは、.app を作るのに codesign などが要るため（.goreleaser.yaml）
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
         with:
@@ -31,11 +49,6 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-
-      # タグのときは、リリースする前にチェックとテストを通す（ブランチの push では test.yml が同じことをする）
-      - name: Check and test (tag)
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: make check test
 
       - name: Release (tag)
         if: startsWith(github.ref, 'refs/tags/v')

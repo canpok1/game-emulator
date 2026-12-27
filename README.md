@@ -15,7 +15,7 @@ Go で書く、複数のゲーム機に対応したエミュレータ。いま�
 - **自動操作スクリプト**: ボタンを押すフレームをテキストで書き、ウィンドウでも画面なしでも再生する。Lua で書けば画面の色や切り抜いた画像と比べたり、画面がどれだけ変わったかを数えたりして、待つ・止めるもできる
 - **AI に操作させる（MCP）**: 人がウィンドウでするのと同じ操作だけを AI に許す
 - **実機に近い動き**: CPU のバスの読み書き 1 回ごとに PPU・APU を進める。精度テスト ROM（AccuracyCoin）の結果を CI で固定している
-- **Windows・macOS・Linux で動く**: OS ごとの実行ファイルを配る
+- **Windows・macOS・Linux で動く**: OS ごとの実行ファイルを配る。macOS は、ダブルクリックで開けるアプリ（`.app`）も配る
 
 ## 対応状況
 
@@ -27,13 +27,23 @@ Go で書く、複数のゲーム機に対応したエミュレータ。いま�
 | OS | 配っているもの |
 |---|---|
 | Windows | amd64・arm64 |
-| macOS | amd64（Intel）・arm64（Apple シリコン） |
+| macOS | アプリ（`.app`、Intel・Apple シリコン共通）と、ターミナル用の実行ファイル（amd64・arm64） |
 | Linux | amd64 |
 
 ## はじめかた
 
-1. [Releases](https://github.com/canpok1/game-emulator/releases) から OS に合ったファイルを取得して展開する
-2. macOS 版は署名していないため、初回は Gatekeeper にブロックされる。展開したフォルダで次を実行する
+### macOS（アプリとして使う）
+
+1. [Releases](https://github.com/canpok1/game-emulator/releases) から `game-emulator_<版>_macos_app.zip` を取得して展開し、できた `game-emulator`（`.app`）を「アプリケーション」フォルダへ移す（Intel と Apple シリコンのどちらでも同じファイル。macOS 13 以降）
+2. ダブルクリックで開く。Apple の公証を受けていないため、初回はブロックされる。一度開こうとしてから、「システム設定」→「プライバシーとセキュリティ」の下のほうにある「このまま開く」を1時間以内に押す（新しい版に入れ替えたときも、もう一度要る）
+3. ROM のファイルかフォルダをウィンドウへドラッグ&ドロップする
+
+画面なしの実行や、起動オプションをよく使うなら、アプリの代わりに次の「Windows・Linux と、macOS のターミナルから使う」のファイルを取得する。
+
+### Windows・Linux と、macOS のターミナルから使う
+
+1. [Releases](https://github.com/canpok1/game-emulator/releases) から OS と CPU に合ったファイル（macOS は `macos_arm64.tar.gz` か `macos_x86_64.tar.gz`）を取得して展開する
+2. macOS 版は初回にブロックされるので、展開したフォルダで次を実行する
 
     ```bash
     xattr -d com.apple.quarantine ./game-emulator
@@ -45,7 +55,9 @@ Go で書く、複数のゲーム機に対応したエミュレータ。いま�
     ./game-emulator
     ```
 
-ROM は同梱していない。自分で用意する。画面と音を MP4 に保存するとき（ウィンドウの録画と画面なしの動画）だけ、[ffmpeg](https://ffmpeg.org/) を PATH に入れておく。ソースから動かすときは[開発](#開発)を見る。
+### ROM と ffmpeg
+
+ROM は同梱していない。自分で用意する。画面と音を MP4 に保存するとき（ウィンドウの録画と画面なしの動画）だけ、[ffmpeg](https://ffmpeg.org/) を入れておく（macOS は `brew install ffmpeg`。ほかの OS は PATH に入れる）。ソースから動かすときは[開発](#開発)を見る。
 
 ## 使い方
 
@@ -115,4 +127,4 @@ make test
 
 ## ライセンス
 
-[MIT](LICENSE)。ただし、リポジトリのテスト用 ROM は `test/roms/` の各フォルダのライセンスに、メニューのフォント（M PLUS 1p）は OFL（リポジトリでは `internal/infra/desktop/fonts/mplus1p/`、配布物では `licenses/`）に従う。
+[MIT](LICENSE)。ただし、リポジトリのテスト用 ROM は `test/roms/` の各フォルダのライセンスに、メニューのフォント（M PLUS 1p）は OFL（リポジトリでは `internal/infra/desktop/fonts/mplus1p/`、配布物では `licenses/`、macOS のアプリでは中の `Contents/Resources/licenses/`）に従う。

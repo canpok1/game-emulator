@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- game-emulator.app の Info.plist。@VERSION@ は build-app.sh が版（1.2.3）に置き換える -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.canpok1.game-emulator</string>
+	<key>CFBundleName</key>
+	<string>game-emulator</string>
+	<key>CFBundleExecutable</key>
+	<string>game-emulator</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@VERSION@</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>ja</string>
+	<!-- go.mod の Go が作る実行ファイルが動く、いちばん古い macOS -->
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.games</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<!-- 次のフォルダを初めて読むときに、macOS が許可を求める画面に出す説明 -->
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>選んだ ROM を読み、同じフォルダにセーブデータと録画を保存します。</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>選んだ ROM を読み、同じフォルダにセーブデータと録画を保存します。</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>選んだ ROM を読み、同じフォルダにセーブデータと録画を保存します。</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>選んだ ROM を読み、同じフォルダにセーブデータと録画を保存します。</string>
+</dict>
+</plist>
