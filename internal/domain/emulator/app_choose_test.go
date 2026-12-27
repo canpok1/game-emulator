@@ -48,11 +48,11 @@ func TestAppChooseROM(t *testing.T) {
 		{name: "when canceled, stay on menu without message", chooser: fakeChooser{err: ErrChooseCanceled}, wantMenu: true},
 		{
 			name: "when chooser is unavailable, tell how to open", chooser: fakeChooser{err: ErrChooserUnavailable},
-			wantMenu: true, wantMessage: "選ぶ画面を出せません。zenity を入れるか、ROM をここへドラッグ&ドロップしてください", wantErr: true,
+			wantMenu: true, wantMessage: "選ぶ画面を出すには zenity を入れてください", wantErr: true,
 		},
 		{
 			name: "when chooser fails, tell another way to open", chooser: fakeChooser{err: errFakeState},
-			wantMenu: true, wantMessage: "ROM を選ぶ画面を開けませんでした。ROM をここへドラッグ&ドロップしても開けます", wantErr: true,
+			wantMenu: true, wantMessage: "ROM を選ぶ画面を開けませんでした", wantErr: true,
 		},
 	}
 	for _, tt := range tests {
