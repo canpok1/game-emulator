@@ -77,6 +77,9 @@ func (a *App) maxScale() int {
 
 // ToggleFullscreen はフルスクリーンを切り替える（F11 キーなど）。設定のファイルには、設定のページで「保存する」を選ぶまで書かない。
 func (a *App) ToggleFullscreen() {
+	if a.ignoringPerson() {
+		return
+	}
 	a.setDisplay(func(d *Display) { d.Fullscreen = !d.Fullscreen })
 }
 

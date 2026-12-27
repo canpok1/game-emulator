@@ -79,27 +79,62 @@ func TestAppChooseROM(t *testing.T) {
 	}
 }
 
-func TestAppChooseROMOnlyOnce(t *testing.T) {
+func TestAppIgnoresPersonWhileChoosing(t *testing.T) {
 	t.Parallel()
 
-	synctest.Test(t, func(t *testing.T) {
-		chooser := &fakeChooser{wait: true}
-		a := NewApp(NewCatalog(badROMFactory{}), newFakeStorage(nil), AppOptions{ROMChooser: chooser, HomeDir: "/home"})
-		a.Press(MenuKeyEnter)
-		synctest.Wait()
-		a.CollectChosenROM()
-		// 選ぶ画面を出しているあいだにもう一度選んでも、2 つ目は出さない
-		a.Press(MenuKeyEnter)
-		synctest.Wait()
-		if chooser.calls != 1 {
-			t.Errorf("wrong number of choosers\nwant:%v\ngot :%v", 1, chooser.calls)
-		}
-		if got, want := a.MenuView(20).Message, "ROM を選ぶ画面を開いています"; got != want {
-			t.Errorf("wrong message\nwant:%q\ngot :%q", want, got)
-		}
-		// 終わるときに画面を閉じる。閉じなければ goroutine が残り、synctest が失敗にする
-		a.Close()
-	})
+	const choosingMessage = "ROM を選んでいます（やめるには Esc）"
+	tests := []struct {
+		name         string
+		operate      func(a *App)
+		wantChoosing bool
+		wantMessage  string
+	}{
+		{name: "when Enter is pressed, keep only one chooser", operate: func(a *App) { a.Press(MenuKeyEnter) }, wantChoosing: true, wantMessage: choosingMessage},
+		{name: "when Down is pressed, keep cursor", operate: func(a *App) { a.Press(MenuKeyDown) }, wantChoosing: true, wantMessage: choosingMessage},
+		{name: "when mouse points another item, keep cursor", operate: func(a *App) { a.Point(1) }, wantChoosing: true, wantMessage: choosingMessage},
+		{name: "when another item is clicked, keep page", operate: func(a *App) { a.Click(1) }, wantChoosing: true, wantMessage: choosingMessage},
+		{name: "when menu is toggled, keep menu", operate: func(a *App) { a.ToggleMenu() }, wantChoosing: true, wantMessage: choosingMessage},
+		{name: "when ROM is dropped, do not open it", operate: func(a *App) { a.Drop([]string{"/g/b.nes"}) }, wantChoosing: true, wantMessage: choosingMessage},
+		{name: "when fullscreen is toggled, keep display", operate: func(a *App) { a.ToggleFullscreen() }, wantChoosing: true, wantMessage: choosingMessage},
+		{name: "when recording is toggled, do not record", operate: func(a *App) { a.ToggleRecording() }, wantChoosing: true, wantMessage: choosingMessage},
+		{name: "when Back is pressed, close chooser and stay on menu", operate: func(a *App) { a.Press(MenuKeyBack) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				chooser := &fakeChooser{wait: true}
+				st := newFakeStorage(map[string]string{"/g/a.nes": "rom", "/g/b.nes": "rom"})
+				a := NewApp(NewCatalog(badROMFactory{}), st, AppOptions{ROMChooser: chooser, HomeDir: "/home", Video: &fakeVideo{}, Clock: testClock()})
+				if err := a.Open("/g/a.nes"); err != nil {
+					t.Fatalf("failed to open ROM: %v", err)
+				}
+				a.OpenMenu()
+				a.chooseROMAction()
+				synctest.Wait()
+				before := a.MenuView(20)
+
+				tt.operate(a)
+
+				synctest.Wait()
+				a.CollectChosenROM()
+				want := before
+				want.Message = tt.wantMessage
+				if got := a.MenuView(20); !reflect.DeepEqual(got, want) {
+					t.Errorf("wrong menu\nwant:%+v\ngot :%+v", want, got)
+				}
+				if got := a.choosing != nil; got != tt.wantChoosing || chooser.calls != 1 {
+					t.Errorf("wrong chooser\nwant:%v calls:1\ngot :%v calls:%v", tt.wantChoosing, got, chooser.calls)
+				}
+				if _, recording := a.Recording(); recording || a.Display().Fullscreen || a.ROMPath() != "/g/a.nes" {
+					t.Errorf("wrong state\nwant:%v\ngot :recording:%v fullscreen:%v rom:%q", "no change", recording, a.Display().Fullscreen, a.ROMPath())
+				}
+				// 終わるときに画面を閉じる。閉じなければ goroutine が残り、synctest が失敗にする
+				a.Close()
+			})
+		})
+	}
 }
 
 func TestAppChooseROMAgain(t *testing.T) {

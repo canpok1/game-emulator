@@ -267,6 +267,9 @@ func (a *App) OpenMenu() {
 // ToggleMenu は閉じていればメニューを開き、開いていれば閉じる（ゲームパッドのホームボタンなど）。
 // ROM を開いていなければ閉じない。
 func (a *App) ToggleMenu() {
+	if a.ignoringPerson() {
+		return
+	}
 	a.menuByPerson = true
 	if a.menu.visible() {
 		a.message = ""
@@ -278,7 +281,15 @@ func (a *App) ToggleMenu() {
 
 // Press はメニューの操作 k を行う。メニューが閉じていれば何もしない。
 // 人が操作するので、AI が開いたメニューでも人のメニューにする（人が設定などをしているあいだに AI が閉じないため）。
+// ファイルを選ぶ画面を出しているあいだは、MenuKeyBack でその画面を閉じるだけで、ほかの操作は受け付けない。
 func (a *App) Press(k MenuKey) {
+	if a.ignoringPerson() {
+		if k == MenuKeyBack {
+			a.cancelChoosing()
+			a.message = ""
+		}
+		return
+	}
 	if a.menu.visible() {
 		a.message = ""
 		a.menuByPerson = true
@@ -288,11 +299,17 @@ func (a *App) Press(k MenuKey) {
 
 // Point は画面の row 行目（MenuView の Items の位置）にカーソルを合わせる。
 func (a *App) Point(row int) {
+	if a.ignoringPerson() {
+		return
+	}
 	a.menu.point(row)
 }
 
 // Click は画面の row 行目の項目を選ぶ。Press と同じく、人のメニューにする。
 func (a *App) Click(row int) {
+	if a.ignoringPerson() {
+		return
+	}
 	if a.menu.visible() {
 		a.message = ""
 		a.menuByPerson = true
@@ -302,7 +319,7 @@ func (a *App) Click(row int) {
 
 // Drop はウィンドウへドラッグ&ドロップされたパスを開く（最初の 1 つだけ）。開けなければメニューに理由を出す。
 func (a *App) Drop(paths []string) {
-	if len(paths) == 0 {
+	if len(paths) == 0 || a.ignoringPerson() {
 		return
 	}
 	a.openByPerson(paths[0])

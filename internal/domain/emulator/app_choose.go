@@ -36,12 +36,9 @@ type chosenROM struct {
 }
 
 // chooseROMAction は OS 標準のファイルを選ぶ画面を出す。人が選ぶのを待つあいだもウィンドウが固まらないように、別の goroutine で待ち、
-// 結果は CollectChosenROM で受け取る。すでに出していれば、もう 1 つは出さない。
+// 結果は CollectChosenROM で受け取る。出しているあいだは人の操作を受け付けない（ignoringPerson）ので、2 つ目が出ることはない。
 func (a *App) chooseROMAction() {
-	a.message = "ROM を選ぶ画面を開いています"
-	if a.choosing != nil {
-		return
-	}
+	a.message = "ROM を選んでいます（やめるには Esc）"
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &choosing{cancel: cancel, result: make(chan chosenROM, 1)}
 	a.choosing = c
@@ -85,6 +82,14 @@ func (a *App) cancelChoosing() {
 		a.choosing.cancel()
 		a.choosing = nil
 	}
+}
+
+// ignoringPerson は、人の操作（メニュー・ショートカットキー・ドラッグ&ドロップ）を受け付けないかを返す。
+// ファイルを選ぶ画面を出しているあいだは、そちらを閉じるまで受け付けない。例外は、選ぶのをやめる MenuKeyBack（Press）と、
+// アプリを終えること。選ぶ画面がほかのウィンドウに隠れたり応答しなくなったりしても、操作できないままにならないようにする。
+// AI（MCP）の操作は止めない。AI が ROM を開いたら、選ぶ画面は閉じる（switchSession）。
+func (a *App) ignoringPerson() bool {
+	return a.choosing != nil
 }
 
 // closeChooserTimeout は、アプリを終えるときに、ファイルを選ぶ画面が閉じるのを待つ長さの上限。

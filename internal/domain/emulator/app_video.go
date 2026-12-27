@@ -69,7 +69,7 @@ func (a *App) Recording() (time.Duration, bool) {
 // ToggleRecording は録画していなければ始め、していれば止めて保存する（ホットキー）。録画できなければ何もしない。
 // 結果（始めた・保存したファイル名・失敗の理由）は、ゲームの画面の知らせ（TakeNotice）と、メニューを開いていればメニューの下に出す。
 func (a *App) ToggleRecording() {
-	if !a.CanRecord() {
+	if !a.CanRecord() || a.ignoringPerson() {
 		return
 	}
 	if a.rec != nil {
