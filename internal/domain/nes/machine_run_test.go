@@ -61,10 +61,11 @@ func TestNESSkippedCycles(t *testing.T) {
 				}
 				wantOut, gotOut := want.RunFrame(in), got.RunFrame(in)
 				if !bytes.Equal(wantOut.Frame.Pix, gotOut.Frame.Pix) {
-					t.Fatalf("wrong frame; frame: %d", frame)
+					at := firstDifference(wantOut.Frame, gotOut.Frame)
+					t.Fatalf("wrong frame; frame: %d, first difference: %v\nwant:%#v\ngot :%#v", frame, at, wantOut.Frame.RGBAAt(at.X, at.Y), gotOut.Frame.RGBAAt(at.X, at.Y))
 				}
 				if !slices.Equal(wantOut.Audio, gotOut.Audio) {
-					t.Fatalf("wrong audio; frame: %d", frame)
+					t.Fatalf("wrong audio; frame: %d\nwant:%#v\ngot :%#v", frame, wantOut.Audio, gotOut.Audio)
 				}
 				if want.cycles != got.cycles {
 					t.Fatalf("wrong cycles; frame: %d\nwant:%v\ngot :%v", frame, want.cycles, got.cycles)
@@ -73,11 +74,11 @@ func TestNESSkippedCycles(t *testing.T) {
 					continue
 				}
 				if w, g := stateJSON(t, want), stateJSON(t, got); w != g {
-					t.Fatalf("wrong state; frame: %d", frame)
+					t.Fatalf("wrong state; frame: %d\nwant:%v\ngot :%v", frame, w, g)
 				}
 			}
 			if skipped == 0 {
-				t.Errorf("no cycle is skipped")
+				t.Errorf("wrong skipped cycles\nwant:>0\ngot :0")
 			}
 		})
 	}

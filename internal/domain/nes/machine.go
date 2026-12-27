@@ -149,8 +149,11 @@ func (n *nes) tickEnd() {
 		return
 	}
 	n.runPPU(ppuDotsPerCPUCycle - ppuDotsBeforeAccess)
-	if n.bus.canSkipCycles() {
-		n.bus.quietCycles = min(n.ppu.quietDots()/ppuDotsPerCPUCycle, n.apu.quietCPUCycles())
+	n.bus.quietCycles = 0
+	if n.cpu.trace == nil && n.bus.canSkipCycles() {
+		// 命令の実行ログは PPU・APU の今の値を残すので、取っているあいだは毎サイクル進める。
+		// PPU の残りはドット、APU の残りは CPU サイクルなので、CPU サイクルにそろえる
+		n.bus.quietCycles = min(n.ppu.deferrableDots()/ppuDotsPerCPUCycle, n.apu.deferrableCycles())
 	}
 }
 

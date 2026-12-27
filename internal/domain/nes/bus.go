@@ -89,6 +89,7 @@ func newBus(cart *cartridge) *bus {
 
 // read は CPU のアドレス addr を読み、読んだ値を CPU の中と外のデータバスに残す（$4015 は中のバスだけ）。CPU の 1 サイクルぶん時間を進め、そのあいだに読む。
 func (b *bus) read(addr uint16) byte {
+	// 数えるだけにしてよい状態か（DMA を待っていない・実行ログを取っていないなど）は、quietCycles を決めるときに確かめてある（canSkipCycles）
 	if b.quietCycles > 0 && isMemory(addr) {
 		b.skipCycle()
 		data := b.readMemory(addr)

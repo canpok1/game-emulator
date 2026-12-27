@@ -163,8 +163,8 @@ CPU（2A03 の 6502 部分）は、命令の 1 サイクルごとにバスを 1 
 | 3 | `internal/domain/nes/cpu_opcodes.go` | `opcodes`（256 個の命令表。名前・アドレッシングモード・公式か・本体） |
 | 4 | `internal/domain/nes/cpu_addressing.go` | `address`・`writeAddress`・`operandValue`。インデックスを足すサイクルのダミーの読み出し |
 | 5 | `internal/domain/nes/cpu_op_*.go` | 命令の本体。種類ごと（`load`・`alu`・`modify`・`flow`・`stack`・`unofficial`） |
-| 6 | `internal/domain/nes/bus.go` | `read`・`write` が `tick` → 読み書き → `tickEnd` の順に呼ぶ |
-| 7 | `internal/domain/nes/machine.go` | `tick`（PPU 2 ドットと APU 1 サイクル）、`tickEnd`（PPU 1 ドット）、`ppuDotsBeforeAccess`・`ppuDotsPerCPUCycle` |
+| 6 | `internal/domain/nes/bus.go` | `read`・`write` が `tick` → 読み書き → `tickEnd` の順に呼ぶ。メモリだけの読み書きは `skipCycle` で数えるだけにすることがあり、数えた分は `applySkippedCycles` がまとめて進める |
+| 7 | `internal/domain/nes/machine.go` | `tick`（PPU 2 ドットと APU 1 サイクル）、`tickEnd`（PPU 1 ドット。数えるだけにしてよいサイクル数も決める）、`tickSkipped`（数えた分をまとめて進める）、`ppuDotsBeforeAccess`・`ppuDotsPerCPUCycle` |
 
 ### 図
 
@@ -292,7 +292,7 @@ APU は矩形波 2 つ・三角波・ノイズ・DMC の 5 チャンネルを持
 
 ```mermaid
 flowchart LR
-  tick["nes.tick → apu.advance（CPU 1 サイクル。先送りすることがある）"] --> run[apu.run]
+  tick["nes.tick → apu.advance（CPU 1 サイクル。計算は先送りする）"] -->|CPU に知らせる前・レジスタの読み書きの前| run[apu.run]
   run --> fc[フレームカウンタ]
   run --> ch[5 チャンネルのタイマー]
   ch --> mix[mixAPU]

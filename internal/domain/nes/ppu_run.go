@@ -23,12 +23,12 @@ func (p *ppu) advance(dots int) bool {
 	return frameReady
 }
 
-// quietDots は、計算を先送りしたまま進められる残りのドット数（このあいだ、PPU のほうから CPU に知らせるものは無い）。
-func (p *ppu) quietDots() int {
+// deferrableDots は、計算を先送りしたまま進められる残りのドット数（このあいだ、PPU のほうから CPU に知らせるものは無い）。
+func (p *ppu) deferrableDots() int {
 	return p.deferLimit - p.deferredDots - 1
 }
 
-// deferDots は PPU の時間を dots ドット進め、計算は先送りする。quietDots の範囲で呼ぶ。
+// deferDots は PPU の時間を dots ドット進め、計算は先送りする。deferrableDots の範囲で呼ぶ。
 func (p *ppu) deferDots(dots int) {
 	p.deferredDots += dots
 }

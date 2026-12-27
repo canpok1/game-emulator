@@ -11,6 +11,7 @@ import "math"
 // どちらも step を 1 サイクルずつ呼ぶのと同じ結果になる（apu_run_test.go で比べる）。
 
 // neverChanges は、レジスタの書き込みやフレームカウンタの刻みが無いかぎり、出力が変わらないことを表すサイクル数。
+// 矩形波では回数をサイクル数に直す前に確かめる（quietCycles）ので、足したり掛けたりしない。
 const neverChanges = math.MaxInt
 
 // advance は APU の時間を 1 CPU サイクル進める。計算は先送りし、APU のほうから CPU に何かを知らせるサイクル（cyclesToNextEvent）が来るか、
@@ -22,12 +23,12 @@ func (a *apu) advance() {
 	}
 }
 
-// quietCPUCycles は、計算を先送りしたまま進められる残りのサイクル数（このあいだ、APU のほうから CPU に知らせるものは無い）。
-func (a *apu) quietCPUCycles() int {
+// deferrableCycles は、計算を先送りしたまま進められる残りのサイクル数（このあいだ、APU のほうから CPU に知らせるものは無い）。
+func (a *apu) deferrableCycles() int {
 	return a.deferLimit - a.deferredCycles - 1
 }
 
-// deferCycles は APU の時間を cycles サイクル進め、計算は先送りする。quietCPUCycles の範囲で呼ぶ。
+// deferCycles は APU の時間を cycles サイクル進め、計算は先送りする。deferrableCycles の範囲で呼ぶ。
 func (a *apu) deferCycles(cycles int) {
 	a.deferredCycles += cycles
 }
@@ -108,6 +109,7 @@ func (a *apu) skip(cycles int) {
 }
 
 // skipTimer は、period 回に 1 回 0 から戻るダウンカウンタ（値 value、戻したときの値 period - 1）を clocks 回進めたあとの値と、戻した回数を返す。
+// 矩形波と三角波のレジスタの周期 t は「t から 0 まで」なので t + 1 を、ノイズと DMC の周期の表は回数そのものなので表の値を渡す。
 func skipTimer(value, period uint16, clocks int) (next uint16, reloads int) {
 	if clocks <= int(value) {
 		return value - uint16(clocks), 0
@@ -199,7 +201,7 @@ func (n *apuNoise) skip(cycles int) {
 }
 
 // cyclesToRequest は、DMA の要求が変わりうるサイクルを終えるまでのサイクル数を返す。
-// 要求が変わるのは、出力サイクルが終わって、サンプルバッファが空になるか 1 サイクルだけの DMA を頼むとき。
+// 要求が変わるのは、出力サイクルが終わって（次に入れ直すまでと、残りのビット数 - 1 回の周期のあと）、サンプルバッファが空になるか 1 サイクルだけの DMA を頼むとき。
 func (d *apuDMC) cyclesToRequest() int {
 	if !d.bufferFilled && !d.implicitAbortArmed {
 		return neverChanges
@@ -223,6 +225,7 @@ func (d *apuDMC) skip(cycles int) {
 	d.timerReloaded = reloads > 0 && next == d.timerPeriod-1
 	// 入れ直すのは出力を変えないときだけ（quietCycles）なので、シフトレジスタとビット数だけを進める
 	d.shift >>= reloads
+	// 残りのビット数は 8, 7, …, 1 とくり返す。進んだ数（8 - 残り）で数えて 8 で割った余りにする
 	d.bitsRemaining = 8 - byte((8-int(d.bitsRemaining)+reloads)%8)
 }
 

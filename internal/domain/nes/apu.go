@@ -42,7 +42,8 @@ type apu struct {
 
 	// deferredCycles は進めるのを先送りしているサイクル数。deferLimit 以上になったら計算する（advance）
 	deferredCycles int
-	deferLimit     int
+	// deferLimit は、最後に計算したところから、次に CPU へ知らせるサイクルまでの長さ（計算するたびに決め直す）
+	deferLimit int
 }
 
 // newAPU は電源投入時の APU を作る。sampleRate が 0 より大きければ、そのサンプルレートで音のサンプルを作る。
@@ -256,7 +257,7 @@ func (a *apu) updateIRQ() {
 	a.bus.sendIRQ(active)
 }
 
-// cpuCycles は電源投入から進めた CPU サイクル数。バスは読み書きの前に APU を進めるので、読み書きの最中は次のサイクルの番号にあたる。
+// cpuCycles は電源投入から進めた CPU サイクル数（先送りしている分も含む）。バスは読み書きの前に APU を進めるので、読み書きの最中は次のサイクルの番号にあたる。
 // $4017 の書き込みの遅れ・APU サイクルの区切り・バスの OAMDMA の get / put の判定に使う。
 func (a *apu) cpuCycles() uint64 {
 	return a.cycles + uint64(a.deferredCycles)

@@ -100,6 +100,33 @@ func TestNESTraceInstructionPosition(t *testing.T) {
 	}
 }
 
+// TestNESTraceStopsSkippingCycles は、命令の実行ログを取っているあいだ、サイクルを数えるだけにしないかを確かめる
+// （数えるだけにすると、ログに残す $4015 などの値が古くなる）。
+func TestNESTraceStopsSkippingCycles(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		opts machine.TraceOptions
+	}{
+		{name: "when instructions are traced, advance PPU and APU every cycle", opts: machine.TraceOptions{Instructions: true}},
+		{name: "when memory accesses are traced, advance PPU and APU every cycle", opts: machine.TraceOptions{MemoryAccess: ioRanges}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			n := newTestNESInternal(t)
+			n.SetTrace(&bytes.Buffer{}, tt.opts)
+			skipped := 0
+			n.bus.clockSkipped = func(cycles int) { skipped += cycles }
+			n.RunFrame(machine.Input{})
+			checkEqual(t, "skipped cycles", 0, skipped)
+		})
+	}
+}
+
 func TestMemoryAccessString(t *testing.T) {
 	t.Parallel()
 

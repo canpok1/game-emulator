@@ -19,7 +19,7 @@ func checkSameAPU(t *testing.T, want, got *apu) bool {
 	t.Helper()
 	wantAudio, gotAudio := want.takeAudio(), got.takeAudio()
 	if w, g := want.state(), got.state(); !reflect.DeepEqual(w, g) {
-		t.Errorf("wrong state\nwant:%+v\ngot :%+v", w, g)
+		t.Errorf("wrong state\nwant:%#v\ngot :%#v", w, g)
 		return false
 	}
 	if want.dmc.timerReloaded != got.dmc.timerReloaded {
@@ -143,6 +143,39 @@ func TestAPUAdvance(t *testing.T) {
 					t.Fatalf("APU differs; seed: %d", seed)
 				}
 			}
+		})
+	}
+}
+
+// TestAPUAdvanceAfterSetState は、状態を戻すと先送りしてよい長さを決め直すかを確かめる。
+func TestAPUAdvanceAfterSetState(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		remaining int // 戻す状態で、割り込みフラグが立つまでの残りのサイクル数
+	}{
+		{name: "when the loaded state is 1 cycle before frame IRQ, raise IRQ after 1 cycle", remaining: 1},
+		{name: "when the loaded state is 100 cycles before frame IRQ, raise IRQ after 100 cycles", remaining: 100},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := newAPU(&fakeAPUBus{}, 0)
+			src.run(frameFourStepIRQ1Cycle - tt.remaining)
+			b := &fakeAPUBus{}
+			a := newAPU(b, 0)
+			a.advance() // 次の割り込みまで長く先送りできるようにする
+			a.setState(src.state())
+
+			got := 0
+			for len(b.calls) == 0 && got < frameFourStepIRQ1Cycle {
+				a.advance()
+				got++
+			}
+			checkEqual(t, "cycles to IRQ", tt.remaining, got)
 		})
 	}
 }
