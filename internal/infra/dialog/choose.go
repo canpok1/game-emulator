@@ -3,6 +3,7 @@ package dialog
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/hajimehoshi/dialog"
@@ -16,6 +17,12 @@ type ROMChooser struct{}
 // ChooseROM は dir を開いた状態で選ぶ画面を出し、選んだファイルのパスを返す。
 func (ROMChooser) ChooseROM(dir string, exts []string) (path string, err error) {
 	// ライブラリは、Linux で GTK 3 が無いときや画面につながらないときに panic する
+	switch os.Getenv("GE_SPIKE") {
+	case "z":
+		return zen(dir)
+	case "f":
+		defer refocus()
+	}
 	defer func() {
 		if r := recover(); r != nil {
 			path, err = "", fmt.Errorf("failed to choose rom; reason: %v: %w", r, emulator.ErrChooserUnavailable)

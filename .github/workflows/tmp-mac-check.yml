@@ -22,18 +22,20 @@ jobs:
           key() { osascript -e "tell application \"System Events\"" -e "key down $1" -e "delay 0.1" -e "key up $1" -e "end tell"; }
           C="$HOME/Library/Application Support/game-emulator"; mkdir -p "$C"
           $E open --stderr /tmp/e0 $A --args $HOME/roms/AccuracyCoin.nes; sleep 5; shot a-arg; pkill -f MacOS/game-emulator; sleep 1; head -c 6000 /tmp/e0
-          for n in 1 2; do
+          brew install -q cliclick >/dev/null 2>&1
+          B=$(osascript -e 'tell application "Finder" to get bounds of window of desktop'); echo "BOUNDS $B"; W=$(echo $B | awk '{print $3}')
+          clk() { cliclick c:$((${1}*W/1000)),$((${2}*W/1000)); sleep 1; }
+          state() { osascript -e 'tell application "System Events" to tell process "game-emulator" to get {frontmost, value of attribute "AXMain" of window 1, value of attribute "AXFocused" of window 1}' 2>&1 | sed "s/^/STATE $1 /"; }
+          for m in h f z; do
             echo "{\"rom_dir\":\"$HOME/roms\"}" > "$C/config.json"
-            $E open --stderr /tmp/e$n $A; sleep 5; [ $n = 1 ] && shot a-menu; key return; sleep 4; [ $n = 1 ] && shot b-choose
-            [ $n = 2 ] && { pkill -f MacOS/game-emulator; sleep 4; echo "AFTER TERM WHILE OPEN"; ps -axo pid,command | grep MacOS/game-emulator | grep -v grep; pkill -9 -f MacOS/game-emulator; break; }
-            osascript -e 'tell application "System Events" to key code 53'; sleep 2; shot c-cancel; key return; sleep 3
-            osascript -e 'tell application "System Events" to keystroke "g" using {command down, shift down}'; sleep 1
-            osascript -e "tell application \"System Events\" to keystroke \"$HOME/roms/AccuracyCoin.nes\""; sleep 1
-            osascript -e 'tell application "System Events" to key code 36'; sleep 2
-            osascript -e 'tell application "System Events" to key code 36'; sleep 3; shot d-game
-            pkill -f MacOS/game-emulator; sleep 2; echo "ERR $n"; head -c 3000 /tmp/e$n
+            $E open --stderr /tmp/e$m --env GE_SPIKE=$m $A; sleep 5; state $m-start; key return; sleep 4; shot $m-1open
+            if [ $m = z ]; then clk 787 493; else clk 766 493; fi
+            sleep 1; state $m-cancel; key return; sleep 4; shot $m-2again
+            if ! [ $m = f ]; then clk 500 420; sleep 1; state $m-clicked; key return; sleep 4; shot $m-3click; fi
+            if [ $m = z ]; then clk 563 191; clk 871 493; else clk 573 166; clk 864 493; fi
+            sleep 2; state $m-chosen; shot $m-4game; key escape; sleep 1; shot $m-5esc
+            pkill -9 -f MacOS/game-emulator; pkill -9 osascript; sleep 1; echo "ERR $m"; head -c 1500 /tmp/e$m
           done
-          $E open $A --args -window-scale 9; sleep 4; shot e-error
           set +x
-          for f in a-menu b-choose c-cancel d-game e-error; do echo "IMG $f"; base64 -i out/$f.jpg | fold -w 200 | sed 's/^/B64 /'; done
+          for f in $(cd out; ls *.jpg | sed s/.jpg//); do echo "IMG $f"; base64 -i out/$f.jpg | fold -w 200 | sed 's/^/B64 /'; done
           true
