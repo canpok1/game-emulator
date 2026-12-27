@@ -12,10 +12,10 @@ import (
 func TestMenuLayoutRow(t *testing.T) {
 	t.Parallel()
 
-	// 高さ 480 なら文字は 20、1 行は 30、余白は 20、項目は 65 から 12 行（いちばん下の 1 行は知らせに空ける）。横は 100 から幅 480
+	// 高さ 480 なら文字は 20、1 行は 28、余白は 20、項目は 67 から 13 行（いちばん下の 1 行は知らせに空ける）。横は 100 から幅 480
 	l := newMenuLayout(100, 480, 480)
-	noSep := make([]bool, 12)
-	// 2 番目と 4 番目の項目の上に区切りの線（半行 = 15）がある 5 項目
+	noSep := make([]bool, 13)
+	// 2 番目と 4 番目の項目の上に区切りの線（半行 = 14）がある 5 項目
 	sep := []bool{false, true, false, true, false}
 	tests := []struct {
 		name      string
@@ -23,19 +23,19 @@ func TestMenuLayoutRow(t *testing.T) {
 		separated []bool
 		want      int
 	}{
-		{name: "when y is above items, return -1", x: 300, y: 64, separated: noSep, want: -1},
-		{name: "when y is at top of first item, return 0", x: 300, y: 65, separated: noSep, want: 0},
-		{name: "when y is in third item, return 2", x: 300, y: 65 + 30*2 + 29, separated: noSep, want: 2},
-		{name: "when y is in last item, return last row", x: 300, y: 65 + 30*11, separated: noSep, want: 11},
-		{name: "when y is below items, return -1", x: 300, y: 65 + 30*12, separated: noSep, want: -1},
-		{name: "when x is at left end of menu, return row", x: 100, y: 65, separated: noSep, want: 0},
-		{name: "when x is in left margin, return -1", x: 99, y: 65, separated: noSep, want: -1},
-		{name: "when x is in right margin, return -1", x: 580, y: 65, separated: noSep, want: -1},
-		{name: "when y is on separator line, return -1", x: 300, y: 65 + 30 + 7, separated: sep, want: -1},
-		{name: "when y is just below separator, return next item", x: 300, y: 65 + 30 + 15, separated: sep, want: 1},
-		{name: "when y is in item after two separators, return it", x: 300, y: 65 + 30*3 + 15*2, separated: sep, want: 3},
-		{name: "when y is in last item after separators, return it", x: 300, y: 65 + 30*4 + 15*2 + 29, separated: sep, want: 4},
-		{name: "when y is below items after separators, return -1", x: 300, y: 65 + 30*5 + 15*2, separated: sep, want: -1},
+		{name: "when y is above items, return -1", x: 300, y: 66, separated: noSep, want: -1},
+		{name: "when y is at top of first item, return 0", x: 300, y: 67, separated: noSep, want: 0},
+		{name: "when y is in third item, return 2", x: 300, y: 67 + 28*2 + 27, separated: noSep, want: 2},
+		{name: "when y is in last item, return last row", x: 300, y: 67 + 28*12, separated: noSep, want: 12},
+		{name: "when y is below items, return -1", x: 300, y: 67 + 28*13, separated: noSep, want: -1},
+		{name: "when x is at left end of menu, return row", x: 100, y: 67, separated: noSep, want: 0},
+		{name: "when x is in left margin, return -1", x: 99, y: 67, separated: noSep, want: -1},
+		{name: "when x is in right margin, return -1", x: 580, y: 67, separated: noSep, want: -1},
+		{name: "when y is on separator line, return -1", x: 300, y: 67 + 28 + 7, separated: sep, want: -1},
+		{name: "when y is just below separator, return next item", x: 300, y: 67 + 28 + 14, separated: sep, want: 1},
+		{name: "when y is in item after two separators, return it", x: 300, y: 67 + 28*3 + 14*2, separated: sep, want: 3},
+		{name: "when y is in last item after separators, return it", x: 300, y: 67 + 28*4 + 14*2 + 27, separated: sep, want: 4},
+		{name: "when y is below items after separators, return -1", x: 300, y: 67 + 28*5 + 14*2, separated: sep, want: -1},
 	}
 
 	for _, tt := range tests {
@@ -44,6 +44,106 @@ func TestMenuLayoutRow(t *testing.T) {
 
 			if got := l.row(tt.x, tt.y, tt.separated); got != tt.want {
 				t.Errorf("wrong row\nwant:%d\ngot :%d", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestMenuLayoutItemColumns(t *testing.T) {
+	t.Parallel()
+
+	// 高さ 480 なら余白は 20。文言は 120 から、右端は 100+480-30 = 550
+	l := newMenuLayout(100, 480, 480)
+	tests := []struct {
+		name                 string
+		labelW, valueW, keyW float64
+		want                 itemColumns
+	}{
+		{name: "when only label, use whole width", labelW: 100, want: itemColumns{maxLabelW: 430, keyX: 550, valueX: 550}},
+		{name: "when key without value, put key at right end", labelW: 100, keyW: 30, want: itemColumns{maxLabelW: 380, keyX: 520, valueX: 550}},
+		{name: "when value, put value at right end", labelW: 100, valueW: 40, want: itemColumns{maxLabelW: 370, keyX: 230, valueX: 510}},
+		{name: "when value and key, put key next to label", labelW: 100, valueW: 40, keyW: 30, want: itemColumns{maxLabelW: 320, keyX: 230, valueX: 510}},
+		{name: "when label is too long, put key after cut label without overlapping value", labelW: 900, valueW: 40, keyW: 30, want: itemColumns{maxLabelW: 320, keyX: 450, valueX: 510}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := l.itemColumns(tt.labelW, tt.valueW, tt.keyW); got != tt.want {
+				t.Errorf("wrong columns\nwant:%+v\ngot :%+v", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestMenuLayoutMaxValueW(t *testing.T) {
+	t.Parallel()
+
+	// 高さ 480 なら余白は 20。1 行に使える幅は 480-50 = 430
+	l := newMenuLayout(100, 480, 480)
+	tests := []struct {
+		name         string
+		labelW, keyW float64
+		want         float64
+	}{
+		{name: "when label is short, use rest of line", labelW: 100, want: 310},
+		{name: "when key is shown, leave space for it", labelW: 100, keyW: 30, want: 260},
+		{name: "when label is long, use half of line", labelW: 400, want: 215},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := l.maxValueW(tt.labelW, tt.keyW); got != tt.want {
+				t.Errorf("wrong width\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestMenuLayoutMoreY(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		layout menuLayout
+		want   float64
+	}{
+		{name: "when there is space below items, put it just below items", layout: menuLayout{height: 480, line: 28, itemsTop: 67, rows: 12}, want: 67 + 28*12},
+		{name: "when it would overlap message line, put it above message line", layout: menuLayout{height: 480, line: 28, itemsTop: 67, rows: 13}, want: 480 - 28*2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := tt.layout.moreY(); got != tt.want {
+				t.Errorf("wrong y\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestMenuLayoutNoteSize(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		height float64
+		want   float64
+	}{
+		{name: "when screen is large, smaller than items", height: 480, want: 16},
+		{name: "when screen is small, keep minimum size", height: 144, want: menuMinFontSize},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := newMenuLayout(0, 480, tt.height).noteSize(); got != tt.want {
+				t.Errorf("wrong size\nwant:%v\ngot :%v", tt.want, got)
 			}
 		})
 	}

@@ -205,8 +205,8 @@ func (a *App) bindingsPage() *menuPage {
 		p.add("キーボード...", func() { a.menu.push(a.kindBindingsPage(InputKeyboard)) })
 		p.add("ゲームパッド...", func() { a.menu.push(a.kindBindingsPage(InputGamepad)) })
 		p.add("入力を確かめる...", func() { a.menu.push(a.inputCheckPage()) })
-		p.add("変えた割り当ては、設定のページで", nil)
-		p.add("「保存する」を選ぶと残ります", nil)
+		p.addNote("変えた割り当ては、設定のページで")
+		p.addNote("「保存する」を選ぶと残ります")
 		p.sep()
 		p.add("戻る", a.menu.back)
 	}}
@@ -225,15 +225,16 @@ func (a *App) kindBindingsPage(kind InputKind) *menuPage {
 		for _, b := range BindingButtons {
 			switch {
 			case c == nil:
-				p.add(ButtonName(b)+": "+a.inputsLabel(kind, ib[b]), func() { a.startCapture(p, kind, b) })
+				p.addValue(ButtonName(b), a.inputsLabel(kind, ib[b]), "", func() { a.startCapture(p, kind, b) })
 			case c.button == b:
 				pressed := "押してください"
 				if len(c.names) > 0 {
 					pressed = a.inputsLabel(kind, c.names)
 				}
-				p.add(ButtonName(b)+": "+pressed+" ◀ 入力待ち", a.FinishCapture)
+				// 入力待ちの印は、押した入力が増えて長くなっても切れないように、ボタンの名前の側に付ける
+				p.addValue(ButtonName(b)+" ◀ 入力待ち", pressed, "", a.FinishCapture)
 			default:
-				p.add(ButtonName(b)+": "+a.inputsLabel(kind, ib[b]), nil)
+				p.addValue(ButtonName(b), a.inputsLabel(kind, ib[b]), "", nil)
 			}
 		}
 		p.sep()

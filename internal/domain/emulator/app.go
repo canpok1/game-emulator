@@ -366,7 +366,8 @@ func (a *App) openAction(path string) func() {
 
 // mainPage はメニューの最初のページ。ROM を開いていればゲーム中のメニュー、開いていなければ ROM を選ぶ画面になる。
 func (a *App) mainPage() *menuPage {
-	return &menuPage{build: func(p *menuPage) {
+	// 見出しには ROM の名前などが入って長いので、下の階層では短い名前で出す
+	return &menuPage{crumb: "メニュー", build: func(p *menuPage) {
 		if a.session != nil {
 			a.buildGameMenu(p)
 		} else {
@@ -418,7 +419,7 @@ func (a *App) buildGameMenu(p *menuPage) {
 func (a *App) buildROMSelect(p *menuPage) {
 	c := a.config()
 	p.title = "game-emulator"
-	p.add("ROM やフォルダをここへドラッグ&ドロップしても開けます", nil)
+	p.addNote("ROM やフォルダをここへドラッグ&ドロップしても開けます")
 	if len(c.RecentROMs) > 0 {
 		// 2 回目以降は Enter 1 回で前回の ROM を開けるように、先頭に置く（カーソルは最初の選べる項目に合う）
 		p.add("前回の ROM: "+filepath.Base(c.RecentROMs[0]), a.openAction(c.RecentROMs[0]))

@@ -69,13 +69,13 @@ func onOff(b bool) string {
 func (a *App) settingsPage() *menuPage {
 	return &menuPage{title: "設定", build: func(p *menuPage) {
 		now := a.Display()
-		p.add("ウィンドウの大きさ: "+strconv.Itoa(now.Scale)+" 倍", func() {
+		p.addValue("ウィンドウの大きさ", strconv.Itoa(now.Scale)+" 倍", "", func() {
 			// 1 → 2 → … → 上限 → 1 と回す
 			next := now.Scale%a.maxScale() + 1
 			a.setDisplay(func(d *Display) { d.Scale = next })
 		})
-		p.addKey("フルスクリーン: "+onOff(now.Fullscreen), a.opts.Keys.Fullscreen, a.ToggleFullscreen)
-		p.add("FPS を表示: "+onOff(now.ShowFPS), func() { a.setDisplay(func(d *Display) { d.ShowFPS = !d.ShowFPS }) })
+		p.addValue("フルスクリーン", onOff(now.Fullscreen), a.opts.Keys.Fullscreen, a.ToggleFullscreen)
+		p.addValue("FPS を表示", onOff(now.ShowFPS), "", func() { a.setDisplay(func(d *Display) { d.ShowFPS = !d.ShowFPS }) })
 		if a.CanAlwaysRecord() {
 			a.addAlwaysRecordItems(p)
 		}
@@ -95,11 +95,11 @@ func (a *App) settingsPage() *menuPage {
 func (a *App) addAlwaysRecordItems(p *menuPage) {
 	r := a.always
 	p.sep()
-	p.add("常時録画: "+onOff(r.On), func() { a.setAlwaysRecord(func(r *AlwaysRecord) { r.On = !r.On }) })
-	p.add("1ファイルの長さ: "+strconv.Itoa(r.Minutes)+" 分", func() {
+	p.addValue("常時録画", onOff(r.On), "", func() { a.setAlwaysRecord(func(r *AlwaysRecord) { r.On = !r.On }) })
+	p.addValue("1ファイルの長さ", strconv.Itoa(r.Minutes)+" 分", "", func() {
 		a.setAlwaysRecord(func(r *AlwaysRecord) { r.Minutes = nextMinutes(r.Minutes) })
 	})
-	p.add("残す世代: "+strconv.Itoa(r.Keep), func() {
+	p.addValue("残す世代", strconv.Itoa(r.Keep), "", func() {
 		// 1 → 2 → … → 上限 → 1 と回す
 		a.setAlwaysRecord(func(r *AlwaysRecord) { r.Keep = r.Keep%MaxAlwaysRecordKeep + 1 })
 	})
@@ -109,7 +109,7 @@ func (a *App) addAlwaysRecordItems(p *menuPage) {
 	} else {
 		p.add("保存先:", nil)
 	}
-	p.add("  "+a.shortPath(a.opts.AlwaysRecordDir), nil)
+	p.addNote("  " + a.shortPath(a.opts.AlwaysRecordDir))
 }
 
 // shortPath は path がホームのフォルダの中なら、ホームの部分を ~ にして短くする（メニューに収まりやすくするため）。
