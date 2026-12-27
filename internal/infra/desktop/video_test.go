@@ -1,75 +1,12 @@
 package desktop
 
 import (
-	"image"
-	"image/color"
 	"testing"
 	"time"
 
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
+	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
-
-func TestVideoCompositorCompose(t *testing.T) {
-	t.Parallel()
-
-	const s = emulator.VideoScale
-	// 2×10 の画面。左の列は赤、右の列は緑
-	frame := image.NewRGBA(image.Rect(0, 0, 2, 10))
-	red, green := color.RGBA{R: 0xff, A: 0xff}, color.RGBA{G: 0xff, A: 0xff}
-	for y := range 10 {
-		frame.SetRGBA(0, y, red)
-		frame.SetRGBA(1, y, green)
-	}
-	pw, ph := videoPanelSize(2, 10)
-	blue := color.RGBA{B: 0xff, A: 0xff}
-	panel := image.NewRGBA(image.Rect(0, 0, pw, ph))
-	for y := range ph {
-		for x := range pw {
-			panel.SetRGBA(x, y, blue)
-		}
-	}
-	black := color.RGBA{A: 0xff}
-
-	tests := []struct {
-		name      string
-		panel     *image.RGBA
-		wantPanel color.RGBA
-	}{
-		{name: "when panel is rendered, put it under scaled frame", panel: panel, wantPanel: blue},
-		{name: "when panel is not rendered, fill its place with black", wantPanel: black},
-		{name: "when panel size does not match, fill its place with black", panel: image.NewRGBA(image.Rect(0, 0, 1, 1)), wantPanel: black},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			v := videoCompositor{panel: tt.panel}
-			got := v.compose(frame)
-			if want := image.Rect(0, 0, 2*s, 10*s+ph); got.Rect != want {
-				t.Fatalf("wrong size\nwant:%v\ngot :%v", want, got.Rect)
-			}
-			for y := range 10 * s {
-				for x := range 2 * s {
-					want := red
-					if x >= s {
-						want = green
-					}
-					if c := got.RGBAAt(x, y); c != want {
-						t.Fatalf("wrong frame pixel at (%v, %v)\nwant:%#v\ngot :%#v", x, y, want, c)
-					}
-				}
-			}
-			for y := 10 * s; y < got.Rect.Dy(); y++ {
-				for x := range 2 * s {
-					if c := got.RGBAAt(x, y); c != tt.wantPanel {
-						t.Fatalf("wrong panel pixel at (%v, %v)\nwant:%#v\ngot :%#v", x, y, tt.wantPanel, c)
-					}
-				}
-			}
-		})
-	}
-}
 
 func TestRecordingLabel(t *testing.T) {
 	t.Parallel()
@@ -87,6 +24,43 @@ func TestRecordingLabel(t *testing.T) {
 			t.Parallel()
 			if got := recordingLabel(tt.t); got != tt.want {
 				t.Errorf("wrong label\nwant:%q\ngot :%q", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestGameAIPanelState(t *testing.T) {
+	t.Parallel()
+
+	pressed := shownButtons{}
+	pressed.observe(machine.Buttons(0).With(machine.ButtonA))
+	tests := []struct {
+		name    string
+		thought string // 空なら AI を使わない
+		buttons shownButtons
+		want    aiPanelState
+	}{
+		{name: "when AI is not used, show nothing else", buttons: pressed},
+		{
+			name:    "when AI thinks and presses button, show both",
+			thought: "right",
+			buttons: pressed,
+			want: aiPanelState{
+				active: true, thought: "right",
+				buttons: machine.Buttons(machine.ButtonA), held: machine.Buttons(machine.ButtonA), pressCount: 1,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			g := &game{app: emulator.NewApp(emulator.NewCatalog(), nil, emulator.AppOptions{Clock: SystemClock{}}), shownButtons: tt.buttons}
+			if tt.thought != "" {
+				g.app.Remote().SetThought(tt.thought)
+			}
+			if got := g.aiPanelState(); got != tt.want {
+				t.Errorf("wrong state\nwant:%#v\ngot :%#v", tt.want, got)
 			}
 		})
 	}

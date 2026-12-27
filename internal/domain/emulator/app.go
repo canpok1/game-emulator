@@ -119,10 +119,10 @@ type App struct {
 
 	choosing *choosing // 出しているファイルを選ぶ画面。nil なら出していない
 
-	rec      *recording     // 録画している途中の動画。nil なら録画していない
-	saving   []*savingVideo // 止めたあと、保存している途中の動画
-	composer VideoComposer  // 録画に書く画面を作るもの。nil ならハードの画面をそのまま拡大する
-	notice   string         // ゲームの画面に出す知らせ。TakeNotice で取り出す
+	rec        *recording     // 録画している途中の動画。nil なら録画していない
+	saving     []*savingVideo // 止めたあと、保存している途中の動画
+	videoPanel VideoPanel     // 録画の画面の下に足す帯を作るもの。nil なら足さない
+	notice     string         // ゲームの画面に出す知らせ。TakeNotice で取り出す
 
 	// configErr は最後に設定を読めなかったときのエラーの文。メニューを作り直すたびに同じエラーをログに出さないように使う
 	configErr string
