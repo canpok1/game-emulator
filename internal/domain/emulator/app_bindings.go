@@ -225,15 +225,16 @@ func (a *App) kindBindingsPage(kind InputKind) *menuPage {
 		for _, b := range BindingButtons {
 			switch {
 			case c == nil:
-				p.add(ButtonName(b)+": "+a.inputsLabel(kind, ib[b]), func() { a.startCapture(p, kind, b) })
+				p.addValue(ButtonName(b), a.inputsLabel(kind, ib[b]), "", func() { a.startCapture(p, kind, b) })
 			case c.button == b:
 				pressed := "押してください"
 				if len(c.names) > 0 {
 					pressed = a.inputsLabel(kind, c.names)
 				}
-				p.add(ButtonName(b)+": "+pressed+" ◀ 入力待ち", a.FinishCapture)
+				// 入力待ちの印は、押した入力が増えて長くなっても切れないように、ボタンの名前の側に付ける
+				p.addValue(ButtonName(b)+" ◀ 入力待ち", pressed, "", a.FinishCapture)
 			default:
-				p.add(ButtonName(b)+": "+a.inputsLabel(kind, ib[b]), nil)
+				p.addValue(ButtonName(b), a.inputsLabel(kind, ib[b]), "", nil)
 			}
 		}
 		p.sep()

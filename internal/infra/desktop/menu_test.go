@@ -77,6 +77,32 @@ func TestMenuLayoutItemColumns(t *testing.T) {
 	}
 }
 
+func TestMenuLayoutMaxValueW(t *testing.T) {
+	t.Parallel()
+
+	// 高さ 480 なら余白は 20。1 行に使える幅は 480-50 = 430
+	l := newMenuLayout(100, 480, 480)
+	tests := []struct {
+		name         string
+		labelW, keyW float64
+		want         float64
+	}{
+		{name: "when label is short, use rest of line", labelW: 100, want: 310},
+		{name: "when key is shown, leave space for it", labelW: 100, keyW: 30, want: 260},
+		{name: "when label is long, use half of line", labelW: 400, want: 215},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := l.maxValueW(tt.labelW, tt.keyW); got != tt.want {
+				t.Errorf("wrong width\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
+	}
+}
+
 func TestMenuLayoutNoteSize(t *testing.T) {
 	t.Parallel()
 

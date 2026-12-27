@@ -57,7 +57,7 @@ func TestAppBindingsPage(t *testing.T) {
 			want:      Bindings{Keyboard: testDefaultBindings, Gamepad: InputBindings{machine.ButtonA: {"RightRight"}}},
 			wantTitle: "キーボードの割り当て",
 			wantItems: []string{
-				"UP: ↑", "DOWN: なし", "LEFT: なし", "RIGHT: なし", "A: 押してください ◀ 入力待ち", "B: B", "X: なし", "Y: なし",
+				"UP: ↑", "DOWN: なし", "LEFT: なし", "RIGHT: なし", "A ◀ 入力待ち: 押してください", "B: B", "X: なし", "Y: なし",
 				"L: なし", "R: なし", "START: Space", "SELECT: なし",
 				"取り消す（今の割り当てのまま）", "空にする（割り当てなし）",
 			},
@@ -75,7 +75,7 @@ func TestAppBindingsPage(t *testing.T) {
 			},
 			wantKind: InputKeyboard,
 			want:     Bindings{Keyboard: testDefaultBindings, Gamepad: InputBindings{machine.ButtonA: {"RightRight"}}},
-			wantRow:  "A: Z/↑ ◀ 入力待ち",
+			wantRow:  "A ◀ 入力待ち: Z/↑",
 			wantMsg:  captureHint,
 		},
 		{
@@ -340,14 +340,14 @@ func TestAppBindingsPage(t *testing.T) {
 			if v.Message != tt.wantMsg {
 				t.Errorf("wrong message\nwant:%q\ngot :%q", tt.wantMsg, v.Message)
 			}
-			if tt.wantItems != nil && !reflect.DeepEqual(v.Items, tt.wantItems) {
-				t.Errorf("wrong items\nwant:%#v\ngot :%#v", tt.wantItems, v.Items)
+			if tt.wantItems != nil && !reflect.DeepEqual(itemTexts(v), tt.wantItems) {
+				t.Errorf("wrong items\nwant:%#v\ngot :%#v", tt.wantItems, itemTexts(v))
 			}
 			if tt.wantItems != nil && v.Cursor != tt.wantCursor {
 				t.Errorf("wrong cursor\nwant:%d\ngot :%d", tt.wantCursor, v.Cursor)
 			}
-			if tt.wantRow != "" && (len(v.Items) < 5 || v.Items[4] != tt.wantRow) {
-				t.Errorf("wrong row of A\nwant:%q\ngot :%#v", tt.wantRow, v.Items)
+			if tt.wantRow != "" && (len(v.Items) < 5 || itemTexts(v)[4] != tt.wantRow) {
+				t.Errorf("wrong row of A\nwant:%q\ngot :%#v", tt.wantRow, itemTexts(v))
 			}
 			if tt.wantTitle != "" && v.Title != tt.wantTitle {
 				t.Errorf("wrong title\nwant:%q\ngot :%q", tt.wantTitle, v.Title)
@@ -399,7 +399,7 @@ func TestAppKindBindingsPage(t *testing.T) {
 		"UP: ↑", "DOWN: なし", "LEFT: なし", "RIGHT: なし", "A: Z/K", "B: B", "X: なし", "Y: なし", "L: なし", "R: なし",
 		"START: Space", "SELECT: なし", "既定に戻す", "戻る",
 	}
-	if got := a.MenuView(40).Items; !reflect.DeepEqual(got, want) {
+	if got := itemTexts(a.MenuView(40)); !reflect.DeepEqual(got, want) {
 		t.Errorf("wrong items\nwant:%#v\ngot :%#v", want, got)
 	}
 }

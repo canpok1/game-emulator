@@ -250,7 +250,9 @@ func (g *game) drawMenu(screen *ebiten.Image) {
 		g.drawText(screen, "▲", left+w-l.margin*2, textTop(l.itemsTop-l.line, l.line, g.face), menuTextColor)
 	}
 	if v.More {
-		g.drawText(screen, "▼", left+w-l.margin*2, textTop(l.itemsTop+float64(l.rows)*l.line, l.line, g.face), menuTextColor)
+		// 項目のすぐ下に置く。ただし、いちばん下の知らせの行に重ねない
+		y := min(l.itemsTop+float64(l.rows)*l.line, l.height-l.line*2)
+		g.drawText(screen, "▼", left+w-l.margin*2, textTop(y, l.line, g.face), menuTextColor)
 	}
 	if v.Message != "" {
 		// 知らせは画面のいちばん下の行に出す
@@ -285,9 +287,20 @@ func (l menuLayout) itemColumns(labelW, valueW, keyW float64) itemColumns {
 	return c
 }
 
+// maxValueW は、幅が labelW の文言・keyW のキーの表記（無ければ 0）と同じ行で、設定の値を描ける幅を返す。
+// 文言とキーを残した幅にするが、文言が長くても、行の半分までは値に使う（文言のほうを切る）。
+func (l menuLayout) maxValueW(labelW, keyW float64) float64 {
+	w := l.width - l.margin*2.5
+	rest := w - labelW - l.margin
+	if keyW > 0 {
+		rest -= keyW + l.margin
+	}
+	return max(w/2, rest)
+}
+
 // drawMenuItem は v の i 番目の項目の文言・設定の値・ショートカットキーを、上端が y の行に描く。
 func (g *game) drawMenuItem(screen *ebiten.Image, l menuLayout, v emulator.MenuView, i int, y float64) {
-	label, value, key := printable(v.Items[i]), v.Values[i], v.Keys[i]
+	label, value, key := printable(v.Items[i]), printable(v.Values[i]), v.Keys[i]
 	labelSize, labelColor := l.fontSize, color.Color(menuTextColor)
 	if v.Notes[i] {
 		labelSize = l.noteSize()
@@ -296,19 +309,21 @@ func (g *game) drawMenuItem(screen *ebiten.Image, l menuLayout, v emulator.MenuV
 		labelColor = menuDisabledColor
 	}
 	valueColor := color.Color(menuValueColor)
-	if i == v.Cursor {
-		// カーソルの青の上では水色が読みにくいので、文言と同じ白にする
-		valueColor = menuTextColor
+	if i == v.Cursor || !v.Selectable[i] {
+		// カーソルの青の上では水色が読みにくいので文言と同じ白に、選べない項目では文言と同じ灰色にする
+		valueColor = labelColor
 	}
 
 	// 幅は文字の大きさで変わるので、描く大きさにしてから測る
 	g.face.Size = l.noteSize()
 	keyW := textWidth(key, g.face)
-	g.face.Size = l.fontSize
-	valueW := textWidth(value, g.face)
 	g.face.Size = labelSize
-	c := l.itemColumns(textWidth(label, g.face), valueW, keyW)
+	labelW := textWidth(label, g.face)
+	g.face.Size = l.fontSize
+	value = truncateRight(value, l.maxValueW(labelW, keyW), g.face)
+	c := l.itemColumns(labelW, textWidth(value, g.face), keyW)
 
+	g.face.Size = labelSize
 	g.drawText(screen, truncateRight(label, c.maxLabelW, g.face), l.left+l.margin, textTop(y, l.line, g.face), labelColor)
 	g.face.Size = l.fontSize
 	g.drawText(screen, value, c.valueX, textTop(y, l.line, g.face), valueColor)
