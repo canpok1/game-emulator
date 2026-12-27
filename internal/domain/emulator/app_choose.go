@@ -71,7 +71,7 @@ func (a *App) CollectChosenROM() {
 		a.openByPerson(r.path)
 	case errors.Is(r.err, ErrChooseCanceled):
 	case errors.Is(r.err, ErrChooserUnavailable):
-		a.message = "選ぶ画面を出すには zenity を入れてください"
+		a.message = "zenity を入れて起動し直すと選べます"
 		a.addErr(fmt.Errorf("failed to take chosen rom: %w", r.err))
 	default:
 		a.message = "ROM を選ぶ画面を開けませんでした"

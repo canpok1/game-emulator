@@ -22,7 +22,7 @@ macOS のアプリ（`game-emulator.app`）は、ダブルクリックすると 
 ROM を指定せずに起動すると、ROM を選ぶ画面から始まる。メニューの「ROM を選ぶ...」で OS 標準のファイルを選ぶ画面を開くか、「最近使った ROM」「ROM のフォルダ」から選ぶ（ゲーム中は「別の ROM を開く...」の中にある）。ROM のファイルかフォルダをウィンドウへドラッグ&ドロップしても開ける。2 回目からは、先頭の「前回の ROM」に合っているカーソルで Enter を押すだけで始まる。ROM の一覧にはハードの名前を付け、開けない ROM は理由を添えて薄く出す。
 
 - 「ROM を選ぶ...」の画面は、開いている ROM・ROM のフォルダ・前回の ROM のあるフォルダの順に探して、そこから始まる。OS の画面なので、ゲームパッドでは操作できない（「前回の ROM」「最近使った ROM」「ROM のフォルダ」はゲームパッドでも選べる）
-- Linux では、[zenity](https://gitlab.gnome.org/GNOME/zenity) か `qarma`・`matedialog` のどれかが要る（Ubuntu: `sudo apt install zenity`）。無いときは、選んだときに画面にそう出す
+- Linux では、[zenity](https://gitlab.gnome.org/GNOME/zenity) か `qarma`・`matedialog` のどれかが要る（Ubuntu: `sudo apt install zenity`）。無いときは、選んだときに画面にそう出す。入れたら起動し直す
 - macOS では、選ぶ画面をキーボードで操作するとき（Cmd+Shift+G で場所を入力するなど）は、先に画面を一度クリックする。マウスで選ぶだけなら要らない
 
 `game-emulator <フォルダ>`（またはフォルダのドラッグ&ドロップ）は、ROM が 1 つならすぐ始まり、2 つ以上なら一覧を出す。ROM・セーブ・ステートを「1 フォルダ＝1 ゲーム」で置けば、フォルダを渡すだけで遊べる。

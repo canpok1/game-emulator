@@ -48,7 +48,7 @@ func TestAppChooseROM(t *testing.T) {
 		{name: "when canceled, stay on menu without message", chooser: fakeChooser{err: ErrChooseCanceled}, wantMenu: true},
 		{
 			name: "when chooser is unavailable, tell what to install", chooser: fakeChooser{err: ErrChooserUnavailable},
-			wantMenu: true, wantMessage: "選ぶ画面を出すには zenity を入れてください", wantErr: true,
+			wantMenu: true, wantMessage: "zenity を入れて起動し直すと選べます", wantErr: true,
 		},
 		{
 			name: "when chooser fails, show that it could not be opened", chooser: fakeChooser{err: errFakeState},
