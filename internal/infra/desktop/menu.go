@@ -65,6 +65,8 @@ var (
 	menuKeyColor = color.Gray{Y: 0xa0}
 	// menuSeparatorColor はまとまりの間に引く区切りの線
 	menuSeparatorColor = color.Gray{Y: 0x60}
+	// menuValueColor は設定の値。項目の文言と見分けられるように色を付ける
+	menuValueColor = color.RGBA{R: 0x8c, G: 0xc8, B: 0xff, A: 0xff}
 	// remoteBackColor は AI の様子を出す帯の「AI 操作中」の行の下地。人の操作の案内と見分けられるように色を付ける
 	remoteBackColor = color.RGBA{R: 0x20, G: 0x70, B: 0x40, A: 0xe0}
 	// remoteScriptBackColor は、AI が始めた自動操作スクリプトを再生しているあいだの、AI の帯の 1 行目の下地。AI がボタンを押しているときと見分けられるように色を変える
@@ -73,9 +75,16 @@ var (
 	releasedButtonsColor = color.Gray{Y: 0xa8}
 )
 
+// メニューの文字の大きさの強弱（項目の文字の大きさを 1 としたとき）と、1 行の高さ。
+const (
+	menuTitleRatio = 1.35 // ページの見出し
+	menuNoteRatio  = 0.8  // 補足の説明とショートカットキーの表記
+	menuLineRatio  = 1.4  // 1 行の高さ
+)
+
 // menuLayout はメニューを描く位置と大きさ。画面の大きさから決め、描くときとマウスの位置を行に直すときで同じものを使う。
 type menuLayout struct {
-	fontSize float64
+	fontSize float64 // 項目の文字の大きさ
 	line     float64 // 1 行の高さ
 	margin   float64 // 画面の端からの余白
 	itemsTop float64 // 最初の項目の行の上端
@@ -88,11 +97,16 @@ type menuLayout struct {
 // newMenuLayout は、縦は画面の上から高さ h、横は left から幅 w の範囲に描くときのメニューの位置と大きさを決める。文字の大きさは h の 1/24。
 func newMenuLayout(left, w, h float64) menuLayout {
 	fontSize := max(8, h/24)
-	l := menuLayout{fontSize: fontSize, line: fontSize * 1.5, margin: fontSize, height: h, left: left, width: w}
+	l := menuLayout{fontSize: fontSize, line: fontSize * menuLineRatio, margin: fontSize, height: h, left: left, width: w}
 	l.itemsTop = l.margin + l.line*1.5
 	// いちばん下の 1 行は知らせ（MenuView.Message）に空けておく
 	l.rows = max(1, int((h-l.itemsTop-l.margin-l.line)/l.line))
 	return l
+}
+
+// noteSize は補足の説明とショートカットキーの文字の大きさを返す。
+func (l menuLayout) noteSize() float64 {
+	return l.fontSize * menuNoteRatio
 }
 
 // itemY は、区切りの線の有無が separated の項目を並べたときの、i 番目の項目の行の上端を返す。区切りの線は項目の上に
@@ -212,9 +226,10 @@ func (g *game) drawMenu(screen *ebiten.Image) {
 	vector.FillRect(screen, 0, 0, sw, sh, menuBackColor, false)
 	left, w := l.left, l.width
 
-	g.face.Size = l.fontSize
-	g.drawText(screen, truncateRight(printable(v.Title), w-l.margin*3, g.face), left+l.margin, l.margin, menuTextColor)
-	for i, item := range v.Items {
+	title := printable(v.Title)
+	g.face.Size = titleSize(title, w-l.margin*3, l.fontSize, g.face)
+	g.drawText(screen, truncateRight(title, w-l.margin*3, g.face), left+l.margin, textTop(0, l.itemsTop, g.face), menuTextColor)
+	for i := range v.Items {
 		y := l.itemY(v.Separated, i)
 		if v.Separated[i] {
 			// 線は項目の上に空けた半行の真ん中に引く
@@ -224,32 +239,63 @@ func (g *game) drawMenu(screen *ebiten.Image) {
 		if i == v.Cursor {
 			vector.FillRect(screen, float32(left+l.margin/2), float32(y), float32(w-l.margin), float32(l.line), menuCursorColor, false)
 		}
-		c := color.Color(menuTextColor)
-		if !v.Selectable[i] {
-			c = menuDisabledColor
-		}
-		ty := y + (l.line-l.fontSize)/2
-		labelW := w - l.margin*3
-		if key := v.Keys[i]; key != "" {
-			// キーの表記は右端にそろえて薄く描き、項目の文言はその手前で切る
-			kw, _ := text.Measure(key, g.face, 0)
-			kx := left + w - l.margin*1.5 - kw
-			g.drawText(screen, key, kx, ty, menuKeyColor)
-			labelW = max(0, kx-left-l.margin*2)
-		}
-		g.drawText(screen, truncateRight(printable(item), labelW, g.face), left+l.margin, ty, c)
+		g.drawMenuItem(screen, l, v, i, y)
 	}
+	g.face.Size = l.fontSize
 	if v.Less {
-		g.drawText(screen, "▲", left+w-l.margin*2, l.itemsTop-l.line, menuTextColor)
+		g.drawText(screen, "▲", left+w-l.margin*2, textTop(l.itemsTop-l.line, l.line, g.face), menuTextColor)
 	}
 	if v.More {
-		g.drawText(screen, "▼", left+w-l.margin*2, l.itemsTop+float64(l.rows)*l.line, menuTextColor)
+		g.drawText(screen, "▼", left+w-l.margin*2, textTop(l.itemsTop+float64(l.rows)*l.line, l.line, g.face), menuTextColor)
 	}
 	if v.Message != "" {
 		// 知らせは画面のいちばん下の行に出す
 		y := float64(sh) - l.line
 		vector.FillRect(screen, float32(left), float32(y), float32(w), float32(l.line), menuMessageColor, false)
-		g.drawText(screen, truncateRight(printable(v.Message), w-l.margin*2, g.face), left+l.margin, y+(l.line-l.fontSize)/2, menuTextColor)
+		g.drawText(screen, truncateRight(printable(v.Message), w-l.margin*2, g.face), left+l.margin, textTop(y, l.line, g.face), menuTextColor)
+	}
+}
+
+// drawMenuItem は v の i 番目の項目の文言・設定の値・ショートカットキーを、上端が y の行に描く。
+// 値は右端にそろえ、キーは値があれば文言のすぐ右、無ければ右端に置く。入りきらないときは文言の右を切る。
+func (g *game) drawMenuItem(screen *ebiten.Image, l menuLayout, v emulator.MenuView, i int, y float64) {
+	x, right := l.left+l.margin, l.left+l.width-l.margin*1.5
+	value, key := v.Values[i], v.Keys[i]
+	if value != "" {
+		g.face.Size = l.fontSize
+		c := color.Color(menuValueColor)
+		if i == v.Cursor {
+			// カーソルの青の上では水色が読みにくいので、文言と同じ白にする
+			c = menuTextColor
+		}
+		right -= textWidth(value, g.face)
+		g.drawText(screen, value, right, textTop(y, l.line, g.face), c)
+		right -= l.margin
+	}
+	keyW := 0.0
+	if key != "" {
+		g.face.Size = l.noteSize()
+		keyW = textWidth(key, g.face)
+		if value == "" {
+			g.drawText(screen, key, right-keyW, textTop(y, l.line, g.face), menuKeyColor)
+		}
+		right -= keyW + l.margin
+	}
+
+	g.face.Size = l.fontSize
+	if v.Notes[i] {
+		g.face.Size = l.noteSize()
+	}
+	c := color.Color(menuTextColor)
+	if !v.Selectable[i] {
+		c = menuDisabledColor
+	}
+	label := truncateRight(printable(v.Items[i]), max(0, right-x), g.face)
+	g.drawText(screen, label, x, textTop(y, l.line, g.face), c)
+	if key != "" && value != "" {
+		kx := x + textWidth(label, g.face) + l.margin/2
+		g.face.Size = l.noteSize()
+		g.drawText(screen, key, kx, textTop(y, l.line, g.face), menuKeyColor)
 	}
 }
 
@@ -263,7 +309,7 @@ func (g *game) drawHint(screen *ebiten.Image, hint string) {
 	sh := float32(l.height)
 	h := float32(l.line * 0.8)
 	vector.FillRect(screen, float32(l.left), sh-h, float32(l.width), h, menuBackColor, false)
-	g.drawText(screen, truncateRight(hint, l.width-l.margin, g.face), l.left+l.margin/2, float64(sh-h)+(float64(h)-g.face.Size)/2, menuTextColor)
+	g.drawText(screen, truncateRight(hint, l.width-l.margin, g.face), l.left+l.margin/2, textTop(float64(sh-h), float64(h), g.face), menuTextColor)
 }
 
 // drawFPS は画面の右上に、1 秒あたりの描画回数（ebiten.ActualFPS）を描き、描いた行の下端を返す。
@@ -294,7 +340,7 @@ func (g *game) drawTopRight(screen *ebiten.Image, s string, y float64, c color.C
 	x := l.left + l.width - w
 	h := l.line * 0.8
 	vector.FillRect(screen, float32(x), float32(y), float32(w), float32(h), menuBackColor, false)
-	g.drawText(screen, s, x+l.margin/2, y+(h-g.face.Size)/2, c)
+	g.drawText(screen, s, x+l.margin/2, textTop(y, h, g.face), c)
 	return y + h
 }
 

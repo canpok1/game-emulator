@@ -27,7 +27,12 @@ type MenuView struct {
 	Items []string
 	// Selectable は Items の各項目を選べるか（選べない項目は説明の文で、薄く描く）。
 	Selectable []bool
-	// Keys は Items と同じ添字で、各項目と同じことをするショートカットキーの表記（F9 など）。無ければ空。項目の右端に薄く描く。
+	// Notes は Items と同じ添字で、各項目が補足の説明か。項目より小さく描く。
+	Notes []bool
+	// Values は Items と同じ添字で、各項目の設定の値（「オン」「2 倍」など）。無ければ空。項目の右端に色を付けて描く。
+	Values []string
+	// Keys は Items と同じ添字で、各項目と同じことをするショートカットキーの表記（F9 など）。無ければ空。項目の右端
+	// （Values があるときは項目の文言のすぐ右）に小さく薄く描く。
 	Keys []string
 	// Separated は Items と同じ添字で、各項目の上に区切りの線を引くか。線は MenuSeparatorHeight 行の高さを取る。
 	// 画面のいちばん上に出した項目（Items[0]）の上には引かないので、Separated[0] は常に false。
@@ -48,6 +53,8 @@ const MenuSeparatorHeight = 0.5
 // menuItem はメニューの項目 1 つ。action が nil なら選べない（説明の文）。
 type menuItem struct {
 	label     string
+	value     string // 設定の値。無ければ空
+	note      bool   // 補足の説明か（項目より小さく描く）
 	key       string // 同じことをするショートカットキーの表記。無ければ空
 	separated bool   // 上に区切りの線を引くか
 	action    func()
@@ -67,6 +74,18 @@ type menuPage struct {
 
 func (p *menuPage) add(label string, action func()) {
 	p.addKey(label, "", action)
+}
+
+// addValue は、設定の値 value を持つ項目を足す。key は同じことをするショートカットキーの表記（無ければ空）。
+func (p *menuPage) addValue(label, value, key string, action func()) {
+	p.addKey(label, key, action)
+	p.items[len(p.items)-1].value = value
+}
+
+// addNote は、補足の説明の行（選べない）を足す。
+func (p *menuPage) addNote(label string) {
+	p.add(label, nil)
+	p.items[len(p.items)-1].note = true
 }
 
 // addKey は、同じことをするショートカットキー key の表記を右端に添えた項目を足す。
@@ -160,6 +179,8 @@ func (p *menuPage) view(rows int) MenuView {
 	for i, it := range p.items[p.top:end] {
 		v.Items = append(v.Items, it.label)
 		v.Selectable = append(v.Selectable, it.action != nil)
+		v.Notes = append(v.Notes, it.note)
+		v.Values = append(v.Values, it.value)
 		v.Keys = append(v.Keys, it.key)
 		v.Separated = append(v.Separated, i > 0 && it.separated)
 	}
@@ -282,7 +303,7 @@ func (m *menu) click(row int) {
 	m.choose(p, p.top+row)
 }
 
-// contents はいまのページの見出しと、すべての項目の文言を返す。view と違い、描く行数やスクロールの位置を変えない
+// contents はいまのページの見出しと、すべての項目の文言（設定の値があれば「文言: 値」）を返す。view と違い、描く行数やスクロールの位置を変えない
 // （外から様子を見るときに、人が見ているメニューを動かさないため）。閉じていれば空。
 func (m *menu) contents() (title string, items []string) {
 	if !m.visible() {
@@ -290,7 +311,11 @@ func (m *menu) contents() (title string, items []string) {
 	}
 	p := m.top()
 	for _, it := range p.items {
-		items = append(items, it.label)
+		s := it.label
+		if it.value != "" {
+			s += ": " + it.value
+		}
+		items = append(items, s)
 	}
 	return p.title, items
 }

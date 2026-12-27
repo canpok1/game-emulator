@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"math"
 	"slices"
 	"testing"
 )
@@ -90,6 +91,39 @@ func TestWrapText(t *testing.T) {
 			got := wrapText(tt.s, tt.width, face, tt.maxLines)
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("wrong lines\nwant:%q\ngot :%q", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestTitleSize(t *testing.T) {
+	t.Parallel()
+
+	face, err := newMenuFace()
+	if err != nil {
+		t.Fatalf("failed to load font: %v", err)
+	}
+	const base = 20.0
+	face.Size = base
+	// 項目の大きさの「あいうえ」がちょうど入る幅
+	width := textWidth("あいうえ", face)
+	tests := []struct {
+		name  string
+		s     string
+		width float64
+		want  float64
+	}{
+		{name: "when title is short, return large size", s: "あ", width: width, want: base * menuTitleRatio},
+		{name: "when large title does not fit, shrink it to fit", s: "あいうえ", width: width * 1.2, want: base * 1.2},
+		{name: "when title does not fit at item size, return item size", s: "あいうえおかきく", width: width, want: base},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := titleSize(tt.s, tt.width, base, face); math.Abs(got-tt.want) > 0.1 {
+				t.Errorf("wrong size\nwant:%v\ngot :%v", tt.want, got)
 			}
 		})
 	}

@@ -9,6 +9,18 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
+// itemTexts は v の項目を、設定の値があれば「文言: 値」にして返す。
+func itemTexts(v MenuView) []string {
+	var texts []string
+	for i, s := range v.Items {
+		if v.Values[i] != "" {
+			s += ": " + v.Values[i]
+		}
+		texts = append(texts, s)
+	}
+	return texts
+}
+
 // errFakeState は fakeMachine の状態が壊れているときのエラー。
 var errFakeState = errors.New("broken fake state")
 

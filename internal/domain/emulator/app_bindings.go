@@ -205,8 +205,8 @@ func (a *App) bindingsPage() *menuPage {
 		p.add("キーボード...", func() { a.menu.push(a.kindBindingsPage(InputKeyboard)) })
 		p.add("ゲームパッド...", func() { a.menu.push(a.kindBindingsPage(InputGamepad)) })
 		p.add("入力を確かめる...", func() { a.menu.push(a.inputCheckPage()) })
-		p.add("変えた割り当ては、設定のページで", nil)
-		p.add("「保存する」を選ぶと残ります", nil)
+		p.addNote("変えた割り当ては、設定のページで")
+		p.addNote("「保存する」を選ぶと残ります")
 		p.sep()
 		p.add("戻る", a.menu.back)
 	}}

@@ -82,3 +82,20 @@ func textWidth(s string, face text.Face) float64 {
 	w, _ := text.Measure(s, face, 0)
 	return w
 }
+
+// textTop は、上端が y で高さ h の行の上下の真ん中に、face の文字を描くときの上端（drawText に渡す y）を返す。
+// フォントは文字の上下に空きを持つので、文字の大きさではなくフォントの高さで決める。
+func textTop(y, h float64, face text.Face) float64 {
+	m := face.Metrics()
+	return y + (h-m.HAscent-m.HDescent)/2
+}
+
+// titleSize は、ページの見出し s を描く文字の大きさを返す。項目の文字の大きさ base の menuTitleRatio 倍にし、
+// 幅 width に入らなければ入る大きさまで小さくする（ファイル名の入る見出しが切れにくいように）。base より小さくはしない。
+func titleSize(s string, width, base float64, face *text.GoTextFace) float64 {
+	size := base * menuTitleRatio
+	if w := textWidth(s, &text.GoTextFace{Source: face.Source, Size: size}); w > width {
+		size = max(base, size*width/w)
+	}
+	return size
+}

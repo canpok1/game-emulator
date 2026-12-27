@@ -516,8 +516,8 @@ func TestAppAlwaysRecordSettings(t *testing.T) {
 				t.Errorf("wrong setting\nwant:%+v\ngot :%+v", tt.want, got)
 			}
 			v := a.MenuView(20)
-			if tt.wantItems != nil && !reflect.DeepEqual(v.Items, tt.wantItems) {
-				t.Errorf("wrong items\nwant:%#v\ngot :%#v", tt.wantItems, v.Items)
+			if tt.wantItems != nil && !reflect.DeepEqual(itemTexts(v), tt.wantItems) {
+				t.Errorf("wrong items\nwant:%#v\ngot :%#v", tt.wantItems, itemTexts(v))
 			}
 			if tt.wantKeys != nil && !reflect.DeepEqual(v.Keys, tt.wantKeys) {
 				t.Errorf("wrong keys\nwant:%#v\ngot :%#v", tt.wantKeys, v.Keys)

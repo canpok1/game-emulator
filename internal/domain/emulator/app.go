@@ -418,7 +418,7 @@ func (a *App) buildGameMenu(p *menuPage) {
 func (a *App) buildROMSelect(p *menuPage) {
 	c := a.config()
 	p.title = "game-emulator"
-	p.add("ROM やフォルダをここへドラッグ&ドロップしても開けます", nil)
+	p.addNote("ROM やフォルダをここへドラッグ&ドロップしても開けます")
 	if len(c.RecentROMs) > 0 {
 		// 2 回目以降は Enter 1 回で前回の ROM を開けるように、先頭に置く（カーソルは最初の選べる項目に合う）
 		p.add("前回の ROM: "+filepath.Base(c.RecentROMs[0]), a.openAction(c.RecentROMs[0]))

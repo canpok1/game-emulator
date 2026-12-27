@@ -298,8 +298,10 @@ func TestMenuPageView(t *testing.T) {
 				m.press(k)
 			}
 			got := m.view(tt.rows)
-			// このページにはキーの表記も区切りも無い
+			// このページには設定の値・補足の説明・キーの表記・区切りが無い
 			want := tt.want
+			want.Notes = make([]bool, len(want.Items))
+			want.Values = make([]string, len(want.Items))
 			want.Keys = make([]string, len(want.Items))
 			want.Separated = make([]bool, len(want.Items))
 			if !reflect.DeepEqual(got, want) {
@@ -399,10 +401,41 @@ func TestMenuPageViewSeparators(t *testing.T) {
 			for _, k := range tt.keys {
 				m.press(k)
 			}
-			if got := m.view(tt.rows); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("wrong view\nwant:%#v\ngot :%#v", tt.want, got)
+			// このページには設定の値と補足の説明が無い
+			want := tt.want
+			want.Notes = make([]bool, len(want.Items))
+			want.Values = make([]string, len(want.Items))
+			if got := m.view(tt.rows); !reflect.DeepEqual(got, want) {
+				t.Errorf("wrong view\nwant:%#v\ngot :%#v", want, got)
 			}
 		})
+	}
+}
+
+func TestMenuPageValuesAndNotes(t *testing.T) {
+	t.Parallel()
+
+	var m menu
+	m.open(&menuPage{title: "t", build: func(p *menuPage) {
+		nop := func() {}
+		p.addValue("a", "オン", "F11", nop)
+		p.addValue("b", "2 倍", "", nop)
+		p.addNote("c")
+		p.add("d", nop)
+	}})
+
+	want := MenuView{
+		Title: "t", Items: []string{"a", "b", "c", "d"}, Selectable: []bool{true, true, false, true},
+		Notes: []bool{false, false, true, false}, Values: []string{"オン", "2 倍", "", ""},
+		Keys: []string{"F11", "", "", ""}, Separated: []bool{false, false, false, false},
+	}
+	if got := m.view(10); !reflect.DeepEqual(got, want) {
+		t.Errorf("wrong view\nwant:%#v\ngot :%#v", want, got)
+	}
+	// 外（MCP）へは、値を文言に添えて渡す
+	wantContents := []string{"a: オン", "b: 2 倍", "c", "d"}
+	if _, got := m.contents(); !reflect.DeepEqual(got, wantContents) {
+		t.Errorf("wrong contents\nwant:%#v\ngot :%#v", wantContents, got)
 	}
 }
 
