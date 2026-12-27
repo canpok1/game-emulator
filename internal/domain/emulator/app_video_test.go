@@ -80,6 +80,16 @@ func frameSizes(n int) []image.Point {
 	return ps
 }
 
+// flushVideos は、撮っている途中の動画（録画・常時録画）にためたフレームがすべて書き終わるのを待つ。
+func flushVideos(a *App) {
+	if a.rec != nil {
+		flushVideoQueue(a.rec.queue)
+	}
+	if a.alwaysSeg != nil {
+		flushVideoQueue(a.alwaysSeg.rec.queue)
+	}
+}
+
 // newVideoApp は /r/fake.nes と /r/other.nes を置き、録画を video で書く App を作って /r/fake.nes を開く。
 func newVideoApp(t *testing.T, video *fakeVideo) *App {
 	t.Helper()
@@ -139,11 +149,24 @@ func TestAppRecording(t *testing.T) {
 			wantNotice: "録画を止めました（何も映っていないので保存していません）",
 		},
 		{
-			name:       "when frame cannot be written, stop recording without saving",
-			video:      fakeVideo{writeErr: errFake},
-			do:         func(_ *testing.T, a *App) { a.ToggleRecording(); stepN(a, 2) },
+			name:  "when frame cannot be written, stop recording without saving",
+			video: fakeVideo{writeErr: errFake},
+			do: func(_ *testing.T, a *App) {
+				a.ToggleRecording()
+				stepN(a, 1)
+				flushVideos(a) // 書けなかったことは、書いたあとのフレームで分かる
+				stepN(a, 1)
+			},
 			want:       []sinkResult{{path: fakePath, opts: fakeOpts, aborted: true}},
 			wantNotice: "録画に失敗したので止めました",
+			wantErr:    true,
+		},
+		{
+			name:       "when last frame cannot be written, tell it without saving",
+			video:      fakeVideo{writeErr: errFake},
+			do:         func(_ *testing.T, a *App) { a.ToggleRecording(); stepN(a, 1); a.ToggleRecording() },
+			want:       []sinkResult{{path: fakePath, opts: fakeOpts, aborted: true}},
+			wantNotice: "動画を保存できません: fake-20261211-120304.mp4",
 			wantErr:    true,
 		},
 		{
@@ -189,9 +212,9 @@ func TestAppRecording(t *testing.T) {
 			wantNotice: "動画を保存しました: fake-20261211-120304.mp4",
 		},
 		{
-			name: "when composer is set, write composed frames without scaling",
+			name: "when panel is set, scale frames and put it under them",
 			do: func(_ *testing.T, a *App) {
-				a.SetVideoComposer(func(*image.RGBA) *image.RGBA { return image.NewRGBA(image.Rect(0, 0, 6, 9)) })
+				a.SetVideoPanel(func(w, h int) *image.RGBA { return image.NewRGBA(image.Rect(0, 0, w*VideoScale, h+1)) })
 				a.ToggleRecording()
 				stepN(a, 1)
 			},
@@ -208,6 +231,7 @@ func TestAppRecording(t *testing.T) {
 			a := newVideoApp(t, &video)
 			a.TakeNotice()
 			tt.do(t, a)
+			flushVideos(a)
 			// 止めた録画は別の goroutine で保存するので、保存し終えるのを待つ
 			a.waitRecordings()
 			if got := video.results(); !reflect.DeepEqual(got, tt.want) {
@@ -329,6 +353,7 @@ func TestAppRecordingMenu(t *testing.T) {
 				a.Click(i)
 			}
 			tt.do(t, a, choose)
+			flushVideos(a)
 
 			if got := a.MenuVisible(); got != tt.wantMenu {
 				t.Fatalf("wrong menu visibility\nwant:%v\ngot :%v", tt.wantMenu, got)

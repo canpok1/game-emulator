@@ -137,10 +137,10 @@ func TestAppAlwaysRecord(t *testing.T) {
 			wantNotice: "録画を始めました",
 		},
 		{
-			name:   "when composer is set, write composed frames without scaling",
+			name:   "when panel is set, scale frames and put it under them",
 			always: oneMinute,
 			do: func(_ *testing.T, a *App) {
-				a.SetVideoComposer(func(*image.RGBA) *image.RGBA { return image.NewRGBA(image.Rect(0, 0, 6, 9)) })
+				a.SetVideoPanel(func(w, h int) *image.RGBA { return image.NewRGBA(image.Rect(0, 0, w*VideoScale, h+1)) })
 				stepN(a, 1)
 			},
 			want: []sinkResult{{path: testAlwaysDir + "/fake-20261211-120304.mp4", opts: VideoOptions{Scale: 1, FPS: 60, SampleRate: 48000}, sizes: []image.Point{{6, 9}}}},
@@ -154,10 +154,28 @@ func TestAppAlwaysRecord(t *testing.T) {
 			wantErr:    true,
 		},
 		{
-			name:       "when frame cannot be written, stop without saving",
-			video:      fakeVideo{writeErr: errFake},
-			always:     oneMinute,
-			do:         func(_ *testing.T, a *App) { stepN(a, 2) },
+			name:   "when frame cannot be written, stop without saving",
+			video:  fakeVideo{writeErr: errFake},
+			always: oneMinute,
+			do: func(_ *testing.T, a *App) {
+				stepN(a, 1)
+				flushVideos(a) // 書けなかったことは、書いたあとのフレームで分かる
+				stepN(a, 1)
+			},
+			want:       []sinkResult{{path: testAlwaysDir + "/fake-20261211-120304.mp4", opts: fakeOpts, aborted: true}},
+			wantNotice: "常時録画に失敗したので止めました",
+			wantErr:    true,
+		},
+		{
+			name:   "when last frame of segment cannot be written, stop without starting next one",
+			video:  fakeVideo{writeErr: errFake},
+			always: oneMinute,
+			do: func(_ *testing.T, a *App) {
+				stepN(a, 1)
+				a.stopAlwaysSegment()
+				a.waitRecordings()
+				stepN(a, 2)
+			},
 			want:       []sinkResult{{path: testAlwaysDir + "/fake-20261211-120304.mp4", opts: fakeOpts, aborted: true}},
 			wantNotice: "常時録画に失敗したので止めました",
 			wantErr:    true,
@@ -181,6 +199,7 @@ func TestAppAlwaysRecord(t *testing.T) {
 			a, _ := newAlwaysApp(t, &video, nil, tt.always)
 			a.TakeNotice()
 			tt.do(t, a)
+			flushVideos(a)
 			// 区切りは別の goroutine で保存するので、保存し終えるのを待つ
 			a.waitRecordings()
 			if got := video.results(); !reflect.DeepEqual(got, tt.want) {
@@ -288,6 +307,7 @@ func TestAppAlwaysRecordAvoidsSavingPath(t *testing.T) {
 	a.setAlwaysRecord(func(r *AlwaysRecord) { r.On = false })
 	a.setAlwaysRecord(func(r *AlwaysRecord) { r.On = true })
 	stepN(a, 1)
+	flushVideos(a)
 	a.waitRecordings()
 	var got []string
 	for _, r := range video.results() {

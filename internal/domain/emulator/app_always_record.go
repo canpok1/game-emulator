@@ -125,25 +125,33 @@ func (a *App) alwaysRecording() bool {
 	return a.always.On && a.CanAlwaysRecord() && a.session != nil && !a.alwaysFailed
 }
 
-// recordAlwaysFrame は常時録画がオンなら、撮っている区切りに 1 フレームの画面 frame と音 audio を書く（区切りが無ければ始める）。
+// recordAlwaysFrame は常時録画がオンなら、撮っている区切りに 1 フレームの画面 frame と音 audio を書く（区切りが無ければ始める）。panel は画面の下に足す帯（無ければ nil）。
 // 区切りの長さに届いたら保存する（次のフレームで次の区切りを始める）。
-func (a *App) recordAlwaysFrame(frame *image.RGBA, audio []machine.StereoSample) {
+func (a *App) recordAlwaysFrame(frame, panel *image.RGBA, audio []machine.StereoSample) {
 	if !a.ensureAlwaysSegment() {
 		return
 	}
 	seg := a.alwaysSeg
-	if err := seg.rec.sink.WriteFrame(frame, audio); err != nil {
-		seg.rec.sink.Abort()
-		a.alwaysSeg = nil
-		a.alwaysFailed = true
-		a.addErr(fmt.Errorf("failed to write always recording frame, always recording is stopped; path: %v: %w", seg.rec.path, err))
-		a.tell("常時録画に失敗したので止めました")
+	if err := seg.rec.queue.WriteFrame(frame, panel, audio); err != nil {
+		a.failAlwaysRecord(seg.rec.path, err)
 		return
 	}
 	seg.rec.frames++
 	if seg.rec.frames >= seg.maxFrames {
 		a.stopAlwaysSegment()
 	}
+}
+
+// failAlwaysRecord は、path の区切りにフレームを書けなかった（err）ときに、撮っている区切りを保存せずに片付けて常時録画を止め、知らせる。
+// オンにし直すか別の ROM を開くまで試さない。
+func (a *App) failAlwaysRecord(path string, err error) {
+	if a.alwaysSeg != nil {
+		a.alwaysSeg.rec.queue.Abort()
+		a.alwaysSeg = nil
+	}
+	a.alwaysFailed = true
+	a.addErr(fmt.Errorf("failed to write always recording frame, always recording is stopped; path: %v: %w", path, err))
+	a.tell("常時録画に失敗したので止めました")
 }
 
 // ensureAlwaysSegment は、常時録画をするなら撮っている区切りを用意し（無ければ始める）、撮っている区切りがあるかを返す。
@@ -177,20 +185,15 @@ func (a *App) startAlwaysSegment() error {
 		return err
 	}
 	// 撮るものは F9 の録画（startRecording）と同じ
-	scale := VideoScale
-	if a.composer != nil {
-		scale = 1
-	}
-	fps := a.session.Machine().Info().FPS
-	sink, err := a.opts.Video.Start(path, VideoOptions{Scale: scale, FPS: fps, SampleRate: a.opts.Machine.SampleRate})
+	rec, err := a.startVideo(path)
 	if err != nil {
 		err = fmt.Errorf("failed to start always recording; path: %v: %w", path, err)
 		a.addErr(err)
 		return err
 	}
 	a.alwaysSeg = &alwaysSegment{
-		rec:       recording{sink: sink, path: path, fps: fps},
-		maxFrames: max(1, int(fps*60*float64(a.always.Minutes))),
+		rec:       rec,
+		maxFrames: max(1, int(rec.fps*60*float64(a.always.Minutes))),
 	}
 	return nil
 }
@@ -203,11 +206,11 @@ func (a *App) stopAlwaysSegment() {
 	}
 	a.alwaysSeg = nil
 	if seg.rec.frames == 0 {
-		seg.rec.sink.Abort()
+		seg.rec.queue.Abort()
 		return
 	}
 	s := &savingVideo{path: seg.rec.path, segment: true, done: make(chan error, 1)}
-	go func() { s.done <- seg.rec.sink.Close() }()
+	go func() { s.done <- seg.rec.queue.Close() }()
 	a.saving = append(a.saving, s)
 }
 

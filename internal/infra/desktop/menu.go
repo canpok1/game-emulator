@@ -515,10 +515,41 @@ func aiPanelHeight(h int) int {
 	return (h*aiPanelRatioNum + aiPanelRatioDen - 1) / aiPanelRatioDen
 }
 
-// drawAIPanel は a に、AI の様子（操作しているか・押している入力・考えていること）を描く。
+// aiPanelState は AI の様子を出す帯に描く中身。描くものはすべてここに入れる
+// （録画は、これが前と同じなら帯を描き直さない。ここに無いものを描くと、録画の帯が古いまま残る）。
+type aiPanelState struct {
+	active        bool // AI が使われているか。false ならほかは空
+	thought       string
+	scriptPlaying bool                        // AI が始めたスクリプトを再生しているか
+	script        emulator.RemoteScriptStatus // 再生しているスクリプト。経過時間は秒より下を切り捨てる
+	buttons       machine.Buttons             // 出すボタン（shownButtons）
+	held          machine.Buttons             // そのうち、いま押しているボタン
+	pressCount    int                         // 続けて押した回数
+}
+
+// aiPanelState は、AI の様子を出す帯に描く、いまの中身を返す。
+func (g *game) aiPanelState() aiPanelState {
+	r := g.app.Remote()
+	if !r.Active() {
+		return aiPanelState{}
+	}
+	s := aiPanelState{active: true, thought: r.Thought(), buttons: g.shownButtons.buttons(), held: g.shownButtons.held, pressCount: g.shownButtons.count}
+	st, playing := g.app.RemoteScript()
+	s.script, s.scriptPlaying = panelScriptStatus(st), playing
+	return s
+}
+
+// panelScriptStatus は st の経過時間の、帯に出す秒より下を切り捨てる。残すと、フレームごとに帯の中身が変わったことになり、描き直してしまう。
+// 全体の長さは変わらないのでそのままにする（1 秒より短いものを 0 にすると、長さが分からないスクリプトと同じ表示になる）。
+func panelScriptStatus(st emulator.RemoteScriptStatus) emulator.RemoteScriptStatus {
+	st.Elapsed = st.Elapsed.Truncate(time.Second)
+	return st
+}
+
+// drawAIPanel は a に、AI の様子 s（操作しているか・押している入力・考えていること）を描く。
 // 1 行目は、AI が使われていれば色を付けて「AI 操作中」（AI が始めたスクリプトの再生中はその名前と時間）と入れているボタンを（drawRemoteLine）、使われていなければ「AI 待機中」を出す。2 行目からは考えていることを折り返して出す。
-// lines は考えを折り返した行を覚えておくもの（ウィンドウと録画で大きさが違うので、別々に持つ）。
-func (g *game) drawAIPanel(screen *ebiten.Image, a area, lines *thoughtLines) {
+// 描く中身は s だけで決める。lines は考えを折り返した行を覚えておくもの（ウィンドウと録画で大きさが違うので、別々に持つ）。
+func (g *game) drawAIPanel(screen *ebiten.Image, a area, s aiPanelState, lines *thoughtLines) {
 	if a.h <= 0 {
 		return
 	}
@@ -530,35 +561,33 @@ func (g *game) drawAIPanel(screen *ebiten.Image, a area, lines *thoughtLines) {
 	width := a.w - margin*2
 	textY := func(i int) float64 { return a.y + line*float64(i) + (line-g.face.Size)/2 }
 
-	r := g.app.Remote()
-	if !r.Active() {
+	if !s.active {
 		g.drawText(screen, truncateRight(aiIdleText, width, g.face), a.x+margin, textY(0), aiIdleTextColor)
 		return
 	}
-	g.drawRemoteLine(screen, area{x: a.x, y: a.y, w: a.w, h: line}, margin, textY(0))
-	for i, s := range lines.get(r.Thought(), width, g.face) {
-		g.drawText(screen, s, a.x+margin, textY(i+1), menuTextColor)
+	g.drawRemoteLine(screen, area{x: a.x, y: a.y, w: a.w, h: line}, s, margin, textY(0))
+	for i, l := range lines.get(s.thought, width, g.face) {
+		g.drawText(screen, l, a.x+margin, textY(i+1), menuTextColor)
 	}
 }
 
 // drawRemoteLine は AI の帯の 1 行目 a に、AI が操作していること（AI が始めたスクリプトを再生していれば、その名前と時間）を左に、
 // 入れているボタン（離したあとも少し残す。shownButtons）を右にそろえて描く。文字は左右に margin だけ空け、上端を y にする。
-func (g *game) drawRemoteLine(screen *ebiten.Image, a area, margin, y float64) {
-	st, playing := g.app.RemoteScript()
+func (g *game) drawRemoteLine(screen *ebiten.Image, a area, s aiPanelState, margin, y float64) {
 	back := remoteBackColor
-	if playing {
+	if s.scriptPlaying {
 		back = remoteScriptBackColor
 	}
 	vector.FillRect(screen, float32(a.x), float32(a.y), float32(a.w), float32(a.h), back, false)
 
 	width := a.w - margin*2
-	if bw := g.drawButtonsLabel(screen, a.x+a.w-margin, y, width); bw > 0 {
+	if bw := g.drawButtonsLabel(screen, s, a.x+a.w-margin, y, width); bw > 0 {
 		// 左の文とのあいだに 1 文字ぶん（文字の大きさ）空ける
 		width -= bw + g.face.Size
 	}
 	left := truncateRight(remoteLabel, width, g.face)
-	if playing {
-		left = remoteScriptText(st, width, g.face)
+	if s.scriptPlaying {
+		left = remoteScriptText(s.script, width, g.face)
 	}
 	if width > 0 {
 		g.drawText(screen, left, a.x+margin, y, menuTextColor)
@@ -567,8 +596,8 @@ func (g *game) drawRemoteLine(screen *ebiten.Image, a area, margin, y float64) {
 
 // drawButtonsLabel は AI が入れたボタン（shownButtons）を、右端を right、上端を y にして、押しているボタンは白、離したあとの残りは灰色で描く。
 // 描いた幅を返す。幅 width に入りきらないときは、まとめて灰色で右を切って描く。
-func (g *game) drawButtonsLabel(screen *ebiten.Image, right, y, width float64) float64 {
-	parts := buttonsLabel(g.shownButtons.buttons(), g.shownButtons.held, g.shownButtons.count)
+func (g *game) drawButtonsLabel(screen *ebiten.Image, s aiPanelState, right, y, width float64) float64 {
+	parts := buttonsLabel(s.buttons, s.held, s.pressCount)
 	if len(parts) == 0 {
 		return 0
 	}

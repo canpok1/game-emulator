@@ -8,14 +8,14 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
 )
 
-// videoCompositor は録画に書く画面を作る。ハードの画面を emulator.VideoScale 倍にし、その下に AI の様子を出す帯（ウィンドウと同じもの）を足す。
-// 帯は描くのに手間がかかる（ebiten の画像に描いて画素を読み出す）ので、ティックごとに 1 度だけ描き、そのティックで進めたフレームすべてに使う。
-type videoCompositor struct {
-	panelImage *ebiten.Image // 帯を描く画像
-	panel      *image.RGBA   // panelImage から読み出した帯の画素
-	panelFresh bool          // panel がこのティックに描いたものか。Update の初めに false にする
-	out        *image.RGBA   // 動画に書く画面。大きさが変わるまで使い回す
-	lines      thoughtLines  // 帯の考えを折り返した行（ウィンドウとは大きさが違うので別に持つ）
+// videoPanelCache は録画の画面の下に足す、AI の様子を出す帯（ウィンドウと同じもの）を、描いた画素ごと覚えておく。画面の拡大と合成は emulator がする。
+// 帯は描くのに手間がかかる（ebiten の画像に描いて画素を読み出す）ので、中身が変わったときだけ描き直す。中身はティックごとに 1 度だけ見て、そのティックで進めたフレームすべてに同じ帯を使う。
+type videoPanelCache struct {
+	image  *ebiten.Image // 帯を描く画像
+	pixels *image.RGBA   // image から読み出した画素
+	state  aiPanelState  // pixels に描いた中身
+	fresh  bool          // このティックに中身を見たか。Update の初めに false にする
+	lines  thoughtLines  // 帯の考えを折り返した行（ウィンドウとは大きさが違うので別に持つ）
 }
 
 // videoPanelSize は、w×h のハードの画面の動画に足す帯の大きさ（動画の画素の数）を返す。
@@ -23,64 +23,44 @@ func videoPanelSize(w, h int) (int, int) {
 	return w * emulator.VideoScale, aiPanelHeight(h) * emulator.VideoScale
 }
 
-// composeVideoFrame は録画に書く画面を作る（emulator.VideoComposer。AI の様子を出す帯を出すときだけ App に渡す）。
-// Update の中で、App.Step から呼ばれる。帯をまだこのティックに描いていなければ、frame の大きさに合わせていまの様子を描く。
-func (g *game) composeVideoFrame(frame *image.RGBA) *image.RGBA {
+// videoPanel は w×h のハードの画面の録画に足す帯を返す（emulator.VideoPanel。AI の様子を出す帯を出すときだけ App に渡す）。
+// Update の中で、App.Step から呼ばれる。帯の中身か大きさが前に描いたものと違えば描き直す。
+func (g *game) videoPanel(w, h int) *image.RGBA {
 	v := &g.video
-	pw, ph := videoPanelSize(frame.Rect.Dx(), frame.Rect.Dy())
-	if !v.panelFresh || v.panel == nil || v.panel.Rect.Dx() != pw || v.panel.Rect.Dy() != ph {
+	pw, ph := videoPanelSize(w, h)
+	if v.needsRender(pw, ph, g.aiPanelState) {
 		g.renderVideoPanel(pw, ph)
-		v.panelFresh = true
 	}
-	return v.compose(frame)
+	return v.pixels
 }
 
-// renderVideoPanel は録画に入れる帯を、w×h（動画の画素の数）でいまの様子に描き、画素を読み出しておく。
+// needsRender は、w×h の帯を描き直すか（中身か大きさが、前に描いたものと違うか）を返す。描き直すなら、描く中身を v.state に入れておく。
+// 中身（state）を見るのは、ティックで初めて呼んだときと、大きさが変わったときだけ。
+func (v *videoPanelCache) needsRender(w, h int, state func() aiPanelState) bool {
+	resized := v.pixels == nil || v.pixels.Rect.Dx() != w || v.pixels.Rect.Dy() != h
+	if v.fresh && !resized {
+		return false
+	}
+	v.fresh = true
+	s := state()
+	if s == v.state && !resized {
+		return false
+	}
+	v.state = s
+	return true
+}
+
+// renderVideoPanel は録画に入れる帯を、w×h（動画の画素の数）で v.state の中身（needsRender が入れる）に描き、画素を読み出しておく。
 func (g *game) renderVideoPanel(w, h int) {
 	v := &g.video
-	if v.panelImage == nil || v.panelImage.Bounds().Dx() != w || v.panelImage.Bounds().Dy() != h {
-		if v.panelImage != nil {
-			v.panelImage.Deallocate()
+	if v.image == nil || v.image.Bounds().Dx() != w || v.image.Bounds().Dy() != h {
+		if v.image != nil {
+			v.image.Deallocate()
 		}
-		v.panelImage = ebiten.NewImage(w, h)
-		v.panel = image.NewRGBA(image.Rect(0, 0, w, h))
+		v.image = ebiten.NewImage(w, h)
+		v.pixels = image.NewRGBA(image.Rect(0, 0, w, h))
 	}
-	v.panelImage.Clear()
-	g.drawAIPanel(v.panelImage, area{w: float64(w), h: float64(h)}, &v.lines)
-	v.panelImage.ReadPixels(v.panel.Pix)
-}
-
-// compose は frame を emulator.VideoScale 倍にして上に置き、その下に読み出しておいた帯（panel）を置いた画面を返す。
-// 帯の大きさが合わなければ（まだ描いていないなど）、帯の場所は黒くする。
-func (v *videoCompositor) compose(frame *image.RGBA) *image.RGBA {
-	const s = emulator.VideoScale
-	fw, fh := frame.Rect.Dx(), frame.Rect.Dy()
-	pw, ph := videoPanelSize(fw, fh)
-	w, h := fw*s, fh*s+ph
-	if v.out == nil || v.out.Rect.Dx() != w || v.out.Rect.Dy() != h {
-		v.out = image.NewRGBA(image.Rect(0, 0, w, h))
-	}
-	// ハードの画面は、1 行を横に s 倍にしてから、それを s 行に写す（ドットをぼかさない）
-	for y := range fh {
-		src := frame.Pix[frame.PixOffset(frame.Rect.Min.X, frame.Rect.Min.Y+y):]
-		top := v.out.Pix[y*s*v.out.Stride:]
-		for x := range fw {
-			px := src[x*4 : x*4+4]
-			for i := range s {
-				copy(top[(x*s+i)*4:], px)
-			}
-		}
-		for i := 1; i < s; i++ {
-			copy(v.out.Pix[(y*s+i)*v.out.Stride:(y*s+i)*v.out.Stride+w*4], top[:w*4])
-		}
-	}
-	panelTop := v.out.Pix[fh*s*v.out.Stride:]
-	if v.panel != nil && v.panel.Rect.Dx() == pw && v.panel.Rect.Dy() == ph {
-		copy(panelTop, v.panel.Pix)
-	} else {
-		for i := 0; i < len(panelTop); i += 4 {
-			panelTop[i], panelTop[i+1], panelTop[i+2], panelTop[i+3] = 0, 0, 0, 0xff
-		}
-	}
-	return v.out
+	v.image.Clear()
+	g.drawAIPanel(v.image, area{w: float64(w), h: float64(h)}, v.state, &v.lines)
+	v.image.ReadPixels(v.pixels.Pix)
 }

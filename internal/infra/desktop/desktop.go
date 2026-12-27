@@ -65,7 +65,7 @@ func Run(app *emulator.App, opts Options) error {
 	g.setMaxWindowScale()
 	if opts.AIPanel {
 		// AI の様子を出す帯も動画に入れる
-		app.SetVideoComposer(g.composeVideoFrame)
+		app.SetVideoPanel(g.videoPanel)
 	}
 	d := app.Display()
 	g.display = d
@@ -119,7 +119,7 @@ type game struct {
 	aiPanel      bool
 	thoughtLines thoughtLines // 帯に出す考えを折り返した行
 
-	video videoCompositor // 録画に書く画面（AI の様子を出す帯を足したもの）を作る
+	video videoPanelCache // 録画の画面の下に足す、AI の様子を出す帯
 
 	notice     string // 画面の下に出している知らせ（録画を保存したなど）
 	noticeLeft int    // notice を出しておく残りのティック数
@@ -195,8 +195,8 @@ func (g *game) Update() error {
 	}
 
 	g.hintLeft = max(0, g.hintLeft-1)
-	// 録画に入れる帯は、このティックで最初にフレームを書くときに描き直す（composeVideoFrame）
-	g.video.panelFresh = false
+	// 録画に入れる帯は、このティックで最初にフレームを書くときに確かめ、変わっていれば描き直す（videoPanel）
+	g.video.fresh = false
 	// キーボード・ゲームパッドのボタンと AI が押しているボタンは、App.Step が合わせて（左右・上下の同時押しを除いて）1P に入れる
 	step := func() machine.Output {
 		out := g.app.Step(hand)
@@ -268,7 +268,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 	}
 	if g.aiPanel {
 		// メニューは帯の上までに描くので、メニューを開いていても AI の様子は見える（AI がメニューを開いたことも分かるように）
-		g.drawAIPanel(screen, panelArea, &g.thoughtLines)
+		g.drawAIPanel(screen, panelArea, g.aiPanelState(), &g.thoughtLines)
 	}
 	s := g.app.Session()
 	switch {

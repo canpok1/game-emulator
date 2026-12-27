@@ -13,9 +13,9 @@ import (
 
 // 録画の流れ:
 //   - 始める: F9（ToggleRecording）かメニューの「録画を始める」（recordAction）。ROM と同じフォルダの「ROM名-日時.mp4」に書く
-//   - 書く: Step が進めたフレームごとに recordFrame が書く（メニューを開いて止めているあいだは書かない）
+//   - 書く: Step が進めたフレームごとに recordFrame が videoQueue にため、別の goroutine が書く（メニューを開いて止めているあいだは書かない）
 //   - 止める: F9・メニューの「録画を止めて保存する」・別の ROM を開く（switchSession）・終了（Close）。電源の入れ直しとステートの読み込みでは止めない
-//   - 保存: 書き終えるのに時間がかかる（音の AAC への変換など）ので、ゲームを止めないよう別の goroutine で行い、
+//   - 保存: 書き終えるのに時間がかかる（たまっているフレームと、音の AAC への変換など）ので、ゲームを止めないよう別の goroutine で行い、
 //     終わったら CollectRecordings で結果を知らせる。Close は保存が終わるまで待つ
 
 // VideoScale は録画の画面を、ハードの画面の何倍にするか（画面なしの -video-scale の既定と同じ）。
@@ -26,9 +26,9 @@ const videoExt = ".mp4"
 
 // recording は録画している途中の動画。
 type recording struct {
-	sink   VideoSink
+	queue  *videoQueue
 	path   string
-	frames int     // 書いたフレームの数
+	frames int     // これまでに videoQueue に渡したフレームの数（まだ書いていないものも数える）
 	fps    float64 // ハードの 1 秒あたりのフレーム数
 }
 
@@ -39,15 +39,30 @@ type savingVideo struct {
 	done    chan error // 保存が終わると結果が 1 つ届く
 }
 
-// VideoComposer は録画に書く画面を作る。ハードの画面 frame を受け取り、VideoScale 倍に拡大したうえで足すもの（AI の様子を出す帯など）を足した
-// 画面を返す。拡大も VideoComposer がするので、VideoComposer を使うときは VideoEncoder には拡大させない（VideoOptions.Scale を 1 にする）。
-// 返した画面は、次に呼ぶまで書き換えない。
-type VideoComposer func(frame *image.RGBA) *image.RGBA
+// VideoPanel は、w×h のハードの画面の録画で、VideoScale 倍に拡大した画面の下に足す帯（AI の様子を出す帯など）を返す。
+// 幅は w の VideoScale 倍で、nil は返さない。App がフレームごとに、Step の中で（ゲームループの goroutine で）呼ぶ。返した帯は、次に呼ぶまで書き換えない。
+type VideoPanel func(w, h int) *image.RGBA
 
-// SetVideoComposer は録画に書く画面を作るものを決める。nil ならハードの画面を、VideoEncoder が VideoScale 倍にして書く。
+// SetVideoPanel は録画の画面の下に足す帯を作るものを決める。nil なら足さず、ハードの画面を VideoEncoder が VideoScale 倍にして書く。
+// 足すときは、拡大も App がする（composeVideo）。
 // インフラ層（internal/infra/desktop）が、ウィンドウに出しているもの（AI の様子を出す帯）を動画にも入れるのに使う。録画を始める前に呼ぶ。
-func (a *App) SetVideoComposer(c VideoComposer) {
-	a.composer = c
+func (a *App) SetVideoPanel(p VideoPanel) {
+	a.videoPanel = p
+}
+
+// startVideo は path に書く動画を始める（録画と常時録画で共通）。
+func (a *App) startVideo(path string) (recording, error) {
+	scale := VideoScale
+	if a.videoPanel != nil {
+		// 拡大は composeVideo がする
+		scale = 1
+	}
+	fps := a.session.Machine().Info().FPS
+	sink, err := a.opts.Video.Start(path, VideoOptions{Scale: scale, FPS: fps, SampleRate: a.opts.Machine.SampleRate})
+	if err != nil {
+		return recording{}, err //nolint:wrapcheck // 呼ぶ側が、録画か常時録画かを添えて包む
+	}
+	return recording{queue: newVideoQueue(sink), path: path, fps: fps}, nil
 }
 
 // CanRecord は録画できるか（AppOptions の Video と、ファイル名の日時を取る Clock があり、ROM を開いている）を返す。
@@ -112,19 +127,13 @@ func (a *App) startRecording() error {
 		a.addErr(err)
 		return err
 	}
-	scale := VideoScale
-	if a.composer != nil {
-		// 拡大は composer がする
-		scale = 1
-	}
-	fps := a.session.Machine().Info().FPS
-	sink, err := a.opts.Video.Start(path, VideoOptions{Scale: scale, FPS: fps, SampleRate: a.opts.Machine.SampleRate})
+	rec, err := a.startVideo(path)
 	if err != nil {
 		err = fmt.Errorf("failed to start recording; path: %v: %w", path, err)
 		a.addErr(err)
 		return err
 	}
-	a.rec = &recording{sink: sink, path: path, fps: fps}
+	a.rec = &rec
 	a.tell("録画を始めました")
 	return nil
 }
@@ -138,12 +147,12 @@ func (a *App) stopRecording() {
 	}
 	a.rec = nil
 	if r.frames == 0 {
-		r.sink.Abort()
+		r.queue.Abort()
 		a.tell("録画を止めました（何も映っていないので保存していません）")
 		return
 	}
 	s := &savingVideo{path: r.path, done: make(chan error, 1)}
-	go func() { s.done <- r.sink.Close() }()
+	go func() { s.done <- r.queue.Close() }()
 	a.saving = append(a.saving, s)
 	a.tell("動画を保存しています...")
 }
@@ -182,6 +191,11 @@ func (a *App) waitRecordings() {
 // finishSaving は保存し終えた動画 s の結果 err を知らせる。
 func (a *App) finishSaving(s *savingVideo, err error) {
 	if s.segment {
+		if errors.Is(err, errVideoWrite) && a.alwaysRecording() {
+			// 区切りの終わり間際のフレームを書けなかった。次の区切りも書けないので止める
+			a.failAlwaysRecord(s.path, err)
+			return
+		}
 		if err != nil {
 			a.addErr(fmt.Errorf("failed to save always recording; path: %v: %w", s.path, err))
 			a.tell("常時録画の動画を保存できません: " + filepath.Base(s.path))
@@ -198,24 +212,25 @@ func (a *App) finishSaving(s *savingVideo, err error) {
 	a.tell("動画を保存しました: " + filepath.Base(s.path))
 }
 
-// recordFrame は録画（F9）か常時録画をしていれば、1 フレームの画面と音を書く。
-// 録画は、書けなければ止め（途中までのものは保存しない）、知らせる。
+// recordFrame は録画（F9）か常時録画をしていれば、1 フレームの画面と音を書く（videoQueue にためる）。
+// 録画は、前のフレームまでのどれかが書けていなければ止め（途中までのものは保存しない）、知らせる。
+// 止める間際のフレームの失敗は、ここではなく保存の結果（finishSaving）で分かる。
 func (a *App) recordFrame(out machine.Output) {
 	if a.rec == nil && !a.alwaysRecording() {
 		return
 	}
-	frame := out.Frame
-	if a.composer != nil && frame != nil {
-		// 帯などを足した画面は、録画と常時録画で同じものを使う
-		frame = a.composer(frame)
+	var panel *image.RGBA
+	if a.videoPanel != nil && out.Frame != nil {
+		// 帯は、録画と常時録画で同じものを使う
+		panel = a.videoPanel(out.Frame.Rect.Dx(), out.Frame.Rect.Dy())
 	}
 	// 常時録画は a.rec に触れない
-	a.recordAlwaysFrame(frame, out.Audio)
+	a.recordAlwaysFrame(out.Frame, panel, out.Audio)
 	if a.rec == nil {
 		return
 	}
-	if err := a.rec.sink.WriteFrame(frame, out.Audio); err != nil {
-		a.rec.sink.Abort()
+	if err := a.rec.queue.WriteFrame(out.Frame, panel, out.Audio); err != nil {
+		a.rec.queue.Abort()
 		a.addErr(fmt.Errorf("failed to record frame, recording is stopped; path: %v: %w", a.rec.path, err))
 		a.rec = nil
 		a.tell("録画に失敗したので止めました")
