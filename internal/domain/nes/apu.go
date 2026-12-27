@@ -37,8 +37,12 @@ type apu struct {
 	mixed    float32
 	mixStale bool
 
-	cycles    uint64 // 電源投入から進めた CPU サイクル数
+	cycles    uint64 // 電源投入から計算した CPU サイクル数（先送りしている分は含まない）
 	irqActive bool   // CPU へ出している IRQ の状態
+
+	// deferredCycles は進めるのを先送りしているサイクル数。deferLimit 以上になったら計算する（advance）
+	deferredCycles int
+	deferLimit     int
 }
 
 // newAPU は電源投入時の APU を作る。sampleRate が 0 より大きければ、そのサンプルレートで音のサンプルを作る。
@@ -65,6 +69,7 @@ func newAPU(bus apuBus, sampleRate int) *apu {
 
 // writeRegister は $4000〜$4013・$4015・$4017 に書く。
 func (a *apu) writeRegister(addr uint16, data byte) {
+	a.catchUp()
 	a.mixStale = true
 	switch addr {
 	case 0x4000:
@@ -121,6 +126,7 @@ func (a *apu) writeRegister(addr uint16, data byte) {
 		a.frameCounter.write(data, isGetCycle(a.cycles-1))
 		a.updateIRQ()
 	}
+	a.deferLimit = a.cyclesToNextEvent()
 }
 
 // readStatus は $4015 を読む。フレーム割り込みフラグは次の get サイクルの頭で下りる（DMC の割り込みフラグは下りない）。
@@ -128,11 +134,13 @@ func (a *apu) writeRegister(addr uint16, data byte) {
 func (a *apu) readStatus() byte {
 	data := a.peekStatus()
 	a.frameCounter.requestIRQClear()
+	a.deferLimit = a.cyclesToNextEvent()
 	return data
 }
 
 // peekStatus は $4015 の値を、フレーム割り込みフラグを下ろさずに返す。
 func (a *apu) peekStatus() byte {
+	a.catchUp()
 	var data byte
 	for i, l := range a.lengthCounters {
 		if l.isActive() {
@@ -151,59 +159,56 @@ func (a *apu) peekStatus() byte {
 	return data
 }
 
-// run は cpuCycles CPU サイクル進める。
-func (a *apu) run(cpuCycles int) {
-	for range cpuCycles {
-		a.dmc.clearOneCycleDMA()
-		if isGetCycle(a.cycles) {
-			// これから進めるサイクルが get サイクル（put から get へ移る区切り）。$4015 を読んでいたらフレーム割り込みフラグを下ろす
-			a.frameCounter.clearPendingIRQFlag()
+// step は 1 CPU サイクル進める（CPU への IRQ の線は、呼ぶ側が updateIRQ で伝える）。
+func (a *apu) step() {
+	a.dmc.clearOneCycleDMA()
+	if isGetCycle(a.cycles) {
+		// これから進めるサイクルが get サイクル（put から get へ移る区切り）。$4015 を読んでいたらフレーム割り込みフラグを下ろす
+		a.frameCounter.clearPendingIRQFlag()
+	}
+	clock := a.frameCounter.step()
+	if clock.quarter {
+		a.pulse1.clockQuarterFrame()
+		a.pulse2.clockQuarterFrame()
+		a.triangle.clockQuarterFrame()
+		a.noise.clockQuarterFrame()
+		a.mixStale = true
+	}
+	if clock.half {
+		for _, l := range a.lengthCounters {
+			l.clock()
 		}
-		clock := a.frameCounter.step()
-		if clock.quarter {
-			a.pulse1.clockQuarterFrame()
-			a.pulse2.clockQuarterFrame()
-			a.triangle.clockQuarterFrame()
-			a.noise.clockQuarterFrame()
+		a.pulse1.clockHalfFrame()
+		a.pulse2.clockHalfFrame()
+		a.mixStale = true
+	}
+	// 三角波とノイズのタイマーは CPU サイクルごと、矩形波のタイマーは APU サイクル（CPU 2 サイクル）ごとに進む
+	if a.triangle.clockTimer() {
+		a.mixStale = true
+	}
+	if a.noise.clockTimer() {
+		a.mixStale = true
+	}
+	if a.dmc.clockTimer() {
+		a.mixStale = true
+	}
+	if a.cycles%2 == 1 {
+		if a.pulse1.clockTimer() {
 			a.mixStale = true
 		}
-		if clock.half {
-			for _, l := range a.lengthCounters {
-				l.clock()
-			}
-			a.pulse1.clockHalfFrame()
-			a.pulse2.clockHalfFrame()
+		if a.pulse2.clockTimer() {
 			a.mixStale = true
-		}
-		// 三角波とノイズのタイマーは CPU サイクルごと、矩形波のタイマーは APU サイクル（CPU 2 サイクル）ごとに進む
-		if a.triangle.clockTimer() {
-			a.mixStale = true
-		}
-		if a.noise.clockTimer() {
-			a.mixStale = true
-		}
-		if a.dmc.clockTimer() {
-			a.mixStale = true
-		}
-		if a.cycles%2 == 1 {
-			if a.pulse1.clockTimer() {
-				a.mixStale = true
-			}
-			if a.pulse2.clockTimer() {
-				a.mixStale = true
-			}
-		}
-		if a.sampler != nil {
-			a.sampler.add(a.mix())
-		}
-		a.dmc.clockDisableDelay()
-		a.cycles++
-		if isGetCycle(a.cycles) {
-			// 次のサイクルが get サイクル（put から get へ移る区切り。ループの頭の判定と同じ区切りを、サイクルの終わりの側で見ている）
-			a.dmc.clockLoadDelay()
 		}
 	}
-	a.updateIRQ()
+	if a.sampler != nil {
+		a.sampler.add(a.mix())
+	}
+	a.dmc.clockDisableDelay()
+	a.cycles++
+	if isGetCycle(a.cycles) {
+		// 次のサイクルが get サイクル（put から get へ移る区切り。ループの頭の判定と同じ区切りを、サイクルの終わりの側で見ている）
+		a.dmc.clockLoadDelay()
+	}
 }
 
 // mix は全チャンネルの出力を混ぜた値を返す。出力が変わるのは、レジスタの書き込み・フレームカウンタの刻み・チャンネルのタイマー（clockTimer が true を返す）だけなので、
@@ -221,20 +226,24 @@ func (a *apu) takeAudio() []float32 {
 	if a.sampler == nil {
 		return nil
 	}
+	a.catchUp()
 	return a.sampler.take()
 }
 
 // dmcRequest は DMC が DMA を頼んでいれば、読むアドレスと true を返す（バスが DMA で読む。apuDMC.needsFetch）。
 // $4015 で始めた直後（ロード DMA）も、再生中にバッファが空になったとき（リロード DMA）も同じ。
+// 要求が変わるサイクルでは先送りをやめるので（cyclesToNextEvent）、先送りした分を計算しなくても今の要求が分かる。
 func (a *apu) dmcRequest() (uint16, bool) {
 	return a.dmc.needsFetch()
 }
 
 // dmcFill はバスが DMA で読んだサンプルを DMC に渡す。
 func (a *apu) dmcFill(data byte) {
+	a.catchUp()
 	a.dmc.fill(data)
 	// 最後のバイトを読むと DMC の割り込みフラグが立つことがある
 	a.updateIRQ()
+	a.deferLimit = a.cyclesToNextEvent()
 }
 
 // updateIRQ はフレーム割り込みフラグか DMC の割り込みフラグが変わったら CPU へ伝える（IRQ はレベルで受ける）。
@@ -250,5 +259,5 @@ func (a *apu) updateIRQ() {
 // cpuCycles は電源投入から進めた CPU サイクル数。バスは読み書きの前に APU を進めるので、読み書きの最中は次のサイクルの番号にあたる。
 // $4017 の書き込みの遅れ・APU サイクルの区切り・バスの OAMDMA の get / put の判定に使う。
 func (a *apu) cpuCycles() uint64 {
-	return a.cycles
+	return a.cycles + uint64(a.deferredCycles)
 }

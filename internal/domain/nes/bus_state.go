@@ -78,6 +78,7 @@ func (s *busState) validate(chrWritable bool) error {
 
 // setState は validate を通った状態を戻す。
 func (b *bus) setState(s busState) {
+	b.quietCycles, b.skippedCycles = 0, 0
 	copy(b.ram[:], s.RAM)
 	copy(b.cart.prgRAM[:], s.PRGRAM)
 	// 電池付き RAM が読み込んだ中身に変わったので、.sav に書き戻すように印を付ける

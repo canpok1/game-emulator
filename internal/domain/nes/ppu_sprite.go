@@ -76,6 +76,19 @@ func (e *spriteEvaluation) clearSecondary(dot uint16) {
 	e.nextSecondary()
 }
 
+// clearSecondaryTile は dot から 8 ドットぶん、clearSecondary を進める。
+func (e *spriteEvaluation) clearSecondaryTile(dot uint16) {
+	if dot == 1 {
+		e.addr = 0
+		e.step = 0
+	}
+	e.buffer = 0xFF
+	for range ppuTileDots / 2 {
+		e.secondary[e.addr] = 0xFF
+		e.nextSecondary()
+	}
+}
+
 // scheduleReset は描画が有効な dot 63・255・339 で、セカンダリ OAM のアドレスを戻す準備をする。
 func (e *spriteEvaluation) scheduleReset() {
 	e.resetDelay = 2
@@ -88,9 +101,14 @@ func (e *spriteEvaluation) tick() {
 	}
 	e.resetDelay--
 	if e.resetDelay == 0 {
-		e.addr = 0
-		e.full = false
+		e.reset()
 	}
+}
+
+// reset はセカンダリ OAM のアドレスと満杯のしるしを戻す。
+func (e *spriteEvaluation) reset() {
+	e.addr = 0
+	e.full = false
 }
 
 // idle は描画中の dot 321〜340 と 0 で、セカンダリ OAM のアドレスの位置を読む（$2004 で見える）。

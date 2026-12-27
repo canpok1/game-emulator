@@ -374,15 +374,15 @@ func TestNESTick(t *testing.T) {
 			n := newTestNESInternal(t)
 			n.ppuDelayCycles = tt.ppuDelayCycles
 			movePPU(n.ppu, 10, 0)
-			before, apuBefore, cyclesBefore := ppuPosition(n.ppu), n.apu.cycles, n.cycles
+			before, apuBefore, cyclesBefore := ppuPosition(n.ppu), n.apu.cpuCycles(), n.cycles
 			n.tick()
 			checkEqual(t, "PPU dots", tt.wantPPUDots, ppuPosition(n.ppu)-before)
-			checkEqual(t, "APU cycles", uint64(1), n.apu.cycles-apuBefore)
+			checkEqual(t, "APU cycles", uint64(1), n.apu.cpuCycles()-apuBefore)
 			checkEqual(t, "cycles", 1, n.cycles-cyclesBefore)
 			checkEqual(t, "PPU delay", tt.wantDelay, n.ppuDelayCycles)
 			n.tickEnd()
 			checkEqual(t, "PPU dots after access", tt.wantPPUDots+tt.wantEndDots, ppuPosition(n.ppu)-before)
-			checkEqual(t, "APU cycles after access", uint64(1), n.apu.cycles-apuBefore)
+			checkEqual(t, "APU cycles after access", uint64(1), n.apu.cpuCycles()-apuBefore)
 		})
 	}
 }
@@ -407,14 +407,16 @@ func TestNESStepCycles(t *testing.T) {
 
 			n := newTestNESInternal(t)
 			n.step(machine.Input{})
+			n.bus.applySkippedCycles()
 			movePPU(n.ppu, 10, 0)
 			n.frameEnded = tt.frameEnded
-			before, apuBefore := ppuPosition(n.ppu), n.apu.cycles
+			before, apuBefore := ppuPosition(n.ppu), n.apu.cpuCycles()
 			if n.step(machine.Input{}) {
 				t.Fatalf("wrong frame end\nwant:false\ngot :true")
 			}
+			n.bus.applySkippedCycles()
 			checkEqual(t, "PPU dots", tt.wantPPUDots, ppuPosition(n.ppu)-before)
-			checkEqual(t, "APU cycles", tt.wantAPUCycles, n.apu.cycles-apuBefore)
+			checkEqual(t, "APU cycles", tt.wantAPUCycles, n.apu.cpuCycles()-apuBefore)
 			checkEqual(t, "PC", uint16(0x8002), n.cpu.pc)
 		})
 	}

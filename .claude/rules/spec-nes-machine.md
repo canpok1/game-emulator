@@ -18,3 +18,5 @@ CPU・PPU・APU を進める順番、割り込みの配線、コントローラ�
 nes-go から引き継いだ、実機とのずれは [docs/development/roadmap.md](../../docs/development/roadmap.md#既知の課題) の「本体（CPU・PPU・APU の同期）」と「CPU」にある。移植が終わったので、小さいものから直している。
 
 PPU は計算を先送りしている（`internal/domain/nes/ppu_run.go`）。PPU の状態や、PPU から見えるもの（CHR のバンク・ミラーリング・VRAM）を、PPU のレジスタを通さずに見る・変えるコードを足すときは、その前に `catchUp` を呼ぶ。
+
+CPU がメモリだけを読み書きするサイクルは、バスが数えるだけにして、PPU・APU の時間をあとでまとめて進める（`bus.go` の `quietCycles`・`applySkippedCycles`）。PPU・APU から CPU に知らせるものを足したら `dotsToNextEvent`・`cyclesToNextEvent` に、サイクルごとにバスがすることを足したら `canSkipCycles` にも足す。食い違いは `machine_run_test.go` が、数えるだけにしない場合と比べて見つける。

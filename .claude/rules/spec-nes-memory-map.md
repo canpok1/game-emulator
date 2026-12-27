@@ -18,3 +18,5 @@ CPU・PPU のアドレス空間、ミラー、`$4000`〜`$4017` の I/O、OAMDMA
 - `$6000`〜`$FFFF`（カートリッジ）、ネームテーブルのミラーリング：[docs/spec/nes/cartridge.md](../../docs/spec/nes/cartridge.md)
 
 PPU は計算を先送りしている（`internal/domain/nes/ppu_run.go`）。PPU の状態や、PPU から見えるもの（CHR のバンク・ミラーリング・VRAM）を、PPU のレジスタを通さずに見る・変えるコードを足すときは、その前に `catchUp` を呼ぶ。
+
+CPU がメモリだけを読み書きするサイクルは、バスが数えるだけにして、PPU・APU の時間をあとでまとめて進める（`bus.go` の `quietCycles`・`applySkippedCycles`）。PPU・APU から CPU に知らせるものを足したら `dotsToNextEvent`・`cyclesToNextEvent` に、サイクルごとにバスがすることを足したら `canSkipCycles` にも足す。食い違いは `machine_run_test.go` が、数えるだけにしない場合と比べて見つける。
