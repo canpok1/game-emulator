@@ -297,19 +297,35 @@ func TestPacerTickFast(t *testing.T) {
 	}
 }
 
-func TestPacerReturnsToAudioFromFast(t *testing.T) {
+func TestPacerSetSpeed(t *testing.T) {
 	t.Parallel()
 
-	audio := &fakeAudio{buffered: 200, playing: true}
-	p := NewPacer(60, 6000, audio, &fakeClock{now: time.Unix(0, 0), steps: []time.Duration{0, time.Second / 60}})
-	p.SetSpeed(2)
-	got := []int{p.Frames(), p.Frames()}
-	p.SetSpeed(1)
-	got = append(got, p.Frames())
-	audio.buffered = 0
-	got = append(got, p.Frames())
-	want := []int{1, 2, 1, 2}
-	if !slices.Equal(got, want) {
-		t.Errorf("wrong frames\nwant:%v\ngot :%v", want, got)
+	tests := []struct {
+		name   string
+		speeds []int // Frames を呼ぶ前に、毎回 SetSpeed で渡す速さ
+		want   []int
+	}{
+		{name: "when speed is kept, keep counting time", speeds: []int{2, 2, 2}, want: []int{1, 2, 2}},
+		{name: "when speed changes between fast speeds, count time again", speeds: []int{2, 2, 4, 4}, want: []int{1, 2, 1, 4}},
+		{name: "when speed returns to 1, follow audio buffer again", speeds: []int{2, 2, 1, 1}, want: []int{1, 2, 0, 0}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// 音で合わせれば 0 フレームになる量をためておき、音と経過時間のどちらで決めたかを見分ける
+			clock := &fakeClock{now: time.Unix(0, 0)}
+			p := NewPacer(60, 6000, &fakeAudio{buffered: 1000, playing: true}, clock)
+			var got []int
+			for _, speed := range tt.speeds {
+				clock.now = clock.now.Add(time.Second / 60)
+				p.SetSpeed(speed)
+				got = append(got, p.Frames())
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("wrong frames\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
 	}
 }

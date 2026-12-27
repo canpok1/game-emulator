@@ -633,7 +633,7 @@ func (r *Remote) Resume(ctx context.Context) error {
 }
 
 // SetSpeed はゲームの速さを speed 倍にする（メニューの「速さ」で選べる値だけ）。人が開いたメニューでゲームを止めているあいだは、
-// 人が選んでいる値を変えてしまわないように断る。
+// 人が選んでいる値を変えてしまわないように断る。ファイルを選ぶ画面を出しているあいだは、ほかの AI の操作と同じく止めない（ChoosingROM）。
 func (r *Remote) SetSpeed(ctx context.Context, speed int) error {
 	return r.do(ctx, func(a *App) error {
 		if !slices.Contains(speeds, speed) {

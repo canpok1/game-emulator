@@ -34,8 +34,10 @@ const (
 // maxFramesPerTick は等速のときに 1 回のティックで進める最大のフレーム数（倍速では、これに倍率を掛ける）。処理が遅れたときに追いつこうとして、さらに遅れるのを防ぐ。
 const maxFramesPerTick = 2
 
-// fastTickBudget は倍速のときに、1 回のティックでフレームを進めるのに使ってよい時間。ティックの間隔（約 16.7 ミリ秒）より短くして、
-// 画面を描く時間を残す。PC の処理が倍率に追いつかないときは、画面を固まらせずに、出せる速さまでで進める。
+// fastTickBudget は倍速のときに、1 回のティックでフレームを進め始めてよい時間。これを過ぎたら、次のフレームは進めない。
+// PC の処理が倍率に追いつかないときに、1 回のティックが長くなって画面が固まるのを防ぎ、出せる速さまでで進める。
+// 進め始めたフレームは途中でやめないので、ティックの間隔（約 16.7 ミリ秒）を少し超えることはある
+// （超えないように手前でやめると、1 フレームが重い PC ではほとんど速くならないので、画面のなめらかさより速さを取る）。
 const fastTickBudget = 12 * time.Millisecond
 
 // owedEpsilon は経過時間から数えたフレーム数を切り捨てる前に足す値。ナノ秒の切り捨ての誤差を吸収する。
@@ -43,8 +45,8 @@ const owedEpsilon = 1e-6
 
 // Pacer は、ウィンドウ版のティック（ebiten の Update。1 秒に 60 回）ごとに何フレーム進めるかを決め、
 // ハードの実機の fps に速さを合わせる。
-//   - 音を鳴らしているとき: 音の再生を時計にする。列にたまっている量が少なければ 2、多すぎれば 0、そのほかは 1 フレーム
-//   - 音を鳴らしていないとき（オーディオデバイスが動いていない）: 経過時間と fps から決める
+//   - 等速で、音を鳴らしているとき: 音の再生を時計にする。列にたまっている量が少なければ 2、多すぎれば 0、そのほかは 1 フレーム
+//   - 等速で、音を鳴らしていないとき（オーディオデバイスが動いていない）: 経過時間と fps から決める
 //   - 倍速のとき（SetSpeed）: 音を鳴らさず、経過時間と、fps に倍率を掛けたものから決める
 type Pacer struct {
 	audio           AudioOut // nil なら音なし
@@ -77,9 +79,14 @@ func (p *Pacer) SetSpeed(speed int) {
 	p.last = time.Time{}
 }
 
+// fast は倍速で進めているかを返す。
+func (p *Pacer) fast() bool {
+	return p.speed > 1
+}
+
 // Frames はこのティックで進めるフレーム数（0〜2。倍速ではその倍率を掛けた数まで）を返す。ティックごとに 1 回呼ぶ。
 func (p *Pacer) Frames() int {
-	if p.speed == 1 && p.audio != nil && p.audio.Playing() && p.samplesPerFrame > 0 {
+	if !p.fast() && p.audio != nil && p.audio.Playing() && p.samplesPerFrame > 0 {
 		// 音で合わせているあいだは経過時間を数えない。音が止まったら、そこから数え直す
 		p.last = time.Time{}
 		buffered := float64(p.audio.Buffered()) / p.samplesPerFrame
@@ -130,16 +137,18 @@ func (p *Pacer) framesByClock() int {
 func (p *Pacer) Tick(step func() machine.Output) *image.RGBA {
 	var frame *image.RGBA
 	frames := p.Frames()
-	var start time.Time
-	if p.speed > 1 {
-		start = p.clock.Now()
-	}
+	var start time.Time // 倍速のときだけ使う
 	for i := range frames {
-		if p.speed > 1 && i > 0 && p.clock.Now().Sub(start) >= fastTickBudget {
-			break
+		if p.fast() {
+			if i == 0 {
+				start = p.clock.Now()
+			} else if p.clock.Now().Sub(start) >= fastTickBudget {
+				// 1 フレーム目は必ず進める
+				break
+			}
 		}
 		out := step()
-		if p.speed == 1 && p.audio != nil && p.audio.Playing() {
+		if !p.fast() && p.audio != nil && p.audio.Playing() {
 			p.audio.Write(out.Audio)
 		}
 		if out.Frame != nil {

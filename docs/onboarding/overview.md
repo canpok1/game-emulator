@@ -253,12 +253,12 @@ sequenceDiagram
   g->>g: pressedButtons（キーボード・ゲームパッド）
   g->>app: メニューの操作・RunRemote()
   g->>p: Tick(step)
-  loop Frames() 回（0〜2）
+  loop Frames() 回（等速なら 0〜2）
     p->>app: Step(hand)
     app->>s: Step(hand と AI のボタンを合わせたもの)
     s->>m: RunFrame(Input)
     m-->>s: Output（画面・音）
-    p->>p: 音を AudioOut（audioQueue）へ
+    p->>p: 音を AudioOut（audioQueue）へ（等速のとき）
   end
   p-->>g: 最後の画面
   eb->>g: Draw(screen)
@@ -275,7 +275,7 @@ sequenceDiagram
 <details><summary>答え合わせ</summary>
 
 1. `game.Update` → `pressedButtons`・`gamepads.pressedButtons` → `menuInput.update` → `App.RunRemote` → `Pacer.Tick` → `Pacer.Frames` → `App.Step` → `Session.Step` → `nes.RunFrame`。画面は `Update` が `g.frame` に残し、`game.Draw` が描く。音は `Tick` が `audioQueue.Write` に渡し、ebiten の音の再生が `audioQueue.Read` で読む
-2. 音で合わせているときは、たまっている音が少ない（`audioLowFrames` 未満）と 2、多い（`audioHighFrames` 超）と 0。音が無いときは経過時間から決め、遅れていれば 2 まで（`maxFramesPerTick`）
+2. 音で合わせているときは、たまっている音が少ない（`audioLowFrames` 未満）と 2、多い（`audioHighFrames` 超）と 0。音が無いときと倍速のときは経過時間から決め、遅れていれば 2（倍速では 2 × 倍率）まで（`maxFramesPerTick`）。2 倍速なら、遅れていなくても毎回 2
 3. 違い: 速さ合わせ（`Pacer`）・メニュー・手の入力・AI の操作が無く、`Session.Step(0)` を指定のフレーム数だけ全速で呼ぶ。入力は自動操作スクリプトだけ。同じ: `Session` と `Machine.RunFrame` は共通
 4. `ok` で終わり、`TestPacerFramesByAudio`・`TestPacerFramesByClock` などのケース名に条件と結果が並ぶ（例: `when audio buffer is below low mark, run 2 frames`）
 

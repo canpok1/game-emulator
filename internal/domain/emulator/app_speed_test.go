@@ -11,6 +11,7 @@ func TestAppCycleSpeed(t *testing.T) {
 	tests := []struct {
 		name  string
 		noROM bool
+		setup func(a *App) // 切り替える前に行うこと
 		count int
 		after func(t *testing.T, a *App) // 切り替えたあとに行うこと
 		want  int
@@ -20,6 +21,23 @@ func TestAppCycleSpeed(t *testing.T) {
 		{name: "when cycled twice, speed is 4", count: 2, want: 4},
 		{name: "when cycled three times, speed returns to 1", count: 3, want: 1},
 		{name: "when ROM is not open, speed does not change", noROM: true, count: 1, want: 1},
+		{
+			name:  "when file chooser is shown, speed does not change",
+			setup: func(a *App) { a.choosing = &choosing{} },
+			count: 1,
+			want:  1,
+		},
+		{
+			name:  "when another ROM is opened, speed is kept",
+			count: 1,
+			after: func(t *testing.T, a *App) {
+				t.Helper()
+				if err := a.Open("/g/b.nes"); err != nil {
+					t.Fatalf("failed to open another ROM: %v", err)
+				}
+			},
+			want: 2,
+		},
 		{
 			name:  "when power is cycled, speed is kept",
 			count: 1,
@@ -37,11 +55,14 @@ func TestAppCycleSpeed(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			a := NewApp(NewCatalog(fakeFactory{system: "nes", ext: ".nes"}), newFakeStorage(map[string]string{"/g/a.nes": "rom"}), AppOptions{})
+			a := NewApp(NewCatalog(fakeFactory{system: "nes", ext: ".nes"}), newFakeStorage(map[string]string{"/g/a.nes": "rom", "/g/b.nes": "rom2"}), AppOptions{})
 			if !tt.noROM {
 				if err := a.Open("/g/a.nes"); err != nil {
 					t.Fatalf("failed to open ROM: %v", err)
 				}
+			}
+			if tt.setup != nil {
+				tt.setup(a)
 			}
 			for range tt.count {
 				a.CycleSpeed()
@@ -56,43 +77,42 @@ func TestAppCycleSpeed(t *testing.T) {
 	}
 }
 
-func TestAppCycleSpeedWhileChoosingROM(t *testing.T) {
-	t.Parallel()
-
-	a := NewApp(NewCatalog(fakeFactory{system: "nes", ext: ".nes"}), newFakeStorage(map[string]string{"/g/a.nes": "rom"}), AppOptions{})
-	if err := a.Open("/g/a.nes"); err != nil {
-		t.Fatalf("failed to open ROM: %v", err)
-	}
-	a.choosing = &choosing{}
-	a.CycleSpeed()
-	if got := a.Speed(); got != 1 {
-		t.Errorf("wrong speed\nwant:1\ngot :%d", got)
-	}
-}
-
 // TestAppSpeedMenuItem は、メニューの「速さ」を選ぶか、メニューを開いたまま F8 キーを押すと、項目の値がすぐ変わるかを確かめる。
 func TestAppSpeedMenuItem(t *testing.T) {
 	t.Parallel()
 
-	a := NewApp(NewCatalog(fakeFactory{system: "nes", ext: ".nes"}), newFakeStorage(map[string]string{"/g/a.nes": "rom"}),
-		AppOptions{Keys: ShortcutKeys{Speed: "F8"}})
-	if err := a.Open("/g/a.nes"); err != nil {
-		t.Fatalf("failed to open ROM: %v", err)
+	choose := func(a *App) {
+		// ゲームに戻る → ステートを読み込む... → 自動操作スクリプトを再生... → 速さ
+		press(a, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter)
 	}
-	a.OpenMenu()
-	// ゲームに戻る → ステートを読み込む... → 自動操作スクリプトを再生... → 速さ
-	const row = 3
-	value := func() []string {
-		v := a.MenuView(20)
-		return []string{v.Items[row], v.Values[row], v.Keys[row]}
+	tests := []struct {
+		name string
+		op   func(a *App) // メニューを開いたあとに行うこと
+		want string       // 「速さ」の値
+	}{
+		{name: "when menu is opened, show normal speed", op: func(*App) {}, want: "等速"},
+		{name: "when item is chosen, show next speed", op: choose, want: "2 倍"},
+		{name: "when key is pressed with menu open, show next speed", op: (*App).CycleSpeed, want: "2 倍"},
+		{name: "when item is chosen and key is pressed, show speed after next", op: func(a *App) { choose(a); a.CycleSpeed() }, want: "4 倍"},
 	}
-	got := [][]string{value()}
-	press(a, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter)
-	got = append(got, value())
-	a.CycleSpeed()
-	got = append(got, value())
-	want := [][]string{{"速さ", "等速", "F8"}, {"速さ", "2 倍", "F8"}, {"速さ", "4 倍", "F8"}}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("wrong menu items\nwant:%v\ngot :%v", want, got)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := NewApp(NewCatalog(fakeFactory{system: "nes", ext: ".nes"}), newFakeStorage(map[string]string{"/g/a.nes": "rom"}),
+				AppOptions{Keys: ShortcutKeys{Speed: "F8"}})
+			if err := a.Open("/g/a.nes"); err != nil {
+				t.Fatalf("failed to open ROM: %v", err)
+			}
+			a.OpenMenu()
+			tt.op(a)
+			const row = 3
+			v := a.MenuView(20)
+			got, want := []string{v.Items[row], v.Values[row], v.Keys[row]}, []string{"速さ", tt.want, "F8"}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("wrong menu item\nwant:%q\ngot :%q", want, got)
+			}
+		})
 	}
 }
