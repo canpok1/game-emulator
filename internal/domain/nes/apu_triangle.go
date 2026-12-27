@@ -47,16 +47,19 @@ func (t *apuTriangle) writeTimerHigh(data byte) {
 }
 
 // clockTimer は CPU サイクルごとに呼ぶ（矩形波と違い APU サイクルではない）。
-// タイマーが 0 から t に戻るときに、長さカウンタと線形カウンタがどちらも 0 でなければシーケンサを進める
-func (t *apuTriangle) clockTimer() {
+// タイマーが 0 から t に戻るときに、長さカウンタと線形カウンタがどちらも 0 でなければシーケンサを進める。
+// シーケンサを進めたとき（出力が変わりうるとき）だけ true を返す
+func (t *apuTriangle) clockTimer() bool {
 	if t.timerValue > 0 {
 		t.timerValue--
-		return
+		return false
 	}
 	t.timerValue = t.timerPeriod
 	if t.linearValue > 0 && t.length.isActive() {
 		t.step = (t.step + 1) & 0x1F
+		return true
 	}
+	return false
 }
 
 // clockQuarterFrame は四分フレームで呼ぶ（線形カウンタ）

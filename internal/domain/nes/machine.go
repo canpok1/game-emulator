@@ -110,6 +110,7 @@ func (n *nes) step(in machine.Input) bool {
 
 	if t := n.cpu.trace; t != nil {
 		// 命令を実行する前の PPU の位置と、それまでのサイクル数を実行ログに残す（nestest.log と同じ）
+		n.ppu.catchUp() // 先送りした分を計算しないと、前の位置が残る
 		t.dot = n.ppu.dot
 		t.scanline = n.ppu.scanline
 		t.cycle = n.cycles
@@ -147,9 +148,9 @@ func (n *nes) tickEnd() {
 	n.runPPU(ppuDotsPerCPUCycle - ppuDotsBeforeAccess)
 }
 
-// runPPU は PPU を dots ドット進め、画面を描き終えたら印を付ける。
+// runPPU は PPU の時間を dots ドット進め、画面を描き終えたら印を付ける。
 func (n *nes) runPPU(dots int) {
-	if n.ppu.run(dots) {
+	if n.ppu.advance(dots) {
 		n.frameReady = true
 	}
 }

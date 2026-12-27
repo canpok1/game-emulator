@@ -44,3 +44,36 @@ func (b *ppuBackground) pixel(fineX byte) (palette, value byte) {
 	palette = (b.attributeH>>(7-x))&0x01<<1 | (b.attributeL>>(7-x))&0x01
 	return palette, value
 }
+
+// tile は、いまから 8 ドットぶんの、パレットのアドレスの下位 4 ビット（パレット番号とドットの値。透明なら 0）を返す。
+// pixel と shift を 8 回くり返したときと同じ値になる。
+func (b *ppuBackground) tile(fineX byte) (dots [ppuTileDots]byte) {
+	x := fineX & 0x07
+	// 属性も、パターンと同じく次のタイルの分までつなげて 16 ビットにする
+	attributeL := uint16(b.attributeL)<<8 | uint16(repeatBit(b.attributeLatch))
+	attributeH := uint16(b.attributeH)<<8 | uint16(repeatBit(b.attributeLatch>>1))
+	// 今から描く 8 ドットを bit 15〜8 に寄せる
+	patternL, patternH := b.patternL<<x, b.patternH<<x
+	attributeL, attributeH = attributeL<<x, attributeH<<x
+	for i := range dots {
+		if value := byte(patternH>>15)<<1 | byte(patternL>>15); value != 0 {
+			dots[i] = byte(attributeH>>15)<<3 | byte(attributeL>>15)<<2 | value
+		}
+		patternL, patternH = patternL<<1, patternH<<1
+		attributeL, attributeH = attributeL<<1, attributeH<<1
+	}
+	return dots
+}
+
+// shiftTile は各シフトレジスタを shift を 8 回呼んだあとの値にする。属性は 8 ビットなので、すべてラッチのビットに入れ替わる。
+func (b *ppuBackground) shiftTile() {
+	b.patternL <<= 8
+	b.patternH = b.patternH<<8 | 0xFF
+	b.attributeL = repeatBit(b.attributeLatch)
+	b.attributeH = repeatBit(b.attributeLatch >> 1)
+}
+
+// repeatBit は v の bit 0 を 8 ビットに並べた値を返す。
+func repeatBit(v byte) byte {
+	return -(v & 0x01)
+}

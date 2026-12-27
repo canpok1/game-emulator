@@ -11,3 +11,5 @@ iNES ヘッダの解析、PRG-ROM / CHR-ROM の配置、マッパー0（NROM）�
 **作業を始める前に、Read ツールで [docs/spec/nes/cartridge.md](../../docs/spec/nes/cartridge.md) を読む。** 一度読んでいれば読み直さなくてよい。
 
 市販ゲームの ROM とその中身は、テストのデータにもドキュメントにも入れない。テストのヘッダはテストの中で組み立てる。
+
+PPU は計算を先送りしている（`internal/domain/nes/ppu_run.go`）。PPU の状態や、PPU から見えるもの（CHR のバンク・ミラーリング・VRAM）を、PPU のレジスタを通さずに見る・変えるコードを足すときは、その前に `catchUp` を呼ぶ。

@@ -16,3 +16,5 @@ CPU・PPU のアドレス空間、ミラー、`$4000`〜`$4017` の I/O、OAMDMA
 - `$4016`・`$4017` の読み出しと `$4016` の書き込み（コントローラ・ストローブ）：[docs/spec/nes/controller.md](../../docs/spec/nes/controller.md)
 - NMI の受け渡し（PPU → CPU）：[docs/spec/nes/cpu.md](../../docs/spec/nes/cpu.md#割り込み)、[docs/spec/nes/ppu.md](../../docs/spec/nes/ppu.md#vblank-と-nmi)
 - `$6000`〜`$FFFF`（カートリッジ）、ネームテーブルのミラーリング：[docs/spec/nes/cartridge.md](../../docs/spec/nes/cartridge.md)
+
+PPU は計算を先送りしている（`internal/domain/nes/ppu_run.go`）。PPU の状態や、PPU から見えるもの（CHR のバンク・ミラーリング・VRAM）を、PPU のレジスタを通さずに見る・変えるコードを足すときは、その前に `catchUp` を呼ぶ。

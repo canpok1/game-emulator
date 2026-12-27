@@ -33,6 +33,9 @@ type apu struct {
 	dmc            *apuDMC
 
 	sampler *apuSampler // サンプルを作らないときは nil
+	// mixed は最後に混ぜた全チャンネルの出力。mixStale は、そのあとでチャンネルの出力が変わったかもしれないか（true なら混ぜ直す）
+	mixed    float32
+	mixStale bool
 
 	cycles    uint64 // 電源投入から進めた CPU サイクル数
 	irqActive bool   // CPU へ出している IRQ の状態
@@ -44,6 +47,7 @@ func newAPU(bus apuBus, sampleRate int) *apu {
 	a := &apu{
 		bus:          bus,
 		frameCounter: newAPUFrameCounter(),
+		mixStale:     true,
 	}
 	for i := range a.lengthCounters {
 		a.lengthCounters[i] = newAPULengthCounter()
@@ -61,6 +65,7 @@ func newAPU(bus apuBus, sampleRate int) *apu {
 
 // writeRegister は $4000〜$4013・$4015・$4017 に書く。
 func (a *apu) writeRegister(addr uint16, data byte) {
+	a.mixStale = true
 	switch addr {
 	case 0x4000:
 		a.pulse1.writeControl(data)
@@ -160,6 +165,7 @@ func (a *apu) run(cpuCycles int) {
 			a.pulse2.clockQuarterFrame()
 			a.triangle.clockQuarterFrame()
 			a.noise.clockQuarterFrame()
+			a.mixStale = true
 		}
 		if clock.half {
 			for _, l := range a.lengthCounters {
@@ -167,17 +173,28 @@ func (a *apu) run(cpuCycles int) {
 			}
 			a.pulse1.clockHalfFrame()
 			a.pulse2.clockHalfFrame()
+			a.mixStale = true
 		}
 		// 三角波とノイズのタイマーは CPU サイクルごと、矩形波のタイマーは APU サイクル（CPU 2 サイクル）ごとに進む
-		a.triangle.clockTimer()
-		a.noise.clockTimer()
-		a.dmc.clockTimer()
+		if a.triangle.clockTimer() {
+			a.mixStale = true
+		}
+		if a.noise.clockTimer() {
+			a.mixStale = true
+		}
+		if a.dmc.clockTimer() {
+			a.mixStale = true
+		}
 		if a.cycles%2 == 1 {
-			a.pulse1.clockTimer()
-			a.pulse2.clockTimer()
+			if a.pulse1.clockTimer() {
+				a.mixStale = true
+			}
+			if a.pulse2.clockTimer() {
+				a.mixStale = true
+			}
 		}
 		if a.sampler != nil {
-			a.sampler.add(mixAPU(a.pulse1.output(), a.pulse2.output(), a.triangle.output(), a.noise.output(), a.dmc.output()))
+			a.sampler.add(a.mix())
 		}
 		a.dmc.clockDisableDelay()
 		a.cycles++
@@ -187,6 +204,16 @@ func (a *apu) run(cpuCycles int) {
 		}
 	}
 	a.updateIRQ()
+}
+
+// mix は全チャンネルの出力を混ぜた値を返す。出力が変わるのは、レジスタの書き込み・フレームカウンタの刻み・チャンネルのタイマー（clockTimer が true を返す）だけなので、
+// それまでは前に混ぜた値を返す。
+func (a *apu) mix() float32 {
+	if a.mixStale {
+		a.mixStale = false
+		a.mixed = mixAPU(a.pulse1.output(), a.pulse2.output(), a.triangle.output(), a.noise.output(), a.dmc.output())
+	}
+	return a.mixed
 }
 
 // takeAudio は溜まった音のサンプルを返して空にする。サンプルを作らないときは nil を返す。

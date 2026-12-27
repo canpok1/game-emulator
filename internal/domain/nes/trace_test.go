@@ -22,6 +22,14 @@ func TestNESTraceMemoryAccess(t *testing.T) {
 		want   []memoryAccess // scanline は 100、dot は 0 なら 10 + ppuDotsBeforeAccess（サイクルの初めから進んだ読み書きの位置）
 	}{
 		{name: "when PPU register is written, record write", access: func(n *nes) { n.bus.write(0x2001, 0x1E) }, want: []memoryAccess{{kind: accessWrite, addr: 0x2001, data: 0x1E}}},
+		{name: "when sprite zero hit rises at the end of PPUSTATUS read, record value at the end", access: func(n *nes) {
+			// 読み出しの途中では重なっておらず、サイクルの最後のドット（dot 12）でスプライト0と BG が重なる
+			n.ppu.mask = 0x1E
+			n.ppu.bg.patternL = 0xFFFF
+			n.ppu.sprites.zero = true
+			n.ppu.sprites.lines[0] = lineSprite{counter: ppuDotsBeforeAccess, patternL: 0xFF}
+			n.bus.read(0x2002)
+		}, want: []memoryAccess{{kind: accessRead, addr: 0x2002, data: 0x40}}},
 		{name: "when controller is read, record read value", access: func(n *nes) { n.bus.read(0x4016) }, want: []memoryAccess{{kind: accessRead, addr: 0x4016, data: 0x40}}},
 		{name: "when dummy write is done, mark it", access: func(n *nes) { n.bus.dummyWrite(0x4000, 0x12) }, want: []memoryAccess{{kind: accessDummyWrite, addr: 0x4000, data: 0x12}}},
 		{name: "when halted CPU reads again, mark it", access: func(n *nes) { n.bus.repeatHaltedRead(0x4016, true, false) }, want: []memoryAccess{{kind: accessHaltedRead, addr: 0x4016, data: 0x40, dot: 10}}}, // 止まったサイクルの読み直しは時間を進めない
@@ -44,7 +52,8 @@ func TestNESTraceMemoryAccess(t *testing.T) {
 			n.SetTrace(&bytes.Buffer{}, machine.TraceOptions{MemoryAccess: ioRanges})
 			n.bus.openBus = 0x40
 			n.ppuDelayCycles = 0
-			n.ppu.scanline, n.ppu.dot = 100, 10
+			movePPU(n.ppu, 100, 10)
+			n.ppu.deferLimit = ppuDotsPerLine // 先送りしているあいだも、位置と値が正しいことを見る
 			tt.access(n)
 			got := n.bus.accessTrace.accesses
 			if len(got) != len(tt.want) {
@@ -57,6 +66,36 @@ func TestNESTraceMemoryAccess(t *testing.T) {
 				}
 				checkEqual(t, "access", w, got[i])
 			}
+		})
+	}
+}
+
+func TestNESTraceInstructionPosition(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		steps int // リセットのあとに実行する命令の数。最後の命令の位置を見る
+		want  uint16
+	}{
+		{name: "when first instruction is traced, record its start", steps: 1, want: 10},
+		{name: "when PPU dots of previous instruction are deferred, record dot after them", steps: 2, want: 10 + 2*ppuDotsPerCPUCycle},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			n := newTestNESInternal(t)
+			n.step(machine.Input{})
+			movePPU(n.ppu, 100, 10)
+			n.ppu.deferLimit = ppuDotsPerLine
+			n.SetTrace(&bytes.Buffer{}, machine.TraceOptions{Instructions: true})
+			for range tt.steps {
+				n.step(machine.Input{})
+			}
+			checkEqual(t, "scanline", uint16(100), n.cpu.trace.scanline)
+			checkEqual(t, "dot", tt.want, n.cpu.trace.dot)
 		})
 	}
 }

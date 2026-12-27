@@ -19,6 +19,7 @@ type fakePPU struct {
 	// lateOAMData は読み出しサイクルの終わりに返す OAMDATA の値、oamLatches は latchOAMData を呼んだ回数
 	lateOAMData byte
 	oamLatches  int
+	onCatchUp   func() // catchUp で呼ぶ（nil なら何もしない）
 	oamData     []byte // $2004 に書いた値をすべて順に（OAMDMA の 256 回の書き込みを確かめる。writes は最後の値だけ）
 }
 
@@ -31,6 +32,13 @@ func (p *fakePPU) readRegister(addr uint16) byte {
 func (p *fakePPU) latchSpriteFlags(data byte) byte {
 	p.latches++
 	return data&^0x60 | p.lateSpriteFlags
+}
+
+// catchUp は onCatchUp を呼ぶ。
+func (p *fakePPU) catchUp() {
+	if p.onCatchUp != nil {
+		p.onCatchUp()
+	}
 }
 
 // latchOAMData は lateOAMData を返す。
@@ -343,6 +351,39 @@ func TestBusWrite(t *testing.T) {
 				}
 			}
 			checkEqual(t, "OAMDMA pending", tt.wantOAMDMA, b.oamDMAPending)
+		})
+	}
+}
+
+func TestBusWriteCatchesUpPPU(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		addr uint16
+		want int
+	}{
+		{name: "when a mapper register is written, catch up PPU before banks change", addr: 0x8000, want: 1},
+		{name: "when prg-ram is written, do not catch up PPU", addr: 0x7FFF, want: 0},
+		{name: "when ram is written, do not catch up PPU", addr: 0x0000, want: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b, p, _ := newTestBus(t, 0x10) // マッパー1
+			m, ok := b.cart.mapper.(*mmc1)
+			if !ok {
+				t.Fatalf("failed to get MMC1; mapper: %T", b.cart.mapper)
+			}
+			catchUps := 0
+			p.onCatchUp = func() {
+				catchUps++
+				checkEqual(t, "register writes received by mapper before catch up", 0, m.shiftCount)
+			}
+			b.write(tt.addr, 0x00)
+			checkEqual(t, "catch up count", tt.want, catchUps)
 		})
 	}
 }

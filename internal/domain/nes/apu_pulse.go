@@ -68,14 +68,16 @@ func (p *apuPulse) writeTimerHigh(data byte) {
 	p.envelope.restart()
 }
 
-// clockTimer は APU サイクル（CPU 2 サイクル）ごとに呼ぶ。タイマーが 0 から t に戻るときにシーケンサを進める
-func (p *apuPulse) clockTimer() {
-	if p.timerValue == 0 {
-		p.timerValue = p.timerPeriod
-		p.step = (p.step + 1) & 0x07
-		return
+// clockTimer は APU サイクル（CPU 2 サイクル）ごとに呼ぶ。タイマーが 0 から t に戻るときにシーケンサを進める。
+// 出力が変わりうるとき（進めて、長さカウンタが 0 でないとき）だけ true を返す
+func (p *apuPulse) clockTimer() bool {
+	if p.timerValue > 0 {
+		p.timerValue--
+		return false
 	}
-	p.timerValue--
+	p.timerValue = p.timerPeriod
+	p.step = (p.step + 1) & 0x07
+	return p.length.isActive()
 }
 
 // clockQuarterFrame は四分フレームで呼ぶ（エンベロープ）

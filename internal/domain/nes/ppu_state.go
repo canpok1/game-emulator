@@ -235,6 +235,7 @@ func (s *ppuState) validate() error {
 
 // setState は validate を通った状態を戻す。
 func (p *ppu) setState(s ppuState) {
+	p.deferredDots, p.deferLimit = 0, 0
 	r := s.Registers
 	p.ctrl = ppuCtrl(r.Ctrl)
 	p.mask = ppuMask(r.Mask)
