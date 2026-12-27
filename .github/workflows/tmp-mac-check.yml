@@ -21,22 +21,17 @@ jobs:
           shot() { screencapture -x out/$1.png; sips -Z 1000 -s format jpeg -s formatOptions 55 out/$1.png --out out/$1.jpg >/dev/null; ps -axo pid,command | grep -i "game-emulator.app\|osascript" | grep -v grep | cut -c1-150; }
           key() { osascript -e "tell application \"System Events\"" -e "key down $1" -e "delay 0.1" -e "key up $1" -e "end tell"; }
           C="$HOME/Library/Application Support/game-emulator"; mkdir -p "$C"
-          for v in z h; do
-            O=""; [ $v = h ] && O="--env GE_SPIKE=1"
+          $E open --stderr /tmp/e0 $A --args $HOME/roms/AccuracyCoin.nes; sleep 5; shot a-arg; pkill -f MacOS/game-emulator; sleep 1; head -c 6000 /tmp/e0
+          for n in 1 2; do
             echo "{\"rom_dir\":\"$HOME/roms\"}" > "$C/config.json"
-            $E open $O $A; sleep 5; [ $v = z ] && shot $v-menu
-            key return; sleep 4; shot $v-choose
+            $E open --stderr /tmp/e$n --env GOTRACEBACK=all --env GE_SPIKE=1 $A; sleep 5; key return; sleep 4
             osascript -e 'tell application "System Events" to keystroke "g" using {command down, shift down}'; sleep 1
             osascript -e "tell application \"System Events\" to keystroke \"$HOME/roms/AccuracyCoin.nes\""; sleep 1
-            osascript -e 'tell application "System Events" to key code 36'; sleep 2
-            osascript -e 'tell application "System Events" to key code 36'; sleep 3; shot $v-game
-            pkill -f game-emulator.app; pkill osascript; sleep 1; cat "$C/config.json"
-            echo "{\"rom_dir\":\"$HOME/roms\"}" > "$C/config.json"
-            $E open $O $A --args -fullscreen; sleep 5; key return; sleep 4; shot $v-full
-            osascript -e 'tell application "System Events" to key code 53'; sleep 2; shot $v-cancel
-            key return; sleep 3; echo "TERM $v"; pkill -TERM -f MacOS/game-emulator; sleep 3; ps -axo pid,command | grep -i "osascript\|game-emulator.app" | grep -v grep | cut -c1-120; pkill -9 -f MacOS/game-emulator; pkill osascript; sleep 1
+            osascript -e 'tell application "System Events" to key code 36'; sleep 2; shot b-sel$n
+            [ $n = 1 ] && { osascript -e 'tell application "System Events" to key code 36'; sleep 3; shot c-game$n; }
+            pkill -f MacOS/game-emulator; sleep 1; echo "ERR $n"; head -c 9000 /tmp/e$n
           done
-          $E open --env GE_SPIKE=1 $A --args -window-scale 9; sleep 4; shot h-error; pkill -9 -f MacOS/game-emulator
+          ls ~/Library/Logs/DiagnosticReports; head -c 5000 ~/Library/Logs/DiagnosticReports/game-emulator*.ips
           set +x
-          for f in z-menu z-choose z-game z-full z-cancel h-choose h-game h-full h-cancel h-error; do echo "IMG $f"; base64 -i out/$f.jpg | fold -w 200 | sed 's/^/B64 /'; done
+          for f in a-arg b-sel1 c-game1 b-sel2; do echo "IMG $f"; base64 -i out/$f.jpg | fold -w 200 | sed 's/^/B64 /'; done
           true
