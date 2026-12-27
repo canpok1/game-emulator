@@ -23,7 +23,7 @@ jobs:
           C="$HOME/Library/Application Support/game-emulator"; mkdir -p "$C"
           $E open --stderr /tmp/e0 $A --args $HOME/roms/AccuracyCoin.nes; sleep 5; shot a-arg; pkill -f MacOS/game-emulator; sleep 1; head -c 6000 /tmp/e0
           brew install -q cliclick >/dev/null 2>&1
-          B=$(osascript -e 'tell application "Finder" to get bounds of window of desktop'); echo "BOUNDS $B"; W=$(echo $B | awk '{print $3}')
+          B=$(osascript -e 'tell application "Finder" to get bounds of window of desktop'); echo "BOUNDS $B"; W=1024
           clk() { cliclick c:$((${1}*W/1000)),$((${2}*W/1000)); sleep 1; }
           state() { osascript -e 'tell application "System Events" to tell process "game-emulator" to get {frontmost, value of attribute "AXMain" of window 1, value of attribute "AXFocused" of window 1}' 2>&1 | sed "s/^/STATE $1 /"; }
           for m in h f z; do
