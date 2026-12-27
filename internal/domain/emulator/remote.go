@@ -555,7 +555,7 @@ func (a *App) windowStatus() WindowStatus {
 	st.PausedByPerson = a.personMenuOpen()
 	if st.MenuVisible {
 		st.MenuTitle, st.MenuItems = a.menu.contents()
-		st.Message = a.message
+		st.Message = a.menuMessage()
 	}
 	if a.session != nil {
 		st.Script, st.ScriptFrame, st.ScriptTotal = a.session.ScriptProgress()

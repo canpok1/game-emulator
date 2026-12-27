@@ -57,6 +57,8 @@ type ShortcutKeys struct {
 	Record string
 	// Back は「入力を確かめる」のページで前のページへ戻るキーの表記（そのページの「戻る」に添える。ほかのページでは戻るキーが多いので添えない）。
 	Back string
+	// CloseChooser は、OS 標準のファイルを選ぶ画面を閉じるキーの表記（画面を出しているあいだの案内に添える）。
+	CloseChooser string
 }
 
 // App はウィンドウ版のエミュレータの機能（ROM を選んで開く・回す・メニュー・終了）をまとめる。ebiten を使わないので、
@@ -265,9 +267,9 @@ func (a *App) OpenMenu() {
 }
 
 // ToggleMenu は閉じていればメニューを開き、開いていれば閉じる（ゲームパッドのホームボタンなど）。
-// ROM を開いていなければ閉じない。
+// ROM を開いていなければ閉じない。ファイルを選ぶ画面を出しているあいだは何もしない（ChoosingROM）。
 func (a *App) ToggleMenu() {
-	if a.ignoringPerson() {
+	if a.ChoosingROM() {
 		return
 	}
 	a.menuByPerson = true
@@ -283,10 +285,9 @@ func (a *App) ToggleMenu() {
 // 人が操作するので、AI が開いたメニューでも人のメニューにする（人が設定などをしているあいだに AI が閉じないため）。
 // ファイルを選ぶ画面を出しているあいだは、MenuKeyBack でその画面を閉じるだけで、ほかの操作は受け付けない。
 func (a *App) Press(k MenuKey) {
-	if a.ignoringPerson() {
+	if a.ChoosingROM() {
 		if k == MenuKeyBack {
 			a.cancelChoosing()
-			a.message = ""
 		}
 		return
 	}
@@ -297,17 +298,17 @@ func (a *App) Press(k MenuKey) {
 	a.menu.press(k)
 }
 
-// Point は画面の row 行目（MenuView の Items の位置）にカーソルを合わせる。
+// Point は画面の row 行目（MenuView の Items の位置）にカーソルを合わせる。ファイルを選ぶ画面を出しているあいだは何もしない。
 func (a *App) Point(row int) {
-	if a.ignoringPerson() {
+	if a.ChoosingROM() {
 		return
 	}
 	a.menu.point(row)
 }
 
-// Click は画面の row 行目の項目を選ぶ。Press と同じく、人のメニューにする。
+// Click は画面の row 行目の項目を選ぶ。Press と同じく、人のメニューにする。ファイルを選ぶ画面を出しているあいだは何もしない。
 func (a *App) Click(row int) {
-	if a.ignoringPerson() {
+	if a.ChoosingROM() {
 		return
 	}
 	if a.menu.visible() {
@@ -318,8 +319,9 @@ func (a *App) Click(row int) {
 }
 
 // Drop はウィンドウへドラッグ&ドロップされたパスを開く（最初の 1 つだけ）。開けなければメニューに理由を出す。
+// ファイルを選ぶ画面を出しているあいだは何もしない。
 func (a *App) Drop(paths []string) {
-	if len(paths) == 0 || a.ignoringPerson() {
+	if len(paths) == 0 || a.ChoosingROM() {
 		return
 	}
 	a.openByPerson(paths[0])
@@ -340,7 +342,7 @@ func (a *App) openByPerson(path string) {
 func (a *App) MenuView(rows int) MenuView {
 	v := a.menu.view(rows)
 	if a.menu.visible() {
-		v.Message = a.message
+		v.Message = a.menuMessage()
 	}
 	return v
 }

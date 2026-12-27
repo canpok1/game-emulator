@@ -25,7 +25,7 @@ const hintText = "Esc / ホームボタン / SELECT+START: メニュー"
 // MenuShortcutKeys はメニューの項目の右端に添える、同じことをするキーの表記。emulator.NewApp に渡す。
 // キーの割り当て（game.Update の F9・F11、menuInput と inputCheck の Esc）を変えたら、ここと Controls も合わせる。
 func MenuShortcutKeys() emulator.ShortcutKeys {
-	return emulator.ShortcutKeys{Fullscreen: "F11", Record: "F9", Back: "Esc 長押し"}
+	return emulator.ShortcutKeys{Fullscreen: "F11", Record: "F9", Back: "Esc 長押し", CloseChooser: "Esc"}
 }
 
 // Controls はメニューの「操作方法」に出す行を、いまの割り当て b から作る。emulator.NewApp に渡す。
@@ -178,6 +178,14 @@ func (in *menuInput) update(app *emulator.App, pads *gamepads, l menuLayout) {
 	x, y := ebiten.CursorPosition()
 	follow := in.followMouse(x, y, ebiten.IsFocused())
 
+	if app.ChoosingROM() {
+		// ファイルを選ぶ画面を閉じるのは Esc とゲームパッドの「戻る」だけにする。Backspace や右クリックは、選ぶ画面を操作している
+		// つもりの入力がこちらに届いたときに、画面を閉じてしまわないように使わない
+		if inpututil.IsKeyJustPressed(ebiten.KeyEscape) || pads.justPressed(menuBackButton) {
+			app.Press(emulator.MenuKeyBack)
+		}
+		return
+	}
 	if pads.justPressedMenuButton() {
 		app.ToggleMenu()
 		return

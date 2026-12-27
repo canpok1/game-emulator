@@ -89,14 +89,15 @@ func TestAppIgnoresPersonWhileChoosing(t *testing.T) {
 		wantChoosing bool
 		wantMessage  string
 	}{
-		{name: "when Enter is pressed, keep only one chooser", operate: func(a *App) { a.Press(MenuKeyEnter) }, wantChoosing: true, wantMessage: choosingMessage},
+		{name: "when Enter is pressed, keep menu", operate: func(a *App) { a.Press(MenuKeyEnter) }, wantChoosing: true, wantMessage: choosingMessage},
 		{name: "when Down is pressed, keep cursor", operate: func(a *App) { a.Press(MenuKeyDown) }, wantChoosing: true, wantMessage: choosingMessage},
 		{name: "when mouse points another item, keep cursor", operate: func(a *App) { a.Point(1) }, wantChoosing: true, wantMessage: choosingMessage},
-		{name: "when another item is clicked, keep page", operate: func(a *App) { a.Click(1) }, wantChoosing: true, wantMessage: choosingMessage},
+		{name: "when another item is clicked, do not run it", operate: func(a *App) { a.Click(1) }, wantChoosing: true, wantMessage: choosingMessage},
 		{name: "when menu is toggled, keep menu", operate: func(a *App) { a.ToggleMenu() }, wantChoosing: true, wantMessage: choosingMessage},
 		{name: "when ROM is dropped, do not open it", operate: func(a *App) { a.Drop([]string{"/g/b.nes"}) }, wantChoosing: true, wantMessage: choosingMessage},
 		{name: "when fullscreen is toggled, keep display", operate: func(a *App) { a.ToggleFullscreen() }, wantChoosing: true, wantMessage: choosingMessage},
 		{name: "when recording is toggled, do not record", operate: func(a *App) { a.ToggleRecording() }, wantChoosing: true, wantMessage: choosingMessage},
+		{name: "when another message comes, keep telling how to close", operate: func(a *App) { a.tell("動画を保存しました") }, wantChoosing: true, wantMessage: choosingMessage},
 		{name: "when Back is pressed, close chooser and stay on menu", operate: func(a *App) { a.Press(MenuKeyBack) }},
 	}
 	for _, tt := range tests {
@@ -106,7 +107,7 @@ func TestAppIgnoresPersonWhileChoosing(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				chooser := &fakeChooser{wait: true}
 				st := newFakeStorage(map[string]string{"/g/a.nes": "rom", "/g/b.nes": "rom"})
-				a := NewApp(NewCatalog(badROMFactory{}), st, AppOptions{ROMChooser: chooser, HomeDir: "/home", Video: &fakeVideo{}, Clock: testClock()})
+				a := NewApp(NewCatalog(badROMFactory{}), st, AppOptions{ROMChooser: chooser, HomeDir: "/home", Video: &fakeVideo{}, Clock: testClock(), Keys: ShortcutKeys{CloseChooser: "Esc"}})
 				if err := a.Open("/g/a.nes"); err != nil {
 					t.Fatalf("failed to open ROM: %v", err)
 				}
@@ -135,6 +136,23 @@ func TestAppIgnoresPersonWhileChoosing(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestAppChooseROMOnlyOnce(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		chooser := &fakeChooser{wait: true}
+		a := NewApp(NewCatalog(badROMFactory{}), newFakeStorage(nil), AppOptions{ROMChooser: chooser, HomeDir: "/home"})
+		// カーソルは「ROM を選ぶ...」にある。もう一度選んでも、2 つ目は出さない
+		a.Press(MenuKeyEnter)
+		a.Press(MenuKeyEnter)
+		synctest.Wait()
+		if chooser.calls != 1 {
+			t.Errorf("wrong number of choosers\nwant:%v\ngot :%v", 1, chooser.calls)
+		}
+		a.Close()
+	})
 }
 
 func TestAppChooseROMAgain(t *testing.T) {
