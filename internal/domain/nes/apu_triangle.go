@@ -55,7 +55,7 @@ func (t *apuTriangle) clockTimer() bool {
 		return false
 	}
 	t.timerValue = t.timerPeriod
-	if t.linearValue > 0 && t.length.isActive() {
+	if t.running() {
 		t.step = (t.step + 1) & 0x1F
 		return true
 	}
@@ -77,12 +77,17 @@ func (t *apuTriangle) clockQuarterFrame() {
 // triangleUltrasonicOutput は周期が可聴域を超えるときに出す値。実機ではフィルタで平均され、振幅の半分ほどの一定値になる
 const triangleUltrasonicOutput = 7
 
+// isUltrasonic は、周期が可聴域を超えていて一定の値（triangleUltrasonicOutput）を出すか
+func (t *apuTriangle) isUltrasonic() bool {
+	return t.timerPeriod < 2
+}
+
 // output はミキサーへ出す値（0〜15）。
 //   - シーケンサが止まっているあいだは、止まった位置の値を出し続ける（0 にすると止めるたびにプツッと鳴る）
 //   - 周期 t が 0・1（約 55.9 kHz・28 kHz）のときは一定の値を出す。48 kHz への間引きは平均をとるだけなので、
 //     そのまま出すと折り返して可聴域の高い音になるため（周期 0 を書いて三角波を止めるゲームがある）
 func (t *apuTriangle) output() byte {
-	if t.timerPeriod < 2 {
+	if t.isUltrasonic() {
 		return triangleUltrasonicOutput
 	}
 	return triangleSequence[t.step]

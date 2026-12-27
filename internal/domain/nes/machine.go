@@ -85,6 +85,7 @@ func newNES(cart *cartridge, sampleRate int) *nes {
 	b.apu = n.apu
 	b.clock = n.tick
 	b.clockEnd = n.tickEnd
+	b.clockSkipped = n.tickSkipped
 	b.haltedCycleEnd = n.cpu.sampleNMI
 	return n
 }
@@ -96,6 +97,7 @@ func newNES(cart *cartridge, sampleRate int) *nes {
 func (n *nes) RunFrame(in machine.Input) machine.Output {
 	for !n.step(in) {
 	}
+	n.bus.applySkippedCycles()
 	return machine.Output{Frame: n.ppu.frame, Audio: n.takeAudio()}
 }
 
@@ -110,6 +112,7 @@ func (n *nes) step(in machine.Input) bool {
 
 	if t := n.cpu.trace; t != nil {
 		// 命令を実行する前の PPU の位置と、それまでのサイクル数を実行ログに残す（nestest.log と同じ）
+		n.bus.applySkippedCycles()
 		n.ppu.catchUp() // 先送りした分を計算しないと、前の位置が残る
 		t.dot = n.ppu.dot
 		t.scanline = n.ppu.scanline
@@ -135,7 +138,7 @@ func (n *nes) tick() {
 	} else {
 		n.runPPU(ppuDotsBeforeAccess)
 	}
-	n.apu.run(1)
+	n.apu.advance()
 	n.cycles++
 }
 
@@ -146,6 +149,20 @@ func (n *nes) tickEnd() {
 		return
 	}
 	n.runPPU(ppuDotsPerCPUCycle - ppuDotsBeforeAccess)
+	n.bus.quietCycles = 0
+	if n.cpu.trace == nil && n.bus.canSkipCycles() {
+		// 命令の実行ログは PPU・APU の今の値を残すので、取っているあいだは毎サイクル進める。
+		// PPU の残りはドット、APU の残りは CPU サイクルなので、CPU サイクルにそろえる
+		n.bus.quietCycles = min(n.ppu.deferrableDots()/ppuDotsPerCPUCycle, n.apu.deferrableCycles())
+	}
+}
+
+// tickSkipped は、バスが数えるだけにした cycles サイクルぶん、PPU と APU の時間を進める。
+// tickEnd が決めた範囲（PPU・APU が CPU に何も知らせないあいだ）なので、どちらも先送りするだけで済む。
+func (n *nes) tickSkipped(cycles int) {
+	n.ppu.deferDots(cycles * ppuDotsPerCPUCycle)
+	n.apu.deferCycles(cycles)
+	n.cycles += cycles
 }
 
 // runPPU は PPU の時間を dots ドット進め、画面を描き終えたら印を付ける。

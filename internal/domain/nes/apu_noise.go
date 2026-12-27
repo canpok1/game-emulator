@@ -54,7 +54,12 @@ func (n *apuNoise) clockTimer() bool {
 		return false
 	}
 	n.timerValue = n.timerPeriod - 1
+	n.clockShift()
+	return n.length.isActive()
+}
 
+// clockShift はシフトレジスタを 1 ビット右へ進める
+func (n *apuNoise) clockShift() {
 	// 帰還は bit 0 と、短周期モードなら bit 6、そうでなければ bit 1 の XOR。bit 14 に入れる
 	other := n.shift >> 1
 	if n.mode {
@@ -62,7 +67,6 @@ func (n *apuNoise) clockTimer() bool {
 	}
 	feedback := (n.shift ^ other) & 0x01
 	n.shift = (n.shift >> 1) | (feedback << 14)
-	return n.length.isActive()
 }
 
 // clockQuarterFrame は四分フレームで呼ぶ（エンベロープ）

@@ -72,6 +72,12 @@ type bus struct {
 	clock func()
 	// clockEnd は CPU の 1 サイクルのうち、読み書きのあとのぶん PPU を進める。読み書きのあとに呼ぶ。nil なら何もしない
 	clockEnd func()
+	// quietCycles は、PPU・APU が CPU に何も知らせないと分かっている残りのサイクル数。CPU がメモリだけを読み書きするサイクルでは、
+	// clock・clockEnd を呼ばずにこれを 1 減らし、skippedCycles を 1 増やす（skipCycle）。0 なら数えるだけのサイクルは使わない
+	quietCycles   int
+	skippedCycles int
+	// clockSkipped は、skippedCycles ぶん PPU・APU の時間を進める。quietCycles を 0 より大きくするのは、これを入れたときだけ
+	clockSkipped func(cycles int)
 	// haltedCycleEnd は DMA で CPU が止まっているサイクルの終わりに呼ぶ（CPU が NMI 線を見る）。nil なら何もしない
 	haltedCycleEnd func()
 }
@@ -83,6 +89,14 @@ func newBus(cart *cartridge) *bus {
 
 // read は CPU のアドレス addr を読み、読んだ値を CPU の中と外のデータバスに残す（$4015 は中のバスだけ）。CPU の 1 サイクルぶん時間を進め、そのあいだに読む。
 func (b *bus) read(addr uint16) byte {
+	// 数えるだけにしてよい状態か（DMA を待っていない・実行ログを取っていないなど）は、quietCycles を決めるときに確かめてある（nes.tickEnd と canSkipCycles）
+	if b.quietCycles > 0 && isMemory(addr) {
+		b.skipCycle()
+		data := b.readMemory(addr)
+		b.putOnBuses(data)
+		return data
+	}
+	b.applySkippedCycles()
 	rereading := b.serviceDMA(addr, true)
 	b.tick()
 	data := b.cpuRead(addr, rereading)
@@ -179,6 +193,12 @@ func (b *bus) readMemory(addr uint16) byte {
 
 // write は CPU のアドレス addr に書く。書いた値はデータバスに残る。
 func (b *bus) write(addr uint16, data byte) {
+	if b.quietCycles > 0 && isWritableMemory(addr) {
+		b.skipCycle()
+		b.writeNoTick(addr, data)
+		return
+	}
+	b.applySkippedCycles()
 	b.tick()
 	b.writeNoTick(addr, data)
 	b.recordAccess(accessWrite, addr, data)
@@ -226,6 +246,11 @@ func (b *bus) writeNoTick(addr uint16, data byte) {
 // dummyWrite は読み書きする命令のダミーの書き込み（元の値の書き戻し）。$4014 では OAMDMA を始めない。
 // DMA は書き込みのサイクルでは始まらず、すぐあとの本当の書き込みのあとに、その値のページで1回だけ行われるため。
 func (b *bus) dummyWrite(addr uint16, data byte) {
+	if b.quietCycles > 0 && isWritableMemory(addr) {
+		b.write(addr, data)
+		return
+	}
+	b.applySkippedCycles()
 	b.tick()
 	if addr == 0x4014 {
 		b.putOnBuses(data)
@@ -238,9 +263,38 @@ func (b *bus) dummyWrite(addr uint16, data byte) {
 
 // idle は読み書きせずに CPU の 1 サイクルぶん時間を進める。
 func (b *bus) idle() {
+	b.applySkippedCycles()
 	b.serviceDMA(0, false)
 	b.tick()
 	b.tickEnd()
+}
+
+// isMemory は、読んでも値が返るだけで、PPU・APU・コントローラに触らないアドレス（RAM・PRG-RAM・PRG-ROM）か。
+func isMemory(addr uint16) bool {
+	return addr <= 0x1FFF || addr >= 0x6000
+}
+
+// isWritableMemory は、書いてもメモリの中身が変わるだけのアドレス（RAM・PRG-RAM）か。$8000〜 はマッパーのレジスタなので含まない。
+func isWritableMemory(addr uint16) bool {
+	return addr <= 0x1FFF || (addr >= 0x6000 && addr <= 0x7FFF)
+}
+
+// skipCycle は CPU の 1 サイクルを、PPU・APU を進めずに数えるだけにする。quietCycles が残っているときだけ呼ぶ。
+func (b *bus) skipCycle() {
+	b.quietCycles--
+	b.skippedCycles++
+}
+
+// applySkippedCycles は、数えるだけにしたサイクルのぶん PPU・APU の時間を進めて、数えるだけにするのをやめる（quietCycles を決め直すまで）。
+// 数えるだけにできないサイクルを始める前と、フレームの終わり・PPU の位置を実行ログに残す前に呼ぶ。
+func (b *bus) applySkippedCycles() {
+	b.quietCycles = 0
+	if b.skippedCycles == 0 {
+		return
+	}
+	cycles := b.skippedCycles
+	b.skippedCycles = 0
+	b.clockSkipped(cycles)
 }
 
 // tick は CPU の 1 サイクルのうち、読み書きの前のぶん PPU・APU を進める。put サイクルなら、その前にコントローラのストローブを移す。
@@ -273,6 +327,12 @@ func (b *bus) tickEnd() {
 // isGetCycle は CPU サイクル c が get サイクル（偶数）かを返す。
 func isGetCycle(c uint64) bool {
 	return c%2 == 0
+}
+
+// canSkipCycles は、数えるだけのサイクル（quietCycles）を使ってよい状態か。サイクルごとにすることが残っていると使えない：
+// DMA が待っている・コントローラのストローブを移す・実行ログを取っている。
+func (b *bus) canSkipCycles() bool {
+	return !b.oamDMAPending && b.padOutput&0x01 == 0 && !b.padStrobe && b.accessTrace == nil && !b.dmcDMAWanted()
 }
 
 // takeDMACycles は DMA で CPU を止めたサイクル数を返し、0 に戻す。

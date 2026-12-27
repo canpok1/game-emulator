@@ -163,8 +163,8 @@ CPU（2A03 の 6502 部分）は、命令の 1 サイクルごとにバスを 1 
 | 3 | `internal/domain/nes/cpu_opcodes.go` | `opcodes`（256 個の命令表。名前・アドレッシングモード・公式か・本体） |
 | 4 | `internal/domain/nes/cpu_addressing.go` | `address`・`writeAddress`・`operandValue`。インデックスを足すサイクルのダミーの読み出し |
 | 5 | `internal/domain/nes/cpu_op_*.go` | 命令の本体。種類ごと（`load`・`alu`・`modify`・`flow`・`stack`・`unofficial`） |
-| 6 | `internal/domain/nes/bus.go` | `read`・`write` が `tick` → 読み書き → `tickEnd` の順に呼ぶ |
-| 7 | `internal/domain/nes/machine.go` | `tick`（PPU 2 ドットと APU 1 サイクル）、`tickEnd`（PPU 1 ドット）、`ppuDotsBeforeAccess`・`ppuDotsPerCPUCycle` |
+| 6 | `internal/domain/nes/bus.go` | `read`・`write` が `tick` → 読み書き → `tickEnd` の順に呼ぶ。メモリだけの読み書きは `skipCycle` で数えるだけにすることがあり、数えた分は `applySkippedCycles` がまとめて進める |
+| 7 | `internal/domain/nes/machine.go` | `tick`（PPU 2 ドットと APU 1 サイクル）、`tickEnd`（PPU 1 ドット。数えるだけにしてよいサイクル数も決める）、`tickSkipped`（数えた分をまとめて進める）、`ppuDotsBeforeAccess`・`ppuDotsPerCPUCycle` |
 
 ### 図
 
@@ -176,13 +176,16 @@ sequenceDiagram
   participant p as ppu
   participant a as apu
   c->>b: read(addr)（1 サイクル）
+  Note over b: PPU・APU が CPU に何も知らせないあいだ、メモリの読み書きは<br/>サイクルを数えるだけにして、すぐ値を返す（quietCycles）
+  b->>n: tickSkipped(数えたサイクル数)（数えていれば、まとめて進める）
   b->>b: serviceDMA（DMA があれば CPU を止めて先に行う）
   b->>n: tick()
   n->>p: advance(2)（計算は先送りすることがある）
-  n->>a: run(1)
+  n->>a: advance()（計算は先送りすることがある）
   b->>b: cpuRead(addr)（ここで読む）
   b->>n: tickEnd()
   n->>p: advance(1)
+  n->>b: quietCycles（数えるだけにしてよい残りのサイクル数）を決める
   b-->>c: 値
   c->>c: endCycle（NMI の線と IRQ を見る）
 ```
@@ -277,22 +280,23 @@ APU は矩形波 2 つ・三角波・ノイズ・DMC の 5 チャンネルを持
 | 順 | ファイル・ドキュメント | 何を見るか |
 |---|---|---|
 | 1 | `docs/spec/nes/apu.md` | レジスタ、フレームカウンタ、各チャンネル、ミキサー |
-| 2 | `internal/domain/nes/apu.go` | `run`（CPU 1 サイクルごと。フレームカウンタ・タイマー・サンプル）、`updateIRQ`、`takeAudio` |
-| 3 | `internal/domain/nes/apu_pulse.go`・`apu_triangle.go`・`apu_noise.go`・`apu_dmc.go` | チャンネルごとの `clockTimer`・`output` |
-| 4 | `internal/domain/nes/apu_frame_counter.go` | 1/4・1/2 フレームの区切りとフレーム割り込み |
-| 5 | `internal/domain/nes/apu_mixer.go` | `mixAPU`（近似の表で 5 チャンネルを混ぜる） |
-| 6 | `internal/domain/nes/apu_sampler.go` | `apuSampler`。CPU サイクルごとの値を平均してサンプルレートに間引き、ハイパスとローパスを通す |
-| 7 | `internal/domain/nes/machine.go` | `RunFrame` が `takeAudio` で左右同じ値の `StereoSample` にして返す |
+| 2 | `internal/domain/nes/apu.go` | `step`（CPU 1 サイクルごと。フレームカウンタ・タイマー・サンプル）、`updateIRQ`、`takeAudio` |
+| 3 | `internal/domain/nes/apu_run.go` | APU を速く進める入口。`advance`（CPU から見えるところまで計算を先送りする）、`catchUp`（レジスタの読み書きなどの前に、先送りした分を計算する）、`run`（出力が変わらないあいだを `skip` でまとめて進める）。結果は `step` を 1 サイクルずつ呼ぶのと同じ |
+| 4 | `internal/domain/nes/apu_pulse.go`・`apu_triangle.go`・`apu_noise.go`・`apu_dmc.go` | チャンネルごとの `clockTimer`・`output` |
+| 5 | `internal/domain/nes/apu_frame_counter.go` | 1/4・1/2 フレームの区切りとフレーム割り込み |
+| 6 | `internal/domain/nes/apu_mixer.go` | `mixAPU`（近似の表で 5 チャンネルを混ぜる） |
+| 7 | `internal/domain/nes/apu_sampler.go` | `apuSampler`。CPU サイクルごとの値を平均してサンプルレートに間引き、ハイパスとローパスを通す |
+| 8 | `internal/domain/nes/machine.go` | `RunFrame` が `takeAudio` で左右同じ値の `StereoSample` にして返す |
 
 ### 図
 
 ```mermaid
 flowchart LR
-  tick["nes.tick（CPU 1 サイクル）"] --> run[apu.run]
+  tick["nes.tick → apu.advance（CPU 1 サイクル。計算は先送りする）"] -->|CPU に知らせる前・レジスタの読み書きの前| run[apu.run]
   run --> fc[フレームカウンタ]
   run --> ch[5 チャンネルのタイマー]
   ch --> mix[mixAPU]
-  mix --> smp["apuSampler.add（平均・フィルタ）"]
+  mix --> smp["apuSampler.add・addMany（平均・フィルタ）"]
   smp -->|RunFrame の終わり| out["Output.Audio（StereoSample）"]
   fc -->|フレーム割り込み| irq[updateIRQ → bus.sendIRQ]
 ```
@@ -305,7 +309,7 @@ flowchart LR
 
 <details><summary>答え合わせ</summary>
 
-1. 三角波は CPU 1 サイクルごと、矩形波は APU サイクル（CPU 2 サイクル）ごと。`apu.run` の `a.cycles%2 == 1` のところ
+1. 三角波は CPU 1 サイクルごと、矩形波は APU サイクル（CPU 2 サイクル）ごと。`apu.step` の `a.cycles%2 == 1` のところ（まとめて進めるときは `apu.skip` の `pulseClocks`）
 2. 48000 ÷ 60.0988 ≒ 799 サンプル。サンプルレートは `internal/infra/desktop/audio.go` の `SampleRate`、FPS は `internal/domain/nes/machine.go` の `fps`
 3. `apuSampler` を作らないので `takeAudio` が nil を返し、音が出ない（`newNES` のコメント、`apu.takeAudio`）。ウィンドウ版の `-disable-sound`（フラグは `cmd/game-emulator/main.go`、効くのは `window.go` の `runWindow`）と、`-video-file` を付けない画面なしの実行（`cmd/game-emulator/headless.go`。動画を作るときだけ `VideoSampleRate` にする）
 
@@ -313,7 +317,7 @@ flowchart LR
 
 ### 出典
 
-- リポジトリ: `docs/spec/nes/apu.md`（「矩形波」「三角波」「フレームカウンタ」「ミキサー」）、`internal/domain/nes/apu.go`（`run`・`updateIRQ`・`takeAudio`）、`internal/domain/nes/apu_mixer.go`（`mixAPU`）、`internal/domain/nes/apu_sampler.go`、`internal/domain/nes/machine.go`（`fps`・`newNES`・`takeAudio`）、`internal/infra/desktop/audio.go`（`SampleRate`）、`cmd/game-emulator/main.go`・`window.go`・`headless.go`（`-disable-sound`・`VideoSampleRate`）
+- リポジトリ: `docs/spec/nes/apu.md`（「矩形波」「三角波」「フレームカウンタ」「ミキサー」）、`internal/domain/nes/apu.go`（`step`・`updateIRQ`・`takeAudio`）、`internal/domain/nes/apu_run.go`（`advance`・`run`・`skip`）、`internal/domain/nes/apu_mixer.go`（`mixAPU`）、`internal/domain/nes/apu_sampler.go`、`internal/domain/nes/machine.go`（`fps`・`newNES`・`takeAudio`）、`internal/infra/desktop/audio.go`（`SampleRate`）、`cmd/game-emulator/main.go`・`window.go`・`headless.go`（`-disable-sound`・`VideoSampleRate`）
 - 仕様・外部: [APU](https://www.nesdev.org/wiki/APU)（三角波のタイマーは CPU サイクルごと、矩形波は CPU 2 サイクルごと。Wiki はノイズと DMC も 2 サイクルごととするが、`docs/spec/nes/apu.md` とこの実装は周期を CPU サイクルで表して毎サイクル数えるので、結果は同じ）、[APU Mixer](https://www.nesdev.org/wiki/APU_Mixer)、[APU Frame Counter](https://www.nesdev.org/wiki/APU_Frame_Counter)
 
 ## 段階 5-5. カートリッジとコントローラ（目安 30 分）

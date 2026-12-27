@@ -23,6 +23,16 @@ func (p *ppu) advance(dots int) bool {
 	return frameReady
 }
 
+// deferrableDots は、計算を先送りしたまま進められる残りのドット数（このあいだ、PPU のほうから CPU に知らせるものは無い）。
+func (p *ppu) deferrableDots() int {
+	return p.deferLimit - p.deferredDots - 1
+}
+
+// deferDots は PPU の時間を dots ドット進め、計算は先送りする。deferrableDots の範囲で呼ぶ。
+func (p *ppu) deferDots(dots int) {
+	p.deferredDots += dots
+}
+
 // catchUp は先送りした分を計算し、PPU の状態を今の時刻に合わせる。CPU が PPU のレジスタを読み書きする・カートリッジのバンクを変える・
 // ステートや実行ログのために位置を見る前に呼ぶ。
 func (p *ppu) catchUp() {
@@ -133,7 +143,7 @@ func (p *ppu) stepTile() {
 func (p *ppu) renderTile() {
 	left := int(p.dot) - 1
 
-	var bg [ppuTileDots]byte // パレットの番号（0 は透明）
+	var bg uint64 // パレットの番号（0 は透明）。左から n ドット目が下から n バイト目
 	if p.mask.bgEnabled() && (left >= ppuTileDots || p.mask.bgLeftEnabled()) {
 		bg = p.bg.tile(p.scroll.x)
 	}
@@ -150,12 +160,21 @@ func (p *ppu) renderTile() {
 	}
 	offset := p.frame.PixOffset(left, int(p.scanline))
 	pix := p.frame.Pix[offset : offset+ppuTileDots*4]
+	if sprites == [ppuTileDots]byte{} && !p.spriteZeroHitPending {
+		// 多くのタイルにはスプライトが無い
+		for i := range ppuTileDots {
+			copy(pix[i*4:i*4+4], systemRGBA[palette[byte(bg)&0x1F]&colorMask][:])
+			bg >>= 8
+		}
+		return
+	}
 	for i := range ppuTileDots {
 		if p.spriteZeroHitPending {
 			p.spriteZeroHitPending = false
 			p.status.spriteZeroHit = true
 		}
-		index := bg[i]
+		index := byte(bg)
+		bg >>= 8
 		if sprite := sprites[i]; sprite != 0 {
 			if index != 0 && zero>>i&0x01 != 0 && left+i != screenWidth-1 {
 				// フラグが立つのは次のドット
@@ -171,16 +190,27 @@ func (p *ppu) renderTile() {
 
 // evaluateTile は dot 1〜256 のスプライト評価を 8 ドットぶん進める。
 func (p *ppu) evaluateTile() {
-	first := p.dot
-	for range ppuTileDots {
-		p.evaluateSprites()
-		if p.dot == ppuDotSecondaryResetBeforeEvaluation || p.dot == ppuDotSecondaryResetBeforeFetch {
-			p.eval.scheduleReset()
+	if p.dot <= ppuDotSecondaryOAMClearLast {
+		p.eval.clearSecondaryTile(p.dot)
+	} else {
+		if p.dot == ppuDotSpriteEvaluationFirst {
+			p.eval.start()
 		}
-		p.eval.tick()
-		p.dot++
+		height := p.ctrl.spriteHeight()
+		for i := uint16(1); i < ppuTileDots; i += 2 {
+			p.eval.read(&p.oam, p.oamAddr)
+			next, overflow := p.eval.check(p.oamAddr, p.dot+i, p.scanline, height)
+			p.oamAddr = next
+			if overflow {
+				p.status.spriteOverflow = true
+			}
+		}
 	}
-	p.dot = first
+	switch p.dot + ppuTileDots - 2 {
+	case ppuDotSecondaryResetBeforeEvaluation, ppuDotSecondaryResetBeforeFetch:
+		// 7 ドット目で戻す準備をし、8 ドット目の終わりで戻る（spriteEvaluation.scheduleReset と tick）
+		p.eval.reset()
+	}
 }
 
 // fetchSpriteTile は dot 257〜320 のスプライト 1 個ぶん（8 ドット）の取得をする。

@@ -48,9 +48,13 @@ func (s *apuSampler) add(v float32) {
 	s.sum += float64(v)
 	s.count++
 	s.position--
-	if s.position > 0 {
-		return
+	if s.position <= 0 {
+		s.emit()
 	}
+}
+
+// emit は 1 サンプルぶん足し終えたところで、平均してフィルタを通し、サンプルを 1 つ作る
+func (s *apuSampler) emit() {
 	s.position += s.cyclesPerSample
 
 	x := s.sum / float64(s.count)

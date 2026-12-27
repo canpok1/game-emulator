@@ -46,24 +46,27 @@ func (b *ppuBackground) pixel(fineX byte) (palette, value byte) {
 }
 
 // tile は、いまから 8 ドットぶんの、パレットのアドレスの下位 4 ビット（パレット番号とドットの値。透明なら 0）を返す。
-// pixel と shift を 8 回くり返したときと同じ値になる。
-func (b *ppuBackground) tile(fineX byte) (dots [ppuTileDots]byte) {
-	x := fineX & 0x07
+// pixel と shift を 8 回くり返したときと同じ値になる。左から n ドット目を、下から n バイト目（0 から数える）に入れる。
+func (b *ppuBackground) tile(fineX byte) uint64 {
+	// 今から描く 8 ドットを下位 8 ビットに寄せる
+	down := 8 - fineX&0x07
+	valueL, valueH := byte(b.patternL>>down), byte(b.patternH>>down)
 	// 属性も、パターンと同じく次のタイルの分までつなげて 16 ビットにする
-	attributeL := uint16(b.attributeL)<<8 | uint16(repeatBit(b.attributeLatch))
-	attributeH := uint16(b.attributeH)<<8 | uint16(repeatBit(b.attributeLatch>>1))
-	// 今から描く 8 ドットを bit 15〜8 に寄せる
-	patternL, patternH := b.patternL<<x, b.patternH<<x
-	attributeL, attributeH = attributeL<<x, attributeH<<x
-	for i := range dots {
-		if value := byte(patternH>>15)<<1 | byte(patternL>>15); value != 0 {
-			dots[i] = byte(attributeH>>15)<<3 | byte(attributeL>>15)<<2 | value
-		}
-		patternL, patternH = patternL<<1, patternH<<1
-		attributeL, attributeH = attributeL<<1, attributeH<<1
-	}
-	return dots
+	attributeL := byte((uint16(b.attributeL)<<8 | uint16(repeatBit(b.attributeLatch))) >> down)
+	attributeH := byte((uint16(b.attributeH)<<8 | uint16(repeatBit(b.attributeLatch>>1))) >> down)
+	opaque := valueL | valueH // 透明なドットは属性も 0 にする
+	return spreadBits[valueL] | spreadBits[valueH]<<1 | spreadBits[attributeL&opaque]<<2 | spreadBits[attributeH&opaque]<<3
 }
+
+// spreadBits は、8 ビットを 1 ビットずつ 8 バイトに広げた値の表。bit 7（左端のドット）がいちばん下のバイトになる。
+var spreadBits = func() (table [256]uint64) {
+	for v := range table {
+		for i := range ppuTileDots {
+			table[v] |= uint64(v>>(7-i)&0x01) << (8 * i)
+		}
+	}
+	return table
+}()
 
 // shiftTile は各シフトレジスタを shift を 8 回呼んだあとの値にする。属性は 8 ビットなので、すべてラッチのビットに入れ替わる。
 func (b *ppuBackground) shiftTile() {
