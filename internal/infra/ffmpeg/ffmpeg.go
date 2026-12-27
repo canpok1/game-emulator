@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"sync"
 
@@ -26,7 +27,7 @@ const videoFileMode = 0o644
 
 // Encoder は ffmpeg で動画を書く（emulator.VideoEncoder の実装）。
 type Encoder struct {
-	// Path は使う ffmpeg のコマンド。空なら PATH から ffmpeg を探す（ふつうは空。テストで差し替えるのに使う）。
+	// Path は使う ffmpeg のコマンド。空なら findFFmpeg で探す（ふつうは空。テストで差し替えるのに使う）。
 	Path string
 }
 
@@ -81,14 +82,42 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
-// newVideoWriter は path に書く videoWriter を作る。ffmpeg が空なら PATH から探す。
-func newVideoWriter(ffmpeg, path string, scale int, fps float64, sampleRate int) (*videoWriter, error) {
-	if ffmpeg == "" {
-		ffmpeg = "ffmpeg"
+// macFFmpegDirs は macOS で、PATH に ffmpeg が無いときに探すフォルダ（Homebrew の Apple シリコン用と Intel 用、MacPorts）。
+// Finder から開いたアプリはシェルの PATH を引き継がず、これらのフォルダが PATH に入らないため。
+var macFFmpegDirs = []string{"/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"}
+
+// findFFmpeg は ffmpeg を PATH から探し、無ければ、macOS では macFFmpegDirs からも探す。
+func findFFmpeg() (string, error) {
+	var dirs []string
+	if runtime.GOOS == "darwin" {
+		dirs = macFFmpegDirs
 	}
-	found, err := exec.LookPath(ffmpeg)
+	return lookPath("ffmpeg", dirs)
+}
+
+// lookPath はコマンド name を PATH から探し、無ければ dirs から順に探す。どこにも無ければ、PATH から探したときのエラーを返す。
+func lookPath(name string, dirs []string) (string, error) {
+	found, err := exec.LookPath(name)
+	if err == nil {
+		return found, nil
+	}
+	for _, dir := range dirs {
+		if found, dirErr := exec.LookPath(filepath.Join(dir, name)); dirErr == nil {
+			return found, nil
+		}
+	}
+	return "", fmt.Errorf("failed to find command; name: %v, extra dirs: %v: %w", name, dirs, err)
+}
+
+// newVideoWriter は path に書く videoWriter を作る。ffmpeg が空なら findFFmpeg で探す。
+func newVideoWriter(ffmpeg, path string, scale int, fps float64, sampleRate int) (*videoWriter, error) {
+	find := findFFmpeg
+	if ffmpeg != "" {
+		find = func() (string, error) { return lookPath(ffmpeg, nil) }
+	}
+	found, err := find()
 	if err != nil {
-		return nil, fmt.Errorf("failed to start video, install ffmpeg (macOS: brew install ffmpeg, Ubuntu: sudo apt install ffmpeg); command: %v: %w: %w", ffmpeg, emulator.ErrVideoEncoderNotFound, err)
+		return nil, fmt.Errorf("failed to start video, install ffmpeg (macOS: brew install ffmpeg, Ubuntu: sudo apt install ffmpeg): %w: %w", emulator.ErrVideoEncoderNotFound, err)
 	}
 	// 書き終えたあとで保存できないと分かって、それまでの録画を失わないように、保存先のフォルダに書けるかを先に確かめる
 	if err := checkWritable(filepath.Dir(path)); err != nil {

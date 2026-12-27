@@ -1,5 +1,6 @@
 # GoReleaser の設定（docs/development/contributing.md の「リリース」）
-# ebiten は v2.10 からデスクトップ（macOS・Windows・Linux）で cgo が要らない（pure Go）ため、ubuntu ランナー1台からビルドする。
+# ebiten は v2.10 からデスクトップ（macOS・Windows・Linux）で cgo が要らない（pure Go）ため、ランナー1台からすべての OS をビルドする。
+# macOS のアプリ（.app）を作るのに macOS のコマンド（codesign など）が要るので、そのランナーは macOS にする（packaging/macos/build-app.sh）。
 # 出典: https://ebitengine.org/en/documents/install.html
 # Linux の arm64 はまだ求められていないので作っていない。要るようになったら linux の goarch に足す（C のクロスコンパイラは要らない）。
 version: 2
@@ -55,8 +56,21 @@ builds:
     ldflags:
       - -s -w -X main.version={{ .Version }}
 
+# macOS のアプリ（game-emulator.app）。Intel と Apple シリコンの両方で動く実行ファイルを1つ作り、それを .app にして zip にまとめる。
+# zip は下の checksum と release の extra_files で載せる
+universal_binaries:
+  - id: macos-app
+    ids: [darwin]
+    # ターミナル用に、CPU ごとの実行ファイルの tar.gz も残す
+    replace: false
+    hooks:
+      post:
+        - cmd: packaging/macos/build-app.sh "{{ .Path }}" "{{ .Version }}" "dist/game-emulator_{{ .Version }}_macos_app.zip"
+          output: true
+
 archives:
   - id: game-emulator
+    ids: [darwin, windows, linux]
     formats: [tar.gz]
     format_overrides:
       - goos: windows
@@ -80,6 +94,8 @@ archives:
 
 checksum:
   name_template: checksums.txt
+  extra_files:
+    - glob: dist/*_macos_app.zip
 
 snapshot:
   version_template: "{{ incpatch .Version }}-snapshot-{{ .ShortCommit }}"
@@ -106,9 +122,15 @@ changelog:
 release:
   # GitHub のリリースの画面で先に Release を作ったときも、本文を GoReleaser のノートで置き換える
   mode: replace
+  extra_files:
+    - glob: dist/*_macos_app.zip
   footer: |
     ## macOS での実行
-    署名していないため、初回は Gatekeeper にブロックされます。展開後に次を実行してください。
+    ふつうに遊ぶなら `game-emulator_{{ .Version }}_macos_app.zip` を取得します（Intel・Apple シリコン共通）。展開してできた `game-emulator` を「アプリケーション」フォルダへ移し、ダブルクリックで開きます。
+
+    Apple の公証を受けていないため、初回はブロックされます。一度開こうとしてから、「システム設定」→「プライバシーとセキュリティ」の下のほうにある「このまま開く」を押してください。
+
+    ターミナルで使う（画面なし・MCP など）なら、CPU に合った `.tar.gz` を取得し、展開後に次を実行してください。
 
     ```
     xattr -d com.apple.quarantine ./game-emulator

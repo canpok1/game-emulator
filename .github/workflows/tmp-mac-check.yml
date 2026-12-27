@@ -1,0 +1,35 @@
+name: tmp-mac-check
+on:
+  push:
+    branches: ["claude/project-thread-lmw6u5"]
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: {go-version-file: go.mod}
+      - run: |
+          set -x
+          sw_vers
+          CGO_ENABLED=0 go build -ldflags "-X main.version=9.9.9-x" -o /tmp/ge ./cmd/game-emulator
+          packaging/macos/build-app.sh /tmp/ge 9.9.9-snapshot-abc /tmp/app.zip
+          mkdir -p ~/Applications out && ditto -x -k /tmp/app.zip ~/Applications
+          find ~/Applications/game-emulator.app
+          A=~/Applications/game-emulator.app
+          codesign -dv --verbose=4 $A
+          spctl -a -vv $A || true
+          xattr -w com.apple.quarantine "0083;00000000;Safari;" /tmp/app.zip || true
+          (go test ./cmd/... ./internal/infra/... 2>&1 | tail -20) || true
+          sips -s format png $A/Contents/Resources/AppIcon.icns --out out/icon.png || true
+          system_profiler SPAudioDataType || true
+          shot() { screencapture -x out/$1.png || true; ps -axo pid,command | grep -i "game-emulator.app\|osascript" | grep -v grep || true; }
+          open $A; sleep 8; shot 1-open
+          P=$(pgrep -f 'game-emulator.app/Contents/MacOS' | head -1); lsof -a -p "$P" -d 0,1,2,cwd || true; ps eww -p "$P" | tr ' ' '\n' | grep -E '^PATH=|__CFB' || true
+          pkill -f game-emulator.app; pkill osascript; sleep 2
+          open $A --args -mcp-listen-addr localhost:8765; sleep 6; shot 2-mcp; pkill -f game-emulator.app; pkill osascript; sleep 2
+          open $A --args /nonexistent.nes; sleep 8; shot 3-error; pkill osascript; sleep 1; pkill -f game-emulator.app
+          sleep 1; ls -la ~/Library/Application\ Support/game-emulator || true
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: mac-check, path: out}

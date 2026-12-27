@@ -88,6 +88,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if err := runWindow(storage.OS{}, fs.Arg(0), wo, logger); err != nil {
+		showWindowError(logger, stderr, err)
 		return exitCode(logger, err)
 	}
 	return 0
