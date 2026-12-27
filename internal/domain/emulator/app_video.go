@@ -28,7 +28,7 @@ const videoExt = ".mp4"
 type recording struct {
 	queue  *videoQueue
 	path   string
-	frames int     // videoQueue にためたフレームの数（書き終えたものも数える）
+	frames int     // これまでに videoQueue に渡したフレームの数（まだ書いていないものも数える）
 	fps    float64 // ハードの 1 秒あたりのフレーム数
 }
 
@@ -191,6 +191,11 @@ func (a *App) waitRecordings() {
 // finishSaving は保存し終えた動画 s の結果 err を知らせる。
 func (a *App) finishSaving(s *savingVideo, err error) {
 	if s.segment {
+		if errors.Is(err, errVideoWrite) && a.alwaysRecording() {
+			// 区切りの終わり間際のフレームを書けなかった。次の区切りも書けないので止める
+			a.failAlwaysRecord(s.path, err)
+			return
+		}
 		if err != nil {
 			a.addErr(fmt.Errorf("failed to save always recording; path: %v: %w", s.path, err))
 			a.tell("常時録画の動画を保存できません: " + filepath.Base(s.path))
@@ -209,6 +214,7 @@ func (a *App) finishSaving(s *savingVideo, err error) {
 
 // recordFrame は録画（F9）か常時録画をしていれば、1 フレームの画面と音を書く（videoQueue にためる）。
 // 録画は、前のフレームまでのどれかが書けていなければ止め（途中までのものは保存しない）、知らせる。
+// 止める間際のフレームの失敗は、ここではなく保存の結果（finishSaving）で分かる。
 func (a *App) recordFrame(out machine.Output) {
 	if a.rec == nil && !a.alwaysRecording() {
 		return

@@ -167,6 +167,20 @@ func TestAppAlwaysRecord(t *testing.T) {
 			wantErr:    true,
 		},
 		{
+			name:   "when last frame of segment cannot be written, stop without starting next one",
+			video:  fakeVideo{writeErr: errFake},
+			always: oneMinute,
+			do: func(_ *testing.T, a *App) {
+				stepN(a, 1)
+				a.stopAlwaysSegment()
+				a.waitRecordings()
+				stepN(a, 2)
+			},
+			want:       []sinkResult{{path: testAlwaysDir + "/fake-20261211-120304.mp4", opts: fakeOpts, aborted: true}},
+			wantNotice: "常時録画に失敗したので止めました",
+			wantErr:    true,
+		},
+		{
 			name:       "when segment cannot be saved, tell it",
 			video:      fakeVideo{closeErr: errFake},
 			always:     oneMinute,

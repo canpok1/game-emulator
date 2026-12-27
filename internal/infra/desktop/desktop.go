@@ -119,7 +119,7 @@ type game struct {
 	aiPanel      bool
 	thoughtLines thoughtLines // 帯に出す考えを折り返した行
 
-	video videoPanel // 録画の画面の下に足す、AI の様子を出す帯
+	video videoPanelCache // 録画の画面の下に足す、AI の様子を出す帯
 
 	notice     string // 画面の下に出している知らせ（録画を保存したなど）
 	noticeLeft int    // notice を出しておく残りのティック数

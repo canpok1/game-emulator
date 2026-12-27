@@ -32,6 +32,7 @@ type writtenFrame struct {
 // copySink は書いたフレームの中身を写して覚える（VideoSink の偽物）。gate があれば、1 フレームごとに gate から受け取るまで待つ。
 type copySink struct {
 	gate     chan struct{}
+	started  chan struct{} // あれば、書き始めるたびに送る
 	writeErr error
 	written  []writtenFrame
 	closed   bool
@@ -39,6 +40,9 @@ type copySink struct {
 }
 
 func (s *copySink) WriteFrame(frame *image.RGBA, audio []machine.StereoSample) error {
+	if s.started != nil {
+		s.started <- struct{}{}
+	}
 	if s.gate != nil {
 		<-s.gate
 	}
@@ -79,7 +83,7 @@ func TestVideoQueueWriteFrame(t *testing.T) {
 				}
 				audio[0].L, audio[1].R = float32(i), float32(-i)
 				if err := q.WriteFrame(frame.SubImage(image.Rect(1, 1, 3, 3)).(*image.RGBA), nil, audio); err != nil {
-					t.Fatalf("failed: %v", err)
+					t.Fatalf("wrong error\nwant:nil\ngot :%v", err)
 				}
 				var pix []byte
 				for _, start := range []int{16, 28} { // (1, 1) と (1, 2) から 2 画素ずつ
@@ -88,7 +92,7 @@ func TestVideoQueueWriteFrame(t *testing.T) {
 				want = append(want, writtenFrame{rect: image.Rect(0, 0, 2, 2), pix: pix, audio: append([]machine.StereoSample(nil), audio...)})
 			}
 			if err := q.Close(); err != nil {
-				t.Fatalf("failed: %v", err)
+				t.Fatalf("wrong error\nwant:nil\ngot :%v", err)
 			}
 			if !reflect.DeepEqual(sink.written, want) {
 				t.Errorf("wrong frames\nwant:%#v\ngot :%#v", want, sink.written)
@@ -100,36 +104,88 @@ func TestVideoQueueWriteFrame(t *testing.T) {
 	}
 }
 
+func TestVideoQueueWritePanel(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		colors []byte // フレームごとの帯の色（画素のすべてのバイト）
+	}{
+		{name: "when panel is reused by caller, write it as it was under frame", colors: []byte{10, 20, 30}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			sink := &copySink{gate: make(chan struct{})} // すべてためてから書く
+			q := newVideoQueue(sink)
+			frame := image.NewRGBA(image.Rect(0, 0, 1, 1))
+			panel := image.NewRGBA(image.Rect(0, 0, VideoScale, 1))
+			for _, c := range tt.colors {
+				for i := range panel.Pix {
+					panel.Pix[i] = c
+				}
+				if err := q.WriteFrame(frame, panel, nil); err != nil {
+					t.Fatalf("wrong error\nwant:nil\ngot :%v", err)
+				}
+			}
+			close(sink.gate)
+			if err := q.Close(); err != nil {
+				t.Fatalf("wrong error\nwant:nil\ngot :%v", err)
+			}
+			var got []byte
+			for _, w := range sink.written {
+				got = append(got, w.pix[len(w.pix)-1])
+			}
+			if !reflect.DeepEqual(got, tt.colors) {
+				t.Errorf("wrong panels\nwant:%#v\ngot :%#v", tt.colors, got)
+			}
+		})
+	}
+}
+
 func TestVideoQueueLimit(t *testing.T) {
 	t.Parallel()
 
-	sink := &copySink{gate: make(chan struct{})}
-	q := newVideoQueue(sink)
-	frame := image.NewRGBA(image.Rect(0, 0, 1, 1))
-	// 書くほうが止まっていても、上限までは待たずにためられる
-	for range videoQueueFrames {
-		if err := q.WriteFrame(frame, nil, nil); err != nil {
-			t.Fatalf("failed: %v", err)
-		}
+	tests := []struct {
+		name  string
+		limit int
+	}{
+		{name: "when queue is full, wait until one frame is written", limit: videoQueueFrames},
 	}
-	queued := make(chan error, 1)
-	go func() { queued <- q.WriteFrame(frame, nil, nil) }()
-	select {
-	case <-queued:
-		t.Fatalf("wrong queue\nwant:wait when full\ngot :no wait")
-	case <-time.After(50 * time.Millisecond):
-	}
-	// 1 フレーム書き終われば、続きをためられる
-	sink.gate <- struct{}{}
-	if err := <-queued; err != nil {
-		t.Fatalf("failed: %v", err)
-	}
-	close(sink.gate)
-	if err := q.Close(); err != nil {
-		t.Fatalf("failed: %v", err)
-	}
-	if got, want := len(sink.written), videoQueueFrames+1; got != want {
-		t.Errorf("wrong frames\nwant:%d\ngot :%d", want, got)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			sink := &copySink{gate: make(chan struct{})}
+			q := newVideoQueue(sink)
+			frame := image.NewRGBA(image.Rect(0, 0, 1, 1))
+			// 書くほうが止まっていても、上限までは待たずにためられる
+			for range tt.limit {
+				if err := q.WriteFrame(frame, nil, nil); err != nil {
+					t.Fatalf("wrong error\nwant:nil\ngot :%v", err)
+				}
+			}
+			queued := make(chan error, 1)
+			go func() { queued <- q.WriteFrame(frame, nil, nil) }()
+			select {
+			case <-queued:
+				t.Fatalf("wrong queue\nwant:wait when full\ngot :no wait")
+			case <-time.After(50 * time.Millisecond):
+			}
+			// 1 フレーム書き終われば、続きをためられる
+			sink.gate <- struct{}{}
+			if err := <-queued; err != nil {
+				t.Fatalf("wrong error\nwant:nil\ngot :%v", err)
+			}
+			close(sink.gate)
+			if err := q.Close(); err != nil {
+				t.Fatalf("wrong error\nwant:nil\ngot :%v", err)
+			}
+			if got, want := len(sink.written), tt.limit+1; got != want {
+				t.Errorf("wrong frames\nwant:%d\ngot :%d", want, got)
+			}
+		})
 	}
 }
 
@@ -170,6 +226,15 @@ func TestVideoQueueFailure(t *testing.T) {
 			wantAborted: true,
 		},
 		{
+			name: "when frame is nil, fail",
+			do: func(q *videoQueue) error {
+				defer q.Abort()
+				return q.WriteFrame(nil, nil, nil)
+			},
+			want:        errNilVideoFrame,
+			wantAborted: true,
+		},
+		{
 			name: "when aborted, clean up without error",
 			do: func(q *videoQueue) error {
 				_ = q.WriteFrame(frame, nil, nil)
@@ -197,13 +262,39 @@ func TestVideoQueueFailure(t *testing.T) {
 	}
 }
 
-func TestVideoQueueNilFrame(t *testing.T) {
+func TestVideoQueueAbort(t *testing.T) {
 	t.Parallel()
 
-	q := newVideoQueue(&copySink{})
-	defer q.Abort()
-	if err := q.WriteFrame(nil, nil, nil); err == nil {
-		t.Errorf("wrong error\nwant:error\ngot :nil")
+	tests := []struct {
+		name        string
+		queued      int
+		wantWritten int
+	}{
+		{name: "when frames are queued, drop all but one being written", queued: 5, wantWritten: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			sink := &copySink{gate: make(chan struct{}), started: make(chan struct{}, tt.queued)}
+			q := newVideoQueue(sink)
+			for range tt.queued {
+				if err := q.WriteFrame(image.NewRGBA(image.Rect(0, 0, 1, 1)), nil, nil); err != nil {
+					t.Fatalf("wrong error\nwant:nil\ngot :%v", err)
+				}
+			}
+			<-sink.started
+			done := make(chan struct{})
+			go func() { q.Abort(); close(done) }()
+			for !q.aborted.Load() {
+				time.Sleep(time.Millisecond)
+			}
+			close(sink.gate)
+			<-done
+			if len(sink.written) != tt.wantWritten || !sink.aborted {
+				t.Errorf("wrong sink\nwant:written %d, aborted true\ngot :written %d, aborted %v", tt.wantWritten, len(sink.written), sink.aborted)
+			}
+		})
 	}
 }
 

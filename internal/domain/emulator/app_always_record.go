@@ -133,17 +133,25 @@ func (a *App) recordAlwaysFrame(frame, panel *image.RGBA, audio []machine.Stereo
 	}
 	seg := a.alwaysSeg
 	if err := seg.rec.queue.WriteFrame(frame, panel, audio); err != nil {
-		seg.rec.queue.Abort()
-		a.alwaysSeg = nil
-		a.alwaysFailed = true
-		a.addErr(fmt.Errorf("failed to write always recording frame, always recording is stopped; path: %v: %w", seg.rec.path, err))
-		a.tell("常時録画に失敗したので止めました")
+		a.failAlwaysRecord(seg.rec.path, err)
 		return
 	}
 	seg.rec.frames++
 	if seg.rec.frames >= seg.maxFrames {
 		a.stopAlwaysSegment()
 	}
+}
+
+// failAlwaysRecord は、path の区切りにフレームを書けなかった（err）ときに、撮っている区切りを保存せずに片付けて常時録画を止め、知らせる。
+// オンにし直すか別の ROM を開くまで試さない。
+func (a *App) failAlwaysRecord(path string, err error) {
+	if a.alwaysSeg != nil {
+		a.alwaysSeg.rec.queue.Abort()
+		a.alwaysSeg = nil
+	}
+	a.alwaysFailed = true
+	a.addErr(fmt.Errorf("failed to write always recording frame, always recording is stopped; path: %v: %w", path, err))
+	a.tell("常時録画に失敗したので止めました")
 }
 
 // ensureAlwaysSegment は、常時録画をするなら撮っている区切りを用意し（無ければ始める）、撮っている区切りがあるかを返す。

@@ -3,6 +3,7 @@ package emulator
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"image"
 	"image/draw"
 	"sync/atomic"
@@ -15,9 +16,16 @@ import (
 // 等速の約 0.5 秒ぶんで、VideoEncoder がときどき遅くなるのを吸収する。使うメモリの上限も決まる（1 フレームは、AI の帯を足す NES で約 1 MB）。
 const videoQueueFrames = 30
 
+// errVideoWrite は、フレームを動画に書けなかったときのエラー（videoQueue が返す）。書き終えたあとの保存の失敗と見分けるのに使う。
+var errVideoWrite = errors.New("failed to write video frame")
+
+// errNilVideoFrame は、書く画面が無いときのエラー。
+var errNilVideoFrame = errors.New("failed to queue video frame, frame is nil")
+
 // videoQueue は、録画のフレームをためて、別の goroutine で VideoSink に書く。拡大と帯の合成（composeVideo）も、その goroutine でする。
 // どちらもゲームの計算より時間がかかることがあり、待つと倍速が出なくなるため。
 // WriteFrame・Close・Abort はゲームループの goroutine から呼ぶ（Close は WriteFrame を呼び終えたあとなら、別の goroutine からでもよい）。
+// 使い終えたら Close か Abort のどちらかを 1 度だけ呼び、そのあとは使わない。
 type videoQueue struct {
 	sink    VideoSink
 	free    chan *videoFrame // 使っていない入れ物。空なら、たまっている数が上限
@@ -37,7 +45,7 @@ type videoFrame struct {
 	hasPanel bool
 }
 
-// newVideoQueue は sink に書く videoQueue を作り、書く goroutine を始める。使い終えたら Close か Abort を 1 度だけ呼ぶ。
+// newVideoQueue は sink に書く videoQueue を作り、書く goroutine を始める。
 func newVideoQueue(sink VideoSink) *videoQueue {
 	q := &videoQueue{
 		sink:   sink,
@@ -65,7 +73,7 @@ func (q *videoQueue) run() {
 				frame = composed
 			}
 			if err := q.sink.WriteFrame(frame, f.audio); err != nil {
-				q.err = err
+				q.err = fmt.Errorf("%w: %w", errVideoWrite, err)
 				close(q.failed)
 			}
 		}
@@ -78,9 +86,10 @@ func (q *videoQueue) run() {
 // （失敗は、起きたあとの WriteFrame か Close で分かる）。
 func (q *videoQueue) WriteFrame(frame, panel *image.RGBA, audio []machine.StereoSample) error {
 	if frame == nil {
-		return errors.New("failed to queue video frame, frame is nil")
+		return errNilVideoFrame
 	}
 	f := <-q.free
+	// 待っているあいだに失敗することもあるので、入れ物を取ってから確かめる
 	select {
 	case <-q.failed:
 		q.free <- f
@@ -109,7 +118,7 @@ func (q *videoQueue) Close() error {
 	return q.sink.Close() //nolint:wrapcheck // VideoSink のエラーをそのまま渡し、呼ぶ側が包む
 }
 
-// Abort はたまっているフレームを捨て、保存せずに片付ける。
+// Abort はたまっているフレームを捨て、保存せずに片付ける。書いている途中のフレームがあれば、書き終わるのを待つ。
 func (q *videoQueue) Abort() {
 	q.aborted.Store(true)
 	close(q.frames)
@@ -132,7 +141,7 @@ func resizeImage(img *image.RGBA, w, h int) {
 	img.Pix, img.Stride, img.Rect = img.Pix[:n], w*4, image.Rect(0, 0, w, h)
 }
 
-// composeVideo は frame を VideoScale 倍にして上に置き、その下に panel を置いた画面を返す。panel の幅は拡大した画面と同じにする。
+// composeVideo は frame を VideoScale 倍にして上に置き、その下に panel を置いた画面を返す。panel の幅は拡大した画面と同じにする（狭いと、残りの画素が決まらない）。
 // dst があれば、その入れ物を使い回す。
 func composeVideo(dst, frame, panel *image.RGBA) *image.RGBA {
 	const s = VideoScale

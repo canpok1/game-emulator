@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"image"
 	"testing"
 	"time"
 
@@ -61,6 +62,70 @@ func TestGameAIPanelState(t *testing.T) {
 			}
 			if got := g.aiPanelState(); got != tt.want {
 				t.Errorf("wrong state\nwant:%#v\ngot :%#v", tt.want, got)
+			}
+		})
+	}
+}
+
+func TestVideoPanelCacheNeedsRender(t *testing.T) {
+	t.Parallel()
+
+	old, changed := aiPanelState{active: true, thought: "a"}, aiPanelState{active: true, thought: "b"}
+	drawn := image.NewRGBA(image.Rect(0, 0, 4, 2))
+	tests := []struct {
+		name      string
+		cache     videoPanelCache
+		w         int
+		state     aiPanelState
+		want      bool
+		wantState aiPanelState
+	}{
+		{name: "when nothing is drawn yet, render", w: 4, state: old, want: true, wantState: old},
+		{name: "when content is same on next tick, reuse panel", cache: videoPanelCache{pixels: drawn, state: old}, w: 4, state: old, wantState: old},
+		{name: "when content changed on next tick, render", cache: videoPanelCache{pixels: drawn, state: old}, w: 4, state: changed, want: true, wantState: changed},
+		{name: "when content changed in same tick, reuse panel", cache: videoPanelCache{pixels: drawn, state: old, fresh: true}, w: 4, state: changed, wantState: old},
+		{name: "when size changed in same tick, render", cache: videoPanelCache{pixels: drawn, state: old, fresh: true}, w: 5, state: old, want: true, wantState: old},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			v := tt.cache
+			if got := v.needsRender(tt.w, 2, func() aiPanelState { return tt.state }); got != tt.want {
+				t.Errorf("wrong render\nwant:%v\ngot :%v", tt.want, got)
+			}
+			if v.state != tt.wantState || !v.fresh {
+				t.Errorf("wrong cache\nwant:%#v, fresh true\ngot :%#v, fresh %v", tt.wantState, v.state, v.fresh)
+			}
+		})
+	}
+}
+
+func TestPanelScriptStatus(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		st   emulator.RemoteScriptStatus
+		want emulator.RemoteScriptStatus
+	}{
+		{
+			name: "when elapsed has fraction, cut it to seconds",
+			st:   emulator.RemoteScriptStatus{Name: "a", Elapsed: 1999 * time.Millisecond, Total: 3 * time.Second},
+			want: emulator.RemoteScriptStatus{Name: "a", Elapsed: time.Second, Total: 3 * time.Second},
+		},
+		{
+			name: "when total is under a second, keep it",
+			st:   emulator.RemoteScriptStatus{Elapsed: 100 * time.Millisecond, Total: 500 * time.Millisecond},
+			want: emulator.RemoteScriptStatus{Total: 500 * time.Millisecond},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := panelScriptStatus(tt.st); got != tt.want {
+				t.Errorf("wrong status\nwant:%#v\ngot :%#v", tt.want, got)
 			}
 		})
 	}

@@ -521,7 +521,7 @@ type aiPanelState struct {
 	active        bool // AI が使われているか。false ならほかは空
 	thought       string
 	scriptPlaying bool                        // AI が始めたスクリプトを再生しているか
-	script        emulator.RemoteScriptStatus // 再生しているスクリプト。時間は帯に出す秒までにそろえる
+	script        emulator.RemoteScriptStatus // 再生しているスクリプト。経過時間は秒より下を切り捨てる
 	buttons       machine.Buttons             // 出すボタン（shownButtons）
 	held          machine.Buttons             // そのうち、いま押しているボタン
 	pressCount    int                         // 続けて押した回数
@@ -534,10 +534,16 @@ func (g *game) aiPanelState() aiPanelState {
 		return aiPanelState{}
 	}
 	s := aiPanelState{active: true, thought: r.Thought(), buttons: g.shownButtons.buttons(), held: g.shownButtons.held, pressCount: g.shownButtons.count}
-	s.script, s.scriptPlaying = g.app.RemoteScript()
-	s.script.Elapsed = s.script.Elapsed.Truncate(time.Second)
-	s.script.Total = s.script.Total.Truncate(time.Second)
+	st, playing := g.app.RemoteScript()
+	s.script, s.scriptPlaying = panelScriptStatus(st), playing
 	return s
+}
+
+// panelScriptStatus は st の経過時間の、帯に出す秒より下を切り捨てる。残すと、フレームごとに帯の中身が変わったことになり、描き直してしまう。
+// 全体の長さは変わらないのでそのままにする（1 秒より短いものを 0 にすると、長さが分からないスクリプトと同じ表示になる）。
+func panelScriptStatus(st emulator.RemoteScriptStatus) emulator.RemoteScriptStatus {
+	st.Elapsed = st.Elapsed.Truncate(time.Second)
+	return st
 }
 
 // drawAIPanel は a に、AI の様子 s（操作しているか・押している入力・考えていること）を描く。
