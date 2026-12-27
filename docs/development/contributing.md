@@ -6,7 +6,7 @@
 - C コンパイラと、GL / X11 の開発ライブラリ（ヘッダー）は要らない。ebiten は v2.10 からデスクトップ（Windows・macOS・Linux・FreeBSD）では pure Go で、cgo を使わない（[Ebitengine のインストールのページ](https://ebitengine.org/en/documents/install.html)）。ビルドもテストも `CGO_ENABLED=0` でできる
 - Linux でウィンドウ版を動かすには、X サーバー（Wayland なら XWayland）とグラフィックスのドライバ、実行時のライブラリ（`libX11`・`libGL`。音は PulseAudio 互換のサーバーか、ALSA の `libasound.so.2`）が要る。パッケージの入れ方はディストリビューションごとに上のページにある
 
-- ウィンドウ版の録画と `game-emulator headless -video-file` は ffmpeg（PATH にあるもの）で MP4 を作る（`internal/infra/ffmpeg`）。テストも ffmpeg があれば実際に動画を作って確かめる（無ければその項目を飛ばす。CI には入れてある）
+- ウィンドウ版の録画と `game-emulator headless -video-file` は ffmpeg（PATH にあるもの。macOS では Homebrew・MacPorts の置き場所からも探す）で MP4 を作る（`internal/infra/ffmpeg`）。テストも ffmpeg があれば実際に動画を作って確かめる（無ければその項目を飛ばす。CI には入れてある）
 
   ```bash
   sudo apt-get install -y ffmpeg  # macOS: brew install ffmpeg
@@ -100,7 +100,7 @@ make check-gb-roms # 作り直した結果がコミット済みの .gb と一致
 | `test.yml` | `test` | 全ブランチの push で、`make lint` → `make vuln` → `make check-tidy` → `make test` → `make check-roms`（cc65 を入れて自作のテスト ROM を作り直し、一致を確かめる）→ `make check-gb-roms`（RGBDS v1.0.0 を入れて GB の自作のテスト ROM を作り直し、一致を確かめる） |
 | `pr-title.yml` | `title` | PR の作成・タイトルの編集・push・再オープン・ドラフト解除のたびに、タイトルが「種別：内容」の形か確かめる。外れたら使える種別をログに出して失敗する |
 | `pr-checklist.yml` | `checklist` | ドラフトでない PR の本文に、テンプレートの「PR作成者向けチェックリスト」の項目がすべてあり、すべてチェックされているか確かめる（[review.md](./review.md)） |
-| `release.yml` | `goreleaser` | ブランチの push ではスナップショットをビルドし Artifacts（`game-emulator`）に添付する。`v*` タグの push では `make check test` を通してから GitHub Release に登録する（下記「リリース」） |
+| `release.yml` | `check`（タグだけ）・`goreleaser` | ブランチの push ではスナップショットをビルドし Artifacts（`game-emulator`）に添付する。`v*` タグの push では `make check test`（`check` ジョブ）を通してから GitHub Release に登録する（下記「リリース」） |
 
 ## ブランチと PR
 
@@ -140,9 +140,12 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-- 作るのは macOS（amd64・arm64）・Windows（amd64・arm64）・Linux（amd64）。どれも `CGO_ENABLED=0` で ubuntu のランナー 1 台からビルドする（ebiten が cgo を要らないため、C のクロスコンパイラが要らない）。Linux の arm64 はまだ求められていないので作っていない（要るようになったら `.goreleaser.yaml` の linux の `goarch` に足す。C のクロスコンパイラは要らない）
+- 作るのは macOS（amd64・arm64）・Windows（amd64・arm64）・Linux（amd64）。どれも `CGO_ENABLED=0` で macOS のランナー 1 台からビルドする（ebiten が cgo を要らないため、C のクロスコンパイラが要らない。macOS なのは次のアプリを作るため）。Linux の arm64 はまだ求められていないので作っていない（要るようになったら `.goreleaser.yaml` の linux の `goarch` に足す。C のクロスコンパイラは要らない）
+- macOS は、ダブルクリックで開けるアプリ（`game-emulator.app`、Intel・Apple シリコン共通）も `game-emulator_<版>_macos_app.zip` として作る。GoReleaser が `packaging/macos/build-app.sh` を呼び、`Info.plist`・アイコン・ライセンスを入れて ad-hoc 署名（開発者の証明書を使わない署名）をする。macOS のコマンド（`codesign`・`iconutil` など）を使うので、GoReleaser は macOS で動かす
+- アプリのアイコンの元は `packaging/macos/icon.svg`。変えたら 1024 × 1024 の透過 PNG にして `icon.png` も置き換える（`.icns` は `build-app.sh` が `icon.png` から作る）
+- `Info.plist` の `LSMinimumSystemVersion` は、使っている Go が動くいちばん古い macOS に合わせる。Go を上げたら [Go のリリースノート](https://go.dev/doc/devel/release)の「Ports」で確かめる
 - OS ごとの tar.gz / zip に、`game-emulator` と README・LICENSE・利用者向けのドキュメント（`docs/usage/`）と、そこから相対リンクしている画像・`state-format.md`・`roadmap.md` を入れる（`.goreleaser.yaml` の `archives.files`）
 - 版は `-ldflags "-X main.version=..."` で埋め込み、`game-emulator -version` で表示する
 - タグを打つ前に、オンボーディングのカリキュラム（`docs/onboarding/`）を作り直すかを見る（時機は [docs/onboarding/README.md](../onboarding/README.md#古くなっていたら)）
 - リリースノートは、前のタグからの main のコミットの件名を `changelog.groups` で「新しい機能」「改善」「不具合の修正」に分ける。ほかの種別は載せない。画面で先に Release を作ったときも、`release.mode: replace` で本文を GoReleaser のノートに置き換える
-- macOS 版は署名していない。初回は `xattr -d com.apple.quarantine ./game-emulator` が要る（Release の本文と README の「はじめかた」に書いてある）
+- macOS 版は Apple の開発者の証明書での署名と公証をしていない（有料の Apple Developer Program が要る）。初回は、アプリは「システム設定」での許可が、ターミナル用の実行ファイルは `xattr -d com.apple.quarantine ./game-emulator` が要る（Release の本文と README の「はじめかた」に書いてある）

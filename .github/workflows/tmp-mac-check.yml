@@ -10,7 +10,7 @@ jobs:
       - uses: actions/setup-go@v7
         with: {go-version-file: go.mod}
       - run: |
-          set -x
+          set -x +e
           sw_vers
           CGO_ENABLED=0 go build -ldflags "-X main.version=9.9.9-x" -o /tmp/ge ./cmd/game-emulator
           packaging/macos/build-app.sh /tmp/ge 9.9.9-snapshot-abc /tmp/app.zip
@@ -20,16 +20,17 @@ jobs:
           codesign -dv --verbose=4 $A
           spctl -a -vv $A || true
           xattr -w com.apple.quarantine "0083;00000000;Safari;" /tmp/app.zip || true
-          (go test ./cmd/... ./internal/infra/... 2>&1 | tail -20) || true
-          sips -s format png $A/Contents/Resources/AppIcon.icns --out out/icon.png || true
-          system_profiler SPAudioDataType || true
-          shot() { screencapture -x out/$1.png || true; ps -axo pid,command | grep -i "game-emulator.app\|osascript" | grep -v grep || true; }
-          open $A; sleep 8; shot 1-open
-          P=$(pgrep -f 'game-emulator.app/Contents/MacOS' | head -1); lsof -a -p "$P" -d 0,1,2,cwd || true; ps eww -p "$P" | tr ' ' '\n' | grep -E '^PATH=|__CFB' || true
-          pkill -f game-emulator.app; pkill osascript; sleep 2
-          open $A --args -mcp-listen-addr localhost:8765; sleep 6; shot 2-mcp; pkill -f game-emulator.app; pkill osascript; sleep 2
-          open $A --args /nonexistent.nes; sleep 8; shot 3-error; pkill osascript; sleep 1; pkill -f game-emulator.app
-          sleep 1; ls -la ~/Library/Application\ Support/game-emulator || true
-      - if: always()
-        uses: actions/upload-artifact@v7
-        with: {name: mac-check, path: out}
+          shot() { screencapture -x out/$1.png; sips -Z 1000 -s format jpeg -s formatOptions 55 out/$1.png --out out/$1.jpg >/dev/null; ps -axo pid,command | grep -i "game-emulator.app\|osascript" | grep -v grep; }
+          sips -Z 256 -s format jpeg $A/Contents/Resources/AppIcon.icns --out out/icon.jpg
+          E="env -i HOME=$HOME PATH=/usr/bin:/bin"
+          open -R $A; sleep 4
+          $E open $A; sleep 8; shot 1-open
+          P=$(pgrep -f 'game-emulator.app/Contents/MacOS' | head -1); ps eww -p "$P" | tr ' ' '\n' | grep -E '^PATH='
+          pkill -f game-emulator.app; sleep 2
+          $E open $A --args -mcp-listen-addr localhost:8765; sleep 5; shot 2-mcp; pkill -f game-emulator.app; sleep 2
+          $E open $A --args /nonexistent.nes; sleep 8; shot 3-error; pkill osascript; sleep 2; pgrep -fl game-emulator.app
+          which -a ffmpeg || brew install -q ffmpeg | tail -1
+          $E $A/Contents/MacOS/game-emulator headless -stop-frame 60 -video-file /tmp/v.mp4 $PWD/test/roms/accuracycoin/AccuracyCoin.nes; ls -la /tmp/v.mp4
+          set +x
+          for f in icon 1-open 2-mcp 3-error; do echo "IMG $f"; base64 -i out/$f.jpg | fold -w 200 | sed 's/^/B64 /'; done
+          true
