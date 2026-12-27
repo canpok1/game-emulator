@@ -16,6 +16,9 @@ type ROMChooser struct{}
 
 // ChooseROM は dir を開いた状態で選ぶ画面を出し、選んだファイルのパスを返す。
 func (ROMChooser) ChooseROM(ctx context.Context, dir string, exts []string) (string, error) {
+	if spike() {
+		return chooseSpike(ctx, dir, exts)
+	}
 	if !zenity.IsAvailable() {
 		return "", fmt.Errorf("failed to choose rom, install zenity: %w", emulator.ErrChooserUnavailable)
 	}

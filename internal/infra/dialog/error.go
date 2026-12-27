@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 
+	hd "github.com/hajimehoshi/dialog"
 	"github.com/ncruces/zenity"
 )
 
@@ -22,6 +23,10 @@ func ShowErrorIfHidden(stderr io.Writer, title, message string) error {
 		return fmt.Errorf("failed to get executable path for error dialog: %w", err)
 	}
 	if !errorHidden(runtime.GOOS, exe, stderr) {
+		return nil
+	}
+	if spike() {
+		hd.Message("%s", title+"\n"+message).Title(title).Error()
 		return nil
 	}
 	if err := zenity.Error(message, zenity.Title(title)); err != nil && !errors.Is(err, zenity.ErrCanceled) {
