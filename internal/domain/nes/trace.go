@@ -72,7 +72,7 @@ func (t *accessTrace) traced(addr uint16) bool {
 	return false
 }
 
-// position は今の PPU の位置（次に進めるライン・ドット）。
+// position は、先送りした分を計算してから、今の PPU の位置（次に進めるライン・ドット）を返す。
 func (t *accessTrace) position() (scanline, dot uint16) {
 	t.ppu.catchUp()
 	return t.ppu.scanline, t.ppu.dot
@@ -88,7 +88,7 @@ func (t *accessTrace) record(kind accessKind, addr uint16, data byte) bool {
 	return true
 }
 
-// setLastData は最後にためた読み書きの値を data に変える。
+// setLastData は最後にためた読み書きの値を data に変える。直前の record が true を返したときだけ呼ぶ。
 func (t *accessTrace) setLastData(data byte) {
 	t.accesses[len(t.accesses)-1].data = data
 }

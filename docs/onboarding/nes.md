@@ -263,7 +263,7 @@ sequenceDiagram
 
 ### 出典
 
-- リポジトリ: `docs/spec/nes/ppu.md`（「クロックとフレームの構成」「VBlank と NMI」）、`docs/spec/nes/cpu.md`（「割り込み」）、`docs/development/roadmap.md`（「本体」）、`internal/domain/nes/ppu_run.go`（`run`）、`internal/domain/nes/ppu.go`（`step`・`stepStatus`・`nextDot`・`sendNMI`・`ppuDotOddFrameSkip`）、`internal/domain/nes/bus.go`（`sendNMI`）、`internal/domain/nes/cpu.go`（`receiveNMI`・`sampleNMI`・`endCycle`・`instructionPoll`・`execute`）、`internal/domain/nes/machine.go`（`runPPU`・`takeFrameReady`）
+- リポジトリ: `docs/spec/nes/ppu.md`（「クロックとフレームの構成」「VBlank と NMI」）、`docs/spec/nes/cpu.md`（「割り込み」）、`docs/development/roadmap.md`（「本体」）、`internal/domain/nes/ppu_run.go`（`advance`・`catchUp`・`run`・`stepMany`）、`internal/domain/nes/ppu.go`（`step`・`stepStatus`・`nextDot`・`sendNMI`・`ppuDotOddFrameSkip`）、`internal/domain/nes/bus.go`（`sendNMI`）、`internal/domain/nes/cpu.go`（`receiveNMI`・`sampleNMI`・`endCycle`・`instructionPoll`・`execute`）、`internal/domain/nes/machine.go`（`runPPU`・`takeFrameReady`）
 - 仕様・外部: [PPU frame timing](https://www.nesdev.org/wiki/PPU_frame_timing)（341 ドット × 262 ライン、奇数フレームで (339, 261) から (0, 0) へ飛ぶ）、[PPU rendering](https://www.nesdev.org/wiki/PPU_rendering)（ライン 240 は何もしない、ライン 241 の dot 1 で VBlank フラグと NMI）、[NMI](https://www.nesdev.org/wiki/NMI)（VBlank フラグと PPUCTRL の NMI 有効の両方で線が下がる）、[CPU interrupts](https://www.nesdev.org/wiki/CPU_interrupts)（命令の最後から 2 番目のサイクルの終わりの線の状態、分岐命令の例外）
 
 ## 段階 5-4. APU と音のサンプル（目安 45 分）

@@ -110,7 +110,7 @@ func (n *nes) step(in machine.Input) bool {
 
 	if t := n.cpu.trace; t != nil {
 		// 命令を実行する前の PPU の位置と、それまでのサイクル数を実行ログに残す（nestest.log と同じ）
-		n.ppu.catchUp()
+		n.ppu.catchUp() // 先送りした分を計算しないと、前の位置が残る
 		t.dot = n.ppu.dot
 		t.scanline = n.ppu.scanline
 		t.cycle = n.cycles

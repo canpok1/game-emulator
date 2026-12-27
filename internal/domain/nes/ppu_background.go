@@ -65,7 +65,7 @@ func (b *ppuBackground) tile(fineX byte) (dots [ppuTileDots]byte) {
 	return dots
 }
 
-// shiftTile は各シフトレジスタを 8 ビットシフトする（shift を 8 回）。
+// shiftTile は各シフトレジスタを shift を 8 回呼んだあとの値にする。属性は 8 ビットなので、すべてラッチのビットに入れ替わる。
 func (b *ppuBackground) shiftTile() {
 	b.patternL <<= 8
 	b.patternH = b.patternH<<8 | 0xFF

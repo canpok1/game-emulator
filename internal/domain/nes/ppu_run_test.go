@@ -45,12 +45,14 @@ func stepByDot(p *ppu, dots int) bool {
 // checkSamePPU は 2 つの PPU の状態と画面が同じかを確かめる。違えば false を返す。
 func checkSamePPU(t *testing.T, want, got *ppu) bool {
 	t.Helper()
+	got.catchUp()
 	if w, g := want.state(), got.state(); !reflect.DeepEqual(w, g) {
 		t.Errorf("wrong state\nwant:%+v\ngot :%+v", w, g)
 		return false
 	}
 	if !bytes.Equal(want.frame.Pix, got.frame.Pix) {
-		t.Errorf("wrong frame; first difference: %v", firstDifference(want.frame, got.frame))
+		at := firstDifference(want.frame, got.frame)
+		t.Errorf("wrong frame; first difference: %v\nwant:%v\ngot :%v", at, want.frame.RGBAAt(at.X, at.Y), got.frame.RGBAAt(at.X, at.Y))
 		return false
 	}
 	return true
@@ -73,7 +75,7 @@ func TestPPUAdvance(t *testing.T) {
 		name string
 		ctrl byte
 		mask byte
-		// access は CPU の読み書きを混ぜるか。混ぜないときは 3 フレームをほぼまとめて進める
+		// access は CPU の読み書きを混ぜるか。混ぜないと、先送りした分をいちばん長くまとめて計算する
 		access bool
 	}{
 		{name: "when background and sprites are shown, match dot by dot", mask: 0x1E},
@@ -98,12 +100,18 @@ func TestPPUAdvance(t *testing.T) {
 				r := rand.New(rand.NewPCG(seed, 1))
 				untilAccess := 0
 				for total := 0; total < 3*262*ppuDotsPerLine; {
-					// CPU の 1 サイクルと同じ刻みで進める
-					dots := 1 + total%2
+					// CPU の 1 サイクル（3 ドット）と同じく、2 ドット・1 ドットに分けて進める
+					dots := ppuDotsBeforeAccess
+					if total%ppuDotsPerCPUCycle != 0 {
+						dots = ppuDotsPerCPUCycle - ppuDotsBeforeAccess
+					}
 					total += dots
 					wantReady := stepByDot(want, dots)
 					if gotReady := got.advance(dots); wantReady != gotReady {
 						t.Fatalf("wrong frame ready; seed: %d, dots: %d\nwant:%v\ngot :%v", seed, total, wantReady, gotReady)
+					}
+					if wantReady && !checkSamePPU(t, want, got) {
+						t.Fatalf("PPU differs at frame end; seed: %d, dots: %d", seed, total)
 					}
 					if wantBus.nmi != gotBus.nmi {
 						t.Fatalf("wrong NMI line; seed: %d, dots: %d\nwant:%v\ngot :%v", seed, total, wantBus.nmi, gotBus.nmi)

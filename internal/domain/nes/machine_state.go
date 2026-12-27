@@ -47,6 +47,8 @@ type machineState struct {
 }
 
 func (n *nes) state() nesState {
+	// 先送りしている PPU の計算は VRAM も変えうるので、どの部品の状態を写すより先に済ませる
+	n.ppu.catchUp()
 	return nesState{
 		Version: stateVersion,
 		NES: machineState{

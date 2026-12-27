@@ -2,7 +2,7 @@ package nes
 
 // PPU を進める入口。計算を速くするために、CPU から見えない範囲でまとめて進める。
 //   - advance は、CPU が PPU に触るか、PPU が CPU に何かを知らせるまで、進めるのを先送りする
-//   - run は、遅れて効くものを待っていない（settled）とき、描画中のラインでは 8 ドットずつ、VBlank ではラインの終わりまでを一度に進める
+//   - stepMany（run から呼ぶ）は、遅れて効くものを待っていない（settled）とき、描画中のラインでは 8 ドットずつ、VBlank ではラインの終わりまでを一度に進める
 //
 // どちらも step を 1 ドットずつ呼ぶのと同じ結果になる（ppu_run_test.go で比べる）。
 
@@ -36,14 +36,16 @@ func (p *ppu) catchUp() {
 	p.run(dots)
 }
 
-// dotsToNextEvent は、PPU のほうから CPU に何かを知らせるドットを終えるまでのドット数を返す。知らせるのは、画面ができた
+// dotsToNextEvent は、PPU のほうから CPU に何かを知らせるドットを終えるまでのドット数を返す。知らせるものを足したら、ここにも足す。
+// いま知らせるのは、画面ができた
 // （ポストレンダーラインに入った）、VBlank が始まった・終わった（NMI の線が変わる）の 3 つ。
 func (p *ppu) dotsToNextEvent() int {
 	const (
 		frameReady  = ppuPostRenderLine * ppuDotsPerLine
 		vblankStart = ppuVBlankLine*ppuDotsPerLine + 2 // dot 1 を終えたところ
 		vblankEnd   = ppuPreRenderLine*ppuDotsPerLine + 2
-		// 奇数フレームはプリレンダーラインが 1 ドット短いので、その手前で一度区切る
+		// プリレンダーラインは奇数フレームで 1 ドット短くなり、次の frameReady までの長さがここを過ぎるまで決まらないので、一度区切る
+		// （描画を途中で切り替えられるので、偶数フレームでも同じにする）
 		frameEnd = ppuPreRenderLine*ppuDotsPerLine + ppuDotOddFrameSkip
 	)
 	now := int(p.scanline)*ppuDotsPerLine + int(p.dot)
@@ -52,6 +54,7 @@ func (p *ppu) dotsToNextEvent() int {
 			return event - now
 		}
 	}
+	// フレームの最後の 1〜2 ドット。1 ドットずつ進めて次のフレームに入る
 	return 1
 }
 
@@ -101,7 +104,8 @@ func (p *ppu) stepMany(limit int) int {
 	return 0
 }
 
-// settled は、レジスタの読み書きから遅れて効くもの（PPUMASK・$2006・PPUDATA）と、OAM の破損・セカンダリ OAM のアドレスを戻すのを待っていないか。
+// settled は、数ドットあとに効くものがもう残っていないか。残りうるのは、レジスタの読み書き（PPUMASK・$2006・PPUDATA）・OAM の破損・
+// セカンダリ OAM のアドレスを戻すこと。遅れて効くものを足したら、ここにも足す。
 // レジスタの読み書きから遅れるものは CPU が読み書きしたときにだけ増える。
 func (p *ppu) settled() bool {
 	return p.maskDelay == 0 && p.vUpdateDelay == 0 && p.data.read|p.data.write == 0 &&

@@ -215,7 +215,7 @@ func (b *bus) writeNoTick(addr uint16, data byte) {
 		}
 	case addr >= 0x6000:
 		if addr >= 0x8000 {
-			// マッパーのレジスタに書くと、PPU が読む CHR のバンクとミラーリングが変わりうる
+			// マッパーのレジスタに書くと、PPU が読む CHR のバンクとミラーリングが変わりうる（PRG-RAM の $6000〜$7FFF は PPU から見えない）
 			b.ppu.catchUp()
 		}
 		b.cart.writePRG(addr, data, b.apu.cpuCycles())

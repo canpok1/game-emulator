@@ -135,7 +135,6 @@ type lineSpriteState struct {
 }
 
 func (p *ppu) state() ppuState {
-	p.catchUp()
 	e := p.eval
 	s := ppuState{
 		Registers: ppuRegistersState{
