@@ -26,8 +26,10 @@ type AppOptions struct {
 	InputNames InputNames
 	// ConfigPath は設定のファイルのパス。空なら設定を読み書きしない（最近使った ROM・ROM のフォルダを覚えない）。
 	ConfigPath string
-	// HomeDir は「フォルダをたどって選ぶ」で、ほかに手がかりが無いときに最初に開くフォルダ。
+	// HomeDir は「ROM を選ぶ...」で、ほかに手がかりが無いときに最初に開くフォルダ。
 	HomeDir string
+	// ROMChooser は OS 標準のファイルを選ぶ画面を出すもの。nil なら「ROM を選ぶ...」の項目を出さない。
+	ROMChooser ROMChooser
 	// Clock はステートと録画のファイル名に付ける日時を取る時計。nil ならステートを保存せず、録画もしない（項目を出さない）。
 	Clock Clock
 	// Video は録画の動画を書くもの。nil なら録画しない（項目を出さない）。ファイル名に日時を付けるので、録画には Clock も要る。
@@ -55,6 +57,8 @@ type ShortcutKeys struct {
 	Record string
 	// Back は「入力を確かめる」のページで前のページへ戻るキーの表記（そのページの「戻る」に添える。ほかのページでは戻るキーが多いので添えない）。
 	Back string
+	// CloseChooser は、OS 標準のファイルを選ぶ画面を閉じるキーの表記（画面を出しているあいだの案内に添える）。
+	CloseChooser string
 }
 
 // App はウィンドウ版のエミュレータの機能（ROM を選んで開く・回す・メニュー・終了）をまとめる。ebiten を使わないので、
@@ -73,7 +77,7 @@ type App struct {
 
 	menu    menu
 	message string // メニューの下に出す知らせ（開けなかった理由など）。次の操作で消す
-	// menuByPerson は、開いているメニューを人が開いたか、人が操作したか（キーボード・ゲームパッド・マウス・ドラッグ&ドロップ）。
+	// menuByPerson は、開いているメニューを人が開いたか、人が操作したか（キーボード・ゲームパッド・マウス・ドラッグ&ドロップ・OS 標準のファイルを選ぶ画面）。
 	// メニューを開いているときだけ意味を持つ。false なら AI（MCP）が開いて、人はまだ触っていない。AI は人のメニューを閉じられない（checkNotPersonMenu）
 	menuByPerson bool
 	// scriptByRemote は、再生している自動操作スクリプトを外から（AI が MCP で）始めたか。再生しているときだけ意味を持つ。
@@ -109,6 +113,8 @@ type App struct {
 	battery batteryFile // 開いている ROM の電池付き RAM と .sav
 
 	remote *Remote // 外（MCP など）から操作する窓口
+
+	choosing *choosing // 出しているファイルを選ぶ画面。nil なら出していない
 
 	rec      *recording     // 録画している途中の動画。nil なら録画していない
 	saving   []*savingVideo // 止めたあと、保存している途中の動画
@@ -261,8 +267,11 @@ func (a *App) OpenMenu() {
 }
 
 // ToggleMenu は閉じていればメニューを開き、開いていれば閉じる（ゲームパッドのホームボタンなど）。
-// ROM を開いていなければ閉じない。
+// ROM を開いていなければ閉じない。ファイルを選ぶ画面を出しているあいだは何もしない（ChoosingROM）。
 func (a *App) ToggleMenu() {
+	if a.ChoosingROM() {
+		return
+	}
 	a.menuByPerson = true
 	if a.menu.visible() {
 		a.message = ""
@@ -274,7 +283,14 @@ func (a *App) ToggleMenu() {
 
 // Press はメニューの操作 k を行う。メニューが閉じていれば何もしない。
 // 人が操作するので、AI が開いたメニューでも人のメニューにする（人が設定などをしているあいだに AI が閉じないため）。
+// ファイルを選ぶ画面を出しているあいだは、MenuKeyBack でその画面を閉じるだけで、ほかの操作は受け付けない。
 func (a *App) Press(k MenuKey) {
+	if a.ChoosingROM() {
+		if k == MenuKeyBack {
+			a.cancelChoosing()
+		}
+		return
+	}
 	if a.menu.visible() {
 		a.message = ""
 		a.menuByPerson = true
@@ -282,13 +298,19 @@ func (a *App) Press(k MenuKey) {
 	a.menu.press(k)
 }
 
-// Point は画面の row 行目（MenuView の Items の位置）にカーソルを合わせる。
+// Point は画面の row 行目（MenuView の Items の位置）にカーソルを合わせる。ファイルを選ぶ画面を出しているあいだは何もしない。
 func (a *App) Point(row int) {
+	if a.ChoosingROM() {
+		return
+	}
 	a.menu.point(row)
 }
 
-// Click は画面の row 行目の項目を選ぶ。Press と同じく、人のメニューにする。
+// Click は画面の row 行目の項目を選ぶ。Press と同じく、人のメニューにする。ファイルを選ぶ画面を出しているあいだは何もしない。
 func (a *App) Click(row int) {
+	if a.ChoosingROM() {
+		return
+	}
 	if a.menu.visible() {
 		a.message = ""
 		a.menuByPerson = true
@@ -297,16 +319,22 @@ func (a *App) Click(row int) {
 }
 
 // Drop はウィンドウへドラッグ&ドロップされたパスを開く（最初の 1 つだけ）。開けなければメニューに理由を出す。
+// ファイルを選ぶ画面を出しているあいだは何もしない。
 func (a *App) Drop(paths []string) {
-	if len(paths) == 0 {
+	if len(paths) == 0 || a.ChoosingROM() {
 		return
 	}
+	a.openByPerson(paths[0])
+}
+
+// openByPerson は人が選んだ path（ドラッグ&ドロップ・ファイルを選ぶ画面）を開く。開けなければメニューに理由を出す。
+func (a *App) openByPerson(path string) {
 	// 開いた結果メニューを出したとき（フォルダの ROM の一覧・開けなかった理由）は、人のメニューにする
 	defer func() { a.menuByPerson = true }()
-	if err := a.OpenPath(paths[0]); err != nil {
+	if err := a.OpenPath(path); err != nil {
 		a.OpenMenu()
-		a.message = openErrorMessage(filepath.Base(paths[0]), err)
-		a.addErr(fmt.Errorf("failed to open dropped path; path: %v: %w", paths[0], err))
+		a.message = openErrorMessage(filepath.Base(path), err)
+		a.addErr(fmt.Errorf("failed to open path chosen by person; path: %v: %w", path, err))
 	}
 }
 
@@ -314,7 +342,7 @@ func (a *App) Drop(paths []string) {
 func (a *App) MenuView(rows int) MenuView {
 	v := a.menu.view(rows)
 	if a.menu.visible() {
-		v.Message = a.message
+		v.Message = a.menuMessage()
 	}
 	return v
 }
@@ -419,7 +447,6 @@ func (a *App) buildGameMenu(p *menuPage) {
 func (a *App) buildROMSelect(p *menuPage) {
 	c := a.config()
 	p.title = "game-emulator"
-	p.addNote("ROM やフォルダをここへドラッグ&ドロップしても開けます")
 	if len(c.RecentROMs) > 0 {
 		// 2 回目以降は Enter 1 回で前回の ROM を開けるように、先頭に置く（カーソルは最初の選べる項目に合う）
 		p.add("前回の ROM: "+filepath.Base(c.RecentROMs[0]), a.openAction(c.RecentROMs[0]))
@@ -427,8 +454,11 @@ func (a *App) buildROMSelect(p *menuPage) {
 	a.addROMChoices(p, c)
 }
 
-// addROMChoices は ROM を選ぶ項目（最近使った ROM・ROM のフォルダ・フォルダをたどる）を足す。
+// addROMChoices は ROM を選ぶ項目（OS 標準のファイルを選ぶ画面・最近使った ROM・ROM のフォルダ）を足す。
 func (a *App) addROMChoices(p *menuPage, c *Config) {
+	if a.opts.ROMChooser != nil {
+		p.add("ROM を選ぶ...", a.chooseROMAction)
+	}
 	if len(c.RecentROMs) > 0 {
 		p.add("最近使った ROM...", func() { a.menu.push(a.recentPage()) })
 	}
@@ -436,7 +466,6 @@ func (a *App) addROMChoices(p *menuPage, c *Config) {
 		dir := c.ROMDir
 		p.add("ROM のフォルダ: "+dir, func() { a.menu.push(a.folderPage(dir)) })
 	}
-	p.add("フォルダをたどって選ぶ...", func() { a.menu.push(a.browsePage(a.browseStart(c))) })
 }
 
 // openOtherPage はゲーム中に別の ROM を選ぶページ。
@@ -526,48 +555,6 @@ func (a *App) folderPage(dir string) *menuPage {
 		case len(roms) == 0:
 			p.add("ROM がありません", nil)
 		default:
-			a.addROMs(p, dir, roms)
-		}
-		p.add("戻る", a.menu.back)
-	}}
-}
-
-// browseStart は「フォルダをたどって選ぶ」で最初に開くフォルダ。開いている ROM・ROM のフォルダ・前回の ROM・ホームの順に探す。
-func (a *App) browseStart(c *Config) string {
-	switch {
-	case a.romPath != "":
-		return filepath.Dir(a.romPath)
-	case c.ROMDir != "":
-		return c.ROMDir
-	case len(c.RecentROMs) > 0:
-		return filepath.Dir(c.RecentROMs[0])
-	default:
-		return a.opts.HomeDir
-	}
-}
-
-// browsePage はフォルダをたどって ROM を選ぶページ。フォルダと ROM を並べ、このフォルダを ROM のフォルダにすることもできる。
-func (a *App) browsePage(dir string) *menuPage {
-	list := a.cachedROMs(dir)
-	return &menuPage{title: dir, build: func(p *menuPage) {
-		if parent := filepath.Dir(dir); parent != dir {
-			p.add("↑ 上のフォルダ", func() { a.menu.replace(a.browsePage(parent)) })
-		}
-		p.add("このフォルダを ROM のフォルダにする", func() {
-			a.setROMDir(dir)
-			a.message = "ROM のフォルダにしました: " + dir
-		})
-		entries, err := a.st.ReadDir(dir)
-		if err != nil {
-			p.add("フォルダを開けません", nil)
-		}
-		for _, e := range entries {
-			if e.IsDir && !strings.HasPrefix(e.Name, ".") {
-				sub := filepath.Join(dir, e.Name)
-				p.add(e.Name+string(filepath.Separator), func() { a.menu.replace(a.browsePage(sub)) })
-			}
-		}
-		if roms, err := list(); err == nil {
 			a.addROMs(p, dir, roms)
 		}
 		p.add("戻る", a.menu.back)

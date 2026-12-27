@@ -34,7 +34,7 @@ func newAlwaysApp(t *testing.T, video *fakeVideo, files map[string]string, alway
 	maps.Copy(all, files)
 	st := newFakeStorage(all)
 	opts := AppOptions{
-		Controls: testControls, Clock: &tickingClock{now: time.Date(2026, 12, 11, 12, 3, 4, 0, time.UTC)},
+		Controls: testControls, ROMChooser: &fakeChooser{}, Clock: &tickingClock{now: time.Date(2026, 12, 11, 12, 3, 4, 0, time.UTC)},
 		Video: video, Machine: machine.Options{SampleRate: 48000}, AlwaysRecordDir: testAlwaysDir,
 		AlwaysRecord: AlwaysRecordOverride{On: &always.On, Minutes: &always.Minutes, Keep: &always.Keep},
 	}
@@ -278,7 +278,7 @@ func TestAppAlwaysRecordAvoidsSavingPath(t *testing.T) {
 	st := newFakeStorage(map[string]string{"/r/fake.nes": "rom"})
 	on := true
 	a := NewApp(NewCatalog(fakeFactory{system: "nes", ext: ".nes"}), st, AppOptions{
-		Controls: testControls, Clock: testClock(), Video: &video, AlwaysRecordDir: testAlwaysDir,
+		Controls: testControls, ROMChooser: &fakeChooser{}, Clock: testClock(), Video: &video, AlwaysRecordDir: testAlwaysDir,
 		AlwaysRecord: AlwaysRecordOverride{On: &on},
 	})
 	if err := a.Open("/r/fake.nes"); err != nil {
@@ -395,7 +395,7 @@ func TestAppPruneAlwaysRecord(t *testing.T) {
 			st := newFakeStorage(files)
 			st.readDirErr, st.removeErr = tt.readDirErr, tt.removeErr
 			a := NewApp(NewCatalog(fakeFactory{system: "nes", ext: ".nes"}), st, AppOptions{
-				Controls: testControls, Clock: testClock(), Video: &fakeVideo{}, AlwaysRecordDir: testAlwaysDir,
+				Controls: testControls, ROMChooser: &fakeChooser{}, Clock: testClock(), Video: &fakeVideo{}, AlwaysRecordDir: testAlwaysDir,
 				AlwaysRecord: AlwaysRecordOverride{On: &tt.always.On, Minutes: &tt.always.Minutes, Keep: &tt.always.Keep},
 			})
 			if tt.do != nil {
@@ -502,7 +502,7 @@ func TestAppAlwaysRecordSettings(t *testing.T) {
 			}
 			st := newFakeStorage(files)
 			opts := AppOptions{
-				Controls: testControls, ConfigPath: testConfigPath, HomeDir: "/cache", Clock: testClock(),
+				Controls: testControls, ROMChooser: &fakeChooser{}, ConfigPath: testConfigPath, HomeDir: "/cache", Clock: testClock(),
 				Video: &fakeVideo{}, AlwaysRecordDir: testAlwaysDir, AlwaysRecord: tt.override,
 			}
 			if tt.noDir {
@@ -613,7 +613,7 @@ func TestAppOpenAlwaysRecordDir(t *testing.T) {
 			st.mkdirErr = tt.mkdirErr
 			folders := &fakeFolders{err: tt.openErr}
 			a := NewApp(NewCatalog(badROMFactory{}), st, AppOptions{
-				Controls: testControls, Clock: testClock(), Video: &fakeVideo{}, AlwaysRecordDir: testAlwaysDir, Folders: folders,
+				Controls: testControls, ROMChooser: &fakeChooser{}, Clock: testClock(), Video: &fakeVideo{}, AlwaysRecordDir: testAlwaysDir, Folders: folders,
 			})
 			a.MenuView(20)
 			press(a, keysToSettings...)

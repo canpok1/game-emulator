@@ -33,7 +33,7 @@ func openLuaApp(t *testing.T, files map[string]string, loader ScriptProgramLoade
 		all[p] = s
 	}
 	a := NewApp(NewCatalog(fakeFactory{system: "nes", ext: ".nes"}), newFakeStorage(all),
-		AppOptions{Controls: testControls, Clock: testClock(), LoadScriptProgram: loader})
+		AppOptions{Controls: testControls, ROMChooser: &fakeChooser{}, Clock: testClock(), LoadScriptProgram: loader})
 	if err := a.Open("/r/fake.nes"); err != nil {
 		t.Fatalf("failed to open ROM: %v", err)
 	}

@@ -163,7 +163,7 @@ func TestAppDisplay(t *testing.T) {
 				configPath = ""
 			}
 			a := NewApp(NewCatalog(badROMFactory{}), st, AppOptions{
-				Controls: testControls, ConfigPath: configPath, HomeDir: "/home", Clock: testClock(),
+				Controls: testControls, ROMChooser: &fakeChooser{}, ConfigPath: configPath, HomeDir: "/home", Clock: testClock(),
 				Keys: ShortcutKeys{Fullscreen: "F11"}, Display: tt.override,
 			})
 			if tt.maxScale > 0 {

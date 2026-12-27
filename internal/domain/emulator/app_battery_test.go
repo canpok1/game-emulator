@@ -81,7 +81,7 @@ func newBatteryApp(t *testing.T, files map[string]string) (*App, *fakeStorage, *
 	}
 	st := newFakeStorage(all)
 	clock := testClock()
-	a := NewApp(NewCatalog(batteryFactory{}), st, AppOptions{Controls: testControls, Clock: clock})
+	a := NewApp(NewCatalog(batteryFactory{}), st, AppOptions{Controls: testControls, ROMChooser: &fakeChooser{}, Clock: clock})
 	if err := a.Open("/r/game.nes"); err != nil {
 		t.Fatalf("failed to open ROM: %v", err)
 	}

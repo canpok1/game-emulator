@@ -40,6 +40,8 @@ func BatteryPath(romPath string) string {
 // 電池付き RAM を .sav から戻す（ROM を開いたとき・電源を入れ直したとき）。再生していた自動操作スクリプトは止め、その記録も消す。
 // 別の ROM に替えるときは、録画していれば止めて保存する。
 func (a *App) switchSession(romPath string, rom []byte, s *Session) {
+	// ROM を選ぶ画面を出したまま別の方法で始めたゲームが、あとで選んだ ROM に替わらないようにする
+	a.cancelChoosing()
 	a.flushBatteryOrLog()
 	if romPath != a.romPath {
 		// 別の ROM に替えるときは、そこまでの録画を保存する（電源の入れ直しでは続ける）
@@ -126,6 +128,7 @@ func (a *App) Close() {
 	a.flushBatteryOrLog()
 	a.stopRecording()
 	a.stopAlwaysSegment()
+	a.closeChooser()
 	a.waitRecordings()
 }
 

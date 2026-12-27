@@ -277,7 +277,7 @@ func TestAppBindings(t *testing.T) {
 			st := newFakeStorage(map[string]string{testConfigPath: tt.config})
 			var shown Bindings
 			a := NewApp(NewCatalog(badROMFactory{}), st, AppOptions{
-				ConfigPath: testConfigPath, Clock: testClock(),
+				ConfigPath: testConfigPath, ROMChooser: &fakeChooser{}, Clock: testClock(),
 				DefaultBindings: Bindings{Keyboard: testDefaultBindings, Gamepad: InputBindings{machine.ButtonA: {"RightRight"}}},
 				Controls: func(b Bindings) []string {
 					shown = b

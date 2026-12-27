@@ -66,10 +66,10 @@ func (a *App) Recording() (time.Duration, bool) {
 	return time.Duration(float64(a.rec.frames) / a.rec.fps * float64(time.Second)), true
 }
 
-// ToggleRecording は録画していなければ始め、していれば止めて保存する（ホットキー）。録画できなければ何もしない。
+// ToggleRecording は録画していなければ始め、していれば止めて保存する（ホットキー）。録画できないときと、ファイルを選ぶ画面を出しているあいだは、何もしない。
 // 結果（始めた・保存したファイル名・失敗の理由）は、ゲームの画面の知らせ（TakeNotice）と、メニューを開いていればメニューの下に出す。
 func (a *App) ToggleRecording() {
-	if !a.CanRecord() {
+	if !a.CanRecord() || a.ChoosingROM() {
 		return
 	}
 	if a.rec != nil {

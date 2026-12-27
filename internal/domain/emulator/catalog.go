@@ -38,6 +38,15 @@ func (c *Catalog) Open(name string, rom []byte, opts machine.Options) (machine.M
 	return nil, "", fmt.Errorf("failed to open ROM, no system detects it; name: %v: %w", name, errUnknownROM)
 }
 
+// Extensions は、登録したハードの ROM の拡張子（「.nes」のように点から、小文字）を、登録した順に返す。
+func (c *Catalog) Extensions() []string {
+	var exts []string
+	for _, f := range c.factories {
+		exts = append(exts, f.Extensions()...)
+	}
+	return exts
+}
+
 // IsROMName は、ファイル名の拡張子が登録したハードのどれかの ROM の拡張子かを返す（大文字小文字は問わない）。
 func (c *Catalog) IsROMName(name string) bool {
 	ext := strings.ToLower(filepath.Ext(name))

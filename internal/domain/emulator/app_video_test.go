@@ -84,7 +84,7 @@ func frameSizes(n int) []image.Point {
 func newVideoApp(t *testing.T, video *fakeVideo) *App {
 	t.Helper()
 	st := newFakeStorage(map[string]string{"/r/fake.nes": "rom", "/r/other.nes": "rom2"})
-	opts := AppOptions{Controls: testControls, Clock: testClock(), Video: video, Machine: machine.Options{SampleRate: 48000}}
+	opts := AppOptions{Controls: testControls, ROMChooser: &fakeChooser{}, Clock: testClock(), Video: video, Machine: machine.Options{SampleRate: 48000}}
 	a := NewApp(NewCatalog(fakeFactory{system: "nes", ext: ".nes"}), st, opts)
 	if err := a.Open("/r/fake.nes"); err != nil {
 		t.Fatalf("failed to open ROM: %v", err)

@@ -4,7 +4,7 @@
 
 - Go: `go.mod` の `toolchain` 行の版（いまは go1.27.5）。手元の Go が古くても 1.21 以上なら、ツールチェーンの自動切り替えでこの版が取得される。CI も `go.mod` から版を選ぶ
 - C コンパイラと、GL / X11 の開発ライブラリ（ヘッダー）は要らない。ebiten は v2.10 からデスクトップ（Windows・macOS・Linux・FreeBSD）では pure Go で、cgo を使わない（[Ebitengine のインストールのページ](https://ebitengine.org/en/documents/install.html)）。ビルドもテストも `CGO_ENABLED=0` でできる
-- Linux でウィンドウ版を動かすには、X サーバー（Wayland なら XWayland）とグラフィックスのドライバ、実行時のライブラリ（`libX11`・`libGL`。音は PulseAudio 互換のサーバーか、ALSA の `libasound.so.2`）が要る。パッケージの入れ方はディストリビューションごとに上のページにある
+- Linux でウィンドウ版を動かすには、X サーバー（Wayland なら XWayland）とグラフィックスのドライバ、実行時のライブラリ（`libX11`・`libGL`。音は PulseAudio 互換のサーバーか、ALSA の `libasound.so.2`）が要る。メニューの「ROM を選ぶ...」には zenity も要る（[window.md](../usage/window.md#rom-を選ぶ)）。パッケージの入れ方はディストリビューションごとに上のページにある
 
 - ウィンドウ版の録画と `game-emulator headless -video-file` は ffmpeg（PATH にあるもの。macOS では Homebrew・MacPorts の置き場所からも探す）で MP4 を作る（`internal/infra/ffmpeg`）。テストも ffmpeg があれば実際に動画を作って確かめる（無ければその項目を飛ばす。CI には入れてある）
 
@@ -70,7 +70,7 @@ make check-gb-roms # 作り直した結果がコミット済みの .gb と一致
 
 | ルール | ツール | 設定 |
 |---|---|---|
-| 層の依存の向き、ハード同士の import 禁止、ebiten・MCP の SDK の使い場所、置き換え済みのライブラリ（[architecture.md](./architecture.md#依存の向き)） | golangci-lint の depguard | `.golangci.yml` |
+| 層の依存の向き、ハード同士の import 禁止、ebiten・MCP の SDK・zenity などの使い場所、置き換え済みのライブラリ（[architecture.md](./architecture.md#依存の向き)） | golangci-lint の depguard | `.golangci.yml` |
 | `fmt.Print*`・標準の `log` を使わない。`panic` は `cmd/` だけ（[coding-rules.md](./coding-rules.md)） | golangci-lint の forbidigo | `.golangci.yml` |
 | ログは slog で書き方をそろえる（キーと値と `slog.Attr` を混ぜない、メッセージは固定の文字列、キーは snake_case） | golangci-lint の sloglint | `.golangci.yml` |
 | エラーは文脈を付けて包む | golangci-lint の wrapcheck・errorlint・gocritic の ruleguard（`fmt.Errorf(": %w", err)` のような文脈の無い書式を禁止） | `.golangci.yml`・`tools/ruleguard/rules.go` |

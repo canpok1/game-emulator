@@ -17,7 +17,7 @@ func testControls(Bindings) []string { return []string{"■ キーボード", "�
 func newTestApp(t *testing.T, open bool) *App {
 	t.Helper()
 	st := newFakeStorage(map[string]string{"/r/fake.nes": "rom"})
-	a := NewApp(NewCatalog(fakeFactory{system: machine.SystemNES, ext: ".nes"}), st, AppOptions{Controls: testControls, Clock: testClock()})
+	a := NewApp(NewCatalog(fakeFactory{system: machine.SystemNES, ext: ".nes"}), st, AppOptions{Controls: testControls, ROMChooser: &fakeChooser{}, Clock: testClock()})
 	if open {
 		if err := a.Open("/r/fake.nes"); err != nil {
 			t.Fatalf("failed to open ROM: %v", err)
@@ -430,12 +430,11 @@ func TestMenuPages(t *testing.T) {
 		wantContents []string // 外（MCP）へ渡す文言
 	}{
 		{
-			name:         "when first page, no parents and drop guide is note",
+			name:         "when first page, no parents and no notes",
 			wantTitle:    "game-emulator",
-			wantItems:    []string{"ROM やフォルダをここへドラッグ&ドロップしても開けます", "前回の ROM: a.nes", "最近使った ROM...", "フォルダをたどって選ぶ...", "設定...", "操作方法...", "終了する"},
-			wantValues:   []string{"", "", "", "", "", "", ""},
-			wantNotes:    []string{"ROM やフォルダをここへドラッグ&ドロップしても開けます"},
-			wantContents: []string{"ROM やフォルダをここへドラッグ&ドロップしても開けます", "前回の ROM: a.nes", "最近使った ROM...", "フォルダをたどって選ぶ...", "設定...", "操作方法...", "終了する"},
+			wantItems:    []string{"前回の ROM: a.nes", "ROM を選ぶ...", "最近使った ROM...", "設定...", "操作方法...", "終了する"},
+			wantValues:   []string{"", "", "", "", "", ""},
+			wantContents: []string{"前回の ROM: a.nes", "ROM を選ぶ...", "最近使った ROM...", "設定...", "操作方法...", "終了する"},
 		},
 		{
 			name:         "when settings, values are separated from labels and folder path is note",
@@ -475,7 +474,7 @@ func TestMenuPages(t *testing.T) {
 
 			st := newFakeStorage(map[string]string{testConfigPath: `{"recent_roms":["/g/a.nes"]}`})
 			a := NewApp(NewCatalog(badROMFactory{}), st, AppOptions{
-				Controls: testControls, ConfigPath: testConfigPath, HomeDir: "/cache", Clock: testClock(),
+				Controls: testControls, ROMChooser: &fakeChooser{}, ConfigPath: testConfigPath, HomeDir: "/cache", Clock: testClock(),
 				Video: &fakeVideo{}, AlwaysRecordDir: testAlwaysDir,
 			})
 			a.MenuView(20)
@@ -563,7 +562,7 @@ func TestAppMenuWithoutROM(t *testing.T) {
 	t.Parallel()
 
 	a := newTestApp(t, false)
-	want := []string{"ROM やフォルダをここへドラッグ&ドロップしても開けます", "フォルダをたどって選ぶ...", "設定...", "操作方法...", "終了する"}
+	want := []string{"ROM を選ぶ...", "設定...", "操作方法...", "終了する"}
 	if got := a.MenuView(10).Items; !reflect.DeepEqual(got, want) {
 		t.Errorf("wrong items\nwant:%#v\ngot :%#v", want, got)
 	}
@@ -580,7 +579,7 @@ func TestAppPowerCycleFailure(t *testing.T) {
 
 	st := newFakeStorage(map[string]string{"/r/fake.nes": "rom"})
 	factory := &switchableFactory{}
-	a := NewApp(NewCatalog(factory), st, AppOptions{Controls: testControls, Clock: testClock()})
+	a := NewApp(NewCatalog(factory), st, AppOptions{Controls: testControls, ROMChooser: &fakeChooser{}, Clock: testClock()})
 	if err := a.Open("/r/fake.nes"); err != nil {
 		t.Fatalf("failed to open ROM: %v", err)
 	}
