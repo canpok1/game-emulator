@@ -457,6 +457,16 @@ func TestMenuPages(t *testing.T) {
 			wantNotes:    []string{"変えた割り当ては、設定のページで", "「保存する」を選ぶと残ります"},
 			wantContents: []string{"キーボード...", "ゲームパッド...", "入力を確かめる...", "変えた割り当ては、設定のページで", "「保存する」を選ぶと残ります", "戻る"},
 		},
+		{
+			name:         "when input check, way to go back by gamepad is note",
+			keys:         append(slices.Clone(bindings), MenuKeyDown, MenuKeyDown, MenuKeyEnter),
+			wantTitle:    "入力を確かめる",
+			wantParents:  []string{"メニュー", "設定", "ボタンの割り当て"},
+			wantItems:    []string{"戻る", "パッドは下のボタンを 1 秒押し続けて戻る", "ゲームに届く: なし", "キーボード: 押していません", "ゲームパッドはつながっていません"},
+			wantValues:   []string{"", "", "", "", ""},
+			wantNotes:    []string{"パッドは下のボタンを 1 秒押し続けて戻る"},
+			wantContents: []string{"戻る", "パッドは下のボタンを 1 秒押し続けて戻る", "ゲームに届く: なし", "キーボード: 押していません", "ゲームパッドはつながっていません"},
+		},
 	}
 
 	for _, tt := range tests {

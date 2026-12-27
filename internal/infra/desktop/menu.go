@@ -262,9 +262,9 @@ func (g *game) drawMenu(screen *ebiten.Image) {
 
 // itemColumns は、メニューの 1 行の中で、文言の右に並べるものの位置。
 type itemColumns struct {
-	labelW float64 // 文言を描ける幅（超えたら右を切る）
-	keyX   float64 // ショートカットキーの表記の左端
-	valueX float64 // 設定の値の左端
+	maxLabelW float64 // 文言を描ける幅（超えたら右を切る）
+	keyX      float64 // ショートカットキーの表記の左端
+	valueX    float64 // 設定の値の左端
 }
 
 // itemColumns は、幅が labelW の文言・valueW の設定の値・keyW のキーの表記（無ければ 0）を 1 行に並べるときの位置を返す。
@@ -278,9 +278,9 @@ func (l menuLayout) itemColumns(labelW, valueW, keyW float64) itemColumns {
 	if keyW > 0 {
 		maxW -= keyW + l.margin
 	}
-	c := itemColumns{labelW: max(0, maxW), keyX: right - keyW, valueX: right - valueW}
+	c := itemColumns{maxLabelW: max(0, maxW), keyX: right - keyW, valueX: right - valueW}
 	if valueW > 0 {
-		c.keyX = x + min(labelW, c.labelW) + l.margin/2
+		c.keyX = x + min(labelW, c.maxLabelW) + l.margin/2
 	}
 	return c
 }
@@ -309,7 +309,7 @@ func (g *game) drawMenuItem(screen *ebiten.Image, l menuLayout, v emulator.MenuV
 	g.face.Size = labelSize
 	c := l.itemColumns(textWidth(label, g.face), valueW, keyW)
 
-	g.drawText(screen, truncateRight(label, c.labelW, g.face), l.left+l.margin, textTop(y, l.line, g.face), labelColor)
+	g.drawText(screen, truncateRight(label, c.maxLabelW, g.face), l.left+l.margin, textTop(y, l.line, g.face), labelColor)
 	g.face.Size = l.fontSize
 	g.drawText(screen, value, c.valueX, textTop(y, l.line, g.face), valueColor)
 	g.face.Size = l.noteSize()
@@ -336,7 +336,7 @@ const playingText = "自動操作スクリプトを再生中（Esc / ホーム�
 // drawHint は画面の下に、案内の文 hint（メニューの開き方など）を 1 行描く。
 func (g *game) drawHint(screen *ebiten.Image, hint string) {
 	l := g.menuLayout()
-	g.face.Size = l.fontSize * 0.8
+	g.face.Size = l.noteSize()
 	sh := float32(l.height)
 	h := float32(l.line * 0.8)
 	vector.FillRect(screen, float32(l.left), sh-h, float32(l.width), h, menuBackColor, false)
@@ -366,7 +366,7 @@ func recordingLabel(t time.Duration) string {
 // drawTopRight はハードの画面を置いた場所の右端の、y の高さに、下地を付けて s を 1 行描き、描いた行の下端を返す。
 func (g *game) drawTopRight(screen *ebiten.Image, s string, y float64, c color.Color) float64 {
 	l := g.menuLayout()
-	g.face.Size = l.fontSize * 0.8
+	g.face.Size = l.noteSize()
 	w := textWidth(s, g.face) + l.margin
 	x := l.left + l.width - w
 	h := l.line * 0.8

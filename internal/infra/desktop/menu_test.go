@@ -59,11 +59,11 @@ func TestMenuLayoutItemColumns(t *testing.T) {
 		labelW, valueW, keyW float64
 		want                 itemColumns
 	}{
-		{name: "when only label, use whole width", labelW: 100, want: itemColumns{labelW: 430, keyX: 550, valueX: 550}},
-		{name: "when key without value, put key at right end", labelW: 100, keyW: 30, want: itemColumns{labelW: 380, keyX: 520, valueX: 550}},
-		{name: "when value, put value at right end", labelW: 100, valueW: 40, want: itemColumns{labelW: 370, keyX: 230, valueX: 510}},
-		{name: "when value and key, put key next to label", labelW: 100, valueW: 40, keyW: 30, want: itemColumns{labelW: 320, keyX: 230, valueX: 510}},
-		{name: "when label is too long, put key after cut label without overlapping value", labelW: 900, valueW: 40, keyW: 30, want: itemColumns{labelW: 320, keyX: 450, valueX: 510}},
+		{name: "when only label, use whole width", labelW: 100, want: itemColumns{maxLabelW: 430, keyX: 550, valueX: 550}},
+		{name: "when key without value, put key at right end", labelW: 100, keyW: 30, want: itemColumns{maxLabelW: 380, keyX: 520, valueX: 550}},
+		{name: "when value, put value at right end", labelW: 100, valueW: 40, want: itemColumns{maxLabelW: 370, keyX: 230, valueX: 510}},
+		{name: "when value and key, put key next to label", labelW: 100, valueW: 40, keyW: 30, want: itemColumns{maxLabelW: 320, keyX: 230, valueX: 510}},
+		{name: "when label is too long, put key after cut label without overlapping value", labelW: 900, valueW: 40, keyW: 30, want: itemColumns{maxLabelW: 320, keyX: 450, valueX: 510}},
 	}
 
 	for _, tt := range tests {

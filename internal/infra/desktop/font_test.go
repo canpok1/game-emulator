@@ -130,7 +130,7 @@ func TestTitleSize(t *testing.T) {
 				t.Errorf("wrong size\nwant:%v\ngot :%v", tt.want, got)
 			}
 			if w := textWidth(tt.s, &text.GoTextFace{Source: face.Source, Size: got}); got > base && w > tt.width {
-				t.Errorf("title does not fit\nwant:<= %v\ngot :%v", tt.width, w)
+				t.Errorf("wrong width\nwant:<= %v\ngot :%v", tt.width, w)
 			}
 		})
 	}
