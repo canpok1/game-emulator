@@ -3,6 +3,7 @@ package emulator
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -298,8 +299,10 @@ func TestMenuPageView(t *testing.T) {
 				m.press(k)
 			}
 			got := m.view(tt.rows)
-			// このページにはキーの表記も区切りも無い
+			// このページには設定の値・補足の説明・キーの表記・区切りが無い
 			want := tt.want
+			want.Notes = make([]bool, len(want.Items))
+			want.Values = make([]string, len(want.Items))
 			want.Keys = make([]string, len(want.Items))
 			want.Separated = make([]bool, len(want.Items))
 			if !reflect.DeepEqual(got, want) {
@@ -399,8 +402,106 @@ func TestMenuPageViewSeparators(t *testing.T) {
 			for _, k := range tt.keys {
 				m.press(k)
 			}
-			if got := m.view(tt.rows); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("wrong view\nwant:%#v\ngot :%#v", tt.want, got)
+			// このページには設定の値と補足の説明が無い
+			want := tt.want
+			want.Notes = make([]bool, len(want.Items))
+			want.Values = make([]string, len(want.Items))
+			if got := m.view(tt.rows); !reflect.DeepEqual(got, want) {
+				t.Errorf("wrong view\nwant:%#v\ngot :%#v", want, got)
+			}
+		})
+	}
+}
+
+func TestMenuPages(t *testing.T) {
+	t.Parallel()
+
+	down := func(n int) []MenuKey { return slices.Repeat([]MenuKey{MenuKeyDown}, n) }
+	settings := append(down(3), MenuKeyEnter)
+	bindings := append(append(slices.Clone(settings), down(6)...), MenuKeyEnter)
+	tests := []struct {
+		name         string
+		keys         []MenuKey
+		wantTitle    string
+		wantParents  []string
+		wantItems    []string
+		wantValues   []string
+		wantNotes    []string // 補足の説明として出す項目の文言
+		wantContents []string // 外（MCP）へ渡す文言
+	}{
+		{
+			name:         "when first page, no parents and drop guide is note",
+			wantTitle:    "game-emulator",
+			wantItems:    []string{"ROM やフォルダをここへドラッグ&ドロップしても開けます", "前回の ROM: a.nes", "最近使った ROM...", "フォルダをたどって選ぶ...", "設定...", "操作方法...", "終了する"},
+			wantValues:   []string{"", "", "", "", "", "", ""},
+			wantNotes:    []string{"ROM やフォルダをここへドラッグ&ドロップしても開けます"},
+			wantContents: []string{"ROM やフォルダをここへドラッグ&ドロップしても開けます", "前回の ROM: a.nes", "最近使った ROM...", "フォルダをたどって選ぶ...", "設定...", "操作方法...", "終了する"},
+		},
+		{
+			name:         "when settings, values are separated from labels and folder path is note",
+			keys:         settings,
+			wantTitle:    "設定",
+			wantParents:  []string{"メニュー"},
+			wantItems:    []string{"ウィンドウの大きさ", "フルスクリーン", "FPS を表示", "常時録画", "1ファイルの長さ", "残す世代", "保存先:", "  ~/always", "ボタンの割り当て...", "保存する", "戻る"},
+			wantValues:   []string{"2 倍", "オフ", "オフ", "オフ", "5 分", "3", "", "", "", "", ""},
+			wantNotes:    []string{"  ~/always"},
+			wantContents: []string{"ウィンドウの大きさ: 2 倍", "フルスクリーン: オフ", "FPS を表示: オフ", "常時録画: オフ", "1ファイルの長さ: 5 分", "残す世代: 3", "保存先:", "  ~/always", "ボタンの割り当て...", "保存する", "戻る"},
+		},
+		{
+			name:         "when bindings, parents are menu and settings and guide is note",
+			keys:         bindings,
+			wantTitle:    "ボタンの割り当て",
+			wantParents:  []string{"メニュー", "設定"},
+			wantItems:    []string{"キーボード...", "ゲームパッド...", "入力を確かめる...", "変えた割り当ては、設定のページで", "「保存する」を選ぶと残ります", "戻る"},
+			wantValues:   []string{"", "", "", "", "", ""},
+			wantNotes:    []string{"変えた割り当ては、設定のページで", "「保存する」を選ぶと残ります"},
+			wantContents: []string{"キーボード...", "ゲームパッド...", "入力を確かめる...", "変えた割り当ては、設定のページで", "「保存する」を選ぶと残ります", "戻る"},
+		},
+		{
+			name:         "when input check, way to go back by gamepad is note",
+			keys:         append(slices.Clone(bindings), MenuKeyDown, MenuKeyDown, MenuKeyEnter),
+			wantTitle:    "入力を確かめる",
+			wantParents:  []string{"メニュー", "設定", "ボタンの割り当て"},
+			wantItems:    []string{"戻る", "パッドは下のボタンを 1 秒押し続けて戻る", "ゲームに届く: なし", "キーボード: 押していません", "ゲームパッドはつながっていません"},
+			wantValues:   []string{"", "", "", "", ""},
+			wantNotes:    []string{"パッドは下のボタンを 1 秒押し続けて戻る"},
+			wantContents: []string{"戻る", "パッドは下のボタンを 1 秒押し続けて戻る", "ゲームに届く: なし", "キーボード: 押していません", "ゲームパッドはつながっていません"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			st := newFakeStorage(map[string]string{testConfigPath: `{"recent_roms":["/g/a.nes"]}`})
+			a := NewApp(NewCatalog(badROMFactory{}), st, AppOptions{
+				Controls: testControls, ConfigPath: testConfigPath, HomeDir: "/cache", Clock: testClock(),
+				Video: &fakeVideo{}, AlwaysRecordDir: testAlwaysDir,
+			})
+			a.MenuView(20)
+			press(a, tt.keys...)
+
+			v := a.MenuView(20)
+			if v.Title != tt.wantTitle || !reflect.DeepEqual(v.Parents, tt.wantParents) {
+				t.Errorf("wrong title and parents\nwant:%q %q\ngot :%q %q", tt.wantTitle, tt.wantParents, v.Title, v.Parents)
+			}
+			if !reflect.DeepEqual(v.Items, tt.wantItems) {
+				t.Errorf("wrong items\nwant:%#v\ngot :%#v", tt.wantItems, v.Items)
+			}
+			if !reflect.DeepEqual(v.Values, tt.wantValues) {
+				t.Errorf("wrong values\nwant:%#v\ngot :%#v", tt.wantValues, v.Values)
+			}
+			var notes []string
+			for i, note := range v.Notes {
+				if note {
+					notes = append(notes, v.Items[i])
+				}
+			}
+			if !reflect.DeepEqual(notes, tt.wantNotes) {
+				t.Errorf("wrong notes\nwant:%#v\ngot :%#v", tt.wantNotes, notes)
+			}
+			if _, got := a.menu.contents(); !reflect.DeepEqual(got, tt.wantContents) {
+				t.Errorf("wrong contents\nwant:%#v\ngot :%#v", tt.wantContents, got)
 			}
 		})
 	}

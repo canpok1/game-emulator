@@ -553,8 +553,8 @@ func TestAppGameMenuGroups(t *testing.T) {
 			if v.Title != tt.wantTitle {
 				t.Errorf("wrong title\nwant:%q\ngot :%q", tt.wantTitle, v.Title)
 			}
-			if !reflect.DeepEqual(v.Items, tt.wantItems) {
-				t.Errorf("wrong items\nwant:%#v\ngot :%#v", tt.wantItems, v.Items)
+			if !reflect.DeepEqual(itemTexts(v), tt.wantItems) {
+				t.Errorf("wrong items\nwant:%#v\ngot :%#v", tt.wantItems, itemTexts(v))
 			}
 			if !reflect.DeepEqual(v.Keys, tt.wantKeys) {
 				t.Errorf("wrong keys\nwant:%#v\ngot :%#v", tt.wantKeys, v.Keys)
