@@ -1,7 +1,6 @@
 package emulator
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -10,23 +9,17 @@ import (
 // ROMChooser は OS 標準のファイルを選ぶ画面で ROM を選ばせる（ポート）。インフラ層が実装する（internal/infra/dialog）。
 type ROMChooser interface {
 	// ChooseROM は dir を開いた状態で選ぶ画面を出し、人が選ぶまで待って、選んだファイルのパスを返す。
-	// exts は選べるファイルの拡張子（「.nes」のように点から）。ctx が終わったら画面を閉じる。
+	// exts は選べるファイルの拡張子（「.nes」のように点から）。
 	// 選ばずに閉じたら ErrChooseCanceled、この環境で画面を出せなければ ErrChooserUnavailable を包んで返す。
-	ChooseROM(ctx context.Context, dir string, exts []string) (string, error)
+	ChooseROM(dir string, exts []string) (string, error)
 }
 
 var (
 	// ErrChooseCanceled は、ファイルを選ぶ画面で何も選ばずに閉じたときのエラー。
 	ErrChooseCanceled = errors.New("file selection canceled")
-	// ErrChooserUnavailable は、ファイルを選ぶ画面を出すためのもの（Linux の zenity など）が無いときのエラー。
+	// ErrChooserUnavailable は、ファイルを選ぶ画面を出すためのもの（Linux の GTK 3 など）が無いときのエラー。
 	ErrChooserUnavailable = errors.New("file chooser is not available")
 )
-
-// choosing は、出しているファイルを選ぶ画面。
-type choosing struct {
-	cancel context.CancelFunc
-	result chan chosenROM // 選び終えたら 1 つだけ入る（受け取らなくても送る側が止まらないよう、容量は 1）
-}
 
 // chosenROM はファイルを選ぶ画面の結果。
 type chosenROM struct {
@@ -41,48 +34,39 @@ func (a *App) chooseROMAction() {
 	if a.choosing != nil {
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	c := &choosing{cancel: cancel, result: make(chan chosenROM, 1)}
-	a.choosing = c
+	result := make(chan chosenROM, 1) // 選び終えたら 1 つだけ入る（受け取らなくても送る側が止まらないよう、容量は 1）
+	a.choosing = result
 	chooser, dir, exts := a.opts.ROMChooser, a.chooseStart(), a.catalog.Extensions()
 	go func() {
-		path, err := chooser.ChooseROM(ctx, dir, exts)
-		c.result <- chosenROM{path: path, err: err}
+		path, err := chooser.ChooseROM(dir, exts)
+		result <- chosenROM{path: path, err: err}
 	}()
 }
 
 // CollectChosenROM は、ファイルを選ぶ画面で ROM を選び終えていれば、それを開く。開けなければメニューに理由を出す。
-// インフラ層が毎ティック呼ぶ。
+// インフラ層が毎ティック、Session の変化を見る前に呼ぶ（ROM を開くと Session が替わるため）。
 func (a *App) CollectChosenROM() {
 	if a.choosing == nil {
 		return
 	}
 	var r chosenROM
 	select {
-	case r = <-a.choosing.result:
+	case r = <-a.choosing:
 	default:
 		return
 	}
-	a.cancelChoosing()
+	a.choosing = nil
 	a.message = ""
 	switch {
 	case r.err == nil:
 		a.openByPerson(r.path)
 	case errors.Is(r.err, ErrChooseCanceled):
 	case errors.Is(r.err, ErrChooserUnavailable):
-		a.message = "選ぶ画面を出せません。zenity を入れるか、ROM をここへドラッグ&ドロップしてください"
+		a.message = "選ぶ画面を出せません。GTK 3 を入れるか、ROM をここへドラッグ&ドロップしてください"
 		a.addErr(fmt.Errorf("failed to choose rom: %w", r.err))
 	default:
 		a.message = "ROM を選ぶ画面を開けませんでした。ROM をここへドラッグ&ドロップしても開けます"
 		a.addErr(fmt.Errorf("failed to choose rom: %w", r.err))
-	}
-}
-
-// cancelChoosing は、ファイルを選ぶ画面を出していれば閉じる。
-func (a *App) cancelChoosing() {
-	if a.choosing != nil {
-		a.choosing.cancel()
-		a.choosing = nil
 	}
 }
 

@@ -123,7 +123,6 @@ func (a *App) SaveBattery() {
 // 外からの操作（Remote）も、これからは断る。何度呼んでもよい（書き換わっていなければ何もしない）。
 func (a *App) Close() {
 	a.remote.close()
-	a.cancelChoosing()
 	a.flushBatteryOrLog()
 	a.stopRecording()
 	a.stopAlwaysSegment()

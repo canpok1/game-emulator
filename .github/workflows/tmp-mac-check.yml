@@ -24,14 +24,16 @@ jobs:
           $E open --stderr /tmp/e0 $A --args $HOME/roms/AccuracyCoin.nes; sleep 5; shot a-arg; pkill -f MacOS/game-emulator; sleep 1; head -c 6000 /tmp/e0
           for n in 1 2; do
             echo "{\"rom_dir\":\"$HOME/roms\"}" > "$C/config.json"
-            $E open --stderr /tmp/e$n --env GOTRACEBACK=all --env GE_SPIKE=1 $A; sleep 5; key return; sleep 4
+            $E open --stderr /tmp/e$n $A; sleep 5; [ $n = 1 ] && shot a-menu; key return; sleep 4; [ $n = 1 ] && shot b-choose
+            [ $n = 2 ] && { pkill -f MacOS/game-emulator; sleep 4; echo "AFTER TERM WHILE OPEN"; ps -axo pid,command | grep MacOS/game-emulator | grep -v grep; pkill -9 -f MacOS/game-emulator; break; }
+            osascript -e 'tell application "System Events" to key code 53'; sleep 2; shot c-cancel; key return; sleep 3
             osascript -e 'tell application "System Events" to keystroke "g" using {command down, shift down}'; sleep 1
             osascript -e "tell application \"System Events\" to keystroke \"$HOME/roms/AccuracyCoin.nes\""; sleep 1
-            osascript -e 'tell application "System Events" to key code 36'; sleep 2; shot b-sel$n
-            [ $n = 1 ] && { osascript -e 'tell application "System Events" to key code 36'; sleep 3; shot c-game$n; }
-            pkill -f MacOS/game-emulator; sleep 1; echo "ERR $n"; head -c 9000 /tmp/e$n
+            osascript -e 'tell application "System Events" to key code 36'; sleep 2
+            osascript -e 'tell application "System Events" to key code 36'; sleep 3; shot d-game
+            pkill -f MacOS/game-emulator; sleep 2; echo "ERR $n"; head -c 3000 /tmp/e$n
           done
-          ls ~/Library/Logs/DiagnosticReports; head -c 5000 ~/Library/Logs/DiagnosticReports/game-emulator*.ips
+          $E open $A --args -window-scale 9; sleep 4; shot e-error
           set +x
-          for f in a-arg b-sel1 c-game1 b-sel2; do echo "IMG $f"; base64 -i out/$f.jpg | fold -w 200 | sed 's/^/B64 /'; done
+          for f in a-menu b-choose c-cancel d-game e-error; do echo "IMG $f"; base64 -i out/$f.jpg | fold -w 200 | sed 's/^/B64 /'; done
           true

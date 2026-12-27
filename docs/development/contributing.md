@@ -70,7 +70,7 @@ make check-gb-roms # 作り直した結果がコミット済みの .gb と一致
 
 | ルール | ツール | 設定 |
 |---|---|---|
-| 層の依存の向き、ハード同士の import 禁止、ebiten・MCP の SDK・zenity などの使い場所、置き換え済みのライブラリ（[architecture.md](./architecture.md#依存の向き)） | golangci-lint の depguard | `.golangci.yml` |
+| 層の依存の向き、ハード同士の import 禁止、ebiten・MCP の SDK・dialog などの使い場所、置き換え済みのライブラリ（[architecture.md](./architecture.md#依存の向き)） | golangci-lint の depguard | `.golangci.yml` |
 | `fmt.Print*`・標準の `log` を使わない。`panic` は `cmd/` だけ（[coding-rules.md](./coding-rules.md)） | golangci-lint の forbidigo | `.golangci.yml` |
 | ログは slog で書き方をそろえる（キーと値と `slog.Attr` を混ぜない、メッセージは固定の文字列、キーは snake_case） | golangci-lint の sloglint | `.golangci.yml` |
 | エラーは文脈を付けて包む | golangci-lint の wrapcheck・errorlint・gocritic の ruleguard（`fmt.Errorf(": %w", err)` のような文脈の無い書式を禁止） | `.golangci.yml`・`tools/ruleguard/rules.go` |

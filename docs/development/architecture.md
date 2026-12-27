@@ -18,7 +18,7 @@
 |---|---|
 | `cmd/game-emulator` | バイナリは1つ。`main.go`（引数の振り分け・ハードの登録・ROM を開く処理）・`window.go`（ウィンドウの起動と、終了のシグナルを受けて終わらせるチャネル。ROM を選んで開くのは `emulator.App`）・`mcp.go`（`-mcp-listen-addr` で MCP のサーバーを HTTP で待ち受ける）・`headless.go`（`game-emulator headless`、画面なし）。`main` は `run()` を呼ぶだけにし、`main_test.go` から通しで動かす |
 | `internal/infra/desktop` | ebiten を包む。ウィンドウへの描画・入力（割り当ての名前と ebiten のキー・ボタンの対応、既定の割り当て、押している入力とゲームパッドの認識の様子を集める）・音・メニューの描画・録画に入れる画面（AI の様子を出す帯を足す）を作る。OS のファイルマネージャでフォルダを開く（`emulator.FolderOpener` の実装、常時録画の保存先を開く）（日本語のフォント M PLUS 1p を `fonts/` に同梱、OFL）。名前はライブラリ名と重ねない |
-| `internal/infra/dialog` | OS 標準の画面を出す。ROM のファイルを選ぶ画面（`emulator.ROMChooser` の実装）と、macOS のアプリがエラーで終わった理由の警告。OS ごとの違いは zenity（Go のライブラリ。cgo は使わない）に任せる |
+| `internal/infra/dialog` | OS 標準の画面を出す。ROM のファイルを選ぶ画面（`emulator.ROMChooser` の実装）と、macOS のアプリがエラーで終わった理由の警告。OS ごとの違いは hajimehoshi/dialog（cgo は使わない）に任せる |
 | `internal/infra/headless` | 画面なしで全速で動かし、画面を PNG に、画面と音を MP4 に（`emulator.VideoEncoder` を通す）、状態をファイルに、実行ログ（`machine.Tracer`）をファイルに書く。自動操作スクリプトの解析と再生は `emulator`。スクリプトが終わった理由をログに書き、誤りで止まったときと、頼まれたフレームより前に止まったとき（`StopWhenScriptEnds`）はエラーを返す |
 | `internal/infra/ffmpeg` | ffmpeg を外部のコマンドとして動かし、画面と音を MP4 に書く。`emulator.VideoEncoder` の実装で、ウィンドウ版の録画と画面なしの `-video-file` が使う |
 | `internal/infra/lua` | gopher-lua を包み、Lua で書いた自動操作スクリプトを動かす（`emulator.ScriptProgram` の実装）。スクリプトはコルーチンの中で動かし、フレームを進めるたびに Go へ戻る。スクリプトからできるのは、ボタンを押してフレームを進めることと、画面の色を見ること（用意した画像との照合を含む）、それを使って待つ・止める・記録することだけ。読めるファイルは照合の画像（スクリプトのフォルダの .png。`emulator.ScriptFolderReader` で読む）だけで、時刻・メモリには触れない（[自動操作スクリプト](../usage/autoplay-script.md#lua-で書く)） |
@@ -51,7 +51,7 @@ golangci-lint の depguard（`.golangci.yml`）で確かめている。
 | `github.com/hajimehoshi/ebiten/v2` | `internal/infra/desktop`・`cmd/` |
 | `github.com/modelcontextprotocol/go-sdk` | `internal/infra/mcp`・`cmd/` |
 | `github.com/yuin/gopher-lua` | `internal/infra/lua`・`cmd/` |
-| `github.com/ncruces/zenity` | `internal/infra/dialog`・`cmd/` |
+| `github.com/hajimehoshi/dialog` | `internal/infra/dialog`・`cmd/` |
 
 - ebiten は v2.10 からデスクトップのすべての OS（Linux も）で cgo を使わない。すべてのパッケージを cgo なしでビルド・テストできるように保つ（`make test` は `CGO_ENABLED=0`）
 - `game-emulator headless` は ebiten を含むバイナリのまま、ウィンドウを開かずに動く（Linux の画面の無い環境で動くことを確かめてある）

@@ -49,7 +49,7 @@ Go で書く、複数のゲーム機に対応したエミュレータ。いま�
     xattr -d com.apple.quarantine ./game-emulator
     ```
 
-3. ターミナルで起動して、メニューの「ROM を選ぶ...」で ROM を選ぶ（ROM のファイルかフォルダをウィンドウへドラッグ&ドロップしてもよい。Linux で選ぶ画面を出すには zenity が要る。Windows は `.\game-emulator.exe`）
+3. ターミナルで起動して、メニューの「ROM を選ぶ...」で ROM を選ぶ（ROM のファイルかフォルダをウィンドウへドラッグ&ドロップしてもよい。Linux で選ぶ画面を出すには GTK 3 が要る。Windows は `.\game-emulator.exe`）
 
     ```bash
     ./game-emulator

@@ -151,6 +151,7 @@ func (g *game) Update() error {
 	if paths := droppedPaths(ebiten.DroppedFiles()); len(paths) > 0 {
 		g.app.Drop(paths)
 	}
+	g.app.CollectChosenROM()
 	if inpututil.IsKeyJustPressed(ebiten.KeyF11) {
 		g.app.ToggleFullscreen()
 	}
@@ -174,7 +175,6 @@ func (g *game) Update() error {
 	g.logError()
 	g.followROM()
 	g.app.CollectRecordings()
-	g.app.CollectChosenROM()
 	g.takeNotice()
 	if !g.app.Running() {
 		return nil
