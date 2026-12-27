@@ -77,6 +77,20 @@ func truncateRight(s string, width float64, face text.Face) string {
 	return ellipsis
 }
 
+// truncateLeft は、face で描いた幅が width を超えたら、先頭を「…」にして末尾を残す。
+func truncateLeft(s string, width float64, face text.Face) string {
+	if textWidth(s, face) <= width {
+		return s
+	}
+	rs := []rune(s)
+	for n := 1; n < len(rs); n++ {
+		if t := ellipsis + string(rs[n:]); textWidth(t, face) <= width {
+			return t
+		}
+	}
+	return ellipsis
+}
+
 // textWidth は s を face で 1 行に描いたときの幅を返す。
 func textWidth(s string, face text.Face) float64 {
 	w, _ := text.Measure(s, face, 0)

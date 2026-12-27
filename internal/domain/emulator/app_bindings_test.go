@@ -390,16 +390,45 @@ func TestAppSaveSettingsKeepsUnchangedBindings(t *testing.T) {
 func TestAppKindBindingsPage(t *testing.T) {
 	t.Parallel()
 
-	st := newFakeStorage(map[string]string{testConfigPath: `{"key_bindings":{"A":["Z","K"]}}`})
-	a := newBindingsTestApp(st)
-	a.MenuView(40)
-	press(a, keysToBindings...)
-	press(a, MenuKeyEnter)
-	want := []string{
-		"UP: ↑", "DOWN: なし", "LEFT: なし", "RIGHT: なし", "A: Z/K", "B: B", "X: なし", "Y: なし", "L: なし", "R: なし",
-		"START: Space", "SELECT: なし", "既定に戻す", "戻る",
+	rest := []string{"B", "X", "Y", "L", "R", "START", "SELECT"}
+	restValues := []string{"B", "なし", "なし", "なし", "なし", "Space", "なし", "", ""}
+	tests := []struct {
+		name       string
+		keys       []MenuKey // キーボードの割り当てのページを開いたあとに押すキー
+		wantItems  []string
+		wantValues []string
+	}{
+		{
+			name:       "when page is opened, show inputs as values",
+			wantItems:  append(append([]string{"UP", "DOWN", "LEFT", "RIGHT", "A"}, rest...), "既定に戻す", "戻る"),
+			wantValues: append([]string{"↑", "なし", "なし", "なし", "Z/K"}, restValues...),
+		},
+		{
+			name:       "when waiting for input, mark button and show guide as value",
+			keys:       []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
+			wantItems:  append(append([]string{"UP", "DOWN", "LEFT", "RIGHT", "A ◀ 入力待ち"}, rest...), "取り消す（今の割り当てのまま）", "空にする（割り当てなし）"),
+			wantValues: append([]string{"↑", "なし", "なし", "なし", "押してください"}, restValues...),
+		},
 	}
-	if got := itemTexts(a.MenuView(40)); !reflect.DeepEqual(got, want) {
-		t.Errorf("wrong items\nwant:%#v\ngot :%#v", want, got)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			st := newFakeStorage(map[string]string{testConfigPath: `{"key_bindings":{"A":["Z","K"]}}`})
+			a := newBindingsTestApp(st)
+			a.MenuView(40)
+			press(a, keysToBindings...)
+			press(a, MenuKeyEnter)
+			press(a, tt.keys...)
+
+			v := a.MenuView(40)
+			if !reflect.DeepEqual(v.Items, tt.wantItems) {
+				t.Errorf("wrong items\nwant:%#v\ngot :%#v", tt.wantItems, v.Items)
+			}
+			if !reflect.DeepEqual(v.Values, tt.wantValues) {
+				t.Errorf("wrong values\nwant:%#v\ngot :%#v", tt.wantValues, v.Values)
+			}
+		})
 	}
 }

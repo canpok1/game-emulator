@@ -103,6 +103,29 @@ func TestMenuLayoutMaxValueW(t *testing.T) {
 	}
 }
 
+func TestMenuLayoutMoreY(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		layout menuLayout
+		want   float64
+	}{
+		{name: "when there is space below items, put it just below items", layout: menuLayout{height: 480, line: 28, itemsTop: 67, rows: 12}, want: 67 + 28*12},
+		{name: "when it would overlap message line, put it above message line", layout: menuLayout{height: 480, line: 28, itemsTop: 67, rows: 13}, want: 480 - 28*2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := tt.layout.moreY(); got != tt.want {
+				t.Errorf("wrong y\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
+	}
+}
+
 func TestMenuLayoutNoteSize(t *testing.T) {
 	t.Parallel()
 

@@ -198,3 +198,32 @@ func TestBreadcrumbs(t *testing.T) {
 		})
 	}
 }
+
+func TestTruncateLeft(t *testing.T) {
+	t.Parallel()
+
+	face, err := newMenuFace()
+	if err != nil {
+		t.Fatalf("failed to load font: %v", err)
+	}
+	face.Size = 20
+	tests := []struct {
+		name  string
+		width float64
+		want  string
+	}{
+		{name: "when text fits, return it", width: textWidth("あいうえお", face), want: "あいうえお"},
+		{name: "when text does not fit, keep its end", width: textWidth("…えお", face), want: "…えお"},
+		{name: "when nothing fits, return ellipsis", width: 1, want: "…"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := truncateLeft("あいうえお", tt.width, face); got != tt.want {
+				t.Errorf("wrong text\nwant:%q\ngot :%q", tt.want, got)
+			}
+		})
+	}
+}

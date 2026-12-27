@@ -115,6 +115,11 @@ func (l menuLayout) noteSize() float64 {
 	return max(menuMinFontSize, l.fontSize*menuNoteRatio)
 }
 
+// moreY は、下に続きがあることを表す「▼」の行の上端を返す。項目のすぐ下に置くが、いちばん下の知らせの行には重ねない。
+func (l menuLayout) moreY() float64 {
+	return min(l.itemsTop+float64(l.rows)*l.line, l.height-l.line*2)
+}
+
 // itemY は、区切りの線の有無が separated の項目を並べたときの、i 番目の項目の行の上端を返す。区切りの線は項目の上に
 // 半行ぶん（emulator.MenuSeparatorHeight）の高さを取る。
 func (l menuLayout) itemY(separated []bool, i int) float64 {
@@ -250,9 +255,7 @@ func (g *game) drawMenu(screen *ebiten.Image) {
 		g.drawText(screen, "▲", left+w-l.margin*2, textTop(l.itemsTop-l.line, l.line, g.face), menuTextColor)
 	}
 	if v.More {
-		// 項目のすぐ下に置く。ただし、いちばん下の知らせの行に重ねない
-		y := min(l.itemsTop+float64(l.rows)*l.line, l.height-l.line*2)
-		g.drawText(screen, "▼", left+w-l.margin*2, textTop(y, l.line, g.face), menuTextColor)
+		g.drawText(screen, "▼", left+w-l.margin*2, textTop(l.moreY(), l.line, g.face), menuTextColor)
 	}
 	if v.Message != "" {
 		// 知らせは画面のいちばん下の行に出す
@@ -320,7 +323,8 @@ func (g *game) drawMenuItem(screen *ebiten.Image, l menuLayout, v emulator.MenuV
 	g.face.Size = labelSize
 	labelW := textWidth(label, g.face)
 	g.face.Size = l.fontSize
-	value = truncateRight(value, l.maxValueW(labelW, keyW), g.face)
+	// 値は末尾を残す（割り当てる入力を待っているあいだ、最後に押した入力が見えるように）
+	value = truncateLeft(value, l.maxValueW(labelW, keyW), g.face)
 	c := l.itemColumns(labelW, textWidth(value, g.face), keyW)
 
 	g.face.Size = labelSize
