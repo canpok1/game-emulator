@@ -75,7 +75,7 @@ type App struct {
 
 	menu    menu
 	message string // メニューの下に出す知らせ（開けなかった理由など）。次の操作で消す
-	// menuByPerson は、開いているメニューを人が開いたか、人が操作したか（キーボード・ゲームパッド・マウス・ドラッグ&ドロップ）。
+	// menuByPerson は、開いているメニューを人が開いたか、人が操作したか（キーボード・ゲームパッド・マウス・ドラッグ&ドロップ・OS 標準のファイルを選ぶ画面）。
 	// メニューを開いているときだけ意味を持つ。false なら AI（MCP）が開いて、人はまだ触っていない。AI は人のメニューを閉じられない（checkNotPersonMenu）
 	menuByPerson bool
 	// scriptByRemote は、再生している自動操作スクリプトを外から（AI が MCP で）始めたか。再生しているときだけ意味を持つ。

@@ -151,6 +151,7 @@ func (g *game) Update() error {
 	if paths := droppedPaths(ebiten.DroppedFiles()); len(paths) > 0 {
 		g.app.Drop(paths)
 	}
+	// 選んだ ROM を開くと Session が替わるので、followROM より前に呼ぶ
 	g.app.CollectChosenROM()
 	if inpututil.IsKeyJustPressed(ebiten.KeyF11) {
 		g.app.ToggleFullscreen()

@@ -47,11 +47,11 @@ func TestAppChooseROM(t *testing.T) {
 		},
 		{name: "when canceled, stay on menu without message", chooser: fakeChooser{err: ErrChooseCanceled}, wantMenu: true},
 		{
-			name: "when chooser is unavailable, tell how to open", chooser: fakeChooser{err: ErrChooserUnavailable},
+			name: "when chooser is unavailable, tell what to install", chooser: fakeChooser{err: ErrChooserUnavailable},
 			wantMenu: true, wantMessage: "選ぶ画面を出すには zenity を入れてください", wantErr: true,
 		},
 		{
-			name: "when chooser fails, tell another way to open", chooser: fakeChooser{err: errFakeState},
+			name: "when chooser fails, show that it could not be opened", chooser: fakeChooser{err: errFakeState},
 			wantMenu: true, wantMessage: "ROM を選ぶ画面を開けませんでした", wantErr: true,
 		},
 	}
@@ -100,6 +100,53 @@ func TestAppChooseROMOnlyOnce(t *testing.T) {
 		// 終わるときに画面を閉じる。閉じなければ goroutine が残り、synctest が失敗にする
 		a.Close()
 	})
+}
+
+func TestAppChooseROMAgain(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		chooser := &fakeChooser{err: ErrChooseCanceled}
+		a := NewApp(NewCatalog(badROMFactory{}), newFakeStorage(nil), AppOptions{ROMChooser: chooser, HomeDir: "/home"})
+		for want := 1; want <= 2; want++ {
+			a.Press(MenuKeyEnter)
+			synctest.Wait()
+			a.CollectChosenROM()
+			if chooser.calls != want {
+				t.Errorf("wrong number of choosers\nwant:%v\ngot :%v", want, chooser.calls)
+			}
+		}
+	})
+}
+
+func TestAppChooseROMClosedByOtherROM(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		st := newFakeStorage(map[string]string{"/g/a.nes": "rom"})
+		a := NewApp(NewCatalog(badROMFactory{}), st, AppOptions{ROMChooser: &fakeChooser{wait: true}, HomeDir: "/home"})
+		a.Press(MenuKeyEnter)
+		if err := a.Open("/g/a.nes"); err != nil {
+			t.Fatalf("failed to open ROM: %v", err)
+		}
+		// 別の方法で ROM を開いたら、選ぶ画面は閉じて、その結果は使わない
+		synctest.Wait()
+		a.CollectChosenROM()
+		if a.ROMPath() != "/g/a.nes" || a.TakeError() != nil {
+			t.Errorf("wrong ROM\nwant:%q\ngot :%q", "/g/a.nes", a.ROMPath())
+		}
+	})
+}
+
+func TestAppWithoutROMChooser(t *testing.T) {
+	t.Parallel()
+
+	a := NewApp(NewCatalog(badROMFactory{}), newFakeStorage(nil), AppOptions{HomeDir: "/home"})
+	for _, item := range a.MenuView(20).Items {
+		if item == "ROM を選ぶ..." {
+			t.Errorf("wrong menu\nwant:%v\ngot :%q", "no chooser item", item)
+		}
+	}
 }
 
 func TestAppChooseStart(t *testing.T) {

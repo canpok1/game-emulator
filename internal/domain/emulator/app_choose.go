@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"time"
 )
 
 // ROMChooser は OS 標準のファイルを選ぶ画面で ROM を選ばせる（ポート）。インフラ層が実装する（internal/infra/dialog）。
@@ -63,7 +64,7 @@ func (a *App) CollectChosenROM() {
 	default:
 		return
 	}
-	a.cancelChoosing()
+	a.cancelChoosing() // 画面はもう閉じている。ctx を片付けて、次の画面を出せるようにする
 	a.message = ""
 	switch {
 	case r.err == nil:
@@ -71,18 +72,35 @@ func (a *App) CollectChosenROM() {
 	case errors.Is(r.err, ErrChooseCanceled):
 	case errors.Is(r.err, ErrChooserUnavailable):
 		a.message = "選ぶ画面を出すには zenity を入れてください"
-		a.addErr(fmt.Errorf("failed to choose rom: %w", r.err))
+		a.addErr(fmt.Errorf("failed to take chosen rom: %w", r.err))
 	default:
 		a.message = "ROM を選ぶ画面を開けませんでした"
-		a.addErr(fmt.Errorf("failed to choose rom: %w", r.err))
+		a.addErr(fmt.Errorf("failed to take chosen rom: %w", r.err))
 	}
 }
 
-// cancelChoosing は、ファイルを選ぶ画面を出していれば閉じる。
+// cancelChoosing は、ファイルを選ぶ画面を出していれば閉じ、結果も受け取らないようにする。閉じ終わるのは待たない。
 func (a *App) cancelChoosing() {
 	if a.choosing != nil {
 		a.choosing.cancel()
 		a.choosing = nil
+	}
+}
+
+// closeChooserTimeout は、アプリを終えるときに、ファイルを選ぶ画面が閉じるのを待つ長さの上限。
+const closeChooserTimeout = time.Second
+
+// closeChooser は、ファイルを選ぶ画面を出していれば閉じ、閉じ終わるまで待つ（アプリを終えるとき）。
+// 画面は別のプロセスのことがあり、待たずに終わると画面だけが残るため。閉じないときは closeChooserTimeout であきらめる。
+func (a *App) closeChooser() {
+	c := a.choosing
+	if c == nil {
+		return
+	}
+	a.cancelChoosing()
+	select {
+	case <-c.result:
+	case <-time.After(closeChooserTimeout):
 	}
 }
 
