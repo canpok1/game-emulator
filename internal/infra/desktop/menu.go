@@ -75,11 +75,15 @@ var (
 	releasedButtonsColor = color.Gray{Y: 0xa8}
 )
 
-// メニューの文字の大きさの強弱（項目の文字の大きさを 1 としたとき）と、1 行の高さ。
+// メニューの文字の大きさの強弱と、行などの高さ（どれも項目の文字の大きさを 1 としたとき）。
 const (
 	menuTitleRatio = 1.35 // ページの見出し
 	menuNoteRatio  = 0.8  // 補足の説明とショートカットキーの表記
 	menuLineRatio  = 1.4  // 1 行の高さ
+	menuCrumbRatio = 1.1  // 見出しの上の、上の階層の名前の行の高さ
+	menuHeadRatio  = 3.35 // 画面の上端から最初の項目までの高さ（上の階層の名前と見出しを描く）
+
+	menuMinFontSize = 8 // 文字の大きさの下限（ドット）。これより小さいと読めない
 )
 
 // menuLayout はメニューを描く位置と大きさ。画面の大きさから決め、描くときとマウスの位置を行に直すときで同じものを使う。
@@ -87,6 +91,7 @@ type menuLayout struct {
 	fontSize float64 // 項目の文字の大きさ
 	line     float64 // 1 行の高さ
 	margin   float64 // 画面の端からの余白
+	crumbsH  float64 // 見出しの上の、上の階層の名前の行の高さ
 	itemsTop float64 // 最初の項目の行の上端
 	rows     int     // 項目を出せる行数
 	height   float64 // メニューと案内を描く高さ（画面の上からこの高さまでに描く）
@@ -96,9 +101,10 @@ type menuLayout struct {
 
 // newMenuLayout は、縦は画面の上から高さ h、横は left から幅 w の範囲に描くときのメニューの位置と大きさを決める。文字の大きさは h の 1/24。
 func newMenuLayout(left, w, h float64) menuLayout {
-	fontSize := max(8, h/24)
+	fontSize := max(menuMinFontSize, h/24)
 	l := menuLayout{fontSize: fontSize, line: fontSize * menuLineRatio, margin: fontSize, height: h, left: left, width: w}
-	l.itemsTop = l.margin + l.line*1.5
+	l.crumbsH = fontSize * menuCrumbRatio
+	l.itemsTop = fontSize * menuHeadRatio
 	// いちばん下の 1 行は知らせ（MenuView.Message）に空けておく
 	l.rows = max(1, int((h-l.itemsTop-l.margin-l.line)/l.line))
 	return l
@@ -106,7 +112,7 @@ func newMenuLayout(left, w, h float64) menuLayout {
 
 // noteSize は補足の説明とショートカットキーの文字の大きさを返す。
 func (l menuLayout) noteSize() float64 {
-	return l.fontSize * menuNoteRatio
+	return max(menuMinFontSize, l.fontSize*menuNoteRatio)
 }
 
 // itemY は、区切りの線の有無が separated の項目を並べたときの、i 番目の項目の行の上端を返す。区切りの線は項目の上に
@@ -226,9 +232,7 @@ func (g *game) drawMenu(screen *ebiten.Image) {
 	vector.FillRect(screen, 0, 0, sw, sh, menuBackColor, false)
 	left, w := l.left, l.width
 
-	title := printable(v.Title)
-	g.face.Size = titleSize(title, w-l.margin*3, l.fontSize, g.face)
-	g.drawText(screen, truncateRight(title, w-l.margin*3, g.face), left+l.margin, textTop(0, l.itemsTop, g.face), menuTextColor)
+	g.drawMenuTitle(screen, l, v)
 	for i := range v.Items {
 		y := l.itemY(v.Separated, i)
 		if v.Separated[i] {
@@ -256,47 +260,74 @@ func (g *game) drawMenu(screen *ebiten.Image) {
 	}
 }
 
-// drawMenuItem は v の i 番目の項目の文言・設定の値・ショートカットキーを、上端が y の行に描く。
-// 値は右端にそろえ、キーは値があれば文言のすぐ右、無ければ右端に置く。入りきらないときは文言の右を切る。
-func (g *game) drawMenuItem(screen *ebiten.Image, l menuLayout, v emulator.MenuView, i int, y float64) {
+// itemColumns は、メニューの 1 行の中で、文言の右に並べるものの位置。
+type itemColumns struct {
+	labelW float64 // 文言を描ける幅（超えたら右を切る）
+	keyX   float64 // ショートカットキーの表記の左端
+	valueX float64 // 設定の値の左端
+}
+
+// itemColumns は、幅が labelW の文言・valueW の設定の値・keyW のキーの表記（無ければ 0）を 1 行に並べるときの位置を返す。
+// 値は右端にそろえる。キーは、値があれば文言のすぐ右、無ければ右端にそろえる。文言は、値とキーに重ならない幅で切る。
+func (l menuLayout) itemColumns(labelW, valueW, keyW float64) itemColumns {
 	x, right := l.left+l.margin, l.left+l.width-l.margin*1.5
-	value, key := v.Values[i], v.Keys[i]
-	if value != "" {
-		g.face.Size = l.fontSize
-		c := color.Color(menuValueColor)
-		if i == v.Cursor {
-			// カーソルの青の上では水色が読みにくいので、文言と同じ白にする
-			c = menuTextColor
-		}
-		right -= textWidth(value, g.face)
-		g.drawText(screen, value, right, textTop(y, l.line, g.face), c)
-		right -= l.margin
+	maxW := right - x
+	if valueW > 0 {
+		maxW -= valueW + l.margin
 	}
-	keyW := 0.0
-	if key != "" {
-		g.face.Size = l.noteSize()
-		keyW = textWidth(key, g.face)
-		if value == "" {
-			g.drawText(screen, key, right-keyW, textTop(y, l.line, g.face), menuKeyColor)
-		}
-		right -= keyW + l.margin
+	if keyW > 0 {
+		maxW -= keyW + l.margin
+	}
+	c := itemColumns{labelW: max(0, maxW), keyX: right - keyW, valueX: right - valueW}
+	if valueW > 0 {
+		c.keyX = x + min(labelW, c.labelW) + l.margin/2
+	}
+	return c
+}
+
+// drawMenuItem は v の i 番目の項目の文言・設定の値・ショートカットキーを、上端が y の行に描く。
+func (g *game) drawMenuItem(screen *ebiten.Image, l menuLayout, v emulator.MenuView, i int, y float64) {
+	label, value, key := printable(v.Items[i]), v.Values[i], v.Keys[i]
+	labelSize, labelColor := l.fontSize, color.Color(menuTextColor)
+	if v.Notes[i] {
+		labelSize = l.noteSize()
+	}
+	if !v.Selectable[i] {
+		labelColor = menuDisabledColor
+	}
+	valueColor := color.Color(menuValueColor)
+	if i == v.Cursor {
+		// カーソルの青の上では水色が読みにくいので、文言と同じ白にする
+		valueColor = menuTextColor
 	}
 
+	// 幅は文字の大きさで変わるので、描く大きさにしてから測る
+	g.face.Size = l.noteSize()
+	keyW := textWidth(key, g.face)
 	g.face.Size = l.fontSize
-	if v.Notes[i] {
+	valueW := textWidth(value, g.face)
+	g.face.Size = labelSize
+	c := l.itemColumns(textWidth(label, g.face), valueW, keyW)
+
+	g.drawText(screen, truncateRight(label, c.labelW, g.face), l.left+l.margin, textTop(y, l.line, g.face), labelColor)
+	g.face.Size = l.fontSize
+	g.drawText(screen, value, c.valueX, textTop(y, l.line, g.face), valueColor)
+	g.face.Size = l.noteSize()
+	g.drawText(screen, key, c.keyX, textTop(y, l.line, g.face), menuKeyColor)
+}
+
+// drawMenuTitle はメニューの見出しを大きく描き、その上に、上の階層のページの名前（パンくず）を小さく薄く描く。
+func (g *game) drawMenuTitle(screen *ebiten.Image, l menuLayout, v emulator.MenuView) {
+	x, width := l.left+l.margin, l.width-l.margin*3
+	top := 0.0 // 見出しを描く範囲の上端。最初のページは、上の階層の行のぶんも使って上下の真ん中に置く
+	if len(v.Parents) > 0 {
+		top = l.margin/4 + l.crumbsH
 		g.face.Size = l.noteSize()
+		g.drawText(screen, breadcrumbs(v.Parents, width, g.face), x, textTop(l.margin/4, l.crumbsH, g.face), menuKeyColor)
 	}
-	c := color.Color(menuTextColor)
-	if !v.Selectable[i] {
-		c = menuDisabledColor
-	}
-	label := truncateRight(printable(v.Items[i]), max(0, right-x), g.face)
-	g.drawText(screen, label, x, textTop(y, l.line, g.face), c)
-	if key != "" && value != "" {
-		kx := x + textWidth(label, g.face) + l.margin/2
-		g.face.Size = l.noteSize()
-		g.drawText(screen, key, kx, textTop(y, l.line, g.face), menuKeyColor)
-	}
+	title := printable(v.Title)
+	g.face.Size = titleSize(title, width, l.fontSize, g.face)
+	g.drawText(screen, truncateRight(title, width, g.face), x, textTop(top, l.itemsTop-top, g.face), menuTextColor)
 }
 
 // playingText は自動操作スクリプトを再生しているあいだ、画面の下に出す文。

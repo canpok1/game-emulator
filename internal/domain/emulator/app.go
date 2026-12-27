@@ -366,7 +366,8 @@ func (a *App) openAction(path string) func() {
 
 // mainPage はメニューの最初のページ。ROM を開いていればゲーム中のメニュー、開いていなければ ROM を選ぶ画面になる。
 func (a *App) mainPage() *menuPage {
-	return &menuPage{build: func(p *menuPage) {
+	// 見出しには ROM の名前などが入って長いので、下の階層では短い名前で出す
+	return &menuPage{crumb: "メニュー", build: func(p *menuPage) {
 		if a.session != nil {
 			a.buildGameMenu(p)
 		} else {

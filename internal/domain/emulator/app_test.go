@@ -3,6 +3,7 @@ package emulator
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -412,30 +413,87 @@ func TestMenuPageViewSeparators(t *testing.T) {
 	}
 }
 
-func TestMenuPageValuesAndNotes(t *testing.T) {
+func TestMenuPages(t *testing.T) {
 	t.Parallel()
 
-	var m menu
-	m.open(&menuPage{title: "t", build: func(p *menuPage) {
-		nop := func() {}
-		p.addValue("a", "オン", "F11", nop)
-		p.addValue("b", "2 倍", "", nop)
-		p.addNote("c")
-		p.add("d", nop)
-	}})
+	down := func(n int) []MenuKey { return slices.Repeat([]MenuKey{MenuKeyDown}, n) }
+	settings := append(down(3), MenuKeyEnter)
+	bindings := append(append(slices.Clone(settings), down(6)...), MenuKeyEnter)
+	tests := []struct {
+		name         string
+		keys         []MenuKey
+		wantTitle    string
+		wantParents  []string
+		wantItems    []string
+		wantValues   []string
+		wantNotes    []string // 補足の説明として出す項目の文言
+		wantContents []string // 外（MCP）へ渡す文言
+	}{
+		{
+			name:         "when first page, no parents and drop guide is note",
+			wantTitle:    "game-emulator",
+			wantItems:    []string{"ROM やフォルダをここへドラッグ&ドロップしても開けます", "前回の ROM: a.nes", "最近使った ROM...", "フォルダをたどって選ぶ...", "設定...", "操作方法...", "終了する"},
+			wantValues:   []string{"", "", "", "", "", "", ""},
+			wantNotes:    []string{"ROM やフォルダをここへドラッグ&ドロップしても開けます"},
+			wantContents: []string{"ROM やフォルダをここへドラッグ&ドロップしても開けます", "前回の ROM: a.nes", "最近使った ROM...", "フォルダをたどって選ぶ...", "設定...", "操作方法...", "終了する"},
+		},
+		{
+			name:         "when settings, values are separated from labels and folder path is note",
+			keys:         settings,
+			wantTitle:    "設定",
+			wantParents:  []string{"メニュー"},
+			wantItems:    []string{"ウィンドウの大きさ", "フルスクリーン", "FPS を表示", "常時録画", "1ファイルの長さ", "残す世代", "保存先:", "  ~/always", "ボタンの割り当て...", "保存する", "戻る"},
+			wantValues:   []string{"2 倍", "オフ", "オフ", "オフ", "5 分", "3", "", "", "", "", ""},
+			wantNotes:    []string{"  ~/always"},
+			wantContents: []string{"ウィンドウの大きさ: 2 倍", "フルスクリーン: オフ", "FPS を表示: オフ", "常時録画: オフ", "1ファイルの長さ: 5 分", "残す世代: 3", "保存先:", "  ~/always", "ボタンの割り当て...", "保存する", "戻る"},
+		},
+		{
+			name:         "when bindings, parents are menu and settings and guide is note",
+			keys:         bindings,
+			wantTitle:    "ボタンの割り当て",
+			wantParents:  []string{"メニュー", "設定"},
+			wantItems:    []string{"キーボード...", "ゲームパッド...", "入力を確かめる...", "変えた割り当ては、設定のページで", "「保存する」を選ぶと残ります", "戻る"},
+			wantValues:   []string{"", "", "", "", "", ""},
+			wantNotes:    []string{"変えた割り当ては、設定のページで", "「保存する」を選ぶと残ります"},
+			wantContents: []string{"キーボード...", "ゲームパッド...", "入力を確かめる...", "変えた割り当ては、設定のページで", "「保存する」を選ぶと残ります", "戻る"},
+		},
+	}
 
-	want := MenuView{
-		Title: "t", Items: []string{"a", "b", "c", "d"}, Selectable: []bool{true, true, false, true},
-		Notes: []bool{false, false, true, false}, Values: []string{"オン", "2 倍", "", ""},
-		Keys: []string{"F11", "", "", ""}, Separated: []bool{false, false, false, false},
-	}
-	if got := m.view(10); !reflect.DeepEqual(got, want) {
-		t.Errorf("wrong view\nwant:%#v\ngot :%#v", want, got)
-	}
-	// 外（MCP）へは、値を文言に添えて渡す
-	wantContents := []string{"a: オン", "b: 2 倍", "c", "d"}
-	if _, got := m.contents(); !reflect.DeepEqual(got, wantContents) {
-		t.Errorf("wrong contents\nwant:%#v\ngot :%#v", wantContents, got)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			st := newFakeStorage(map[string]string{testConfigPath: `{"recent_roms":["/g/a.nes"]}`})
+			a := NewApp(NewCatalog(badROMFactory{}), st, AppOptions{
+				Controls: testControls, ConfigPath: testConfigPath, HomeDir: "/cache", Clock: testClock(),
+				Video: &fakeVideo{}, AlwaysRecordDir: testAlwaysDir,
+			})
+			a.MenuView(20)
+			press(a, tt.keys...)
+
+			v := a.MenuView(20)
+			if v.Title != tt.wantTitle || !reflect.DeepEqual(v.Parents, tt.wantParents) {
+				t.Errorf("wrong title and parents\nwant:%q %q\ngot :%q %q", tt.wantTitle, tt.wantParents, v.Title, v.Parents)
+			}
+			if !reflect.DeepEqual(v.Items, tt.wantItems) {
+				t.Errorf("wrong items\nwant:%#v\ngot :%#v", tt.wantItems, v.Items)
+			}
+			if !reflect.DeepEqual(v.Values, tt.wantValues) {
+				t.Errorf("wrong values\nwant:%#v\ngot :%#v", tt.wantValues, v.Values)
+			}
+			var notes []string
+			for i, note := range v.Notes {
+				if note {
+					notes = append(notes, v.Items[i])
+				}
+			}
+			if !reflect.DeepEqual(notes, tt.wantNotes) {
+				t.Errorf("wrong notes\nwant:%#v\ngot :%#v", tt.wantNotes, notes)
+			}
+			if _, got := a.menu.contents(); !reflect.DeepEqual(got, tt.wantContents) {
+				t.Errorf("wrong contents\nwant:%#v\ngot :%#v", tt.wantContents, got)
+			}
+		})
 	}
 }
 

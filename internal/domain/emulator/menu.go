@@ -23,7 +23,9 @@ const (
 type MenuView struct {
 	// Title はいまのページの見出し。
 	Title string
-	// Items は画面に収まるぶんの項目の文言。
+	// Parents はいまのページまでにたどった上の階層のページの名前（最初のページから順に）。最初のページなら空。見出しの上に小さく描く。
+	Parents []string
+	// Items は画面に収まるぶんの項目の文言。設定の値は含まない（Values に分ける）。
 	Items []string
 	// Selectable は Items の各項目を選べるか（選べない項目は説明の文で、薄く描く）。
 	Selectable []bool
@@ -63,6 +65,7 @@ type menuItem struct {
 // menuPage はメニューの 1 ページ。開くたびと項目を選んだあとに build で項目を作り直す（いまの状態を表示に映すため）。
 type menuPage struct {
 	title  string
+	crumb  string // 下の階層のページで、上の階層として出す短い名前。空なら title
 	build  func(p *menuPage)
 	items  []menuItem
 	cursor int
@@ -326,5 +329,13 @@ func (m *menu) view(rows int) MenuView {
 		return MenuView{}
 	}
 	m.rows = rows
-	return m.top().view(rows)
+	v := m.top().view(rows)
+	for _, p := range m.pages[:len(m.pages)-1] {
+		name := p.crumb
+		if name == "" {
+			name = p.title
+		}
+		v.Parents = append(v.Parents, name)
+	}
+	return v
 }

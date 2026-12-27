@@ -4,6 +4,8 @@ import (
 	"math"
 	"slices"
 	"testing"
+
+	"github.com/hajimehoshi/ebiten/v2/text/v2"
 )
 
 func TestPrintable(t *testing.T) {
@@ -114,7 +116,7 @@ func TestTitleSize(t *testing.T) {
 		want  float64
 	}{
 		{name: "when title is short, return large size", s: "あ", width: width, want: base * menuTitleRatio},
-		{name: "when large title does not fit, shrink it to fit", s: "あいうえ", width: width * 1.2, want: base * 1.2},
+		{name: "when large title does not fit, shrink it to fit", s: "あいうえ", width: width * 1.2, want: base * 1.18},
 		{name: "when title does not fit at item size, return item size", s: "あいうえおかきく", width: width, want: base},
 	}
 
@@ -122,8 +124,76 @@ func TestTitleSize(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			if got := titleSize(tt.s, tt.width, base, face); math.Abs(got-tt.want) > 0.1 {
+			got := titleSize(tt.s, tt.width, base, face)
+			// 縮めるときは 2% 刻みなので、そのぶんの差を許す
+			if math.Abs(got-tt.want) > base*0.03 {
 				t.Errorf("wrong size\nwant:%v\ngot :%v", tt.want, got)
+			}
+			if w := textWidth(tt.s, &text.GoTextFace{Source: face.Source, Size: got}); got > base && w > tt.width {
+				t.Errorf("title does not fit\nwant:<= %v\ngot :%v", tt.width, w)
+			}
+		})
+	}
+}
+
+func TestTextTop(t *testing.T) {
+	t.Parallel()
+
+	face, err := newMenuFace()
+	if err != nil {
+		t.Fatalf("failed to load font: %v", err)
+	}
+	tests := []struct {
+		name string
+		size float64
+	}{
+		{name: "when text is lower than line, center it", size: 10},
+		{name: "when text is higher than line, center it", size: 40},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := &text.GoTextFace{Source: face.Source, Size: tt.size}
+			m := f.Metrics()
+			top := textTop(100, 30, f)
+			// 行の真ん中（100 + 30/2）と、文字の真ん中が同じ高さになる
+			if got := top + (m.HAscent+m.HDescent)/2; math.Abs(got-115) > 0.01 {
+				t.Errorf("wrong center\nwant:115\ngot :%v", got)
+			}
+		})
+	}
+}
+
+func TestBreadcrumbs(t *testing.T) {
+	t.Parallel()
+
+	face, err := newMenuFace()
+	if err != nil {
+		t.Fatalf("failed to load font: %v", err)
+	}
+	face.Size = 20
+	parents := []string{"メニュー", "設定", "ボタンの割り当て"}
+	tests := []struct {
+		name    string
+		parents []string
+		width   float64
+		want    string
+	}{
+		{name: "when there is one parent, show it", parents: parents[:1], width: 1000, want: "メニュー ›"},
+		{name: "when all parents fit, show all", parents: parents, width: 1000, want: "メニュー › 設定 › ボタンの割り当て ›"},
+		{name: "when parents do not fit, drop upper one", parents: parents, width: textWidth("… › 設定 › ボタンの割り当て ›", face), want: "… › 設定 › ボタンの割り当て ›"},
+		{name: "when only nearest parent fits, show it", parents: parents, width: textWidth("… › ボタンの割り当て ›", face), want: "… › ボタンの割り当て ›"},
+		{name: "when even nearest parent does not fit, cut right", parents: parents, width: textWidth("… › ボタン…", face), want: "… › ボタン…"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := breadcrumbs(tt.parents, tt.width, face); got != tt.want {
+				t.Errorf("wrong breadcrumbs\nwant:%q\ngot :%q", tt.want, got)
 			}
 		})
 	}
