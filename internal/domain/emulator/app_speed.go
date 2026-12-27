@@ -3,7 +3,8 @@ package emulator
 import "slices"
 
 // speeds は選べるゲームの速さ（実機の何倍か）。CycleSpeed はこの順に切り替え、最後の次は最初に戻る。
-var speeds = []int{1, 2, 4}
+// 変えたら、操作方法の行（internal/infra/desktop の Controls）・MCP の set_speed の説明（internal/infra/mcp）・docs/usage/ も合わせる。
+var speeds = []int{1, 2, 4, 8}
 
 // Speed はいまのゲームの速さ（実機の何倍か）を返す。1 なら等速。
 // インフラ層は毎ティックこれを見て、Pacer に渡す。設定のファイルには書かず、起動したときは必ず等速から始まる
