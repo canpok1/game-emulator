@@ -56,6 +56,7 @@ make check-tidy  # go mod tidy で差分が出たら失敗
 make test        # すべてのパッケージを cgo なしでテスト
 make roms        # 自作のテスト ROM（test/roms/mmc1-test）をソースから作り直す（cc65 が要る）
 make check-roms  # 作り直した結果がコミット済みの .nes と一致するか確かめる
+go test -run '^$' -bench RunFrame ./internal/domain/nes/  # NES の 1 フレームぶんの計算の時間を測る（速くする変更の前後で比べる）
 make gb-roms       # GB の自作のテスト ROM（test/roms/gb-cpu-test）をソースから作り直す（RGBDS が要る）
 make check-gb-roms # 作り直した結果がコミット済みの .gb と一致するか確かめる
 ```

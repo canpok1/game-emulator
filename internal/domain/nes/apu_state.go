@@ -198,6 +198,7 @@ func (s *apuEnvelopeState) validate(key string) error {
 
 // setState は validate を通った状態を戻す。IRQ の線の状態は CPU の状態にも入っているので、CPU へは伝え直さない。
 func (a *apu) setState(s apuState) {
+	a.mixStale = true
 	f := s.FrameCounter
 	*a.frameCounter = apuFrameCounter{
 		fiveStep: f.FiveStep, irqInhibit: f.IRQInhibit, irqFlag: f.IRQFlag,

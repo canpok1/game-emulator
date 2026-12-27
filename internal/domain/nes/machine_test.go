@@ -342,7 +342,15 @@ func TestNESInterruptWiring(t *testing.T) {
 
 // ppuPosition は PPU の位置（スキャンライン・ドット）をフレームの頭からのドット数にする（比べるため）。
 func ppuPosition(p *ppu) int {
+	p.catchUp()
 	return int(p.scanline)*(ppuDotsPerLine) + int(p.dot)
+}
+
+// movePPU は PPU の位置を変える。それまでに先送りした分は、変える前に計算しておく。
+func movePPU(p *ppu, scanline, dot uint16) {
+	p.catchUp()
+	p.scanline, p.dot = scanline, dot
+	p.deferLimit = 0 // 前の位置で決めた先送りの長さを捨てる
 }
 
 func TestNESTick(t *testing.T) {
@@ -365,7 +373,7 @@ func TestNESTick(t *testing.T) {
 
 			n := newTestNESInternal(t)
 			n.ppuDelayCycles = tt.ppuDelayCycles
-			n.ppu.scanline, n.ppu.dot = 10, 0
+			movePPU(n.ppu, 10, 0)
 			before, apuBefore, cyclesBefore := ppuPosition(n.ppu), n.apu.cycles, n.cycles
 			n.tick()
 			checkEqual(t, "PPU dots", tt.wantPPUDots, ppuPosition(n.ppu)-before)
@@ -399,7 +407,7 @@ func TestNESStepCycles(t *testing.T) {
 
 			n := newTestNESInternal(t)
 			n.step(machine.Input{})
-			n.ppu.scanline, n.ppu.dot = 10, 0
+			movePPU(n.ppu, 10, 0)
 			n.frameEnded = tt.frameEnded
 			before, apuBefore := ppuPosition(n.ppu), n.apu.cycles
 			if n.step(machine.Input{}) {
@@ -429,7 +437,8 @@ func TestNESFrameEndInInstruction(t *testing.T) {
 
 			n := newTestNESInternal(t)
 			n.step(machine.Input{})
-			n.ppu.scanline, n.ppu.dot, n.ppu.rendered = ppuPostRenderLine-1, tt.dot, false
+			movePPU(n.ppu, ppuPostRenderLine-1, tt.dot)
+			n.ppu.rendered = false
 			if !n.step(machine.Input{}) {
 				t.Fatalf("wrong frame end\nwant:true\ngot :false")
 			}

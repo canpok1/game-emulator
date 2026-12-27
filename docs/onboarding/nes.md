@@ -178,11 +178,11 @@ sequenceDiagram
   c->>b: read(addr)（1 サイクル）
   b->>b: serviceDMA（DMA があれば CPU を止めて先に行う）
   b->>n: tick()
-  n->>p: run(2)
+  n->>p: advance(2)（計算は先送りすることがある）
   n->>a: run(1)
   b->>b: cpuRead(addr)（ここで読む）
   b->>n: tickEnd()
-  n->>p: run(1)
+  n->>p: advance(1)
   b-->>c: 値
   c->>c: endCycle（NMI の線と IRQ を見る）
 ```
@@ -220,10 +220,11 @@ PPU（2C02）は 1 ラインに 341 ドット、1 フレームに 262 ライン�
 |---|---|---|
 | 1 | `docs/spec/nes/ppu.md` | クロックとフレームの構成、レジスタ、内部レジスタ v / t / x / w、VBlank と NMI、スプライト0ヒット |
 | 2 | `internal/domain/nes/ppu.go` の先頭 | `screenWidth`・`screenHeight`・`ppuDotsPerLine`・`ppuPostRenderLine`・`ppuVBlankLine`・`ppuPreRenderLine` |
-| 3 | `internal/domain/nes/ppu.go` | `run`（ドットを進め、ポストレンダーラインに入ったら true）、`step`（1 ドットの処理の並び）、`stepStatus`（VBlank の始まりとプリレンダーライン）、`nextDot`（奇数フレームのドット飛ばし）、`renderPixel` |
-| 4 | `internal/domain/nes/ppu_background.go`・`ppu_sprite.go`・`ppu_scroll.go` | BG の取り出し、スプライトの評価と取り出し、スクロール |
-| 5 | `internal/domain/nes/machine.go` | `runPPU` が `frameReady` を立て、`step` の終わりの `takeFrameReady` で `RunFrame` から返る |
-| 6 | `internal/domain/nes/cpu.go` | `receiveNMI`・`sampleNMI`・`endCycle`・`execute`。PPU が出す NMI の線（PPUCTRL で NMI を有効にしていて VBlank のあいだ有効になる）を、CPU がサイクルの終わりに見る。実機の /NMI は low で有効（立ち下がりで検出）だが、コードの `nmiLevel` は有効を true で持つ |
+| 3 | `internal/domain/nes/ppu.go` | `step`（1 ドットの処理の並び）、`stepStatus`（VBlank の始まりとプリレンダーライン）、`nextDot`（奇数フレームのドット飛ばし）、`renderPixel` |
+| 4 | `internal/domain/nes/ppu_run.go` | PPU を速く進める入口。`advance`（CPU から見えるところまで計算を先送りする）、`catchUp`（レジスタの読み書きなどの前に、先送りした分を計算する）、`run`（ポストレンダーラインに入ったら true）、`stepMany`（まとめて進められるところは `step` の代わりに 8 ドットずつなどで進める）。結果は `step` を 1 ドットずつ呼ぶのと同じ |
+| 5 | `internal/domain/nes/ppu_background.go`・`ppu_sprite.go`・`ppu_scroll.go` | BG の取り出し、スプライトの評価と取り出し、スクロール |
+| 6 | `internal/domain/nes/machine.go` | `runPPU` が `frameReady` を立て、`step` の終わりの `takeFrameReady` で `RunFrame` から返る |
+| 7 | `internal/domain/nes/cpu.go` | `receiveNMI`・`sampleNMI`・`endCycle`・`execute`。PPU が出す NMI の線（PPUCTRL で NMI を有効にしていて VBlank のあいだ有効になる）を、CPU がサイクルの終わりに見る。実機の /NMI は low で有効（立ち下がりで検出）だが、コードの `nmiLevel` は有効を true で持つ |
 
 ### 図
 
@@ -234,7 +235,7 @@ sequenceDiagram
   participant c as cpu
   participant n as nes
   Note over p: ライン 240 に入る
-  p-->>n: run が true
+  p-->>n: advance が true
   n->>n: frameReady = true（いまの命令を終えたら RunFrame から返る）
   Note over p: ライン 241・dot 1（stepStatus）
   p->>p: status.vblank = true
@@ -262,7 +263,7 @@ sequenceDiagram
 
 ### 出典
 
-- リポジトリ: `docs/spec/nes/ppu.md`（「クロックとフレームの構成」「VBlank と NMI」）、`docs/spec/nes/cpu.md`（「割り込み」）、`docs/development/roadmap.md`（「本体」）、`internal/domain/nes/ppu.go`（`run`・`step`・`stepStatus`・`nextDot`・`sendNMI`・`ppuDotOddFrameSkip`）、`internal/domain/nes/bus.go`（`sendNMI`）、`internal/domain/nes/cpu.go`（`receiveNMI`・`sampleNMI`・`endCycle`・`instructionPoll`・`execute`）、`internal/domain/nes/machine.go`（`runPPU`・`takeFrameReady`）
+- リポジトリ: `docs/spec/nes/ppu.md`（「クロックとフレームの構成」「VBlank と NMI」）、`docs/spec/nes/cpu.md`（「割り込み」）、`docs/development/roadmap.md`（「本体」）、`internal/domain/nes/ppu_run.go`（`run`）、`internal/domain/nes/ppu.go`（`step`・`stepStatus`・`nextDot`・`sendNMI`・`ppuDotOddFrameSkip`）、`internal/domain/nes/bus.go`（`sendNMI`）、`internal/domain/nes/cpu.go`（`receiveNMI`・`sampleNMI`・`endCycle`・`instructionPoll`・`execute`）、`internal/domain/nes/machine.go`（`runPPU`・`takeFrameReady`）
 - 仕様・外部: [PPU frame timing](https://www.nesdev.org/wiki/PPU_frame_timing)（341 ドット × 262 ライン、奇数フレームで (339, 261) から (0, 0) へ飛ぶ）、[PPU rendering](https://www.nesdev.org/wiki/PPU_rendering)（ライン 240 は何もしない、ライン 241 の dot 1 で VBlank フラグと NMI）、[NMI](https://www.nesdev.org/wiki/NMI)（VBlank フラグと PPUCTRL の NMI 有効の両方で線が下がる）、[CPU interrupts](https://www.nesdev.org/wiki/CPU_interrupts)（命令の最後から 2 番目のサイクルの終わりの線の状態、分岐命令の例外）
 
 ## 段階 5-4. APU と音のサンプル（目安 45 分）

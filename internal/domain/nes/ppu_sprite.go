@@ -301,6 +301,43 @@ func (s *ppuSprites) shift(renderingEnabled bool) {
 	}
 }
 
+// tile は、いまから 8 ドットぶんのスプライトのドットを返し、X のカウンタとシフトレジスタを 8 ドットぶん進める
+// （pixel と、描画が有効なときの shift を 8 回）。
+//
+// dots は左から順に、パレットのアドレスの下位 5 ビット（透明なら 0）。front は BG の前に出るドット、
+// zero はスプライト0のドットで、bit n が左から n ドット目。
+func (s *ppuSprites) tile() (dots [ppuTileDots]byte, front, zero byte) {
+	for i := range s.lines {
+		sp := &s.lines[i]
+		if sp.counter >= ppuTileDots {
+			sp.counter -= ppuTileDots
+			continue
+		}
+		start := int(sp.counter) // パターンを出し始めるドット
+		sp.counter = 0
+		if sp.patternL|sp.patternH == 0 {
+			continue
+		}
+		for x := start; x < ppuTileDots; x++ {
+			value := (sp.patternH>>7)<<1 | sp.patternL>>7
+			sp.patternL <<= 1
+			sp.patternH <<= 1
+			if value == 0 || dots[x] != 0 {
+				// 透明か、セカンダリ OAM で前にあるスプライトのドットがある
+				continue
+			}
+			dots[x] = 0x10 | sp.attribute&0x03<<2 | value
+			if sp.attribute&0x20 == 0 {
+				front |= 1 << x
+			}
+			if i == 0 && s.zero {
+				zero |= 1 << x
+			}
+		}
+	}
+	return dots, front, zero
+}
+
 // haltCounters は dot 339 で描画が無効なときに、X のカウンタを 0 にする（描画を有効にするとすぐにパターンを出す）。
 func (s *ppuSprites) haltCounters() {
 	for i := range s.lines {

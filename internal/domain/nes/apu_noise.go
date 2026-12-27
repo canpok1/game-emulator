@@ -46,11 +46,12 @@ func (n *apuNoise) writeLength(data byte) {
 	n.envelope.restart()
 }
 
-// clockTimer は CPU サイクルごとに呼ぶ。timerPeriod サイクルごとにシフトレジスタを 1 ビット右へ進める
-func (n *apuNoise) clockTimer() {
+// clockTimer は CPU サイクルごとに呼ぶ。timerPeriod サイクルごとにシフトレジスタを 1 ビット右へ進める。
+// 出力が変わりうるとき（進めて、長さカウンタが 0 でないとき）だけ true を返す
+func (n *apuNoise) clockTimer() bool {
 	if n.timerValue > 0 {
 		n.timerValue--
-		return
+		return false
 	}
 	n.timerValue = n.timerPeriod - 1
 
@@ -61,6 +62,7 @@ func (n *apuNoise) clockTimer() {
 	}
 	feedback := (n.shift ^ other) & 0x01
 	n.shift = (n.shift >> 1) | (feedback << 14)
+	return n.length.isActive()
 }
 
 // clockQuarterFrame は四分フレームで呼ぶ（エンベロープ）

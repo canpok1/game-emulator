@@ -85,6 +85,9 @@ type cpu struct {
 	resetPC    uint16
 	hasResetPC bool
 
+	// operand はいま実行している命令のオペランドの置き場所（最大 2 バイト）。命令ごとにメモリを確保しないよう、使い回す
+	operand [2]byte
+
 	trace *cpuTrace // 実行ログ。nil なら取らない
 }
 
@@ -154,13 +157,12 @@ func (c *cpu) execute() {
 	code := c.fetch()
 	o := &opcodes[code]
 
-	var buf [2]byte
 	size := o.mode.operandSize()
 	if code == opcodeJSR {
 		// JSR は戻り先を積んでから、オペランドの上位バイトを読む（opJSR が読む）
 		size = 1
 	}
-	operand := buf[:size]
+	operand := c.operand[:size]
 	for i := range operand {
 		operand[i] = c.fetch()
 	}

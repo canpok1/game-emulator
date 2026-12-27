@@ -236,16 +236,19 @@ func (d *apuDMC) fill(data byte) {
 	}
 }
 
-// clockTimer は CPU サイクルごとに呼ぶ。timerPeriod サイクルごとに出力ユニットを 1 回刻む
-func (d *apuDMC) clockTimer() {
+// clockTimer は CPU サイクルごとに呼ぶ。timerPeriod サイクルごとに出力ユニットを 1 回刻む。
+// 出力レベルが変わったときだけ true を返す
+func (d *apuDMC) clockTimer() bool {
 	d.timerReloaded = false
 	if d.timerValue > 0 {
 		d.timerValue--
-		return
+		return false
 	}
 	d.timerValue = d.timerPeriod - 1
 	d.timerReloaded = true
+	before := d.outputLevel
 	d.clockOutput()
+	return d.outputLevel != before
 }
 
 // clockOutput は出力ユニットを 1 回刻む。シフトレジスタの bit 0 が 1 なら出力レベルを +2、0 なら -2（0〜127 を超えない）。

@@ -12,6 +12,9 @@ type busPPU interface {
 	latchSpriteFlags(data byte) byte
 	// latchOAMData は、読み出しサイクルの終わりに OAMDATA の読み出し値を、描画中ならいまスプライトの回路が使っている値に置き換える。
 	latchOAMData(data byte) byte
+	// catchUp は、先送りしている計算をして PPU を今の時刻に合わせる。PPU から見えるもの（カートリッジのバンク）を、
+	// レジスタを通さずに変える前に呼ぶ。
+	catchUp()
 }
 
 // busAPU はバスから見た APU。
@@ -83,7 +86,7 @@ func (b *bus) read(addr uint16) byte {
 	rereading := b.serviceDMA(addr, true)
 	b.tick()
 	data := b.cpuRead(addr, rereading)
-	access, traced := b.traceAccess(accessRead, addr)
+	recorded := b.recordAccess(accessRead, addr, data)
 	b.tickEnd()
 	switch {
 	case isPPURegister(addr, 2):
@@ -95,9 +98,9 @@ func (b *bus) read(addr uint16) byte {
 		data = b.ppu.latchOAMData(data)
 		b.putOnBuses(data)
 	}
-	if traced {
-		access.data = data
-		b.accessTrace.record(access)
+	if recorded {
+		// 位置は読み出したとき、値は読み出しの終わりのもの
+		b.accessTrace.setLastData(data)
 	}
 	return data
 }
@@ -182,21 +185,12 @@ func (b *bus) write(addr uint16, data byte) {
 	b.tickEnd()
 }
 
-// traceAccess は実行ログを取っていて addr が範囲に入るなら、今の PPU の位置の読み書きと true を返す（data は呼ぶ側が入れる）。
-func (b *bus) traceAccess(kind accessKind, addr uint16) (memoryAccess, bool) {
-	if b.accessTrace == nil || !b.accessTrace.traced(addr) {
-		return memoryAccess{}, false
+// recordAccess は実行ログを取っていて addr が範囲に入るなら、今の PPU の位置で読み書きを残し、true を返す。
+func (b *bus) recordAccess(kind accessKind, addr uint16, data byte) bool {
+	if b.accessTrace == nil {
+		return false
 	}
-	scanline, dot := b.accessTrace.position()
-	return memoryAccess{kind: kind, addr: addr, scanline: scanline, dot: dot}, true
-}
-
-// recordAccess は実行ログを取っていて addr が範囲に入るなら、今の PPU の位置で読み書きを残す。
-func (b *bus) recordAccess(kind accessKind, addr uint16, data byte) {
-	if a, ok := b.traceAccess(kind, addr); ok {
-		a.data = data
-		b.accessTrace.record(a)
-	}
+	return b.accessTrace.record(kind, addr, data)
 }
 
 // writeNoTick は時間を進めずに addr に書く（write と dummyWrite の中身）。
@@ -220,6 +214,10 @@ func (b *bus) writeNoTick(addr uint16, data byte) {
 			b.apu.writeRegister(addr, data)
 		}
 	case addr >= 0x6000:
+		if addr >= 0x8000 {
+			// マッパーのレジスタに書くと、PPU が読む CHR のバンクとミラーリングが変わりうる
+			b.ppu.catchUp()
+		}
 		b.cart.writePRG(addr, data, b.apu.cpuCycles())
 	}
 	// $4020〜$5FFF は拡張 ROM。対応しているマッパー（0・1）には何もつながっていないので無視する
@@ -296,6 +294,11 @@ func (b *bus) readPPU(addr uint16) byte {
 		return b.nametables[t][off]
 	}
 	return b.palette[paletteIndex(addr)]
+}
+
+// paletteRAM はパレットの中身を返す。
+func (b *bus) paletteRAM() *[0x20]byte {
+	return &b.palette
 }
 
 // writePPU は PPU のアドレス空間（14 ビット）に書く。

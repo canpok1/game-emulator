@@ -15,6 +15,7 @@ type fakePPUBus struct {
 
 func (b *fakePPUBus) readPPU(addr uint16) byte        { return b.vram[addr&0x3FFF] }
 func (b *fakePPUBus) writePPU(addr uint16, data byte) { b.vram[addr&0x3FFF] = data }
+func (b *fakePPUBus) paletteRAM() *[0x20]byte         { return (*[0x20]byte)(b.vram[paletteBase:]) }
 
 func (b *fakePPUBus) sendNMI(active bool) {
 	if active && !b.nmi {

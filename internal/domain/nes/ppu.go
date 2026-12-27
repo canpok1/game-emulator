@@ -66,6 +66,8 @@ type ppuBus interface {
 	// readPPU・writePPU は PPU のアドレス空間（14 ビット）を読み書きする。
 	readPPU(addr uint16) byte
 	writePPU(addr uint16, data byte)
+	// paletteRAM はパレットの中身（$3F00〜$3F1F）を返す。$3F10・$3F14・$3F18・$3F1C は使わない（ミラー先の $3F00 などを読む）。
+	paletteRAM() *[0x20]byte
 	// sendNMI は NMI の線の状態（VBlank かつ NMI 有効）を CPU へ伝える。
 	sendNMI(active bool)
 }
@@ -119,6 +121,10 @@ type ppu struct {
 
 	rendered bool // このフレームの画面をもう返したか
 
+	// deferredDots は進めるのを先送りしているドット数。deferLimit になったら計算する（advance）
+	deferredDots int
+	deferLimit   int
+
 	// ignoreWrites は電源投入直後で、$2000・$2001・$2005・$2006 への書き込みを無視しているあいだ true。
 	// 最初のプリレンダーラインで false になる
 	ignoreWrites bool
@@ -137,6 +143,7 @@ func newPPU(bus ppuBus) *ppu {
 
 // readRegister は $2000〜$3FFF（8バイトごとのミラー）を読む。
 func (p *ppu) readRegister(addr uint16) byte {
+	p.catchUp()
 	var data byte
 	latchMask := byte(0xFF) // 読んだ値で I/O ラッチを入れ直すビット（オープンバスのビットは入れ直さない）
 	switch addr % 8 {
@@ -214,6 +221,7 @@ func (p *ppu) decayIOLatch() {
 // 変わるフラグ（スプライト0ヒットが立つ、プリレンダーラインの dot 1 で下りる）はその値にする。
 // スプライトオーバーフローが次のドットで立つことは見ていない。
 func (p *ppu) latchSpriteFlags(data byte) byte {
+	p.catchUp()
 	const spriteFlags = 0x60
 	st := p.status
 	if p.spriteZeroHitPending {
@@ -232,6 +240,7 @@ func (p *ppu) latchSpriteFlags(data byte) byte {
 // それ以外は data のまま。AccuracyCoin の $2004 Stress Test のコメント「it's the value at the end of the read that we care about」に合わせ、
 // latchSpriteFlags と違って次のドットの値は先取りしない（先取りすると 341 ドットぶんの読み出しが 1 ドット遅い値になる）
 func (p *ppu) latchOAMData(data byte) byte {
+	p.catchUp()
 	if p.oamDataFromSpriteCircuit() {
 		data = p.eval.buffer
 		p.ioLatch = data
@@ -246,6 +255,7 @@ func (p *ppu) oamDataFromSpriteCircuit() bool {
 
 // writeRegister は $2000〜$3FFF に書く。
 func (p *ppu) writeRegister(addr uint16, data byte) {
+	p.catchUp()
 	p.refreshIOLatch(data, 0xFF)
 
 	if p.ignoreWrites && ignoredAfterPowerOn(addr) {
@@ -316,23 +326,6 @@ func (p *ppu) renderingLine() bool {
 // sendNMI は NMI の線の状態（VBlank かつ NMI 有効）を CPU へ伝える。
 func (p *ppu) sendNMI() {
 	p.bus.sendNMI(p.ctrl.nmiEnabled() && p.status.vblank)
-}
-
-// run は dots ドット進める。ポストレンダーラインに入ったら（1フレームに1回）true を返す。
-// OAMDMA などで dots が大きいと、1回の呼び出しの中でポストレンダーラインを通り過ぎることがあるので、
-// ループの中で見る。
-func (p *ppu) run(dots int) bool {
-	frameReady := false
-	for range dots {
-		p.step()
-		p.nextDot()
-
-		if p.scanline == ppuPostRenderLine && !p.rendered {
-			p.rendered = true
-			frameReady = true
-		}
-	}
-	return frameReady
 }
 
 // step は今のドットの処理をする。
@@ -714,12 +707,8 @@ func (p *ppu) setPixel(x, y int, c byte) {
 	if p.mask.grayscale() {
 		c &= grayscaleMask
 	}
-	rgb := systemColors[c]
 	i := p.frame.PixOffset(x, y)
-	p.frame.Pix[i+0] = rgb[0]
-	p.frame.Pix[i+1] = rgb[1]
-	p.frame.Pix[i+2] = rgb[2]
-	p.frame.Pix[i+3] = 0xFF
+	copy(p.frame.Pix[i:i+4], systemRGBA[c][:])
 }
 
 // nextDot は dot・scanline を1つ進める。

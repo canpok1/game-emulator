@@ -74,12 +74,23 @@ func (t *accessTrace) traced(addr uint16) bool {
 
 // position は今の PPU の位置（次に進めるライン・ドット）。
 func (t *accessTrace) position() (scanline, dot uint16) {
+	t.ppu.catchUp()
 	return t.ppu.scanline, t.ppu.dot
 }
 
-// record は読み書きを 1 回ためる。
-func (t *accessTrace) record(a memoryAccess) {
-	t.accesses = append(t.accesses, a)
+// record は addr が範囲に入るなら、今の PPU の位置で読み書きを 1 回ためて true を返す。
+func (t *accessTrace) record(kind accessKind, addr uint16, data byte) bool {
+	if !t.traced(addr) {
+		return false
+	}
+	scanline, dot := t.position()
+	t.accesses = append(t.accesses, memoryAccess{kind: kind, addr: addr, data: data, scanline: scanline, dot: dot})
+	return true
+}
+
+// setLastData は最後にためた読み書きの値を data に変える。
+func (t *accessTrace) setLastData(data byte) {
+	t.accesses[len(t.accesses)-1].data = data
 }
 
 // SetTrace は実行ログの書き出し先と書くものを決める。w が nil なら止める（machine.Tracer）。
