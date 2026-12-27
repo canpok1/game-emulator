@@ -1,12 +1,12 @@
 package dialog
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"os"
-	"strings"
+	"path/filepath"
 
-	"github.com/hajimehoshi/dialog"
+	"github.com/ncruces/zenity"
 
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
 )
@@ -15,21 +15,17 @@ import (
 type ROMChooser struct{}
 
 // ChooseROM は dir を開いた状態で選ぶ画面を出し、選んだファイルのパスを返す。
-func (ROMChooser) ChooseROM(dir string, exts []string) (path string, err error) {
-	// ライブラリは、Linux で GTK 3 が無いときや画面につながらないときに panic する
-	switch os.Getenv("GE_SPIKE") {
-	case "z":
-		return zen(dir)
-	case "f":
-		defer refocus()
+func (ROMChooser) ChooseROM(ctx context.Context, dir string, exts []string) (string, error) {
+	if !zenity.IsAvailable() {
+		return "", fmt.Errorf("failed to choose rom, install zenity: %w", emulator.ErrChooserUnavailable)
 	}
-	defer func() {
-		if r := recover(); r != nil {
-			path, err = "", fmt.Errorf("failed to choose rom; reason: %v: %w", r, emulator.ErrChooserUnavailable)
-		}
-	}()
-	path, err = dialog.File().Title("ROM を選ぶ").SetStartDir(dir).Filter("ROM", filterExtensions(exts)...).Load()
-	if errors.Is(err, dialog.ErrCancelled) {
+	path, err := zenity.SelectFile(
+		zenity.Context(ctx),
+		zenity.Title("ROM を選ぶ"),
+		zenity.Filename(dir+string(filepath.Separator)), // 区切りで終えると、ファイル名ではなく最初に開くフォルダになる
+		zenity.FileFilter{Name: "ROM", Patterns: filterPatterns(exts), CaseFold: true},
+	)
+	if errors.Is(err, zenity.ErrCanceled) {
 		return "", fmt.Errorf("failed to choose rom: %w", emulator.ErrChooseCanceled)
 	}
 	if err != nil {
@@ -38,13 +34,11 @@ func (ROMChooser) ChooseROM(dir string, exts []string) (path string, err error) 
 	return path, nil
 }
 
-// filterExtensions は拡張子（.nes など）を、ライブラリに渡す形（点なし）にする。
-// Linux の画面は大文字と小文字を区別するので、両方を入れる。
-func filterExtensions(exts []string) []string {
-	names := make([]string, 0, len(exts)*2)
+// filterPatterns は拡張子（.nes など）を、選べるファイル名の形（*.nes など）にする。
+func filterPatterns(exts []string) []string {
+	patterns := make([]string, 0, len(exts))
 	for _, ext := range exts {
-		name := strings.TrimPrefix(ext, ".")
-		names = append(names, strings.ToLower(name), strings.ToUpper(name))
+		patterns = append(patterns, "*"+ext)
 	}
-	return names
+	return patterns
 }

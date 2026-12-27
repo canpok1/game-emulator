@@ -1,15 +1,16 @@
 // Package dialog は OS 標準の画面（ファイルを選ぶ・エラーを知らせる）を出す（docs/development/architecture.md）。
-// OS ごとの違いは github.com/hajimehoshi/dialog に任せる。cgo は使わない。
+// OS ごとの違いは zenity（github.com/ncruces/zenity）に任せる。cgo は使わない。
 package dialog
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"runtime"
 	"strings"
 
-	"github.com/hajimehoshi/dialog"
+	"github.com/ncruces/zenity"
 )
 
 // ShowErrorIfHidden は、エラーを標準エラー stderr に出しても人に見えないときだけ、macOS の警告の画面に title と message を出し、
@@ -23,8 +24,9 @@ func ShowErrorIfHidden(stderr io.Writer, title, message string) error {
 	if !errorHidden(runtime.GOOS, exe, stderr) {
 		return nil
 	}
-	// macOS の警告の画面には題名の欄が無いので、本文の先頭に入れる
-	dialog.Message("%s\n%s", title, message).Error()
+	if err := zenity.Error(message, zenity.Title(title)); err != nil && !errors.Is(err, zenity.ErrCanceled) {
+		return fmt.Errorf("failed to show error dialog: %w", err)
+	}
 	return nil
 }
 

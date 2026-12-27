@@ -112,7 +112,7 @@ type App struct {
 
 	remote *Remote // 外（MCP など）から操作する窓口
 
-	choosing chan chosenROM // 出しているファイルを選ぶ画面の結果が届くところ。nil なら出していない
+	choosing *choosing // 出しているファイルを選ぶ画面。nil なら出していない
 
 	rec      *recording     // 録画している途中の動画。nil なら録画していない
 	saving   []*savingVideo // 止めたあと、保存している途中の動画

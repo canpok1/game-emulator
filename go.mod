@@ -5,8 +5,6 @@ go 1.26.0
 toolchain go1.27.5
 
 require (
-	github.com/ebitengine/purego v0.11.3
-	github.com/hajimehoshi/dialog v0.0.0-20260703050910-dfca0e7cf198
 	github.com/hajimehoshi/ebiten/v2 v2.10.7
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/ncruces/zenity v0.10.15
@@ -20,6 +18,7 @@ require (
 	github.com/ebitengine/gomobile v0.0.0-20260820040257-d11f821a26a6 // indirect
 	github.com/ebitengine/hideconsole v1.0.0 // indirect
 	github.com/ebitengine/oto/v3 v3.5.0 // indirect
+	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/jfreymuth/pulse v0.1.3 // indirect

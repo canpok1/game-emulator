@@ -1,28 +1,30 @@
 package emulator
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"testing"
 	"testing/synctest"
 )
 
-// fakeChooser はファイルを選ぶ画面の偽物。path と err を返す。wait があれば、close されるまで選び終えない。
+// fakeChooser はファイルを選ぶ画面の偽物。path と err を返す。wait が true なら ctx が終わるまで選び終えない。
 type fakeChooser struct {
 	path string
 	err  error
-	wait chan struct{}
+	wait bool
 
 	calls int
 	dir   string
 	exts  []string
 }
 
-func (f *fakeChooser) ChooseROM(dir string, exts []string) (string, error) {
+func (f *fakeChooser) ChooseROM(ctx context.Context, dir string, exts []string) (string, error) {
 	f.calls++
 	f.dir, f.exts = dir, exts
-	if f.wait != nil {
-		<-f.wait
+	if f.wait {
+		<-ctx.Done()
+		return "", ctx.Err() //nolint:wrapcheck // 偽物なのでそのまま返す
 	}
 	return f.path, f.err
 }
@@ -46,7 +48,7 @@ func TestAppChooseROM(t *testing.T) {
 		{name: "when canceled, stay on menu without message", chooser: fakeChooser{err: ErrChooseCanceled}, wantMenu: true},
 		{
 			name: "when chooser is unavailable, tell how to open", chooser: fakeChooser{err: ErrChooserUnavailable},
-			wantMenu: true, wantMessage: "選ぶ画面を出せません。GTK 3 を入れるか、ROM をここへドラッグ&ドロップしてください", wantErr: true,
+			wantMenu: true, wantMessage: "選ぶ画面を出せません。zenity を入れるか、ROM をここへドラッグ&ドロップしてください", wantErr: true,
 		},
 		{
 			name: "when chooser fails, tell another way to open", chooser: fakeChooser{err: errFakeState},
@@ -81,7 +83,7 @@ func TestAppChooseROMOnlyOnce(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		chooser := &fakeChooser{wait: make(chan struct{})}
+		chooser := &fakeChooser{wait: true}
 		a := NewApp(NewCatalog(badROMFactory{}), newFakeStorage(nil), AppOptions{ROMChooser: chooser, HomeDir: "/home"})
 		a.Press(MenuKeyEnter)
 		synctest.Wait()
@@ -95,7 +97,8 @@ func TestAppChooseROMOnlyOnce(t *testing.T) {
 		if got, want := a.MenuView(20).Message, "ROM を選ぶ画面を開いています"; got != want {
 			t.Errorf("wrong message\nwant:%q\ngot :%q", want, got)
 		}
-		close(chooser.wait)
+		// 終わるときに画面を閉じる。閉じなければ goroutine が残り、synctest が失敗にする
+		a.Close()
 	})
 }
 
