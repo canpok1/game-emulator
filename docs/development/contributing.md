@@ -142,10 +142,10 @@ git push origin v0.1.0
 
 - 作るのは macOS（amd64・arm64）・Windows（amd64・arm64）・Linux（amd64）。どれも `CGO_ENABLED=0` で macOS のランナー 1 台からビルドする（ebiten が cgo を要らないため、C のクロスコンパイラが要らない。macOS なのは次のアプリを作るため）。Linux の arm64 はまだ求められていないので作っていない（要るようになったら `.goreleaser.yaml` の linux の `goarch` に足す。C のクロスコンパイラは要らない）
 - macOS は、ダブルクリックで開けるアプリ（`game-emulator.app`、Intel・Apple シリコン共通）も `game-emulator_<版>_macos_app.zip` として作る。GoReleaser が `packaging/macos/build-app.sh` を呼び、`Info.plist`・アイコン・ライセンスを入れて ad-hoc 署名（開発者の証明書を使わない署名）をする。macOS のコマンド（`codesign`・`iconutil` など）を使うので、GoReleaser は macOS で動かす
-- アプリのアイコンの元は `packaging/macos/icon.svg`。変えたら 1024 × 1024 の透過 PNG にして `icon.png` も置き換える（`.icns` は `build-app.sh` が `icon.png` から作る）
+- アプリのアイコンの元は `packaging/macos/icon.svg`。変えたら、ブラウザや `rsvg-convert` などで背景を透過した 1024 × 1024 の PNG に書き出し、`icon.png` を置き換える（`.icns` は `build-app.sh` が `icon.png` から作る）
 - `Info.plist` の `LSMinimumSystemVersion` は、使っている Go が動くいちばん古い macOS に合わせる。Go を上げたら [Go のリリースノート](https://go.dev/doc/devel/release)の「Ports」で確かめる
-- OS ごとの tar.gz / zip に、`game-emulator` と README・LICENSE・利用者向けのドキュメント（`docs/usage/`）と、そこから相対リンクしている画像・`state-format.md`・`roadmap.md` を入れる（`.goreleaser.yaml` の `archives.files`）
+- 実行ファイルの tar.gz / zip（上のアプリの zip は除く）に、`game-emulator` と README・LICENSE・利用者向けのドキュメント（`docs/usage/`）と、そこから相対リンクしている画像・`state-format.md`・`roadmap.md` を入れる（`.goreleaser.yaml` の `archives.files`）
 - 版は `-ldflags "-X main.version=..."` で埋め込み、`game-emulator -version` で表示する
 - タグを打つ前に、オンボーディングのカリキュラム（`docs/onboarding/`）を作り直すかを見る（時機は [docs/onboarding/README.md](../onboarding/README.md#古くなっていたら)）
 - リリースノートは、前のタグからの main のコミットの件名を `changelog.groups` で「新しい機能」「改善」「不具合の修正」に分ける。ほかの種別は載せない。画面で先に Release を作ったときも、`release.mode: replace` で本文を GoReleaser のノートに置き換える
-- macOS 版は Apple の開発者の証明書での署名と公証をしていない（有料の Apple Developer Program が要る）。初回は、アプリは「システム設定」での許可が、ターミナル用の実行ファイルは `xattr -d com.apple.quarantine ./game-emulator` が要る（Release の本文と README の「はじめかた」に書いてある）
+- macOS 版は Apple の開発者の証明書での署名と公証をしていない（有料の Apple Developer Program が要るため）。そのため初回はブロックされる。アプリは「システム設定」で許可し、ターミナル用の実行ファイルは `xattr -d com.apple.quarantine ./game-emulator` を実行する（Release の本文と README の「はじめかた」に書いてある）

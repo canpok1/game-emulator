@@ -28,9 +28,9 @@ jobs:
           P=$(pgrep -f 'game-emulator.app/Contents/MacOS' | head -1); ps eww -p "$P" | tr ' ' '\n' | grep -E '^PATH='
           pkill -f game-emulator.app; sleep 2
           $E open $A --args -mcp-listen-addr localhost:8765; sleep 5; shot 2-mcp; pkill -f game-emulator.app; sleep 2
-          $E open $A --args /nonexistent.nes; sleep 8; shot 3-error; pkill osascript; sleep 2; pgrep -fl game-emulator.app
-          which -a ffmpeg || brew install -q ffmpeg | tail -1
-          $E $A/Contents/MacOS/game-emulator headless -stop-frame 60 -video-file /tmp/v.mp4 $PWD/test/roms/accuracycoin/AccuracyCoin.nes; ls -la /tmp/v.mp4
+          $E open $A --args -window-scale 9; sleep 8; shot 3-error; pkill osascript; sleep 2; pgrep -fl game-emulator.app
+          cd test/roms/accuracycoin && /tmp/ge headless -stop-frame 60 AccuracyCoin.nes; cd -
+          /tmp/ge -version
           set +x
           for f in icon 1-open 2-mcp 3-error; do echo "IMG $f"; base64 -i out/$f.jpg | fold -w 200 | sed 's/^/B64 /'; done
           true

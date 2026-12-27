@@ -34,11 +34,11 @@ Go で書く、複数のゲーム機に対応したエミュレータ。いま�
 
 ### macOS（アプリとして使う）
 
-1. [Releases](https://github.com/canpok1/game-emulator/releases) から `game-emulator_<版>_macos_app.zip` を取得して展開し、できた `game-emulator` を「アプリケーション」フォルダへ移す（Intel と Apple シリコンのどちらでも同じファイル。macOS 13 以降）
+1. [Releases](https://github.com/canpok1/game-emulator/releases) から `game-emulator_<版>_macos_app.zip` を取得して展開し、できた `game-emulator`（`.app`）を「アプリケーション」フォルダへ移す（Intel と Apple シリコンのどちらでも同じファイル。macOS 13 以降）
 2. ダブルクリックで開く。Apple の公証を受けていないため、初回はブロックされる。一度開こうとしてから、「システム設定」→「プライバシーとセキュリティ」の下のほうにある「このまま開く」を1時間以内に押す（新しい版に入れ替えたときも、もう一度要る）
 3. ROM のファイルかフォルダをウィンドウへドラッグ&ドロップする
 
-画面なしの実行や起動オプションを使うなら、次の「Windows・Linux と、macOS のターミナルから使う」のファイルを取得する。
+画面なしの実行や、起動オプションをよく使うなら、アプリの代わりに次の「Windows・Linux と、macOS のターミナルから使う」のファイルを取得する。
 
 ### Windows・Linux と、macOS のターミナルから使う
 

@@ -35,8 +35,8 @@ jobs:
 
   goreleaser:
     needs: check
-    # check は、ブランチの push では飛ばされる。飛ばされたときも動かし、失敗したときは動かさない
-    if: ${{ !cancelled() && needs.check.result != 'failure' }}
+    # check は、ブランチの push では飛ばされる。タグのときは、check が通ったときだけ動かす
+    if: ${{ !cancelled() && (needs.check.result == 'success' || !startsWith(github.ref, 'refs/tags/')) }}
     # ebiten は v2.10 からデスクトップのすべての OS で cgo が要らないため、1台からクロスビルドする。
     # macOS なのは、.app を作るのに codesign などが要るため（.goreleaser.yaml）
     runs-on: macos-latest

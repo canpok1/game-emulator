@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -159,3 +160,25 @@ func probeStreams(t *testing.T, path string) string {
 
 // errAny は「何かのエラーで失敗する」ことだけを確かめるときの印。
 var errAny = errors.New("any error")
+
+func TestFFmpegDirs(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		goos string
+		want []string
+	}{
+		{name: "when macOS, search Homebrew and MacPorts", goos: "darwin", want: []string{"/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"}},
+		{name: "when not macOS, search only PATH", goos: "linux"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := ffmpegDirs(tt.goos); !slices.Equal(got, tt.want) {
+				t.Errorf("wrong dirs\nwant:%q\ngot :%q", tt.want, got)
+			}
+		})
+	}
+}

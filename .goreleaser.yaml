@@ -70,6 +70,7 @@ universal_binaries:
 
 archives:
   - id: game-emulator
+    # macos-app（共通の実行ファイル）は build-app.sh が zip にするので、ここには入れない
     ids: [darwin, windows, linux]
     formats: [tar.gz]
     format_overrides:
@@ -126,7 +127,7 @@ release:
     - glob: dist/*_macos_app.zip
   footer: |
     ## macOS での実行
-    ふつうに遊ぶなら `game-emulator_{{ .Version }}_macos_app.zip` を取得します（Intel・Apple シリコン共通）。展開してできた `game-emulator` を「アプリケーション」フォルダへ移し、ダブルクリックで開きます。
+    ふつうに遊ぶなら `game-emulator_{{ .Version }}_macos_app.zip` を取得します（Intel・Apple シリコン共通）。展開してできた `game-emulator`（`.app`）を「アプリケーション」フォルダへ移し、ダブルクリックで開きます。
 
     Apple の公証を受けていないため、初回はブロックされます。一度開こうとしてから、「システム設定」→「プライバシーとセキュリティ」の下のほうにある「このまま開く」を押してください。
 

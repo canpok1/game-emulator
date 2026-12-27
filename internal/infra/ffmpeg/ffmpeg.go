@@ -88,11 +88,15 @@ var macFFmpegDirs = []string{"/opt/homebrew/bin", "/usr/local/bin", "/opt/local/
 
 // findFFmpeg は ffmpeg を PATH から探し、無ければ、macOS では macFFmpegDirs からも探す。
 func findFFmpeg() (string, error) {
-	var dirs []string
-	if runtime.GOOS == "darwin" {
-		dirs = macFFmpegDirs
+	return lookPath("ffmpeg", ffmpegDirs(runtime.GOOS))
+}
+
+// ffmpegDirs は goos で、PATH に ffmpeg が無いときに探すフォルダを返す。macOS のほかは無い。
+func ffmpegDirs(goos string) []string {
+	if goos == "darwin" {
+		return macFFmpegDirs
 	}
-	return lookPath("ffmpeg", dirs)
+	return nil
 }
 
 // lookPath はコマンド name を PATH から探し、無ければ dirs から順に探す。どこにも無ければ、PATH から探したときのエラーを返す。
