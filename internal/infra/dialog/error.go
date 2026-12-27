@@ -1,17 +1,21 @@
-package desktop
+// Package dialog は OS 標準の画面（ファイルを選ぶ・エラーを知らせる）を出す（docs/development/architecture.md）。
+// OS ごとの違いは zenity（github.com/ncruces/zenity）に任せる。cgo は使わない。
+package dialog
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"runtime"
 	"strings"
+
+	"github.com/ncruces/zenity"
 )
 
 // ShowErrorIfHidden は、エラーを標準エラー stderr に出しても人に見えないときだけ、macOS の警告の画面に title と message を出し、
 // 人が閉じるまで待つ。見えないのは、macOS のアプリ（.app）を Finder などから開いたとき（errorHidden）。ほかでは何もしない。
-// ウィンドウを開けなかったときにも出せるよう、ebiten を使わず、macOS に付いてくる osascript に頼む。
+// ウィンドウを開けなかったときにも出せるよう、ebiten には頼らない。
 func ShowErrorIfHidden(stderr io.Writer, title, message string) error {
 	exe, err := os.Executable()
 	if err != nil {
@@ -20,9 +24,8 @@ func ShowErrorIfHidden(stderr io.Writer, title, message string) error {
 	if !errorHidden(runtime.GOOS, exe, stderr) {
 		return nil
 	}
-	cmd := exec.Command("/usr/bin/osascript", showErrorArgs(title, message)...) //nolint:gosec // 文言は引数で渡し、スクリプトやシェルの文として解釈させない
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("failed to show error dialog; osascript: %s: %w", out, err)
+	if err := zenity.Error(message, zenity.Title(title)); err != nil && !errors.Is(err, zenity.ErrCanceled) {
+		return fmt.Errorf("failed to show error dialog: %w", err)
 	}
 	return nil
 }
@@ -46,15 +49,4 @@ func isDevNull(f *os.File) bool {
 	}
 	null, err := os.Stat(os.DevNull)
 	return err == nil && os.SameFile(got, null)
-}
-
-// showErrorArgs は osascript の引数を返す。文言はスクリプトに埋め込まず、run の引数で渡す（" などがあっても壊れないように）。
-func showErrorArgs(title, message string) []string {
-	return []string{
-		"-e", "on run argv",
-		"-e", "activate", // ほかのウィンドウの後ろに隠れないよう、前に出す
-		"-e", "display alert (item 1 of argv) message (item 2 of argv) as critical",
-		"-e", "end run",
-		title, message,
-	}
 }

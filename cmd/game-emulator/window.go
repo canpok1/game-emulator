@@ -13,6 +13,7 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 	"github.com/canpok1/game-emulator/internal/infra/desktop"
+	"github.com/canpok1/game-emulator/internal/infra/dialog"
 	"github.com/canpok1/game-emulator/internal/infra/ffmpeg"
 	"github.com/canpok1/game-emulator/internal/infra/lua"
 	"github.com/canpok1/game-emulator/internal/infra/storage"
@@ -38,7 +39,7 @@ func runWindow(st emulator.Storage, path string, wo windowOptions, logger *slog.
 		mo.SampleRate = 0
 	}
 	ao := emulator.AppOptions{Machine: mo, Controls: desktop.Controls, DefaultBindings: desktop.DefaultBindings(), InputNames: desktop.InputNames(), Keys: desktop.MenuShortcutKeys(), Clock: desktop.SystemClock{}, Video: ffmpeg.Encoder{},
-		Folders: desktop.FileManager{}, Display: wo.settings.display, AlwaysRecord: wo.settings.always, LoadScriptProgram: lua.LoadProgram}
+		ROMChooser: dialog.ROMChooser{}, Folders: desktop.FileManager{}, Display: wo.settings.display, AlwaysRecord: wo.settings.always, LoadScriptProgram: lua.LoadProgram}
 	// 設定のフォルダやホームが分からなくても遊べるように、ログに出して続ける
 	if configPath, err := storage.ConfigPath(); err != nil {
 		logger.Warn("failed to get config path, recent roms and rom folder are not remembered", slog.Any("error", err))
@@ -95,7 +96,7 @@ func quitSignal(logger *slog.Logger) <-chan struct{} {
 	return ctx.Done()
 }
 
-// homeDir は「フォルダをたどって選ぶ」で最初に開くフォルダを返す。ホームが分からなければ今いるフォルダにする。
+// homeDir は「ROM を選ぶ...」で最初に開くフォルダ（ほかに手がかりが無いとき）を返す。ホームが分からなければ今いるフォルダにする。
 func homeDir(logger *slog.Logger) string {
 	home, err := os.UserHomeDir()
 	if err == nil {

@@ -20,7 +20,7 @@ func openStateApp(t *testing.T, files map[string]string) (*App, *fakeStorage) {
 		all[p] = s
 	}
 	st := newFakeStorage(all)
-	a := NewApp(NewCatalog(fakeFactory{system: "nes", ext: ".nes"}), st, AppOptions{Controls: testControls, Clock: testClock()})
+	a := NewApp(NewCatalog(fakeFactory{system: "nes", ext: ".nes"}), st, AppOptions{Controls: testControls, ROMChooser: &fakeChooser{}, Clock: testClock()})
 	if err := a.Open("/r/fake.nes"); err != nil {
 		t.Fatalf("failed to open ROM: %v", err)
 	}

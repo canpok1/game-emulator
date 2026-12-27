@@ -15,7 +15,7 @@ func newROMApp(t *testing.T, files map[string]string) (*App, *fakeStorage) {
 	t.Helper()
 	st := newFakeStorage(files)
 	catalog := NewCatalog(badROMFactory{})
-	return NewApp(catalog, st, AppOptions{Controls: testControls, ConfigPath: testConfigPath, HomeDir: "/home", Clock: testClock()}), st
+	return NewApp(catalog, st, AppOptions{Controls: testControls, ROMChooser: &fakeChooser{}, ConfigPath: testConfigPath, HomeDir: "/home", Clock: testClock()}), st
 }
 
 // badROMFactory は .nes を自分のものと判定し、中身が "bad" なら New で失敗する。
@@ -129,11 +129,10 @@ func TestAppStartPage(t *testing.T) {
 		wantROM   string
 	}{
 		{
-			name:   "when no config, show guide, browse, controls and quit",
+			name:   "when no config, show ROM chooser, settings, controls and quit",
 			config: "",
 			wantItems: []string{
-				"ROM やフォルダをここへドラッグ&ドロップしても開けます",
-				"フォルダをたどって選ぶ...", "設定...", "操作方法...", "終了する",
+				"ROM を選ぶ...", "設定...", "操作方法...", "終了する",
 			},
 		},
 		{
@@ -147,14 +146,13 @@ func TestAppStartPage(t *testing.T) {
 			config: `{"recent_roms":["/g/b.nes"],"rom_dir":"/g"}`,
 			keys:   []MenuKey{MenuKeyBack},
 			wantItems: []string{
-				"ROM やフォルダをここへドラッグ&ドロップしても開けます",
-				"前回の ROM: b.nes", "最近使った ROM...", "ROM のフォルダ: /g", "フォルダをたどって選ぶ...", "設定...", "操作方法...", "終了する",
+				"前回の ROM: b.nes", "ROM を選ぶ...", "最近使った ROM...", "ROM のフォルダ: /g", "設定...", "操作方法...", "終了する",
 			},
 		},
 		{
 			name:   "when ROM folder is chosen, ROMs are listed with system and unopenable ROM is not selectable",
 			config: `{"recent_roms":["/g/b.nes"],"rom_dir":"/g"}`,
-			keys:   []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyEnter},
+			keys:   []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
 			wantItems: []string{
 				"[NES] a.nes", "b.nes（開けません: 対応していない形式です）", "戻る",
 			},
@@ -162,7 +160,7 @@ func TestAppStartPage(t *testing.T) {
 		{
 			name:      "when recent ROMs is chosen, list them",
 			config:    `{"recent_roms":["/g/b.nes","/g/a.nes"]}`,
-			keys:      []MenuKey{MenuKeyDown, MenuKeyEnter},
+			keys:      []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyEnter},
 			wantItems: []string{"b.nes（/g）", "a.nes（/g）", "戻る"},
 		},
 	}
@@ -232,46 +230,6 @@ func TestAppOpenFailureShowsMessage(t *testing.T) {
 				t.Errorf("wrong message after key\nwant:%q\ngot :%q", "", got)
 			}
 		})
-	}
-}
-
-func TestAppBrowse(t *testing.T) {
-	t.Parallel()
-
-	a, st := newROMApp(t, map[string]string{
-		"/home/games/a.nes": "rom", "/home/games/sub/b.nes": "rom", "/home/.hidden/x.nes": "rom", "/home/note.txt": "",
-	})
-	a.MenuView(20)
-	// 「フォルダをたどって選ぶ...」（カーソルの最初の位置）はホームから
-	a.Press(MenuKeyEnter)
-	v := a.MenuView(20)
-	wantHome := []string{"↑ 上のフォルダ", "このフォルダを ROM のフォルダにする", "games/", "戻る"}
-	if v.Title != "/home" || !reflect.DeepEqual(v.Items, wantHome) {
-		t.Fatalf("wrong home page\nwant:%q %#v\ngot :%q %#v", "/home", wantHome, v.Title, v.Items)
-	}
-	// games/ へ入り、このフォルダを ROM のフォルダにする
-	a.Press(MenuKeyDown)
-	a.Press(MenuKeyDown)
-	a.Press(MenuKeyEnter)
-	v = a.MenuView(20)
-	wantGames := []string{"↑ 上のフォルダ", "このフォルダを ROM のフォルダにする", "sub/", "[NES] a.nes", "戻る"}
-	if v.Title != "/home/games" || !reflect.DeepEqual(v.Items, wantGames) {
-		t.Fatalf("wrong games page\nwant:%q %#v\ngot :%q %#v", "/home/games", wantGames, v.Title, v.Items)
-	}
-	a.Press(MenuKeyDown)
-	a.Press(MenuKeyEnter)
-	if c, _ := LoadConfig(st, testConfigPath); c.ROMDir != "/home/games" {
-		t.Errorf("wrong ROM dir\nwant:%q\ngot :%q", "/home/games", c.ROMDir)
-	}
-	if got, want := a.MenuView(20).Message, "ROM のフォルダにしました: /home/games"; got != want {
-		t.Errorf("wrong message\nwant:%q\ngot :%q", want, got)
-	}
-	// a.nes を開く
-	a.Press(MenuKeyDown)
-	a.Press(MenuKeyDown)
-	a.Press(MenuKeyEnter)
-	if a.ROMPath() != "/home/games/a.nes" || !a.Running() {
-		t.Errorf("wrong ROM\nwant:%q running\ngot :%q running:%v", "/home/games/a.nes", a.ROMPath(), a.Running())
 	}
 }
 
@@ -474,7 +432,7 @@ func TestAppGameMenuGroups(t *testing.T) {
 			config:    `{"recent_roms":["/g/a.nes"],"rom_dir":"/g"}`,
 			keys:      []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
 			wantTitle: "別の ROM を開く",
-			wantItems: []string{"最近使った ROM...", "ROM のフォルダ: /g", "フォルダをたどって選ぶ...", "戻る"},
+			wantItems: []string{"ROM を選ぶ...", "最近使った ROM...", "ROM のフォルダ: /g", "戻る"},
 			wantKeys:  []string{"", "", "", ""}, wantSeparated: []bool{false, false, false, false},
 		},
 		{
@@ -510,7 +468,7 @@ func TestAppGameMenuGroups(t *testing.T) {
 			name:   "when ROM in folder is chosen from other ROM page, open it and close menu",
 			config: `{"recent_roms":["/g/a.nes"],"rom_dir":"/g"}`,
 			// 別の ROM を開く... → ROM のフォルダ: /g → [NES] b.nes
-			keys:    []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyDown, MenuKeyEnter, MenuKeyDown, MenuKeyEnter},
+			keys:    []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyDown, MenuKeyEnter},
 			wantROM: "/g/b.nes",
 		},
 		{
@@ -531,7 +489,7 @@ func TestAppGameMenuGroups(t *testing.T) {
 				files[testConfigPath] = tt.config
 			}
 			opts := AppOptions{
-				ConfigPath: testConfigPath, Clock: testClock(), Video: &fakeVideo{}, Machine: machine.Options{SampleRate: 48000},
+				ConfigPath: testConfigPath, ROMChooser: &fakeChooser{}, Clock: testClock(), Video: &fakeVideo{}, Machine: machine.Options{SampleRate: 48000},
 				Keys: ShortcutKeys{Fullscreen: "F11", Record: "F9"},
 			}
 			a := NewApp(NewCatalog(fakeFactory{system: "nes", ext: ".nes"}), newFakeStorage(files), opts)

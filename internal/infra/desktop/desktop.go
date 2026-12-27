@@ -174,6 +174,7 @@ func (g *game) Update() error {
 	g.logError()
 	g.followROM()
 	g.app.CollectRecordings()
+	g.app.CollectChosenROM()
 	g.takeNotice()
 	if !g.app.Running() {
 		return nil

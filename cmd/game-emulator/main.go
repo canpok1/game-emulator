@@ -22,7 +22,7 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/gb"
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 	"github.com/canpok1/game-emulator/internal/domain/nes"
-	"github.com/canpok1/game-emulator/internal/infra/desktop"
+	"github.com/canpok1/game-emulator/internal/infra/dialog"
 	"github.com/canpok1/game-emulator/internal/infra/storage"
 )
 
@@ -105,7 +105,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 // showWindowError は、macOS のアプリとして開いていて標準エラーが見えないときに、エラーで終わる理由を画面に出す。
 func showWindowError(logger *slog.Logger, stderr io.Writer, err error) {
 	message := "くわしい理由:\n" + err.Error()
-	if derr := desktop.ShowErrorIfHidden(stderr, "game-emulator はエラーで終了しました", message); derr != nil {
+	if derr := dialog.ShowErrorIfHidden(stderr, "game-emulator はエラーで終了しました", message); derr != nil {
 		logger.Warn("failed to show error dialog", slog.Any("error", derr))
 	}
 }

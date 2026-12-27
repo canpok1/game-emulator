@@ -230,12 +230,6 @@ func (m *menu) push(p *menuPage) {
 	p.rebuild()
 }
 
-// replace はいまのページを p に替える（フォルダをたどるとき。戻ると、たどる前のページへ戻る）。
-func (m *menu) replace(p *menuPage) {
-	m.pages[len(m.pages)-1] = p
-	p.rebuild()
-}
-
 // back は 1 つ前のページへ戻る。最初のページならメニューを閉じる（閉じられなければ何もしない）。
 func (m *menu) back() {
 	if len(m.pages) == 1 {
