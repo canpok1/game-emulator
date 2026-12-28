@@ -268,9 +268,22 @@ func TestPacerTickFast(t *testing.T) {
 		{name: "when frames are heavy, stop at budget", stepTimes: []time.Duration{7 * time.Millisecond, 7 * time.Millisecond}, want: []int{2, 2}},
 		{name: "when 1 frame is over budget, step 1 frame once it is known", stepTimes: []time.Duration{20 * time.Millisecond, 20 * time.Millisecond}, want: []int{2, 1}},
 		{
+			// 3 ティック目は、残り 5 フレームとその回の 4 フレームで 9 になり、上限の 8 フレームで数え直す
 			name:      "when frames get light again, step frames left over too",
 			stepTimes: []time.Duration{20 * time.Millisecond, time.Millisecond, time.Millisecond, time.Millisecond},
 			want:      []int{2, 1, 8, 4},
+		},
+		{
+			// 2 ティック目は、残り 2 フレームとその回の 4 フレームで 6 になる
+			name:      "when 1 tick is over budget, step its left frames in next tick",
+			stepTimes: []time.Duration{7 * time.Millisecond, time.Millisecond, time.Millisecond},
+			want:      []int{2, 6, 4},
+		},
+		{
+			// 3 ティック目に上限の 8 フレームに届き、残りを捨てる。4 ティック目は前の重さの見積もりで 1 フレームにとどまり、残り 3 フレームを 5 ティック目に進める
+			name:      "when frames are late up to limit, drop left frames",
+			stepTimes: []time.Duration{20 * time.Millisecond, 20 * time.Millisecond, 20 * time.Millisecond, time.Millisecond, time.Millisecond},
+			want:      []int{2, 1, 1, 1, 7},
 		},
 	}
 
