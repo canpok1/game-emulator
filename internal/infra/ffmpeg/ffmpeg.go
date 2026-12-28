@@ -166,7 +166,7 @@ func (v *videoWriter) audioPath() string { return filepath.Join(v.tmpDir, "audio
 
 // start は最初のフレーム（w×h の画面と、panelW×panelH の帯。帯が無ければ 0）の大きさで映像の ffmpeg を起動する。
 func (v *videoWriter) start(w, h, panelW, panelH int) error {
-	args := v.encodeArgs(w, h)
+	var args []string
 	if panelW > 0 {
 		vw, vh := w*v.scale, h*v.scale+panelH
 		if panelW != vw || vw%2 != 0 || vh%2 != 0 {
@@ -177,6 +177,7 @@ func (v *videoWriter) start(w, h, panelW, panelH int) error {
 		args = v.encodeYUVArgs(vw, vh)
 	} else {
 		v.frameBytes = make([]byte, w*h*4)
+		args = v.encodeArgs(w, h)
 	}
 	v.bounds, v.panelBounds = [2]int{w, h}, [2]int{panelW, panelH}
 	cmd := exec.Command(v.ffmpeg, args...) //nolint:gosec // ffmpeg は利用者の環境のもの。引数はこのパッケージで組み立てる
@@ -281,6 +282,7 @@ func (v *videoWriter) fillFrameBytes(frame, panel *image.RGBA) {
 		return
 	}
 	v.yuv.draw(frame, 0, v.scale)
+	// 渡された帯は書き換えられない約束（emulator.VideoSink）なので、同じ画像なら、描いてあるものがそのまま使える
 	if panel != v.panel {
 		v.yuv.draw(panel, frame.Rect.Dy()*v.scale, 1)
 		v.panel = panel

@@ -56,6 +56,41 @@ func TestYUVImageDraw(t *testing.T) {
 	}
 }
 
+// TestVideoWriterFillFrameBytes は、帯を変えたら新しい帯が、変えなければ前の帯が、画面の下に出ることを確かめる。
+func TestVideoWriterFillFrameBytes(t *testing.T) {
+	t.Parallel()
+
+	const scale = 3
+	rng := rand.New(rand.NewPCG(3, 4))
+	frameA, frameB := randomImage(rng, 8, 4), randomImage(rng, 8, 4)
+	panelA, panelB := randomImage(rng, 8*scale, 6), randomImage(rng, 8*scale, 6)
+	tests := []struct {
+		name  string
+		frame *image.RGBA // frameA と panelA の次に書くフレーム
+		panel *image.RGBA
+	}{
+		{name: "when panel changes, draw new panel", frame: frameA, panel: panelB},
+		{name: "when only frame changes, keep panel", frame: frameB, panel: panelA},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			yuv := newYUVImage(8*scale, 4*scale+6)
+			v := &videoWriter{scale: scale, yuv: yuv, frameBytes: yuv.pix}
+			v.fillFrameBytes(frameA, panelA)
+			v.fillFrameBytes(tt.frame, tt.panel)
+
+			want := newYUVImage(8*scale, 4*scale+6)
+			want.draw(tt.frame, 0, scale)
+			want.draw(tt.panel, 4*scale, 1)
+			if !bytes.Equal(v.frameBytes, want.pix) {
+				t.Errorf("wrong frame bytes\nwant:%v\ngot :%v", want.pix, v.frameBytes)
+			}
+		})
+	}
+}
+
 // yuvTolerance は、ffmpeg が変えた値との違いを許す幅。
 const yuvTolerance = 2
 

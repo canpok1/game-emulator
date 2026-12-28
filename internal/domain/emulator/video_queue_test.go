@@ -135,7 +135,7 @@ func TestVideoQueueWritePanel(t *testing.T) {
 			}
 			// 同じ画像なら変換を省けるように、写しではなく渡した画像そのものが届くことを確かめる
 			if !slices.Equal(got, tt.panels) {
-				t.Errorf("wrong panels\nwant:%p\ngot :%p", tt.panels, got)
+				t.Errorf("wrong panels\nwant:%#v\ngot :%#v", tt.panels, got)
 			}
 		})
 	}

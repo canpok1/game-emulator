@@ -10,6 +10,7 @@ import (
 const (
 	yuvShift = 15
 
+	// 例えば yFromR は、輝度のうち赤から作る割合（0.257）の 1<<yuvShift 倍
 	yFromR, yFromG, yFromB = 8414, 16519, 3208
 	uFromR, uFromG, uFromB = -4865, -9528, 14392
 	vFromR, vFromG, vFromB = 14392, -12061, -2332
@@ -35,7 +36,7 @@ func newYUVImage(w, h int) *yuvImage {
 	return &yuvImage{w: w, h: h, pix: pix, y: pix[:n], u: pix[n : n+c], v: pix[n+c:]}
 }
 
-// draw は src を scale 倍（最近傍）にして、上から top 行目に、左端にそろえて描く。拡大した幅は m の幅と同じで、高さは m に収まること。
+// draw は src を scale 倍（最近傍）にして、上から top 行目に、左端にそろえて描く。top は奇数でもよい。拡大した幅は m の幅と同じで、高さは m に収まること。
 func (m *yuvImage) draw(src *image.RGBA, top, scale int) {
 	m.drawLuma(src, top, scale)
 	m.drawChroma(src, top, scale)
@@ -48,7 +49,7 @@ func (m *yuvImage) drawLuma(src *image.RGBA, top, scale int) {
 		in := src.Pix[sy*src.Stride:][:w*4]
 		rows := m.y[(top+sy*scale)*m.w:][:scale*m.w]
 		first := rows[:m.w]
-		var last uint32 // 左の画素。同じ色が続くことが多いので、同じなら luma を使い回す
+		var last uint32 // 左の画素（初めは 0 で、luma もそれに合わせておく）。同じ色が続くことが多いので、同じなら luma を使い回す
 		luma := lumaOf(0)
 		for x := range w {
 			if px := binary.LittleEndian.Uint32(in[x*4:]); px != last {
@@ -74,7 +75,7 @@ func (m *yuvImage) drawChroma(src *image.RGBA, top, scale int) {
 	for x := range pos {
 		pos[x] = x / scale * 4
 	}
-	lastRow := -1 // 前の行の色差を作った src の行
+	lastRow := -1 // 1 つ上の行の色差を作った src の行。同じなら上の行を写す
 	for cy := top / 2; cy < m.h/2 && cy*2+1 < top+src.Rect.Dy()*scale; cy++ {
 		u, v := m.u[cy*cw:][:cw], m.v[cy*cw:][:cw]
 		sy := (cy*2 + 1 - top) / scale
