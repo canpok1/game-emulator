@@ -44,11 +44,11 @@ type savingVideo struct {
 }
 
 // VideoPanel は、w×h のハードの画面の録画で、VideoScale 倍に拡大した画面の下に足す帯（AI の様子を出す帯など）を返す。
-// 幅は w の VideoScale 倍で、nil は返さない。App がフレームごとに、Step の中で（ゲームループの goroutine で）呼ぶ。返した帯は、次に呼ぶまで書き換えない。
+// 幅は w の VideoScale 倍で、nil は返さない。App がフレームごとに、Step の中で（ゲームループの goroutine で）呼ぶ。
+// 返した帯は、別の goroutine があとで動画に書くので、書き換えない。中身が変わったら新しい画像を返し、変わらなければ同じ画像を返す。
 type VideoPanel func(w, h int) *image.RGBA
 
-// SetVideoPanel は録画の画面の下に足す帯を作るものを決める。nil なら足さず、ハードの画面を VideoEncoder が VideoScale 倍にして書く。
-// 足すときは、拡大も App がする（composeVideo）。
+// SetVideoPanel は録画の画面の下に足す帯を作るものを決める。nil なら足さない。
 // インフラ層（internal/infra/desktop）が、ウィンドウに出しているもの（AI の様子を出す帯）を動画にも入れるのに使う。録画を始める前に呼ぶ。
 func (a *App) SetVideoPanel(p VideoPanel) {
 	a.videoPanel = p
@@ -56,13 +56,8 @@ func (a *App) SetVideoPanel(p VideoPanel) {
 
 // startVideo は path に書く動画を始める（録画と常時録画で共通）。
 func (a *App) startVideo(path string) (recording, error) {
-	scale := VideoScale
-	if a.videoPanel != nil {
-		// 拡大は composeVideo がする
-		scale = 1
-	}
 	fps := a.session.Machine().Info().FPS
-	sink, err := a.opts.Video.Start(path, VideoOptions{Scale: scale, FPS: fps, SampleRate: a.opts.Machine.SampleRate})
+	sink, err := a.opts.Video.Start(path, VideoOptions{Scale: VideoScale, FPS: fps, SampleRate: a.opts.Machine.SampleRate})
 	if err != nil {
 		return recording{}, err //nolint:wrapcheck // 呼ぶ側が、録画か常時録画かを添えて包む
 	}

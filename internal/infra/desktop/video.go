@@ -8,11 +8,11 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
 )
 
-// videoPanelCache は録画の画面の下に足す、AI の様子を出す帯（ウィンドウと同じもの）を、描いた画素ごと覚えておく。画面の拡大と合成は emulator がする。
+// videoPanelCache は録画の画面の下に足す、AI の様子を出す帯（ウィンドウと同じもの）を、描いた画素ごと覚えておく。画面の拡大と合成は、動画を書く側（internal/infra/ffmpeg）がする。
 // 帯は描くのに手間がかかる（ebiten の画像に描いて画素を読み出す）ので、中身が変わったときだけ描き直す。中身はティックごとに 1 度だけ見て、そのティックで進めたフレームすべてに同じ帯を使う。
 type videoPanelCache struct {
 	image  *ebiten.Image // 帯を描く画像
-	pixels *image.RGBA   // image から読み出した画素
+	pixels *image.RGBA   // image から読み出した画素。録画があとで読むので書き換えず、描き直すたびに作り直す
 	state  aiPanelState  // pixels に描いた中身
 	fresh  bool          // このティックに中身を見たか。Update の初めに false にする
 	lines  thoughtLines  // 帯の考えを折り返した行（ウィンドウとは大きさが違うので別に持つ）
@@ -58,9 +58,9 @@ func (g *game) renderVideoPanel(w, h int) {
 			v.image.Deallocate()
 		}
 		v.image = ebiten.NewImage(w, h)
-		v.pixels = image.NewRGBA(image.Rect(0, 0, w, h))
 	}
 	v.image.Clear()
 	g.drawAIPanel(v.image, area{w: float64(w), h: float64(h)}, v.state, &v.lines)
+	v.pixels = image.NewRGBA(image.Rect(0, 0, w, h))
 	v.image.ReadPixels(v.pixels.Pix)
 }

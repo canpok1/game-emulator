@@ -137,13 +137,13 @@ func TestAppAlwaysRecord(t *testing.T) {
 			wantNotice: "録画を始めました",
 		},
 		{
-			name:   "when panel is set, scale frames and put it under them",
+			name:   "when panel is set, write it with each frame",
 			always: oneMinute,
 			do: func(_ *testing.T, a *App) {
 				a.SetVideoPanel(func(w, h int) *image.RGBA { return image.NewRGBA(image.Rect(0, 0, w*VideoScale, h+1)) })
 				stepN(a, 1)
 			},
-			want: []sinkResult{{path: testAlwaysDir + "/fake-20261211-120304.mp4", opts: VideoOptions{Scale: 1, FPS: 60, SampleRate: 48000}, sizes: []image.Point{{6, 9}}}},
+			want: []sinkResult{{path: testAlwaysDir + "/fake-20261211-120304.mp4", opts: fakeOpts, sizes: frameSizes(1), panels: []image.Point{{6, 3}}}},
 		},
 		{
 			name:       "when ffmpeg is not found, tell how to install once",
