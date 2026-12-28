@@ -135,25 +135,31 @@ func TestRemoteTakeSnapshots(t *testing.T) {
 		},
 		{
 			name:   "when last frame was taken, do not add it again",
-			snaps:  &snapshotRecorder{every: 2, count: 4, shots: shotsAt(2, 4)},
+			snaps:  &snapshotRecorder{every: 2, count: 4, drawn: 4, shots: shotsAt(2, 4)},
 			screen: screen,
 			want:   []int{2, 4},
 		},
 		{
 			name:   "when last frame was not taken, add latest screen",
-			snaps:  &snapshotRecorder{every: 2, count: 5, shots: shotsAt(2, 4)},
+			snaps:  &snapshotRecorder{every: 2, count: 5, drawn: 5, shots: shotsAt(2, 4)},
 			screen: screen,
 			want:   []int{2, 4, 5},
 		},
 		{
+			name:   "when last frames were not drawn, add latest screen as last drawn frame",
+			snaps:  &snapshotRecorder{every: 4, count: 7, drawn: 5, shots: shotsAt(4)},
+			screen: screen,
+			want:   []int{4, 5},
+		},
+		{
 			name:   "when nothing was taken, return latest screen only",
-			snaps:  &snapshotRecorder{every: 6, count: 3},
+			snaps:  &snapshotRecorder{every: 6, count: 3, drawn: 3},
 			screen: screen,
 			want:   []int{3},
 		},
 		{
 			name:  "when no screen, return taken shots only",
-			snaps: &snapshotRecorder{every: 2, count: 5, shots: shotsAt(2, 4)},
+			snaps: &snapshotRecorder{every: 2, count: 5, drawn: 5, shots: shotsAt(2, 4)},
 			want:  []int{2, 4},
 		},
 		{
@@ -164,7 +170,7 @@ func TestRemoteTakeSnapshots(t *testing.T) {
 		},
 		{
 			name:   "when shots are more than max, pick max with first and last",
-			snaps:  &snapshotRecorder{every: 1, count: keptSnapshots, shots: shotsAt(many...)},
+			snaps:  &snapshotRecorder{every: 1, count: keptSnapshots, drawn: keptSnapshots, shots: shotsAt(many...)},
 			screen: screen,
 			want:   framesOf(pickEvenly(shotsAt(many...), MaxSnapshots)),
 		},
@@ -201,7 +207,7 @@ func TestRemoteResetDropsSnapshots(t *testing.T) {
 	t.Parallel()
 
 	r := newTestApp(t, false).Remote()
-	r.snaps = &snapshotRecorder{every: 2, count: 4, shots: shotsAt(2, 4)}
+	r.snaps = &snapshotRecorder{every: 2, count: 4, drawn: 4, shots: shotsAt(2, 4)}
 	r.reset()
 	r.frame(image.NewRGBA(image.Rect(0, 0, 1, 1))) // 撮っていない（Enable していない）ので画面は写さない
 	if r.snaps == nil || len(r.snaps.shots) != 0 || r.snaps.count != 5 {

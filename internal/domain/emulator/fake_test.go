@@ -33,16 +33,25 @@ type fakeMachine struct {
 	saveErr  error
 	loadData []byte          // 最後に LoadState に渡されたもの
 	visible  image.Rectangle // Info で返すウィンドウに出す範囲
+	drawn    []int           // 画面を描いた（SkipFrame でない）のが何フレーム目か
+	numbered bool            // 画面の最初の画素を、何フレーム目かにするか
 }
 
 func (f *fakeMachine) RunFrame(in machine.Input) machine.Output {
 	f.frames++
 	f.lastIn = in
 	f.pads = append(f.pads, in.Pads[0])
+	if in.SkipFrame {
+		return machine.Output{}
+	}
+	f.drawn = append(f.drawn, f.frames)
 	// 画素ごとに違う値にして、どこを切り出したか分かるようにする
 	frame := image.NewRGBA(image.Rect(0, 0, 2, 2))
 	for i := range frame.Pix {
 		frame.Pix[i] = byte(i)
+	}
+	if f.numbered {
+		frame.Pix[0] = byte(f.frames)
 	}
 	return machine.Output{Frame: frame}
 }

@@ -233,11 +233,11 @@ sequenceDiagram
 |---|---|---|
 | 1 | `cmd/game-emulator/window.go` | `runWindow` が `emulator.NewApp` で `App` を作り、`desktop.Run` に渡す |
 | 2 | `internal/infra/desktop/desktop.go` | `game.Update`（入力を集める → メニュー → `App.RunRemote` → `Pacer.Tick`）と `game.Draw` |
-| 3 | `internal/domain/emulator/pacer.go` | `Pacer.Frames` が音のたまり具合か経過時間で 1 ティックに 0〜2 フレーム（倍速ではその倍率を掛けた数まで）を決め、`Tick` が音を `AudioOut` に渡す |
-| 4 | `internal/domain/emulator/remote.go` | `App.Step` が手の入力と AI が押しているボタンを合わせる（`withoutOpposites`） |
-| 5 | `internal/domain/emulator/session.go` | `Session.Step` が自動操作スクリプトか手の入力を 1P（1 つ目のコントローラ）に入れ、`Machine.RunFrame` を呼ぶ |
+| 3 | `internal/domain/emulator/pacer.go` | `Pacer.Frames` が音のたまり具合か経過時間で 1 ティックに 0〜2 フレーム（倍速ではその倍率を掛けた数まで）を決め、`Tick` が音を `AudioOut` に渡す。画面に出すのは最後の 1 フレームだけ（`step` に渡す `seen`） |
+| 4 | `internal/domain/emulator/remote.go` | `App.StepInTick` が手の入力と AI が押しているボタンを合わせる（`withoutOpposites`）。画面に出ないフレームは、録画などが使わなければ画面を描くのを省く |
+| 5 | `internal/domain/emulator/session.go` | `Session.step` が自動操作スクリプトか手の入力を 1P（1 つ目のコントローラ）に入れ、`Machine.RunFrame` を呼ぶ |
 | 6 | `internal/domain/nes/machine.go` | `nes.RunFrame` は画面を描き終えるまで CPU を 1 命令ずつ進める（中身はファミコンのコース） |
-| 7 | `internal/infra/headless/headless.go` | `Run` は速さ合わせもメニューも無く、`Session.Step(0)` を全速で回す |
+| 7 | `internal/infra/headless/headless.go` | `Run` は速さ合わせもメニューも無く、`Session.Step(0)`（`Session.step` で画面を必ず描く）を全速で回す |
 
 ### 図
 
@@ -254,8 +254,8 @@ sequenceDiagram
   g->>app: メニューの操作・RunRemote()
   g->>p: Tick(step)
   loop Frames() 回（等速なら 0〜2）
-    p->>app: Step(hand)
-    app->>s: Step(hand と AI のボタンを合わせたもの)
+    p->>app: StepInTick(hand, seen)
+    app->>s: step(hand と AI のボタンを合わせたもの)
     s->>m: RunFrame(Input)
     m-->>s: Output（画面・音）
     p->>p: 音を AudioOut（audioQueue）へ（等速のとき）
@@ -274,7 +274,7 @@ sequenceDiagram
 
 <details><summary>答え合わせ</summary>
 
-1. `game.Update` → `pressedButtons`・`gamepads.pressedButtons` → `menuInput.update` → `App.RunRemote` → `Pacer.Tick` → `Pacer.Frames` → `App.Step` → `Session.Step` → `nes.RunFrame`。画面は `Update` が `g.frame` に残し、`game.Draw` が描く。音は `Tick` が `audioQueue.Write` に渡し、ebiten の音の再生が `audioQueue.Read` で読む
+1. `game.Update` → `pressedButtons`・`gamepads.pressedButtons` → `menuInput.update` → `App.RunRemote` → `Pacer.Tick` → `Pacer.Frames` → `App.StepInTick` → `Session.step` → `nes.RunFrame`。画面は `Update` が `g.frame` に残し、`game.Draw` が描く。音は `Tick` が `audioQueue.Write` に渡し、ebiten の音の再生が `audioQueue.Read` で読む
 2. 音で合わせているときは、たまっている音が少ない（`audioLowFrames` 未満）と 2、多い（`audioHighFrames` 超）と 0。音が無いときと倍速のときは経過時間から決め、遅れていれば 2（倍速では 2 × 倍率）まで（`maxFramesPerTick`）。2 倍速なら、遅れていなくても毎回 2
 3. 違い: 速さ合わせ（`Pacer`）・メニュー・手の入力・AI の操作が無く、`Session.Step(0)` を指定のフレーム数だけ全速で呼ぶ。入力は自動操作スクリプトだけ。同じ: `Session` と `Machine.RunFrame` は共通
 4. `ok` で終わり、`TestPacerFramesByAudio`・`TestPacerFramesByClock` などのケース名に条件と結果が並ぶ（例: `when audio buffer is below low mark, run 2 frames`）
