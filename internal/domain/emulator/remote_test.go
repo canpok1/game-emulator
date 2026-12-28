@@ -1477,7 +1477,11 @@ func TestRemoteActiveWhileRemoteScriptPlays(t *testing.T) {
 		t.Error("wrong active long after call while AI's script is playing\nwant:true\ngot :false")
 	}
 	// メニューで止めているあいだは、最後に頼まれた時刻で決める
-	if err := r.do(t.Context(), func(a *App) error { a.OpenMenu(); return nil }); err != nil {
+	if err := r.do(t.Context(), func(a *App) error {
+		a.OpenMenu()
+		r.updateState() // do は RunRemote が状態を写すより先に戻りうるので、ここで写す
+		return nil
+	}); err != nil {
 		t.Fatalf("failed to open menu: %v", err)
 	}
 	setClock(clock, clock.now.Add(RemoteActiveDuration))

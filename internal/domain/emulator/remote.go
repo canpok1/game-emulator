@@ -111,6 +111,12 @@ type WindowStatus struct {
 	MenuItems []string
 	// Message はメニューの下に出ている知らせ。
 	Message string
+	// Recording は録画しているか（常時録画は含めない）。
+	Recording bool
+	// RecordingByPerson は、いまの録画を人が始めたか（AI は止められない）。
+	RecordingByPerson bool
+	// RecordingTime は録画した長さ（ゲームの時間）。
+	RecordingTime time.Duration
 	// Script は自動操作スクリプトを再生しているか。
 	Script bool
 	// ScriptFrame は再生しているスクリプトの何フレーム目か。
@@ -580,6 +586,8 @@ func (a *App) windowStatus() WindowStatus {
 	st := WindowStatus{Running: a.session != nil, ROM: a.romPath, Speed: a.speed, MenuVisible: a.menu.visible()}
 	st.Paused = st.Running && st.MenuVisible
 	st.PausedByPerson = a.personMenuOpen()
+	st.RecordingTime, st.Recording = a.Recording()
+	st.RecordingByPerson = st.Recording && !a.rec.byRemote
 	if st.MenuVisible {
 		st.MenuTitle, st.MenuItems = a.menu.contents()
 		st.Message = a.menuMessage()

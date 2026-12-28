@@ -31,6 +31,8 @@ type Controller interface {
 	Pause(ctx context.Context) error
 	Resume(ctx context.Context) error
 	SetSpeed(ctx context.Context, speed int) error
+	StartRecording(ctx context.Context) (string, error)
+	StopRecording(ctx context.Context) (string, time.Duration, error)
 	OpenPath(ctx context.Context, path string) error
 	ListROMs(ctx context.Context) (emulator.ROMList, error)
 	PowerCycle(ctx context.Context) error
@@ -123,6 +125,8 @@ func NewServer(c Controller, version string) *sdk.Server {
 	sdk.AddTool(s, &sdk.Tool{Name: "pause", Description: "Open the menu and pause the game (same as pressing Esc while the menu is closed)."}, h.pause)
 	sdk.AddTool(s, &sdk.Tool{Name: "resume", Description: "Close the menu and resume the game. Fails when the person watching opened the menu (wait until they close it)."}, h.resume)
 	sdk.AddTool(s, &sdk.Tool{Name: "set_speed", Description: "Change the game speed (same as the speed item in the menu): 1 is the real console speed, 2, 4, 8 and 20 are faster and play no sound (a computer that cannot keep up runs as fast as it can). Good for long walks, level grinding, long messages and scripts. Durations in milliseconds of the other tools stay in game time, so inputs work the same and only the real time gets shorter. The game also runs faster while you think, so set it back to 1 (or pause) where standing still is dangerous, such as action games. It stays until changed, and the person can change it too; the status shows it when it is not 1. Fails when the person watching opened the menu."}, h.setSpeed)
+	sdk.AddTool(s, &sdk.Tool{Name: "start_recording", Description: "Start recording the game to a video file (MP4 with sound) next to the ROM (same as pressing F9). Returns the path. The video plays at the real console speed even if the game runs faster with set_speed, but recording makes fast speeds slower, so record only the scenes worth keeping. The status shows it while recording. Recording also stops and is saved when another ROM is opened. Fails when already recording, when ffmpeg is not installed, and when the person watching opened the menu."}, h.startRecording)
+	sdk.AddTool(s, &sdk.Tool{Name: "stop_recording", Description: "Stop the recording started with start_recording, wait until the video is saved, and return its path and length. If nothing was recorded or the video cannot be saved, it fails but the recording is stopped. Fails when not recording (if your recording has already ended, tells why), when the person watching started the recording (only they can stop it), and when they opened the menu."}, h.stopRecording)
 	sdk.AddTool(s, &sdk.Tool{Name: "open_rom", Description: "Open a ROM file and run it from power-on, or open a folder of ROMs (same as dropping it on the window)."}, h.openROM)
 	sdk.AddTool(s, &sdk.Tool{Name: "list_roms", Description: "List the recently used ROMs and the ROMs in the ROM folder, as the menu shows them."}, h.listROMs)
 	sdk.AddTool(s, &sdk.Tool{Name: "power_cycle", Description: "Turn the running ROM off and on again."}, h.powerCycle)
@@ -178,6 +182,13 @@ func FormatStatus(st emulator.WindowStatus) string {
 		}
 		if st.Speed > 1 {
 			fmt.Fprintf(&sb, "speed: %vx\n", st.Speed)
+		}
+		if st.Recording {
+			fmt.Fprintf(&sb, "recording: %.1f seconds so far", st.RecordingTime.Seconds())
+			if st.RecordingByPerson {
+				sb.WriteString(" (started by the person watching, you cannot stop it)")
+			}
+			sb.WriteString("\n")
 		}
 	} else {
 		sb.WriteString("ROM: none (no ROM is running)\n")
@@ -400,6 +411,22 @@ func (h *handlers) setSpeed(ctx context.Context, _ *sdk.CallToolRequest, in spee
 		return nil, nil, fmt.Errorf("failed to run tool; tool: set_speed: %w", err)
 	}
 	return textResult("speed: %vx", in.Speed), nil, nil
+}
+
+func (h *handlers) startRecording(ctx context.Context, _ *sdk.CallToolRequest, _ noInput) (*sdk.CallToolResult, any, error) {
+	path, err := h.c.StartRecording(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to run tool; tool: start_recording: %w", err)
+	}
+	return textResult("recording: %v", path), nil, nil
+}
+
+func (h *handlers) stopRecording(ctx context.Context, _ *sdk.CallToolRequest, _ noInput) (*sdk.CallToolResult, any, error) {
+	path, length, err := h.c.StopRecording(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to run tool; tool: stop_recording: %w", err)
+	}
+	return textResult("saved: %v (%.1f seconds)", path, length.Seconds()), nil, nil
 }
 
 func (h *handlers) openROM(ctx context.Context, _ *sdk.CallToolRequest, in pathInput) (*sdk.CallToolResult, any, error) {

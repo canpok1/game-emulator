@@ -15,6 +15,7 @@ import (
 // fakeVideo は動画を書いたことにして、始めた動画を順に覚える（VideoEncoder の偽物）。startErr・writeErr・closeErr があれば返す。
 type fakeVideo struct {
 	startErr, writeErr, closeErr error
+	closeWait                    chan struct{} // nil でなければ、閉じられるまで Close が終わらない
 	sinks                        []*fakeSink
 	starts                       int // Start を呼んだ回数（失敗したものも数える）
 }
@@ -52,6 +53,9 @@ func (s *fakeSink) WriteFrame(frame, panel *image.RGBA, _ []machine.StereoSample
 }
 
 func (s *fakeSink) Close() error {
+	if s.v.closeWait != nil {
+		<-s.v.closeWait
+	}
 	s.closed = true
 	return s.v.closeErr
 }
