@@ -233,8 +233,8 @@ sequenceDiagram
 |---|---|---|
 | 1 | `cmd/game-emulator/window.go` | `runWindow` が `emulator.NewApp` で `App` を作り、`desktop.Run` に渡す |
 | 2 | `internal/infra/desktop/desktop.go` | `game.Update`（入力を集める → メニュー → `App.RunRemote` → `Pacer.Tick`）と `game.Draw` |
-| 3 | `internal/domain/emulator/pacer.go` | `Pacer.Frames` が音のたまり具合か経過時間で 1 ティックに 0〜2 フレーム（倍速ではその倍率を掛けた数まで）を決め、`Tick` が音を `AudioOut` に渡す |
-| 4 | `internal/domain/emulator/remote.go` | `App.Step` が手の入力と AI が押しているボタンを合わせる（`withoutOpposites`） |
+| 3 | `internal/domain/emulator/pacer.go` | `Pacer.Frames` が音のたまり具合か経過時間で 1 ティックに 0〜2 フレーム（倍速ではその倍率を掛けた数まで）を決め、`Tick` が音を `AudioOut` に渡す。画面に出すのは最後の 1 フレームだけ（`step` に渡す `seen`） |
+| 4 | `internal/domain/emulator/remote.go` | `App.Step` が手の入力と AI が押しているボタンを合わせる（`withoutOpposites`）。画面に出ないフレームは `App.StepUnseen` で進め、録画などが使わなければ画面を描くのを省く |
 | 5 | `internal/domain/emulator/session.go` | `Session.Step` が自動操作スクリプトか手の入力を 1P（1 つ目のコントローラ）に入れ、`Machine.RunFrame` を呼ぶ |
 | 6 | `internal/domain/nes/machine.go` | `nes.RunFrame` は画面を描き終えるまで CPU を 1 命令ずつ進める（中身はファミコンのコース） |
 | 7 | `internal/infra/headless/headless.go` | `Run` は速さ合わせもメニューも無く、`Session.Step(0)` を全速で回す |

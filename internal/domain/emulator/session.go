@@ -30,7 +30,7 @@ type Session struct {
 	program ScriptProgram
 	// programButtons は、program が次の Step で入れるボタン（最後の Step のあとに Next で聞いておく）
 	programButtons machine.Buttons
-	// screen は最後の Step の画面（Info.Visible の範囲）。電源を入れた直後とステートを読み込んだ直後は nil
+	// screen は最後に画面を出した Step の画面（Info.Visible の範囲）。電源を入れた直後とステートを読み込んだ直後は nil
 	screen image.Image
 	// scriptEnd は最後に終わった自動操作スクリプトの終わった理由。再生中か、まだ何も再生していなければ nil
 	scriptEnd *ScriptEnd
@@ -45,7 +45,12 @@ func NewSession(m machine.Machine, rom []byte) *Session {
 // スクリプトを最後まで使うと再生を終え、次の Step からは hand に戻る。プログラムの自動操作スクリプトには、
 // フレームを出し終えたところで画面を渡して次のフレームのボタンを聞く。
 func (s *Session) Step(hand machine.Buttons) machine.Output {
-	in := machine.Input{}
+	return s.step(hand, true)
+}
+
+// step は Step の中身。needsFrame が false なら、このフレームの画面を呼ぶ側が使わないので、Session も使わなければハードに省かせる（Output.Frame が nil になる）。
+func (s *Session) step(hand machine.Buttons, needsFrame bool) machine.Output {
+	in := machine.Input{SkipFrame: !needsFrame && !s.nextFrameUsed()}
 	in.Pads[0] = hand
 	s.scriptButtons = 0
 	usedProgram := false
@@ -71,12 +76,20 @@ func (s *Session) Step(hand machine.Buttons) machine.Output {
 	s.frames++
 	s.poweredOn = false
 	out := s.m.RunFrame(in)
-	s.screen = visibleFrame(out.Frame, s.m.Info().Visible)
+	if out.Frame != nil {
+		s.screen = visibleFrame(out.Frame, s.m.Info().Visible)
+	}
 	if usedProgram {
 		// 次のフレームのボタンを、いま出した画面を見て決めておく。終わったなら、この Step のあとは Playing が false になる
 		s.nextProgramButtons()
 	}
 	return out
+}
+
+// nextFrameUsed は、次の Step の画面を Session かその利用者が使うか。プログラムの自動操作スクリプトは毎フレームの画面を見る。
+// テキストの自動操作スクリプトは、終わったときの画面を AI が見る（Remote.Screenshot）。
+func (s *Session) nextFrameUsed() bool {
+	return s.program != nil || s.ScriptStepsLeft() == 1
 }
 
 // nextProgramButtons は再生中のプログラムに、いまの画面から次のフレームのボタンを聞く。終わっていれば再生をやめる。

@@ -34,7 +34,7 @@ const (
 // maxFramesPerTick は等速のときに 1 回のティックで進める最大のフレーム数（倍速では、これに倍率を掛ける）。処理が遅れたときに追いつこうとして、さらに遅れるのを防ぐ。
 const maxFramesPerTick = 2
 
-// fastTickBudget は倍速のときに、1 回のティックでフレームを進め始めてよい時間。これを過ぎたら、次のフレームは進めない。
+// fastTickBudget は倍速のときに、1 回のティックでフレームを進める時間の目安。次の 1 フレームで過ぎそうなら、それを最後にする。
 // PC の処理が倍率に追いつかないときに、1 回のティックが長くなって画面が固まるのを防ぎ、出せる速さまでで進める。
 // 進め始めたフレームは途中でやめないので、ティックの間隔（約 16.7 ミリ秒）を少し超えることはある
 // （超えないように手前でやめると、1 フレームが重い PC ではほとんど速くならないので、画面のなめらかさより速さを取る）。
@@ -57,6 +57,8 @@ type Pacer struct {
 
 	last time.Time // 経過時間で決めるとき、最後に Frames を呼んだ時刻。ゼロなら数え始めていない
 	owed float64   // 経過時間で決めるとき、まだ進めていないフレーム数（1 未満の端数）
+
+	frameTime time.Duration // 倍速のとき、最後のティックで 1 フレームを進めるのにかかった時間の平均
 }
 
 // NewPacer は fps のハードの速さ合わせを作る。sampleRate はハードに渡したサンプルレート。audio が nil なら経過時間だけで決める。
@@ -128,31 +130,40 @@ func (p *Pacer) framesByClock() int {
 	return n
 }
 
-// Tick は Frames が決めた回数だけ step（Session.Step を包んだもの）を呼び、各フレームの音を AudioOut に渡す。
-// 倍速のときは、fastTickBudget を過ぎたら残りのフレームをあきらめる。
+// Tick は Frames が決めた回数だけ step（App.Step・App.StepUnseen を包んだもの）を呼び、各フレームの音を AudioOut に渡す。
+// 倍速のときは、fastTickBudget を過ぎそうなら、残りのフレームをあきらめる。
+// step の seen は、そのフレームの画面がウィンドウに出るか。最後の 1 フレームだけ true になる。
 // 最後のフレームの画面を返す。1 フレームも進めなかったときと、ハードが画面を返さなかったときは nil を返す。
 //
 // 音は再生が進んでいるときだけ渡す。止まっているあいだに渡すと列にたまり、再生が戻ったときにたまった分を鳴らし終えるまで
 // 進めなくなる（画面が止まり、音も遅れる）ため。倍速のときも、再生が追いつかずに同じことが起きるので渡さない（音は鳴らない）。
-func (p *Pacer) Tick(step func() machine.Output) *image.RGBA {
+func (p *Pacer) Tick(step func(seen bool) machine.Output) *image.RGBA {
 	var frame *image.RGBA
 	frames := p.Frames()
 	var start time.Time // 倍速のときだけ使う
 	for i := range frames {
+		last := i == frames-1
 		if p.fast() {
 			if i == 0 {
 				start = p.clock.Now()
-			} else if p.clock.Now().Sub(start) >= fastTickBudget {
-				// 1 フレーム目は必ず進める
-				break
+			}
+			// 次の 1 フレームで時間を使い切りそうなら、それを画面に出してやめる
+			if time.Duration(i+1)*p.frameTime >= fastTickBudget {
+				last = true
 			}
 		}
-		out := step()
+		out := step(last)
+		if p.fast() {
+			p.frameTime = p.clock.Now().Sub(start) / time.Duration(i+1)
+		}
 		if !p.fast() && p.audio != nil && p.audio.Playing() {
 			p.audio.Write(out.Audio)
 		}
 		if out.Frame != nil {
 			frame = out.Frame
+		}
+		if last {
+			break
 		}
 	}
 	return frame

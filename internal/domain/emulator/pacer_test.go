@@ -236,7 +236,7 @@ func TestPacerTick(t *testing.T) {
 			p := NewPacer(60, 6000, audio, &fakeClock{})
 			m := &fakeMachine{}
 			steps := 0
-			frame := p.Tick(func() machine.Output {
+			frame := p.Tick(func(bool) machine.Output {
 				steps++
 				out := m.RunFrame(machine.Input{})
 				out.Audio = make([]machine.StereoSample, 100)
@@ -255,18 +255,23 @@ func TestPacerTick(t *testing.T) {
 	}
 }
 
-// TestPacerTickFast は倍速のときに、音を渡さずに経過時間で進め、fastTickBudget を過ぎたら残りのフレームをあきらめるかを確かめる。
+// TestPacerTickFast は倍速のときに、音を渡さずに経過時間で進め、fastTickBudget を過ぎそうなら残りのフレームをあきらめ、最後のフレームだけを画面に出すかを確かめる。
 func TestPacerTickFast(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name      string
-		stepTime  time.Duration // 1 フレームを進めるのにかかる時間
-		wantSteps int
+		stepTimes []time.Duration // ティックごとの、1 フレームを進めるのにかかる時間
+		want      []int           // ティックごとの進めたフレーム数
 	}{
-		{name: "when frames are light, step all frames", stepTime: time.Millisecond, wantSteps: 4},
-		{name: "when frames are heavy, stop after budget", stepTime: 7 * time.Millisecond, wantSteps: 2},
-		{name: "when 1 frame is over budget, step 1 frame", stepTime: 20 * time.Millisecond, wantSteps: 1},
+		{name: "when frames are light, step all frames", stepTimes: []time.Duration{time.Millisecond, time.Millisecond}, want: []int{4, 4}},
+		{name: "when frames are heavy, stop at budget", stepTimes: []time.Duration{7 * time.Millisecond, 7 * time.Millisecond}, want: []int{2, 2}},
+		{name: "when 1 frame is over budget, step 1 frame once it is known", stepTimes: []time.Duration{20 * time.Millisecond, 20 * time.Millisecond}, want: []int{2, 1}},
+		{
+			name:      "when frames get light again, step all frames again",
+			stepTimes: []time.Duration{20 * time.Millisecond, time.Millisecond, time.Millisecond},
+			want:      []int{2, 1, 4},
+		},
 	}
 
 	for _, tt := range tests {
@@ -278,17 +283,26 @@ func TestPacerTickFast(t *testing.T) {
 			clock := &fakeClock{now: time.Unix(0, 0)}
 			p := NewPacer(60, 6000, audio, clock)
 			p.SetSpeed(4)
+			now := clock.now
 			p.Frames() // 数え始め
-			clock.now = clock.now.Add(time.Second / 60)
 
-			steps := 0
-			p.Tick(func() machine.Output {
-				steps++
-				clock.now = clock.now.Add(tt.stepTime)
-				return machine.Output{Audio: make([]machine.StereoSample, 100)}
-			})
-			if steps != tt.wantSteps {
-				t.Errorf("wrong steps\nwant:%d\ngot :%d", tt.wantSteps, steps)
+			var got []int
+			for _, stepTime := range tt.stepTimes {
+				now = now.Add(time.Second / 60)
+				clock.now = now
+				var seen []bool
+				p.Tick(func(s bool) machine.Output {
+					seen = append(seen, s)
+					clock.now = clock.now.Add(stepTime)
+					return machine.Output{Audio: make([]machine.StereoSample, 100)}
+				})
+				got = append(got, len(seen))
+				if i := slices.Index(seen, true); i != len(seen)-1 {
+					t.Errorf("wrong seen frame\nwant:last of %d\ngot :%v", len(seen), seen)
+				}
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("wrong steps\nwant:%v\ngot :%v", tt.want, got)
 			}
 			if audio.written != 0 {
 				t.Errorf("wrong written samples\nwant:0\ngot :%d", audio.written)
