@@ -83,14 +83,17 @@ func (t *timer) setCounter(v uint16) {
 	if falls(old, t.counter, serialFastEdgeBit) && t.serialFastEdge != nil {
 		t.serialFastEdge()
 	}
-	apuBit := uint(divAPUBit)
-	if t.doubleSpeed {
-		// 倍速モードでは DIV が倍の速さで進むので、1 つ上のビットで同じ 512 Hz にする
-		apuBit++
-	}
-	if falls(old, t.counter, apuBit) && t.divAPU != nil {
+	if falls(old, t.counter, t.divAPUBit()) && t.divAPU != nil {
 		t.divAPU()
 	}
+}
+
+// divAPUBit は DIV-APU を進めるシステムカウンタのビット。倍速モードでは DIV が倍の速さで進むので、1 つ上のビットで同じ 512 Hz にする。
+func (t *timer) divAPUBit() uint {
+	if t.doubleSpeed {
+		return divAPUBit + 1
+	}
+	return divAPUBit
 }
 
 // fallingEdge は、変わる前の signal が before で、いまの signal が 0 なら TIMA を 1 進める。あふれたら $00 にして、次の M サイクルで TMA を入れる。

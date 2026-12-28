@@ -56,7 +56,7 @@ type Pacer struct {
 	speed           int     // 実機の何倍の速さで進めるか（1 以上）
 
 	last time.Time // 経過時間で決めるとき、最後に Frames を呼んだ時刻。ゼロなら数え始めていない
-	owed float64   // 経過時間で決めるとき、まだ進めていないフレーム数（1 未満の端数）
+	owed float64   // 経過時間で決めるとき、まだ進めていないフレーム数（1 未満の端数と、Tick が時間切れで残したフレーム）
 
 	frameTime time.Duration // 倍速のとき、最近のティックで 1 フレームを進めるのにかかった時間の平均。次のティックの最初の見積もりにも使う（外れてもそのティックの中で直る）
 }
@@ -131,7 +131,7 @@ func (p *Pacer) framesByClock() int {
 }
 
 // Tick は Frames が決めた回数だけ step（App.StepInTick を包んだもの）を呼び、各フレームの音を AudioOut に渡す。
-// 倍速のときは、次の 1 フレームで fastTickBudget を過ぎそうなら、それを最後にして残りをあきらめる。
+// 倍速のときは、次の 1 フレームで fastTickBudget を過ぎそうなら、それを最後にして、残りは次のティックへ回す（上限まで遅れていれば捨てる）。
 // step の seen は、そのフレームの画面がウィンドウに出るか。最後の 1 フレームだけ true になる。
 // 最後のフレームの画面を返す。1 フレームも進めなかったときと、ハードが画面を返さなかったときは nil を返す。
 //
@@ -163,6 +163,11 @@ func (p *Pacer) Tick(step func(seen bool) machine.Output) *image.RGBA {
 			frame = out.Frame
 		}
 		if last {
+			// 時間切れで残したフレームは、次のティックで進める。上限まで遅れたとき（メニューを閉じた直後や、PC が追いつかないとき）は
+			// framesByClock が数え直しているので、残さずに捨てる
+			if frames < maxFramesPerTick*p.speed {
+				p.owed += float64(frames - 1 - i)
+			}
 			break
 		}
 	}

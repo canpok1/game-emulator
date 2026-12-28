@@ -44,14 +44,14 @@ type rtc struct {
 	latchArmed bool
 }
 
-// tick は 1 M サイクル進める。止めるビットが 1 なら進めない。
-func (r *rtc) tick() {
+// tick は cycles M サイクル（1 秒ぶんまで）進める。止めるビットが 1 なら進めない。
+func (r *rtc) tick(cycles int) {
 	if r.regs[4]&rtcHalt != 0 {
 		return
 	}
-	r.sub++
-	if r.sub == rtcCyclesPerSecond {
-		r.sub = 0
+	r.sub += cycles
+	if r.sub >= rtcCyclesPerSecond {
+		r.sub -= rtcCyclesPerSecond
 		r.addSecond()
 	}
 }

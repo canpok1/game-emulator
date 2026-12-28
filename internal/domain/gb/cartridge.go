@@ -64,8 +64,8 @@ type cartridge interface {
 	write(addr uint16, data byte)
 	// battery は電池で保たれるもの（.sav に読み書きするもの）を返す。電池が無ければ nil。
 	battery() batteryStore
-	// tick は 1 M サイクル進める（MBC3 の時計）。
-	tick()
+	// advance は cycles M サイクル進める（MBC3 の時計）。
+	advance(cycles int)
 	// powerOnCopy は、同じ ROM を差した同じ種類のカートリッジの、電源を入れた直後のもの（RAM の中身は 0）を返す（ステートを読み込むときの初期値）。
 	powerOnCopy() cartridge
 	// state はステートに入れるカートリッジの状態を返す。
@@ -217,5 +217,5 @@ func (*romOnly) battery() batteryStore {
 	return nil
 }
 
-// tick は何もしない（時計が無い）。
-func (*romOnly) tick() {}
+// advance は何もしない（時計が無い）。
+func (*romOnly) advance(int) {}

@@ -151,7 +151,7 @@ func (g *gb) runVDMA() {
 			for range perCycle {
 				g.bus.copyVDMAByte()
 			}
-			g.tick()
+			g.bus.tick()
 		}
 		v.finishBlock()
 	}

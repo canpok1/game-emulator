@@ -81,7 +81,7 @@ type thoughtInput struct {
 
 // speedInput は set_speed の引数。
 type speedInput struct {
-	Speed int `json:"speed" jsonschema:"how many times faster than the real console: 1 (normal), 2, 4 or 8"`
+	Speed int `json:"speed" jsonschema:"how many times faster than the real console: 1 (normal), 2, 4, 8 or 20"`
 }
 
 // pathInput は open_rom の引数。
@@ -111,7 +111,7 @@ func NewServer(c Controller, version string) *sdk.Server {
 	s := sdk.NewServer(&sdk.Implementation{Name: "game-emulator", Version: version}, &sdk.ServerOptions{
 		Instructions: "game-emulator is a game console emulator window that a person is watching. " +
 			"These tools do only what a person can do with the window: look at the screen, press controller buttons, and use the menu. " +
-			"The game keeps running in real time while you think (2, 4 or 8 times faster after set_speed); use pause to stop it. " +
+			"The game keeps running in real time while you think (2, 4, 8 or 20 times faster after set_speed); use pause to stop it. " +
 			"When the person watching opens the menu, wait until they close it: you cannot close it, and tools that would close it fail. " +
 			"The person cannot see your reasoning, so tell them what you are thinking with the thought argument (required by press_buttons and hold_buttons unless you pass no_thought true) or show_thought. " + buttonsSchema + ".",
 	})
@@ -122,7 +122,7 @@ func NewServer(c Controller, version string) *sdk.Server {
 	sdk.AddTool(s, &sdk.Tool{Name: "show_thought", Description: "Show what you are thinking to the person watching, below the game screen, without pressing buttons. It stays for up to 30 seconds or until the next thought. press_buttons and hold_buttons can also show a thought."}, h.showThought)
 	sdk.AddTool(s, &sdk.Tool{Name: "pause", Description: "Open the menu and pause the game (same as pressing Esc while the menu is closed)."}, h.pause)
 	sdk.AddTool(s, &sdk.Tool{Name: "resume", Description: "Close the menu and resume the game. Fails when the person watching opened the menu (wait until they close it)."}, h.resume)
-	sdk.AddTool(s, &sdk.Tool{Name: "set_speed", Description: "Change the game speed (same as the speed item in the menu): 1 is the real console speed, 2, 4 and 8 are faster and play no sound (a computer that cannot keep up runs as fast as it can). Good for long walks, level grinding, long messages and scripts. Durations in milliseconds of the other tools stay in game time, so inputs work the same and only the real time gets shorter. The game also runs faster while you think, so set it back to 1 (or pause) where standing still is dangerous, such as action games. It stays until changed, and the person can change it too; the status shows it when it is not 1. Fails when the person watching opened the menu."}, h.setSpeed)
+	sdk.AddTool(s, &sdk.Tool{Name: "set_speed", Description: "Change the game speed (same as the speed item in the menu): 1 is the real console speed, 2, 4, 8 and 20 are faster and play no sound (a computer that cannot keep up runs as fast as it can). Good for long walks, level grinding, long messages and scripts. Durations in milliseconds of the other tools stay in game time, so inputs work the same and only the real time gets shorter. The game also runs faster while you think, so set it back to 1 (or pause) where standing still is dangerous, such as action games. It stays until changed, and the person can change it too; the status shows it when it is not 1. Fails when the person watching opened the menu."}, h.setSpeed)
 	sdk.AddTool(s, &sdk.Tool{Name: "open_rom", Description: "Open a ROM file and run it from power-on, or open a folder of ROMs (same as dropping it on the window)."}, h.openROM)
 	sdk.AddTool(s, &sdk.Tool{Name: "list_roms", Description: "List the recently used ROMs and the ROMs in the ROM folder, as the menu shows them."}, h.listROMs)
 	sdk.AddTool(s, &sdk.Tool{Name: "power_cycle", Description: "Turn the running ROM off and on again."}, h.powerCycle)

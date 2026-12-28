@@ -86,5 +86,5 @@ func (c *mbc1) battery() batteryStore {
 	return batteryOf(c.ram)
 }
 
-// tick は何もしない（時計が無い）。
-func (*mbc1) tick() {}
+// advance は何もしない（時計が無い）。
+func (*mbc1) advance(int) {}

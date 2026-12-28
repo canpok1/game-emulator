@@ -35,6 +35,8 @@ const (
 	cramSize = 64
 	// paletteBytes は 1 パレットのバイト数（4 色 × 2 バイト）。
 	paletteBytes = 8
+	// paletteColors はパレットのメモリの色の数（8 パレット × 4 色）。
+	paletteColors = cramSize / colorBytes
 	// cramIndexMask は BGPI・OBPI の番地のビット（bit 0〜5）。
 	cramIndexMask = 0x3F
 	// cramAutoIncrement は BGPI・OBPI の自動加算のビット。
@@ -55,6 +57,14 @@ const (
 type colorPalette struct {
 	ram   [cramSize]byte
 	index byte // 番地のレジスタ（bit 0〜5 = 番地、bit 7 = 自動加算）
+	// colors は ram の色を画面の色にしたもの（packRGBA）。添字はパレットの番号 × 4 + 色番号。ram を変えたら setColor で合わせる
+	colors [paletteColors]uint32
+}
+
+// setColor は、ram の番地 i を含む色の colors を決め直す。
+func (c *colorPalette) setColor(i int) {
+	n := i / colorBytes
+	c.colors[n] = packRGBA(c.rgba(byte(n>>bgPixelPaletteShift), byte(n&bgPixelColor)))
 }
 
 // readIndex は番地のレジスタを読む。bit 6 は 1 で読める。
@@ -80,6 +90,7 @@ func (c *colorPalette) writeData(v byte, blocked bool) {
 	i := c.index & cramIndexMask
 	if !blocked {
 		c.ram[i] = v
+		c.setColor(int(i))
 	}
 	if c.index&cramAutoIncrement != 0 {
 		c.index = cramAutoIncrement | ((i + 1) & cramIndexMask)
@@ -104,6 +115,7 @@ func newBGPalette() colorPalette {
 	white := uint16(powerOnBGColor)
 	for i := 0; i < cramSize; i += colorBytes {
 		c.ram[i], c.ram[i+1] = byte(white), byte(white>>8)
+		c.setColor(i)
 	}
 	return c
 }
