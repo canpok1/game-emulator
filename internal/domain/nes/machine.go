@@ -67,6 +67,8 @@ type nes struct {
 	// frameEnded は画面を描き終えたところで RunFrame から返したか。次の RunFrame は続き（入力・APU・CPU）から始める
 	frameEnded bool
 
+	idleLoop idleLoop // 待ちループの検出（idle_loop.go）
+
 	audio []machine.StereoSample
 
 	traceOut io.Writer // 実行ログの書き出し先（trace.go）。nil なら取らない
@@ -94,11 +96,18 @@ func newNES(cart *cartridge, sampleRate int) *nes {
 //
 // 入力は、前のフレームを描き終えた直後（この RunFrame の頭）にコントローラへ入れる。
 // 電源を入れて最初の RunFrame は、前のフレームが無いので入力を使わない（nes-go と同じ）。
+//
+// in.SkipFrame が true なら、画面の色をなるべく決めずに進め、Frame を nil にする（ppu_hidden.go）。
 func (n *nes) RunFrame(in machine.Input) machine.Output {
+	n.ppu.hidden = in.SkipFrame
 	for !n.step(in) {
 	}
 	n.bus.applySkippedCycles()
-	return machine.Output{Frame: n.ppu.frame, Audio: n.takeAudio()}
+	out := machine.Output{Frame: n.ppu.frame, Audio: n.takeAudio()}
+	if in.SkipFrame {
+		out.Frame = nil
+	}
+	return out
 }
 
 // step は CPU を 1 命令ぶん進める。PPU・APU は命令の中で読み書きのたびに進む（tick）。
@@ -118,7 +127,12 @@ func (n *nes) step(in machine.Input) bool {
 		t.scanline = n.ppu.scanline
 		t.cycle = n.cycles
 	}
+	from := n.cpu.pc
 	n.cpu.step()
+	if n.cpu.pc <= from {
+		// 後ろへ飛んだ（ループの頭に戻ったかもしれない）
+		n.skipIdleLoop(from)
+	}
 	n.writeTrace()
 	return n.takeFrameReady()
 }

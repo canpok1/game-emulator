@@ -197,9 +197,9 @@ func (g *game) Update() error {
 	g.hintLeft = max(0, g.hintLeft-1)
 	// 録画に入れる帯は、このティックで最初にフレームを書くときに確かめ、変わっていれば描き直す（videoPanel）
 	g.video.fresh = false
-	// キーボード・ゲームパッドのボタンと AI が押しているボタンは、App.Step が合わせて（左右・上下の同時押しを除いて）1P に入れる
-	step := func() machine.Output {
-		out := g.app.Step(hand)
+	// キーボード・ゲームパッドのボタンと AI が押しているボタンは、App.StepInTick が合わせて（左右・上下の同時押しを除いて）1P に入れる
+	step := func(seen bool) machine.Output {
+		out := g.app.StepInTick(hand, seen)
 		if g.aiPanel {
 			// AI のボタンはフレームごとに見る（1 フレームだけの押下も帯に出すため）
 			g.shownButtons.observe(g.app.StepRemoteButtons())

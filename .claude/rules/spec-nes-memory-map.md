@@ -20,3 +20,5 @@ CPU・PPU のアドレス空間、ミラー、`$4000`〜`$4017` の I/O、OAMDMA
 PPU は計算を先送りしている（`internal/domain/nes/ppu_run.go`）。PPU の状態や、PPU から見えるもの（CHR のバンク・ミラーリング・VRAM）を、PPU のレジスタを通さずに見る・変えるコードを足すときは、その前に `catchUp` を呼ぶ。
 
 CPU がメモリだけを読み書きするサイクルは、バスが数えるだけにして、PPU・APU の時間をあとでまとめて進める（`bus.go` の `quietCycles`・`applySkippedCycles`）。バスの読み書きの外から PPU・APU の状態を見る・変えるコードを足すときは、`catchUp` の前に `bus.applySkippedCycles` を呼ぶ。PPU・APU から CPU に知らせるものを足したら `dotsToNextEvent`・`cyclesToNextEvent` に、サイクルごとにバスがすることを足したら `canSkipCycles` にも足す。食い違いは `machine_run_test.go` が、数えるだけにしない場合と比べて見つける。
+
+CPU が待ちループを回っているだけのあいだは、`idle_loop.go` が周回をまとめて進める。CPU の状態は `cpu` 構造体をまるごと比べるので、フィールドを足しても直さなくてよい。CPU が読み書きのほかに状態を変えるものをバスに足したら、`idleLoop` にも足す。

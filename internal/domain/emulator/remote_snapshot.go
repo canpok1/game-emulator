@@ -35,16 +35,26 @@ type Snapshot struct {
 // snapshotRecorder は、撮り始めてから every フレームごとに画面を写して覚える（Remote.mu で守る）。
 type snapshotRecorder struct {
 	every int // 何フレームごとに撮るか。覚えた枚数が keptSnapshots を超えるたびに 2 倍にする
-	count int // 撮り始めてから描いたフレームの数
+	count int // 撮り始めてから進めたフレームの数
+	drawn int // 最後に画面を描いたのが何フレーム目か（画面を省いたフレームは数えない）。まだ描いていなければ 0
 	shots []Snapshot
 }
 
-// add は 1 フレーム描いたことを数え、撮るフレームなら img（Remote が写した最新の画面）の写しを覚える。
-// img が nil（画面を写していない・リセットした直後）のフレームは数えるだけにする。フレームは撮り始めから数えた番号のまま
+// nextTaken は、次に数えるフレームが撮るフレームか。
+func (s *snapshotRecorder) nextTaken() bool {
+	return (s.count+1)%s.every == 0
+}
+
+// add は 1 フレーム進めたことを数え、撮るフレームなら img（Remote が写した最新の画面）の写しを覚える。
+// img が nil（画面を省いた・写していない・リセットした直後）のフレームは数えるだけにする。フレームは撮り始めから数えた番号のまま
 // 覚えるので、間隔を 2 倍にしても Frame%every で残すものを選べる。
 func (s *snapshotRecorder) add(img *image.RGBA) {
 	s.count++
-	if img == nil || s.count%s.every != 0 {
+	if img == nil {
+		return
+	}
+	s.drawn = s.count
+	if s.count%s.every != 0 {
 		return
 	}
 	s.shots = append(s.shots, Snapshot{Frame: s.count, Image: cloneRGBA(img)})
@@ -102,8 +112,8 @@ func (r *Remote) TakeSnapshots() []Snapshot {
 		return nil
 	}
 	shots := s.shots
-	if r.screen != nil && s.count > 0 && (len(shots) == 0 || shots[len(shots)-1].Frame != s.count) {
-		shots = append(shots, Snapshot{Frame: s.count, Image: cloneRGBA(r.screen)})
+	if r.screen != nil && s.drawn > 0 && (len(shots) == 0 || shots[len(shots)-1].Frame != s.drawn) {
+		shots = append(shots, Snapshot{Frame: s.drawn, Image: cloneRGBA(r.screen)})
 	}
 	return pickEvenly(shots, MaxSnapshots)
 }

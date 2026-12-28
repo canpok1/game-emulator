@@ -12,4 +12,4 @@ iNES ヘッダの解析、PRG-ROM / CHR-ROM の配置、マッパー0（NROM）�
 
 市販ゲームの ROM とその中身は、テストのデータにもドキュメントにも入れない。テストのヘッダはテストの中で組み立てる。
 
-PPU は計算を先送りしている（`internal/domain/nes/ppu_run.go`）。PPU の状態や、PPU から見えるもの（CHR のバンク・ミラーリング・VRAM）を、PPU のレジスタを通さずに見る・変えるコードを足すときは、その前に `catchUp` を呼ぶ。
+PPU は計算を先送りしている（`internal/domain/nes/ppu_run.go`）。PPU の状態や、PPU から見えるもの（CHR のバンク・ミラーリング・VRAM）を、PPU のレジスタを通さずに見る・変えるコードを足すときは、その前に `catchUp` を呼ぶ。PPU のアドレスバスを見張るマッパー（MMC3 の IRQ など）を足すときは、タイルの取得を省く `ppu_hidden.go` も見直す。
