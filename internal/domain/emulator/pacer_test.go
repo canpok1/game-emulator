@@ -255,7 +255,7 @@ func TestPacerTick(t *testing.T) {
 	}
 }
 
-// TestPacerTickFast は倍速のときに、音を渡さずに経過時間で進め、fastTickBudget を過ぎそうなら残りのフレームをあきらめ、最後のフレームだけを画面に出すかを確かめる。
+// TestPacerTickFast は倍速のときに、音を渡さずに経過時間で進め、fastTickBudget を過ぎそうなら残りのフレームを次のティックへ回し、最後のフレームだけを画面に出すかを確かめる。
 func TestPacerTickFast(t *testing.T) {
 	t.Parallel()
 
@@ -268,9 +268,9 @@ func TestPacerTickFast(t *testing.T) {
 		{name: "when frames are heavy, stop at budget", stepTimes: []time.Duration{7 * time.Millisecond, 7 * time.Millisecond}, want: []int{2, 2}},
 		{name: "when 1 frame is over budget, step 1 frame once it is known", stepTimes: []time.Duration{20 * time.Millisecond, 20 * time.Millisecond}, want: []int{2, 1}},
 		{
-			name:      "when frames get light again, step all frames again",
-			stepTimes: []time.Duration{20 * time.Millisecond, time.Millisecond, time.Millisecond},
-			want:      []int{2, 1, 4},
+			name:      "when frames get light again, step frames left over too",
+			stepTimes: []time.Duration{20 * time.Millisecond, time.Millisecond, time.Millisecond, time.Millisecond},
+			want:      []int{2, 1, 8, 4},
 		},
 	}
 

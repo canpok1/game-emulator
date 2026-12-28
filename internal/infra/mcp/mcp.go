@@ -81,7 +81,7 @@ type thoughtInput struct {
 
 // speedInput は set_speed の引数。
 type speedInput struct {
-	Speed int `json:"speed" jsonschema:"how many times faster than the real console: 1 (normal), 2, 4 or 8"`
+	Speed int `json:"speed" jsonschema:"how many times faster than the real console: 1 (normal), 2, 4, 8 or 20"`
 }
 
 // pathInput は open_rom の引数。
@@ -111,7 +111,7 @@ func NewServer(c Controller, version string) *sdk.Server {
 	s := sdk.NewServer(&sdk.Implementation{Name: "game-emulator", Version: version}, &sdk.ServerOptions{
 		Instructions: "game-emulator is a game console emulator window that a person is watching. " +
 			"These tools do only what a person can do with the window: look at the screen, press controller buttons, and use the menu. " +
-			"The game keeps running in real time while you think (2, 4 or 8 times faster after set_speed); use pause to stop it. " +
+			"The game keeps running in real time while you think (2, 4, 8 or 20 times faster after set_speed); use pause to stop it. " +
 			"When the person watching opens the menu, wait until they close it: you cannot close it, and tools that would close it fail. " +
 			"The person cannot see your reasoning, so tell them what you are thinking with the thought argument (required by press_buttons and hold_buttons unless you pass no_thought true) or show_thought. " + buttonsSchema + ".",
 	})
