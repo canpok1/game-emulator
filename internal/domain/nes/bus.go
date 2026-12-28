@@ -76,6 +76,10 @@ type bus struct {
 	// clock・clockEnd を呼ばずにこれを 1 減らし、skippedCycles を 1 増やす（skipCycle）。0 なら数えるだけのサイクルは使わない
 	quietCycles   int
 	skippedCycles int
+	// timeApplied は applySkippedCycles を呼んだ回数、memoryWrites は数えるだけのサイクルで書いた回数（ダミーの書き込みも 1 回）。
+	// 待ちループの検出（idle_loop.go）が、2 つの時点のあいだに、数えるだけにできないサイクルや書き込みがあったかを見るのに使う
+	timeApplied  uint64
+	memoryWrites uint64
 	// clockSkipped は、skippedCycles ぶん PPU・APU の時間を進める。quietCycles を 0 より大きくするのは、これを入れたときだけ
 	clockSkipped func(cycles int)
 	// haltedCycleEnd は DMA で CPU が止まっているサイクルの終わりに呼ぶ（CPU が NMI 線を見る）。nil なら何もしない
@@ -195,6 +199,7 @@ func (b *bus) readMemory(addr uint16) byte {
 func (b *bus) write(addr uint16, data byte) {
 	if b.quietCycles > 0 && isWritableMemory(addr) {
 		b.skipCycle()
+		b.memoryWrites++
 		b.writeNoTick(addr, data)
 		return
 	}
@@ -288,6 +293,7 @@ func (b *bus) skipCycle() {
 // applySkippedCycles は、数えるだけにしたサイクルのぶん PPU・APU の時間を進めて、数えるだけにするのをやめる（quietCycles を決め直すまで）。
 // 数えるだけにできないサイクルを始める前と、フレームの終わり・PPU の位置を実行ログに残す前に呼ぶ。
 func (b *bus) applySkippedCycles() {
+	b.timeApplied++
 	b.quietCycles = 0
 	if b.skippedCycles == 0 {
 		return

@@ -10,6 +10,14 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
+// disableQuietCycles は n に数えるだけのサイクル（bus.quietCycles）を使わせず、毎サイクル PPU・APU を進めさせる。待ちループもまとめなくなる。
+func disableQuietCycles(n *nes) {
+	n.bus.clockEnd = func() {
+		n.tickEnd()
+		n.bus.quietCycles = 0
+	}
+}
+
 // TestNESSkippedCycles は、メモリだけを読み書きするサイクルを数えるだけにした結果（bus.quietCycles）が、
 // 毎サイクル PPU・APU を進めた結果と同じになるかを確かめる。
 func TestNESSkippedCycles(t *testing.T) {
@@ -39,11 +47,7 @@ func TestNESSkippedCycles(t *testing.T) {
 				return newNES(cart, testSampleRate)
 			}
 			want, got := newMachine(), newMachine()
-			// 数えるだけのサイクルを使わせない
-			want.bus.clockEnd = func() {
-				want.tickEnd()
-				want.bus.quietCycles = 0
-			}
+			disableQuietCycles(want)
 			skipped := 0
 			got.bus.clockSkipped = func(cycles int) {
 				skipped += cycles
