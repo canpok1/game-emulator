@@ -3,8 +3,8 @@ package emulator
 import (
 	"errors"
 	"image"
-	"image/color"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -26,6 +26,7 @@ func flushVideoQueue(q *videoQueue) {
 type writtenFrame struct {
 	rect  image.Rectangle
 	pix   []byte
+	panel *image.RGBA
 	audio []machine.StereoSample
 }
 
@@ -39,7 +40,7 @@ type copySink struct {
 	aborted  bool
 }
 
-func (s *copySink) WriteFrame(frame *image.RGBA, audio []machine.StereoSample) error {
+func (s *copySink) WriteFrame(frame, panel *image.RGBA, audio []machine.StereoSample) error {
 	if s.started != nil {
 		s.started <- struct{}{}
 	}
@@ -49,7 +50,7 @@ func (s *copySink) WriteFrame(frame *image.RGBA, audio []machine.StereoSample) e
 	if s.writeErr != nil {
 		return s.writeErr
 	}
-	s.written = append(s.written, writtenFrame{rect: frame.Rect, pix: append([]byte(nil), frame.Pix...), audio: append([]machine.StereoSample(nil), audio...)})
+	s.written = append(s.written, writtenFrame{rect: frame.Rect, pix: append([]byte(nil), frame.Pix...), panel: panel, audio: append([]machine.StereoSample(nil), audio...)})
 	return nil
 }
 
@@ -107,38 +108,34 @@ func TestVideoQueueWriteFrame(t *testing.T) {
 func TestVideoQueueWritePanel(t *testing.T) {
 	t.Parallel()
 
+	a, b := image.NewRGBA(image.Rect(0, 0, VideoScale, 1)), image.NewRGBA(image.Rect(0, 0, VideoScale, 1))
 	tests := []struct {
 		name   string
-		colors []byte // フレームごとの帯の色（画素のすべてのバイト）
+		panels []*image.RGBA // フレームごとの帯
 	}{
-		{name: "when panel is reused by caller, write it as it was under frame", colors: []byte{10, 20, 30}},
+		{name: "when panels are given, pass same images to sink in order", panels: []*image.RGBA{a, a, b, nil}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			sink := &copySink{gate: make(chan struct{})} // すべてためてから書く
+			sink := &copySink{}
 			q := newVideoQueue(sink)
-			frame := image.NewRGBA(image.Rect(0, 0, 1, 1))
-			panel := image.NewRGBA(image.Rect(0, 0, VideoScale, 1))
-			for _, c := range tt.colors {
-				for i := range panel.Pix {
-					panel.Pix[i] = c
-				}
-				if err := q.WriteFrame(frame, panel, nil); err != nil {
+			for _, p := range tt.panels {
+				if err := q.WriteFrame(image.NewRGBA(image.Rect(0, 0, 1, 1)), p, nil); err != nil {
 					t.Fatalf("wrong error\nwant:nil\ngot :%v", err)
 				}
 			}
-			close(sink.gate)
 			if err := q.Close(); err != nil {
 				t.Fatalf("wrong error\nwant:nil\ngot :%v", err)
 			}
-			var got []byte
+			var got []*image.RGBA
 			for _, w := range sink.written {
-				got = append(got, w.pix[len(w.pix)-1])
+				got = append(got, w.panel)
 			}
-			if !reflect.DeepEqual(got, tt.colors) {
-				t.Errorf("wrong panels\nwant:%#v\ngot :%#v", tt.colors, got)
+			// 同じ画像なら変換を省けるように、写しではなく渡した画像そのものが届くことを確かめる
+			if !slices.Equal(got, tt.panels) {
+				t.Errorf("wrong panels\nwant:%p\ngot :%p", tt.panels, got)
 			}
 		})
 	}
@@ -293,59 +290,6 @@ func TestVideoQueueAbort(t *testing.T) {
 			<-done
 			if len(sink.written) != tt.wantWritten || !sink.aborted {
 				t.Errorf("wrong sink\nwant:written %d, aborted true\ngot :written %d, aborted %v", tt.wantWritten, len(sink.written), sink.aborted)
-			}
-		})
-	}
-}
-
-func TestComposeVideo(t *testing.T) {
-	t.Parallel()
-
-	const s = VideoScale
-	// 2×10 の画面。左の列は赤、右の列は緑。下に青い帯を足す
-	red, green, blue := color.RGBA{R: 0xff, A: 0xff}, color.RGBA{G: 0xff, A: 0xff}, color.RGBA{B: 0xff, A: 0xff}
-	frame := image.NewRGBA(image.Rect(0, 0, 2, 10))
-	for y := range 10 {
-		frame.SetRGBA(0, y, red)
-		frame.SetRGBA(1, y, green)
-	}
-	panel := image.NewRGBA(image.Rect(0, 0, 2*s, 4))
-	for i := 0; i < len(panel.Pix); i += 4 {
-		copy(panel.Pix[i:], []byte{0, 0, 0xff, 0xff})
-	}
-	old := image.NewRGBA(image.Rect(0, 0, 50, 50))
-	for i := range old.Pix {
-		old.Pix[i] = 0x55
-	}
-
-	tests := []struct {
-		name string
-		dst  *image.RGBA
-	}{
-		{name: "when no image to reuse, make scaled frame with panel under it"},
-		{name: "when image is reused, leave nothing of old one", dst: old},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got := composeVideo(tt.dst, frame, panel)
-			if want := image.Rect(0, 0, 2*s, 10*s+4); got.Rect != want {
-				t.Fatalf("wrong size\nwant:%v\ngot :%v", want, got.Rect)
-			}
-			for y := range got.Rect.Dy() {
-				for x := range got.Rect.Dx() {
-					want := red
-					switch {
-					case y >= 10*s:
-						want = blue
-					case x >= s:
-						want = green
-					}
-					if c := got.RGBAAt(x, y); c != want {
-						t.Fatalf("wrong pixel at (%v, %v)\nwant:%#v\ngot :%#v", x, y, want, c)
-					}
-				}
 			}
 		})
 	}

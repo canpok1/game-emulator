@@ -31,8 +31,11 @@ type VideoOptions struct {
 // VideoSink は書いている途中の動画。
 type VideoSink interface {
 	// WriteFrame は 1 フレームの画面と、そのフレームの音を足す。画面の大きさは最初のフレームで決まり、変わるか nil ならエラーを返す。
+	// panel が nil でなければ、VideoOptions.Scale 倍に拡大した画面の下に、panel を拡大せずに足す。panel の幅は、拡大した画面と同じにする。
+	// panel の有無と大きさも、最初のフレームで決まる。
 	// frame と audio は呼んだあとに書き換えてよい（中で写す）。videoQueue も、同じ画像を使い回して渡す。
-	WriteFrame(frame *image.RGBA, audio []machine.StereoSample) error
+	// panel は書き換えてはいけない。中身を変えるときは、別の画像を渡す（前と同じ画像なら、中身も同じとみなして変換を省く）。
+	WriteFrame(frame, panel *image.RGBA, audio []machine.StereoSample) error
 	// Close は書き終えて path に保存する。フレームを 1 つも書いていなければエラーを返す。2 回目からは何もしない。
 	// 時間がかかることがある（音の変換など）。WriteFrame・Abort と同時には呼ばない。
 	Close() error

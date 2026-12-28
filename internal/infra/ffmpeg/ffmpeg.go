@@ -58,10 +58,17 @@ type videoWriter struct {
 	stderr     lockedBuffer
 	waited     bool
 	waitErr    error
-	frameBytes []byte
+	frameBytes []byte // ffmpeg へ流す 1 フレーム。帯を足すときは yuv.pix
 	bounds     [2]int // 最初のフレームの幅と高さ
-	frames     int
-	finished   bool
+
+	// 画面の下に帯を足すときだけ使う。大きな画像を RGBA のまま流すと、流すのと ffmpeg の色の変換に時間がかかるので、
+	// 拡大と帯の合成をここでして、yuv420p（RGBA の 3/8 の大きさ）で流す。帯は変わったときだけ変換する
+	yuv         *yuvImage
+	panel       *image.RGBA // yuv に描いてある帯
+	panelBounds [2]int      // 最初のフレームの帯の幅と高さ。帯が無ければ 0
+
+	frames   int
+	finished bool
 }
 
 // lockedBuffer は ffmpeg の標準エラーを溜める。exec が別の goroutine で書き込むので、読み書きを排他する。
@@ -157,11 +164,22 @@ func checkWritable(dir string) error {
 func (v *videoWriter) videoPath() string { return filepath.Join(v.tmpDir, "video.mp4") }
 func (v *videoWriter) audioPath() string { return filepath.Join(v.tmpDir, "audio.f32") }
 
-// start は最初のフレームの大きさで映像の ffmpeg を起動する。
-func (v *videoWriter) start(w, h int) error {
-	v.bounds = [2]int{w, h}
-	v.frameBytes = make([]byte, w*h*4)
-	cmd := exec.Command(v.ffmpeg, v.encodeArgs(w, h)...) //nolint:gosec // ffmpeg は利用者の環境のもの。引数はこのパッケージで組み立てる
+// start は最初のフレーム（w×h の画面と、panelW×panelH の帯。帯が無ければ 0）の大きさで映像の ffmpeg を起動する。
+func (v *videoWriter) start(w, h, panelW, panelH int) error {
+	args := v.encodeArgs(w, h)
+	if panelW > 0 {
+		vw, vh := w*v.scale, h*v.scale+panelH
+		if panelW != vw || vw%2 != 0 || vh%2 != 0 {
+			return fmt.Errorf("failed to start video, panel must be as wide as scaled frame and video size must be even; panel width: %v, video: %vx%v", panelW, vw, vh)
+		}
+		v.yuv = newYUVImage(vw, vh)
+		v.frameBytes = v.yuv.pix
+		args = v.encodeYUVArgs(vw, vh)
+	} else {
+		v.frameBytes = make([]byte, w*h*4)
+	}
+	v.bounds, v.panelBounds = [2]int{w, h}, [2]int{panelW, panelH}
+	cmd := exec.Command(v.ffmpeg, args...) //nolint:gosec // ffmpeg は利用者の環境のもの。引数はこのパッケージで組み立てる
 	cmd.Stderr = &v.stderr
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -178,16 +196,25 @@ func (v *videoWriter) start(w, h int) error {
 
 // encodeArgs は標準入力の RGBA の生データを H.264 の映像だけの MP4 にする ffmpeg の引数。拡大は最近傍で、ドットをぼかさない。
 func (v *videoWriter) encodeArgs(w, h int) []string {
-	return []string{
+	return v.rawVideoArgs("rgba", w, h, "-vf", fmt.Sprintf("scale=%d:%d:flags=neighbor", w*v.scale, h*v.scale))
+}
+
+// encodeYUVArgs は encodeArgs と同じ動画を、拡大も色の変換も済んだ w×h の yuv420p の生データから作る ffmpeg の引数。
+func (v *videoWriter) encodeYUVArgs(w, h int) []string {
+	return v.rawVideoArgs("yuv420p", w, h)
+}
+
+// rawVideoArgs は標準入力の、画素の形式が pixFmt で w×h の生データを、filter（無ければ空）を通して H.264 の映像だけの MP4 にする ffmpeg の引数。
+func (v *videoWriter) rawVideoArgs(pixFmt string, w, h int, filter ...string) []string {
+	args := []string{
 		"-hide_banner", "-loglevel", "error", "-y",
-		"-f", "rawvideo", "-pix_fmt", "rgba",
+		"-f", "rawvideo", "-pix_fmt", pixFmt,
 		"-s", fmt.Sprintf("%dx%d", w, h),
 		"-framerate", strconv.FormatFloat(v.fps, 'f', -1, 64),
 		"-i", "-",
-		"-vf", fmt.Sprintf("scale=%d:%d:flags=neighbor", w*v.scale, h*v.scale),
-		"-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
-		v.videoPath(),
 	}
+	args = append(args, filter...)
+	return append(args, "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", v.videoPath())
 }
 
 // muxArgs は映像と音を 1 つの MP4 にして out に書く ffmpeg の引数。音が無ければ映像だけにする。
@@ -200,28 +227,31 @@ func (v *videoWriter) muxArgs(out string) []string {
 	return append(args, "-c:v", "copy", "-movflags", "+faststart", "-f", "mp4", out)
 }
 
-// WriteFrame は 1 フレームの画面を ffmpeg へ流し、音を一時ファイルに足す。
-func (v *videoWriter) WriteFrame(frame *image.RGBA, audio []machine.StereoSample) error {
+// WriteFrame は 1 フレームの画面（panel があれば、その下に足したもの）を ffmpeg へ流し、音を一時ファイルに足す。
+func (v *videoWriter) WriteFrame(frame, panel *image.RGBA, audio []machine.StereoSample) error {
 	if v.finished || v.waited {
 		return errors.New("failed to write video frame, video is already finished")
 	}
 	if frame == nil {
 		return errors.New("failed to write video frame, frame is nil")
 	}
-	b := frame.Bounds()
-	w, h := b.Dx(), b.Dy()
+	w, h := frame.Rect.Dx(), frame.Rect.Dy()
+	var pw, ph int
+	if panel != nil {
+		pw, ph = panel.Rect.Dx(), panel.Rect.Dy()
+	}
 	if v.frameBytes == nil {
-		if err := v.start(w, h); err != nil {
+		if err := v.start(w, h, pw, ph); err != nil {
 			return err
 		}
 	}
 	if w != v.bounds[0] || h != v.bounds[1] {
 		return fmt.Errorf("failed to write video frame, frame size changed; first: %vx%v, now: %vx%v", v.bounds[0], v.bounds[1], w, h)
 	}
-	for y := range h {
-		i := frame.PixOffset(b.Min.X, b.Min.Y+y)
-		copy(v.frameBytes[y*w*4:(y+1)*w*4], frame.Pix[i:i+w*4])
+	if now := [2]int{pw, ph}; now != v.panelBounds {
+		return fmt.Errorf("failed to write video frame, panel size changed; first: %vx%v, now: %vx%v", v.panelBounds[0], v.panelBounds[1], pw, ph)
 	}
+	v.fillFrameBytes(frame, panel)
 	if _, err := v.stdin.Write(v.frameBytes); err != nil {
 		// ffmpeg が先に終わっている。終わるのを待ってから、ffmpeg が出したメッセージを添える
 		werr := v.wait()
@@ -239,6 +269,22 @@ func (v *videoWriter) WriteFrame(frame *image.RGBA, audio []machine.StereoSample
 	}
 	v.samples += len(audio)
 	return nil
+}
+
+// fillFrameBytes は frame と panel を、ffmpeg へ流す形で frameBytes に入れる。
+func (v *videoWriter) fillFrameBytes(frame, panel *image.RGBA) {
+	if panel == nil {
+		w := frame.Rect.Dx() * 4
+		for y := range frame.Rect.Dy() {
+			copy(v.frameBytes[y*w:][:w], frame.Pix[y*frame.Stride:])
+		}
+		return
+	}
+	v.yuv.draw(frame, 0, v.scale)
+	if panel != v.panel {
+		v.yuv.draw(panel, frame.Rect.Dy()*v.scale, 1)
+		v.panel = panel
+	}
 }
 
 // wait は映像の ffmpeg の標準入力を閉じ、終わるのを待つ。2 回目からは 1 回目の結果を返す。

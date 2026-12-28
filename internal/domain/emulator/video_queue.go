@@ -1,7 +1,6 @@
 package emulator
 
 import (
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
@@ -13,7 +12,7 @@ import (
 
 // videoQueueFrames は videoQueue にためられるフレームの数。これだけたまったら、書き終わるまで WriteFrame が待つ
 // （フレームを捨てると動画の画面と音がずれるので、捨てずにゲームを待たせる）。
-// 等速の約 0.5 秒ぶんで、VideoEncoder がときどき遅くなるのを吸収する。使うメモリの上限も決まる（1 フレームは、AI の帯を足す NES で約 1 MB）。
+// 等速の約 0.5 秒ぶんで、VideoEncoder がときどき遅くなるのを吸収する。使うメモリの上限も決まる（1 フレームの画面は、NES で約 0.2 MB）。
 const videoQueueFrames = 30
 
 // errVideoWrite は、フレームを動画に書けなかったときのエラー（videoQueue が返す）。書き終えたあとの保存の失敗と見分けるのに使う。
@@ -22,8 +21,8 @@ var errVideoWrite = errors.New("failed to write video frame")
 // errNilVideoFrame は、書く画面が無いときのエラー。
 var errNilVideoFrame = errors.New("failed to queue video frame, frame is nil")
 
-// videoQueue は、録画のフレームをためて、別の goroutine で VideoSink に書く。拡大と帯の合成（composeVideo）も、その goroutine でする。
-// どちらもゲームの計算より時間がかかることがあり、待つと倍速が出なくなるため。
+// videoQueue は、録画のフレームをためて、別の goroutine で VideoSink に書く。
+// 書くのはゲームの計算より時間がかかることがあり、待つと倍速が出なくなるため。
 // WriteFrame・Close・Abort はゲームループの goroutine から呼ぶ（Close は WriteFrame を呼び終えたあとなら、別の goroutine からでもよい）。
 // 使い終えたら Close か Abort のどちらかを 1 度だけ呼び、そのあとは使わない。
 type videoQueue struct {
@@ -36,13 +35,11 @@ type videoQueue struct {
 	aborted atomic.Bool      // たまっているフレームを書かずに捨てるか
 }
 
-// videoFrame は書くのを待っている 1 フレーム。中身は写しで、書き終えたら入れ物を使い回す。
+// videoFrame は書くのを待っている 1 フレーム。frame と audio は写しで、書き終えたら入れ物を使い回す。
 type videoFrame struct {
 	frame image.RGBA
-	panel image.RGBA // 画面の下に足す帯。hasPanel が false なら使わない
+	panel *image.RGBA // 画面の下に足す帯。書き換えられないので写さない。nil なら足さない
 	audio []machine.StereoSample
-	// hasPanel が true なら、画面を VideoScale 倍にして帯を足す。false なら画面をそのまま書く（拡大は VideoEncoder がする）
-	hasPanel bool
 }
 
 // newVideoQueue は sink に書く videoQueue を作り、書く goroutine を始める。
@@ -64,24 +61,19 @@ func newVideoQueue(sink VideoSink) *videoQueue {
 // run はたまったフレームを順に書く。失敗したら、残りは書かずに捨てる（WriteFrame が待ち続けないよう、入れ物は返す）。
 func (q *videoQueue) run() {
 	defer close(q.done)
-	var composed *image.RGBA // 帯を足した画面。使い回す
 	for f := range q.frames {
 		if q.err == nil && !q.aborted.Load() {
-			frame := &f.frame
-			if f.hasPanel {
-				composed = composeVideo(composed, &f.frame, &f.panel)
-				frame = composed
-			}
-			if err := q.sink.WriteFrame(frame, f.audio); err != nil {
+			if err := q.sink.WriteFrame(&f.frame, f.panel, f.audio); err != nil {
 				q.err = fmt.Errorf("%w: %w", errVideoWrite, err)
 				close(q.failed)
 			}
 		}
+		f.panel = nil // 使い終えた帯のメモリを放せるようにする
 		q.free <- f
 	}
 }
 
-// WriteFrame は 1 フレームの画面 frame と音 audio を写してためる。panel が nil でなければ、画面を VideoScale 倍にした下に足して書く。
+// WriteFrame は 1 フレームの画面 frame と音 audio を写してためる。panel が nil でなければ、画面の下に足す帯として、写さずに VideoSink へ渡す（あとから書き換えてはいけない）。
 // 上限までたまっていたら、1 つ書き終わるまで待つ。前のフレームを書くのに失敗していたら、そのエラーを返す
 // （失敗は、起きたあとの WriteFrame か Close で分かる）。
 func (q *videoQueue) WriteFrame(frame, panel *image.RGBA, audio []machine.StereoSample) error {
@@ -97,10 +89,7 @@ func (q *videoQueue) WriteFrame(frame, panel *image.RGBA, audio []machine.Stereo
 	default:
 	}
 	copyImage(&f.frame, frame)
-	f.hasPanel = panel != nil
-	if f.hasPanel {
-		copyImage(&f.panel, panel)
-	}
+	f.panel = panel
 	f.audio = append(f.audio[:0], audio...)
 	q.frames <- f
 	return nil
@@ -139,33 +128,4 @@ func resizeImage(img *image.RGBA, w, h int) {
 		img.Pix = make([]byte, n)
 	}
 	img.Pix, img.Stride, img.Rect = img.Pix[:n], w*4, image.Rect(0, 0, w, h)
-}
-
-// composeVideo は frame を VideoScale 倍にして上に置き、その下に panel を置いた画面を返す。panel の幅は拡大した画面と同じにする（狭いと、残りの画素が決まらない）。
-// dst があれば、その入れ物を使い回す。
-func composeVideo(dst, frame, panel *image.RGBA) *image.RGBA {
-	const s = VideoScale
-	fw, fh := frame.Rect.Dx(), frame.Rect.Dy()
-	if dst == nil {
-		dst = &image.RGBA{}
-	}
-	resizeImage(dst, fw*s, fh*s+panel.Rect.Dy())
-	// 1 行を横に s 倍にしてから、それを s 行に写す（ドットをぼかさない）
-	for y := range fh {
-		src := frame.Pix[y*frame.Stride:][:fw*4]
-		rows := dst.Pix[y*s*dst.Stride:][:s*dst.Stride]
-		top := rows[:dst.Stride]
-		for x := range fw {
-			px := binary.NativeEndian.Uint32(src[x*4:])
-			out := top[x*s*4:][:s*4]
-			for i := range s {
-				binary.NativeEndian.PutUint32(out[i*4:], px)
-			}
-		}
-		for i := 1; i < s; i++ {
-			copy(rows[i*dst.Stride:], top)
-		}
-	}
-	draw.Draw(dst, image.Rect(0, fh*s, fw*s, dst.Rect.Dy()), panel, panel.Rect.Min, draw.Src)
-	return dst
 }

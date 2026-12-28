@@ -140,7 +140,7 @@ func Run(s *emulator.Session, opts Options) error {
 		out := s.Step(0)
 		frame := s.Frames()
 		if video != nil {
-			if err := video.WriteFrame(out.Frame, out.Audio); err != nil {
+			if err := video.WriteFrame(out.Frame, nil, out.Audio); err != nil {
 				return fmt.Errorf("failed to write video; frame: %v: %w", frame, err)
 			}
 		}
