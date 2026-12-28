@@ -47,7 +47,7 @@ var stateSkipFields = map[string]string{
 	"nes.bus.quietCycles":           "数えるだけにしてよいサイクル数。状態を戻すと 0 にして決め直す",
 	"nes.bus.skippedCycles":         "数えるだけにしたサイクル数。状態は PPU・APU の時間を進めてから保存する（RunFrame の終わり）",
 	"nes.bus.timeApplied":           "待ちループの検出で、変わったかだけを見る回数",
-	"nes.bus.memoryWrites":          "待ちループの検出で、変わったかだけを見る回数",
+	"nes.bus.memoryWrites":          "待ちループの検出で、2 つの時点の差だけを見る回数",
 	"nes.idleLoop":                  "待ちループの検出で覚えた様子。フレームをまたいで比べない",
 	"nes.apu.deferredCycles":        "先送りしているサイクル数。状態は先送りした分を計算してから保存する",
 	"nes.apu.deferLimit":            "先送りしてよいサイクル数。状態を戻すと決め直す",

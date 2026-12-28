@@ -33,17 +33,19 @@ type idleLoop struct {
 func (n *nes) skipIdleLoop(from uint16) {
 	b := n.bus
 	if b.quietCycles == 0 {
+		// 数えるだけのサイクルが切れるときは timeApplied も変わるので、残った古い様子と一致することは無い
 		return
 	}
 	last := &n.idleLoop
 	if b.timeApplied == last.timeApplied && b.openBus == last.openBus && b.internalBus == last.internalBus && *n.cpu == last.cpu {
 		if counters, ok := n.idleLoopCounters(from, b.memoryWrites-last.memoryWrites); ok {
+			// 1 命令は 2 サイクル以上なので、0 にはならない
 			lapCycles := b.skippedCycles - last.skippedCycles
 			laps := b.quietCycles / lapCycles
 			b.quietCycles -= laps * lapCycles
 			b.skippedCycles += laps * lapCycles
 			for _, addr := range counters {
-				b.ram[addr] += byte(laps)
+				b.ram[addr] += byte(laps) // INC と同じく 256 で一周する
 			}
 		}
 	}
@@ -68,10 +70,18 @@ func (n *nes) idleLoopCounters(from uint16, writes uint64) ([]uint16, bool) {
 	return counters, ok && writes == 2*uint64(len(counters))
 }
 
-// countingLoop は start から end（start へ戻る分岐か JMP）までの命令を読み、RAM の値を INC で数えることのほかはメモリを読むだけの、
+// countingLoop は start から、start へ戻る命令（end のアドレスにある分岐か JMP）の手前までの命令を読み、RAM の値を INC で数えることのほかはメモリを読むだけの、
 // 途中で分岐しないループなら、数えるアドレスと true を返す。数えた値を読むもの・INC の結果のフラグで分岐するもの（数えた値で動きが変わる）と、
 // 知らない命令があるものは false。
+// 時間で変わるアドレス（$2002 など）を読むかは見ない（読めば bus.timeApplied が変わり、呼ぶ前の比較で外れる）。
 func (n *nes) countingLoop(start, end uint16) ([]uint16, bool) {
+	switch opcodes[n.bus.peek(end)].mode {
+	case modeRelative:
+	case modeAbsolute: // JMP。JSR なら戻り先を積むので、書いた回数が合わない
+	default:
+		// JMP ($nnnn) や RTS は、数えた値を読んで飛ぶかもしれない
+		return nil, false
+	}
 	if start < 0x8000 || end-start > idleLoopMaxBytes {
 		// ROM のコードだけを調べる（RAM のコードは、数えることで書き換わるかもしれない）
 		return nil, false

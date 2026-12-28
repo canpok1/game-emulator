@@ -1,6 +1,7 @@
 ---
 paths:
   - "internal/domain/nes/machine*.go"
+  - "internal/domain/nes/idle_loop*.go"
 ---
 
 # NES の本体（部品の同期・割り込みの配線・入力）を触るときに読む仕様
