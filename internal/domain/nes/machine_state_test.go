@@ -33,6 +33,7 @@ var stateSkipFields = map[string]string{
 	"nes.frameReady":                "命令の中だけ立つ。step から戻るときは frameEnded に移している",
 	"nes.cpu.resetPC":               "nestest の自動実行用",
 	"nes.cpu.hasResetPC":            "nestest の自動実行用",
+	"nes.ppu.hidden":                "画面を使わないフレームか。RunFrame のたびに入れ直す",
 	"nes.ppu.deferredDots":          "先送りしているドット数。状態は先送りした分を計算してから保存する",
 	"nes.ppu.deferLimit":            "先送りしてよいドット数。状態を戻すと 0 にして決め直す",
 	"nes.apu.mixed":                 "混ぜた出力の使い回し。状態を戻すと混ぜ直す",

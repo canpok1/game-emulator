@@ -86,7 +86,7 @@
 
 - NES はすべて `internal/domain/nes` の 1 パッケージで、部品はファイルで分かれている。外から見えるのは `Factory` だけ（`internal/domain/nes/machine.go`）
 - `nes` は `machine.Machine` を満たし、任意の `MemoryReader`・`Battery`・`Tracer` も満たす（`var _ ... = (*nes)(nil)` の並び）
-- `emulator.Session.Step` が呼ぶ `nes.RunFrame` が入口。ここから下がこのコースの中身
+- `emulator.Session` が 1 フレームごとに呼ぶ `nes.RunFrame` が入口。ここから下がこのコースの中身
 
 ### 出典
 
@@ -225,7 +225,7 @@ PPU（2C02）は 1 ラインに 341 ドット、1 フレームに 262 ライン�
 | 1 | `docs/spec/nes/ppu.md` | クロックとフレームの構成、レジスタ、内部レジスタ v / t / x / w、VBlank と NMI、スプライト0ヒット |
 | 2 | `internal/domain/nes/ppu.go` の先頭 | `screenWidth`・`screenHeight`・`ppuDotsPerLine`・`ppuPostRenderLine`・`ppuVBlankLine`・`ppuPreRenderLine` |
 | 3 | `internal/domain/nes/ppu.go` | `step`（1 ドットの処理の並び）、`stepStatus`（VBlank の始まりとプリレンダーライン）、`nextDot`（奇数フレームのドット飛ばし）、`renderPixel` |
-| 4 | `internal/domain/nes/ppu_run.go` | PPU を速く進める入口。`advance`（CPU から見えるところまで計算を先送りする）、`catchUp`（レジスタの読み書きなどの前に、先送りした分を計算する）、`run`（ポストレンダーラインに入ったら true）、`stepMany`（まとめて進められるところは `step` の代わりに 8 ドットずつなどで進める）。結果は `step` を 1 ドットずつ呼ぶのと同じ |
+| 4 | `internal/domain/nes/ppu_run.go` | PPU を速く進める入口。`advance`（CPU から見えるところまで計算を先送りする）、`catchUp`（レジスタの読み書きなどの前に、先送りした分を計算する）、`run`（ポストレンダーラインに入ったら true）、`stepMany`（まとめて進められるところは `step` の代わりに 8 ドットずつなどで進める）。結果は `step` を 1 ドットずつ呼ぶのと同じ。画面を使わないフレーム（おもに倍速で、ウィンドウに出ないもの）は、省けるラインを `ppu_hidden.go` の `stepHiddenLine` で色を決めずに進める |
 | 5 | `internal/domain/nes/ppu_background.go`・`ppu_sprite.go`・`ppu_scroll.go` | BG の取り出し、スプライトの評価と取り出し、スクロール |
 | 6 | `internal/domain/nes/machine.go` | `runPPU` が `frameReady` を立て、`step` の終わりの `takeFrameReady` で `RunFrame` から返る |
 | 7 | `internal/domain/nes/cpu.go` | `receiveNMI`・`sampleNMI`・`endCycle`・`execute`。PPU が出す NMI の線（PPUCTRL で NMI を有効にしていて VBlank のあいだ有効になる）を、CPU がサイクルの終わりに見る。実機の /NMI は low で有効（立ち下がりで検出）だが、コードの `nmiLevel` は有効を true で持つ |

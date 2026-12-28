@@ -296,6 +296,7 @@ type fakeProgram struct {
 	buttons []machine.Buttons
 	end     ScriptEnd
 	screens []bool // Next ごとに、画面を渡されたか
+	pix     []byte // Next ごとの、渡された画面の最初の画素（*image.RGBA のとき）
 	closed  int    // Close の回数
 	// log が nil でなければ、最初の Next で logMsg を渡す（Lua の log の代わり）
 	log    func(string)
@@ -307,6 +308,9 @@ func (f *fakeProgram) Next(screen image.Image) (machine.Buttons, *ScriptEnd) {
 		f.log(f.logMsg)
 	}
 	f.screens = append(f.screens, screen != nil)
+	if img, ok := screen.(*image.RGBA); ok && img != nil {
+		f.pix = append(f.pix, img.Pix[0])
+	}
 	if len(f.buttons) == 0 {
 		end := f.end
 		return 0, &end

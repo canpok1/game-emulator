@@ -96,11 +96,18 @@ func newNES(cart *cartridge, sampleRate int) *nes {
 //
 // 入力は、前のフレームを描き終えた直後（この RunFrame の頭）にコントローラへ入れる。
 // 電源を入れて最初の RunFrame は、前のフレームが無いので入力を使わない（nes-go と同じ）。
+//
+// in.SkipFrame が true なら、画面の色をなるべく決めずに進め、Frame を nil にする（ppu_hidden.go）。
 func (n *nes) RunFrame(in machine.Input) machine.Output {
+	n.ppu.hidden = in.SkipFrame
 	for !n.step(in) {
 	}
 	n.bus.applySkippedCycles()
-	return machine.Output{Frame: n.ppu.frame, Audio: n.takeAudio()}
+	out := machine.Output{Frame: n.ppu.frame, Audio: n.takeAudio()}
+	if in.SkipFrame {
+		out.Frame = nil
+	}
+	return out
 }
 
 // step は CPU を 1 命令ぶん進める。PPU・APU は命令の中で読み書きのたびに進む（tick）。

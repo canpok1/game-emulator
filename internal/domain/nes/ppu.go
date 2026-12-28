@@ -121,6 +121,9 @@ type ppu struct {
 
 	rendered bool // このフレームの画面をもう返したか
 
+	// hidden は、いま描いているフレームの画面を使わないか（machine.Input.SkipFrame）。true なら色を決めるのを省く（ppu_hidden.go）
+	hidden bool
+
 	// deferredDots は進めるのを先送りしているドット数。deferLimit 以上になったら計算する（advance）。
 	// deferLimit は次に CPU へ知らせるドットまでの残りで、計算を進めたぶん減る。CPU の読み書きの合間は、いつも deferredDots < deferLimit
 	deferredDots int

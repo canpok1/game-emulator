@@ -79,11 +79,16 @@ type Info struct {
 type Input struct {
 	// Pads はコントローラごとの押されているボタン。Pads[0] が1P。
 	Pads [4]Buttons
+	// SkipFrame は、このフレームの画面を使わないか（倍速で、次のフレームが先に画面に出るときなど）。
+	// true なら、ハードは色の計算を省いて Output.Frame を nil にしてよい（前に返した Frame の画素も変わることがある）。
+	// 画面のほか（ゲームの進み方・音・ステート）は、false のときと同じにする。
+	SkipFrame bool
 }
 
 // Output は1フレームぶんの出力。
 type Output struct {
 	// Frame は画面。各ハードが自分のパレットを RGBA に直して入れる。大きさはハードと画面モードで決まる。
+	// Input.SkipFrame が true のときは nil のことがある。
 	Frame *image.RGBA
 	// Audio はこのフレームのぶんの音。Options.SampleRate のサンプルレートで並ぶ。
 	Audio []StereoSample
