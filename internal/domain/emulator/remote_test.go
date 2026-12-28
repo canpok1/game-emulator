@@ -472,8 +472,8 @@ func TestRemoteOperations(t *testing.T) {
 		},
 		{
 			name:  "when set speed, change it and show it in status",
-			op:    func(ctx context.Context, r *Remote) error { return r.SetSpeed(ctx, 8) },
-			check: wantSpeed(8),
+			op:    func(ctx context.Context, r *Remote) error { return r.SetSpeed(ctx, 20) },
+			check: wantSpeed(20),
 		},
 		{
 			name:    "when set speed while person opened menu, fail and keep speed",
