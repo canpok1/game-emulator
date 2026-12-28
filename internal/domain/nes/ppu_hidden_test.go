@@ -19,7 +19,10 @@ func TestPPUHiddenFrame(t *testing.T) {
 		ctrl byte
 		mask byte
 		// sparse は、ほとんどのスプライトを画面の外に置くか（ふつうのゲームに近い）
-		sparse  bool
+		sparse bool
+		// crowded は、同じ高さに 10 個のスプライトを並べるか（オーバーフローが起きる）
+		crowded bool
+		// oamAddr は、可視ラインの始めの OAMADDR（ゲームが描画中に $2003 へ書いたとき）。0 なら変えない
 		oamAddr byte
 	}{
 		{name: "when background and sprites are shown, match dot by dot", mask: 0x1E},
@@ -28,6 +31,7 @@ func TestPPUHiddenFrame(t *testing.T) {
 		{name: "when only background is shown, match dot by dot", mask: 0x0A},
 		{name: "when only sprites are shown, match dot by dot", mask: 0x14, sparse: true},
 		{name: "when rendering is off, match dot by dot", mask: 0x00},
+		{name: "when more than 8 sprites are on a line, match dot by dot", mask: 0x1E, sparse: true, crowded: true},
 		{name: "when OAMADDR is not 0, match dot by dot", mask: 0x1E, oamAddr: 0x43},
 	}
 
@@ -45,32 +49,68 @@ func TestPPUHiddenFrame(t *testing.T) {
 							}
 						}
 					}
-					p.oamAddr = tt.oamAddr
+					if tt.crowded {
+						for i := range 10 {
+							p.writeOAM(byte((i+20)*oamBytesPerSprite), 100)
+						}
+					}
 					return p
 				}
 				want, got := newPPU(), newPPU()
+				overflow := false
 				for frame := range 6 {
 					got.hidden = frame%3 != 2
-					runToFrameReady(want, func(dots int) bool { return stepByDot(want, dots) })
-					runToFrameReady(got, got.run)
-					if got.hidden {
-						if w, g := want.state(), got.state(); !reflect.DeepEqual(w, g) {
-							t.Fatalf("wrong state; seed: %d, frame: %d\nwant:%+v\ngot :%+v", seed, frame, w, g)
+					for ready := false; !ready; {
+						if tt.oamAddr != 0 && want.scanline < screenHeight {
+							want.oamAddr, got.oamAddr = tt.oamAddr, tt.oamAddr
 						}
-						continue
+						line := want.scanline
+						dots := ppuDotsPerLine - int(want.dot)
+						ready = stepByDot(want, dots)
+						got.run(dots)
+						if w, g := want.state(), got.state(); !reflect.DeepEqual(w, g) {
+							t.Fatalf("wrong state; seed: %d, frame: %d, line: %d\nwant:%+v\ngot :%+v", seed, frame, line, w, g)
+						}
+						overflow = overflow || want.status.spriteOverflow
 					}
-					if !checkSamePPU(t, want, got) {
+					if !got.hidden && !checkSamePPU(t, want, got) {
 						t.Fatalf("PPU differs; seed: %d, frame: %d", seed, frame)
 					}
+				}
+				if tt.crowded && !overflow {
+					t.Fatalf("sprite overflow did not happen; seed: %d", seed)
 				}
 			}
 		})
 	}
 }
 
-// runToFrameReady は、run で 1 ラインぶんずつ、画面ができるまで進める。
-func runToFrameReady(p *ppu, run func(dots int) bool) {
-	for !run(ppuDotsPerLine - int(p.dot)) {
+// TestPPUHiddenFrameSkipsColors は、画面を使わないフレームで色を決めるのを実際に省いているかを、画面の画素が変わらないことで確かめる。
+func TestPPUHiddenFrameSkipsColors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		hidden bool
+		want   bool
+	}{
+		{name: "when frame is hidden, do not draw", hidden: true, want: false},
+		{name: "when frame is not hidden, draw", hidden: false, want: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p, _ := newRandomPPU(t, 1, 0, 0x0A) // BG だけなので、スプライト0ヒットは起きない
+			p.hidden = tt.hidden
+			before := slices.Clone(p.frame.Pix)
+			for !p.run(ppuDotsPerLine) {
+			}
+			if got := !slices.Equal(before, p.frame.Pix); got != tt.want {
+				t.Errorf("wrong drawn\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
 	}
 }
 
@@ -123,7 +163,7 @@ func TestNESSkipFrame(t *testing.T) {
 					t.Fatalf("wrong frame; frame: %d, first difference: %v\nwant:%#v\ngot :%#v", frame, at, wantOut.Frame.RGBAAt(at.X, at.Y), gotOut.Frame.RGBAAt(at.X, at.Y))
 				}
 				if !slices.Equal(wantOut.Audio, gotOut.Audio) {
-					t.Fatalf("wrong audio; frame: %d", frame)
+					t.Fatalf("wrong audio; frame: %d\nwant:%v\ngot :%v", frame, wantOut.Audio, gotOut.Audio)
 				}
 				if frame%20 != 0 {
 					continue

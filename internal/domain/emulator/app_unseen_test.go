@@ -10,8 +10,8 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
-// TestAppStepUnseen は、ウィンドウに出ないフレームのうち、ほかに画面を使うものがあるフレームだけ画面を描くかを確かめる。
-func TestAppStepUnseen(t *testing.T) {
+// TestAppStepInTick は、ウィンドウに出ないフレームのうち、ほかに画面を使うものがあるフレームだけ画面を描くかを確かめる。
+func TestAppStepInTick(t *testing.T) {
 	t.Parallel()
 
 	const steps = 6
@@ -86,7 +86,7 @@ func TestAppStepUnseen(t *testing.T) {
 			}
 			m := fakeMachineOf(t, a)
 			for m.frames < steps {
-				out := a.StepUnseen(0)
+				out := a.StepInTick(0, false)
 				if drawn := slices.Contains(m.drawn, m.frames); (out.Frame != nil) != drawn {
 					t.Errorf("wrong returned frame; frame: %d\nwant drawn:%v\ngot :%v", m.frames, drawn, out.Frame != nil)
 				}
@@ -98,64 +98,92 @@ func TestAppStepUnseen(t *testing.T) {
 	}
 }
 
-// TestRemoteImagesWithUnseenFrames は、ウィンドウに出ないフレームを混ぜても、AI に返す画面（押し終えたときの画面と、途中の画面）が
-// すべてのフレームを描いたときと同じかを確かめる。
+// TestRemoteImagesWithUnseenFrames は、ウィンドウに出ないフレームの画面を省いても、AI に返す画面（操作が終わったあとの画面と、
+// 途中の画面）と、Lua のスクリプトに渡す画面が、同じ進み方ですべてのフレームを描いたときと同じかを確かめる。
 func TestRemoteImagesWithUnseenFrames(t *testing.T) {
 	t.Parallel()
 
-	const (
-		pressFrames   = 100
-		snapshotEvery = 3
-	)
 	type images struct {
-		after byte   // 押し終えたときの画面が何フレーム目のものか
-		shots []int  // 途中の画面が、撮り始めてから何フレーム目か
-		pix   []byte // 途中の画面が、実際に何フレーム目のものか
+		after  byte   // 操作が終わったあとの画面が何フレーム目のものか
+		shots  []int  // 途中の画面が、撮り始めてから何フレーム目か
+		pix    []byte // 途中の画面が、実際に何フレーム目のものか
+		script []byte // Lua のスクリプトに渡した画面が何フレーム目のものか
 	}
-	// play は 1 ティックに perTick フレームずつ、最後の 1 フレームだけを画面に出して進める
-	play := func(perTick int) images {
-		a := newTestApp(t, true)
-		fakeMachineOf(t, a).numbered = true
-		r := a.Remote()
-		r.Enable()
-		stepN(a, 5)
-		r.snaps = &snapshotRecorder{every: snapshotEvery}
-		r.buttons.Store(uint32(machine.ButtonA))
-		r.releaseAt = r.frames + pressFrames
-		var got images
-		for r.Buttons() != 0 {
-			for i := range perTick {
-				if i == perTick-1 {
-					a.Step(0)
-				} else {
-					a.StepUnseen(0)
-				}
-				if r.Buttons() == 0 {
-					break
-				}
-			}
+	press := func(frames uint64) func(t *testing.T, a *App) *fakeProgram {
+		return func(_ *testing.T, a *App) *fakeProgram {
+			a.remote.buttons.Store(uint32(machine.ButtonA))
+			a.remote.releaseAt = a.remote.frames + frames
+			return nil
 		}
-		got.after = r.Screenshot().Pix[0]
-		for _, s := range r.TakeSnapshots() {
-			got.shots = append(got.shots, s.Frame)
-			got.pix = append(got.pix, s.Image.Pix[0])
+	}
+	playText := func(t *testing.T, a *App) *fakeProgram {
+		t.Helper()
+		script, err := ParseScript(strings.NewReader("50 A\n17 B\n"))
+		if err != nil {
+			t.Fatalf("failed to parse script: %v", err)
 		}
-		return got
+		a.Session().PlayScript(script)
+		return nil
+	}
+	playLua := func(_ *testing.T, a *App) *fakeProgram {
+		program := &fakeProgram{buttons: make([]machine.Buttons, 67)}
+		a.Session().PlayProgram(program)
+		return program
+	}
+	tests := []struct {
+		name    string
+		start   func(t *testing.T, a *App) *fakeProgram
+		perTick int // 1 ティックに進めるフレーム数。画面に出すのは最後の 1 フレームだけ
+		every   int // 途中の画面を撮る間隔（フレーム）
+	}{
+		{name: "when pressing at 2x, return same images", start: press(100), perTick: 2, every: 3},
+		{name: "when pressing at 8x, return same images", start: press(100), perTick: 8, every: 3},
+		{name: "when pressing at 20x, return same images", start: press(100), perTick: 20, every: 7},
+		{name: "when snapshot interval is doubled, return same images", start: press(230), perTick: 8, every: 3},
+		{name: "when text script plays, return same images", start: playText, perTick: 8, every: 5},
+		{name: "when Lua script plays, pass and return same images", start: playLua, perTick: 8, every: 5},
 	}
 
-	want := play(1)
-	if want.after != 5+pressFrames || len(want.shots) != MaxSnapshots {
-		t.Fatalf("wrong images at normal speed: %+v", want)
-	}
-	for _, perTick := range []int{2, 8, 20, 40} {
-		if got := play(perTick); !reflect.DeepEqual(got, want) {
-			t.Errorf("wrong images; frames per tick: %d\nwant:%+v\ngot :%+v", perTick, want, got)
-		}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			play := func(drawAll bool) images {
+				a := newTestApp(t, true)
+				fakeMachineOf(t, a).numbered = true
+				r := a.Remote()
+				r.Enable()
+				stepN(a, 5)
+				r.snaps = &snapshotRecorder{every: tt.every}
+				program := tt.start(t, a)
+				for r.Buttons() != 0 || a.Session().Playing() {
+					for i := range tt.perTick {
+						a.StepInTick(0, drawAll || i == tt.perTick-1)
+					}
+				}
+				got := images{after: r.Screenshot().Pix[0]}
+				for _, s := range r.TakeSnapshots() {
+					got.shots = append(got.shots, s.Frame)
+					got.pix = append(got.pix, s.Image.Pix[0])
+				}
+				if program != nil {
+					got.script = program.pix
+				}
+				return got
+			}
+			want, got := play(true), play(false)
+			if len(want.shots) == 0 {
+				t.Fatalf("no snapshots were taken: %+v", want)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("wrong images\nwant:%+v\ngot :%+v", want, got)
+			}
+		})
 	}
 }
 
-// TestPacerTickLastFrameSeen は、Pacer.Tick の画面に出すフレームを App.Step、ほかを App.StepUnseen で進めたとき、
-// 最後に描いた画面が最後に進めたフレームになるかを確かめる（Remote.Screenshot が古い画面を返さない）。
+// TestPacerTickLastFrameSeen は、Pacer.Tick と App.StepInTick で倍速で進めたとき、どのティックでも最後のフレームだけを描いて返すかを
+// 確かめる（ウィンドウと Remote.Screenshot が古い画面のままにならない）。
 func TestPacerTickLastFrameSeen(t *testing.T) {
 	t.Parallel()
 
@@ -164,17 +192,16 @@ func TestPacerTickLastFrameSeen(t *testing.T) {
 	clock := &fakeClock{now: time.Unix(0, 0)}
 	p := NewPacer(60, 6000, nil, clock)
 	p.SetSpeed(8)
-	p.Frames() // 数え始め
-	for tick := range 5 {
+	p.Frames()           // 数え始め
+	var lastFrames []int // ティックごとの、最後に進めたフレーム
+	for range 5 {
 		clock.now = clock.now.Add(time.Second / 60)
-		frame := p.Tick(func(seen bool) machine.Output {
-			if seen {
-				return a.Step(0)
-			}
-			return a.StepUnseen(0)
-		})
-		if want := []int{m.frames}; frame == nil || !slices.Equal(m.drawn[tick:], want) {
-			t.Fatalf("wrong drawn frames; tick: %d\nwant:%v\ngot :%v", tick, want, m.drawn[tick:])
+		if frame := p.Tick(func(seen bool) machine.Output { return a.StepInTick(0, seen) }); frame == nil {
+			t.Fatalf("wrong frame of tick %d\nwant:drawn\ngot :nil", len(lastFrames)+1)
 		}
+		lastFrames = append(lastFrames, m.frames)
+	}
+	if !slices.Equal(m.drawn, lastFrames) {
+		t.Errorf("wrong drawn frames\nwant:%v\ngot :%v", lastFrames, m.drawn)
 	}
 }

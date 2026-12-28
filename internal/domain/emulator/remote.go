@@ -214,13 +214,14 @@ func (a *App) Step(hand machine.Buttons) machine.Output {
 	return a.step(hand, true)
 }
 
-// StepUnseen は、画面がウィンドウに出ないと分かっているフレーム（同じティックで次のフレームへ進むとき）を、Step と同じく 1 フレーム進める。
-// ほかに画面を使うもの（録画・MCP に返す画面・プログラムの自動操作スクリプト）が無ければ、色の計算を省いて画面を nil で返す。
-func (a *App) StepUnseen(hand machine.Buttons) machine.Output {
-	return a.step(hand, a.rec != nil || a.alwaysRecording() || a.remote.nextFrameUsed())
+// StepInTick は、ウィンドウ版の 1 ティックの中の 1 フレームを、Step と同じく進める（Pacer.Tick に渡す）。
+// seen が false なら画面がウィンドウに出ないので、ほかに画面を使うもの（録画・MCP に返す画面・自動操作スクリプト）が無ければ、
+// ハードに画面を描くのを省かせて nil で返す。スクリプトが使うかは Session.step が見る。
+func (a *App) StepInTick(hand machine.Buttons, seen bool) machine.Output {
+	return a.step(hand, seen || a.rec != nil || a.alwaysRecording() || a.remote.nextFrameUsed())
 }
 
-// step は Step と StepUnseen の中身。needsFrame が false なら、画面を省いてよい。
+// step は Step と StepInTick の中身。needsFrame が false なら、画面を省いてよい。
 func (a *App) step(hand machine.Buttons, needsFrame bool) machine.Output {
 	if a.session == nil {
 		return machine.Output{}
@@ -540,10 +541,10 @@ func (r *Remote) frame(img *image.RGBA) {
 	}
 	r.frames++
 	if r.snaps != nil {
-		if img != nil {
-			r.snaps.add(r.screen)
+		if img == nil {
+			r.snaps.add(nil) // r.screen は前に描いた画面なので渡さない
 		} else {
-			r.snaps.add(nil)
+			r.snaps.add(r.screen)
 		}
 	}
 	if r.releaseAt != 0 && r.frames >= r.releaseAt {

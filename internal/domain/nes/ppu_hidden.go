@@ -25,8 +25,8 @@ func (p *ppu) canHideLine() bool {
 // stepTile と違い、dot も進める。
 func (p *ppu) stepHiddenLine() {
 	// BG のシフトレジスタに残るのは最後に取得したタイルだけなので、それより前はスクロールの位置だけを進める
-	// （パターンは 2 タイル、属性はその前のタイルのラッチまで残るので、3 タイルを取得する）
-	const fetchedTiles = 3
+	// （シフトレジスタは 2 タイルぶんなので、2 タイルを取得すれば前の中身は残らない）
+	const fetchedTiles = 2
 	const skippedTiles = screenWidth/ppuTileDots - fetchedTiles
 	for range skippedTiles {
 		p.scroll.incrementHorizontal()
@@ -67,6 +67,7 @@ func (p *ppu) evaluateLine() {
 			// check の default と同じ
 			e.secondary[e.addr] = e.buffer
 			if dot == ppuDotSpriteEvaluationFirst+1 {
+				// 最初に見るスプライトが掛からないので、次のラインにスプライト0は無い
 				e.zeroFound = false
 			}
 			p.oamAddr = (p.oamAddr + oamBytesPerSprite) &^ (oamBytesPerSprite - 1)
@@ -79,6 +80,6 @@ func (p *ppu) evaluateLine() {
 			p.status.spriteOverflow = true
 		}
 	}
-	// dot 255 で準備して dot 256 の終わりで戻るのと同じ
+	// scheduleReset が dot 255 で準備し、tick が dot 256 の終わりに戻すのと同じ
 	e.reset()
 }

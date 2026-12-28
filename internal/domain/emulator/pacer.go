@@ -58,7 +58,7 @@ type Pacer struct {
 	last time.Time // 経過時間で決めるとき、最後に Frames を呼んだ時刻。ゼロなら数え始めていない
 	owed float64   // 経過時間で決めるとき、まだ進めていないフレーム数（1 未満の端数）
 
-	frameTime time.Duration // 倍速のとき、最後のティックで 1 フレームを進めるのにかかった時間の平均
+	frameTime time.Duration // 倍速のとき、最近のティックで 1 フレームを進めるのにかかった時間の平均。次のティックの最初の見積もりにも使う（外れてもそのティックの中で直る）
 }
 
 // NewPacer は fps のハードの速さ合わせを作る。sampleRate はハードに渡したサンプルレート。audio が nil なら経過時間だけで決める。
@@ -130,8 +130,8 @@ func (p *Pacer) framesByClock() int {
 	return n
 }
 
-// Tick は Frames が決めた回数だけ step（App.Step・App.StepUnseen を包んだもの）を呼び、各フレームの音を AudioOut に渡す。
-// 倍速のときは、fastTickBudget を過ぎそうなら、残りのフレームをあきらめる。
+// Tick は Frames が決めた回数だけ step（App.StepInTick を包んだもの）を呼び、各フレームの音を AudioOut に渡す。
+// 倍速のときは、次の 1 フレームで fastTickBudget を過ぎそうなら、それを最後にして残りをあきらめる。
 // step の seen は、そのフレームの画面がウィンドウに出るか。最後の 1 フレームだけ true になる。
 // 最後のフレームの画面を返す。1 フレームも進めなかったときと、ハードが画面を返さなかったときは nil を返す。
 //
