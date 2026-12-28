@@ -198,8 +198,13 @@ func (g *game) Update() error {
 	// 録画に入れる帯は、このティックで最初にフレームを書くときに確かめ、変わっていれば描き直す（videoPanel）
 	g.video.fresh = false
 	// キーボード・ゲームパッドのボタンと AI が押しているボタンは、App.Step が合わせて（左右・上下の同時押しを除いて）1P に入れる
-	step := func() machine.Output {
-		out := g.app.Step(hand)
+	step := func(seen bool) machine.Output {
+		var out machine.Output
+		if seen {
+			out = g.app.Step(hand)
+		} else {
+			out = g.app.StepUnseen(hand)
+		}
 		if g.aiPanel {
 			// AI のボタンはフレームごとに見る（1 フレームだけの押下も帯に出すため）
 			g.shownButtons.observe(g.app.StepRemoteButtons())

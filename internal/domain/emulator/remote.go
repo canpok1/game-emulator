@@ -211,13 +211,24 @@ func (r *Remote) updateState() {
 // 録画していれば、そのフレームの画面と音を動画に書く。ROM を開いていなければ何もしない。
 // 返す画面（と、録画・MCP の画面写しに渡す画面）は、ハードの Info.Visible の範囲だけにしたもの。
 func (a *App) Step(hand machine.Buttons) machine.Output {
+	return a.step(hand, true)
+}
+
+// StepUnseen は、画面がウィンドウに出ないと分かっているフレーム（同じティックで次のフレームへ進むとき）を、Step と同じく 1 フレーム進める。
+// ほかに画面を使うもの（録画・MCP に返す画面・プログラムの自動操作スクリプト）が無ければ、色の計算を省いて画面を nil で返す。
+func (a *App) StepUnseen(hand machine.Buttons) machine.Output {
+	return a.step(hand, a.rec != nil || a.alwaysRecording() || a.remote.nextFrameUsed())
+}
+
+// step は Step と StepUnseen の中身。needsFrame が false なら、画面を省いてよい。
+func (a *App) step(hand machine.Buttons, needsFrame bool) machine.Output {
 	if a.session == nil {
 		return machine.Output{}
 	}
 	// AI が入れたボタンを、この Step のぶんだけ覚えておく（StepRemoteButtons）。外から押したボタンは押す長さが終わると
 	// Step のあと（remote.frame）で離し、AI が始めたスクリプトは最後のフレームの Step で再生が終わるので、あとからでは分からない
 	remote, remoteScript := a.remote.Buttons(), a.PlayingRemoteScript()
-	out := a.session.Step(withoutOpposites(hand | remote))
+	out := a.session.step(withoutOpposites(hand|remote), needsFrame)
 	a.steppedRemote = remote
 	if remoteScript {
 		a.steppedRemote |= a.session.ScriptButtons()
@@ -504,7 +515,15 @@ func (r *Remote) drawnFrames() uint64 {
 	return r.frames
 }
 
-// frame は Step で画面を描いたあとに呼ぶ。画面を写し、Press で押したボタンを離す時なら離す。
+// nextFrameUsed は、次に進めるフレームの画面を外に返すか。返すのは、Press で押す長さが終わるフレームと、StartSnapshots で撮るフレーム
+// （ほかに Screenshot が返す最後の画面は、ティックの最後のフレームで必ず描く）。
+func (r *Remote) nextFrameUsed() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return (r.releaseAt != 0 && r.frames+1 >= r.releaseAt) || (r.snaps != nil && r.snaps.nextTaken())
+}
+
+// frame は 1 フレーム進めたあとに呼ぶ。画面を写し、Press で押したボタンを離す時なら離す。img が nil なら（画面を省いたフレーム）、写さずに数えるだけにする。
 func (r *Remote) frame(img *image.RGBA) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -521,7 +540,11 @@ func (r *Remote) frame(img *image.RGBA) {
 	}
 	r.frames++
 	if r.snaps != nil {
-		r.snaps.add(r.screen)
+		if img != nil {
+			r.snaps.add(r.screen)
+		} else {
+			r.snaps.add(nil)
+		}
 	}
 	if r.releaseAt != 0 && r.frames >= r.releaseAt {
 		r.releaseAt = 0

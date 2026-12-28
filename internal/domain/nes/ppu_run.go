@@ -2,7 +2,7 @@ package nes
 
 // PPU を進める入口。計算を速くするために、CPU から見えない範囲でまとめて進める。
 //   - advance は、CPU が PPU に触るか、PPU が CPU に何かを知らせるまで、進めるのを先送りする
-//   - stepMany（run から呼ぶ）は、遅れて効くものを待っていない（settled）とき、描画中のラインでは 8 ドットずつ、VBlank ではラインの終わりまでを一度に進める
+//   - stepMany（run から呼ぶ）は、遅れて効くものを待っていない（settled）とき、描画中のラインでは 8 ドットずつ（画面を使わないフレームでは、ラインの dot 320 までを一度に。ppu_hidden.go）、VBlank ではラインの終わりまでを一度に進める
 //
 // どちらも step を 1 ドットずつ呼ぶのと同じ結果になる（ppu_run_test.go で比べる）。
 
@@ -101,6 +101,10 @@ func (p *ppu) stepMany(limit int) int {
 		// 可視ライン。BG・スプライトの取得は 8 ドットごとにそろっている（dot 1〜336）
 		if limit < ppuTileDots || p.dot%ppuTileDots != 1 || p.dot > ppuDotPrefetchLast || !p.mask.renderingEnabled() {
 			return 0
+		}
+		if p.dot == 1 && limit >= hiddenLineDots && p.canHideLine() {
+			p.stepHiddenLine()
+			return hiddenLineDots
 		}
 		p.stepTile()
 		p.dot += ppuTileDots
