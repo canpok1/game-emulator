@@ -12,9 +12,9 @@ import (
 )
 
 // 録画の流れ:
-//   - 始める: F9（ToggleRecording）かメニューの「録画を始める」（recordAction）。ROM と同じフォルダの「ROM名-日時.mp4」に書く
+//   - 始める: F9（ToggleRecording）かメニューの「録画を始める」（recordAction）、AI の操作（Remote.StartRecording）。ROM と同じフォルダの「ROM名-日時.mp4」に書く
 //   - 書く: Step が進めたフレームごとに recordFrame が videoQueue にため、別の goroutine が書く（メニューを開いて止めているあいだは書かない）
-//   - 止める: F9・メニューの「録画を止めて保存する」・別の ROM を開く（switchSession）・終了（Close）。電源の入れ直しとステートの読み込みでは止めない
+//   - 止める: F9・メニューの「録画を止めて保存する」・AI の操作（Remote.StopRecording。AI が始めた録画だけ）・別の ROM を開く（switchSession）・終了（Close）。電源の入れ直しとステートの読み込みでは止めない
 //   - 保存: 書き終えるのに時間がかかる（たまっているフレームと、音の AAC への変換など）ので、ゲームを止めないよう別の goroutine で行い、
 //     終わったら CollectRecordings で結果を知らせる。Close は保存が終わるまで待つ
 
@@ -26,10 +26,11 @@ const videoExt = ".mp4"
 
 // recording は録画している途中の動画。
 type recording struct {
-	queue  *videoQueue
-	path   string
-	frames int     // これまでに videoQueue に渡したフレームの数（まだ書いていないものも数える）
-	fps    float64 // ハードの 1 秒あたりのフレーム数
+	queue    *videoQueue
+	path     string
+	frames   int     // これまでに videoQueue に渡したフレームの数（まだ書いていないものも数える）
+	fps      float64 // ハードの 1 秒あたりのフレーム数
+	byRemote bool    // AI が始めたか（Remote.StartRecording）。AI が止められるのは、AI が始めた録画だけ
 }
 
 // savingVideo は止めたあと、別の goroutine で保存している動画。
@@ -37,6 +38,7 @@ type savingVideo struct {
 	path    string
 	segment bool       // 常時録画の区切りか。区切りなら、保存できても知らせず、古い区切りを消す
 	done    chan error // 保存が終わると結果が 1 つ届く
+	result  chan error // finishSaving が結果を 1 つ入れる（Remote.StopRecording が保存を待つため。待たないなら nil）
 }
 
 // VideoPanel は、w×h のハードの画面の録画で、VideoScale 倍に拡大した画面の下に足す帯（AI の様子を出す帯など）を返す。
@@ -92,8 +94,12 @@ func (a *App) ToggleRecording() {
 	} else if err := a.startRecording(); err != nil {
 		a.tell(recordErrorMessage(err))
 	}
+	a.rebuildRecordItem()
+}
+
+// rebuildRecordItem は、メニューを開いたまま録画を始めた・止めたときに、項目（録画を始める・止める）をいまの状態に合わせる。
+func (a *App) rebuildRecordItem() {
 	if a.menu.visible() {
-		// メニューを開いたまま切り替えたときも、項目（録画を始める・止める）をいまの状態に合わせる
 		a.menu.top().rebuild()
 	}
 }
@@ -141,20 +147,27 @@ func (a *App) startRecording() error {
 // stopRecording は録画を止め、別の goroutine で保存を始める（結果は CollectRecordings で知らせる）。録画していなければ何もしない。
 // フレームを 1 つも書いていなければ（メニューを開いたまま止めたなど）、保存せずに片付ける。
 func (a *App) stopRecording() {
+	a.stopRecordingWithResult(nil)
+}
+
+// stopRecordingWithResult は stopRecording と同じことをし、result が nil でなければ、保存の結果を 1 つ入れる（空きのあるチャネルを渡す）。
+// 保存を始めなかったとき（録画していない・何も映っていない）は false を返し、result には入れない。
+func (a *App) stopRecordingWithResult(result chan error) bool {
 	r := a.rec
 	if r == nil {
-		return
+		return false
 	}
 	a.rec = nil
 	if r.frames == 0 {
 		r.queue.Abort()
 		a.tell("録画を止めました（何も映っていないので保存していません）")
-		return
+		return false
 	}
-	s := &savingVideo{path: r.path, done: make(chan error, 1)}
+	s := &savingVideo{path: r.path, done: make(chan error, 1), result: result}
 	go func() { s.done <- r.queue.Close() }()
 	a.saving = append(a.saving, s)
 	a.tell("動画を保存しています...")
+	return true
 }
 
 // videoPathInUse は path が、撮っている途中か保存している途中の動画（録画・常時録画）のパスかを返す。
@@ -190,6 +203,9 @@ func (a *App) waitRecordings() {
 
 // finishSaving は保存し終えた動画 s の結果 err を知らせる。
 func (a *App) finishSaving(s *savingVideo, err error) {
+	if s.result != nil {
+		s.result <- err
+	}
 	if s.segment {
 		if errors.Is(err, errVideoWrite) && a.alwaysRecording() {
 			// 区切りの終わり間際のフレームを書けなかった。次の区切りも書けないので止める

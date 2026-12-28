@@ -59,6 +59,14 @@ func (f *fakeController) SetSpeed(_ context.Context, speed int) error {
 	return f.record(fmt.Sprintf("speed %d", speed))
 }
 
+func (f *fakeController) StartRecording(context.Context) (string, error) {
+	return "/r/a-1.mp4", f.record("start recording")
+}
+
+func (f *fakeController) StopRecording(context.Context) (string, time.Duration, error) {
+	return "/r/a-1.mp4", 12500 * time.Millisecond, f.record("stop recording")
+}
+
 func (f *fakeController) OpenPath(_ context.Context, path string) error {
 	return f.record("open " + path)
 }
@@ -407,6 +415,32 @@ func TestTools(t *testing.T) {
 			wantError: true,
 		},
 		{
+			name:      "when start_recording, return path",
+			tool:      "start_recording",
+			wantCalls: []string{"start recording"},
+			wantText:  "recording: /r/a-1.mp4",
+		},
+		{
+			name:      "when start_recording fails, return error",
+			tool:      "start_recording",
+			err:       errFake,
+			wantCalls: []string{"start recording"},
+			wantError: true,
+		},
+		{
+			name:      "when stop_recording, return saved path and length",
+			tool:      "stop_recording",
+			wantCalls: []string{"stop recording"},
+			wantText:  "saved: /r/a-1.mp4 (12.5 seconds)",
+		},
+		{
+			name:      "when stop_recording fails, return error",
+			tool:      "stop_recording",
+			err:       errFake,
+			wantCalls: []string{"stop recording"},
+			wantError: true,
+		},
+		{
 			name:      "when open_rom, open path",
 			tool:      "open_rom",
 			args:      map[string]any{"path": "/r/a.nes"},
@@ -637,6 +671,16 @@ func TestFormatStatus(t *testing.T) {
 			want:   "ROM: /r/a.nes\ngame: running\nspeed: 4x",
 		},
 		{
+			name:   "when recording, show length",
+			status: emulator.WindowStatus{Running: true, ROM: "/r/a.nes", Recording: true, RecordingTime: 1500 * time.Millisecond},
+			want:   "ROM: /r/a.nes\ngame: running\nrecording: 1.5 seconds so far",
+		},
+		{
+			name:   "when person started recording, tell it cannot be stopped",
+			status: emulator.WindowStatus{Running: true, ROM: "/r/a.nes", Recording: true, RecordingByPerson: true},
+			want:   "ROM: /r/a.nes\ngame: running\nrecording: 0.0 seconds so far (started by the person watching, you cannot stop it)",
+		},
+		{
 			name:   "when autoplay script is playing, show progress",
 			status: emulator.WindowStatus{Running: true, ROM: "/r/a.nes", Script: true, ScriptFrame: 10, ScriptTotal: 100},
 			want:   "ROM: /r/a.nes\ngame: running\nautoplay script: playing (10/100 frames)",
@@ -677,7 +721,7 @@ func TestToolList(t *testing.T) {
 		got = append(got, tool.Name)
 	}
 	// 人にできない操作（メモリを読む・1 フレームずつ進める）とウィンドウを閉じる操作は出さない
-	want := []string{"hold_buttons", "list_roms", "list_states", "load_state", "open_rom", "pause", "play_script", "power_cycle", "press_buttons", "resume", "save_state", "screenshot", "set_speed", "show_thought", "stop_script"}
+	want := []string{"hold_buttons", "list_roms", "list_states", "load_state", "open_rom", "pause", "play_script", "power_cycle", "press_buttons", "resume", "save_state", "screenshot", "set_speed", "show_thought", "start_recording", "stop_recording", "stop_script"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("wrong tools\nwant:%#v\ngot :%#v", want, got)
 	}
