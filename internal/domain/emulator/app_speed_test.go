@@ -20,7 +20,8 @@ func TestAppCycleSpeed(t *testing.T) {
 		{name: "when cycled once, speed is 2", count: 1, want: 2},
 		{name: "when cycled twice, speed is 4", count: 2, want: 4},
 		{name: "when cycled three times, speed is 8", count: 3, want: 8},
-		{name: "when cycled four times, speed returns to 1", count: 4, want: 1},
+		{name: "when cycled four times, speed is 20", count: 4, want: 20},
+		{name: "when cycled five times, speed returns to 1", count: 5, want: 1},
 		{name: "when ROM is not open, speed does not change", noROM: true, count: 1, want: 1},
 		{
 			name:  "when file chooser is shown, speed does not change",
