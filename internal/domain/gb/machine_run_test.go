@@ -3,6 +3,7 @@ package gb
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"image"
 	"math/rand/v2"
 	"os"
@@ -16,7 +17,7 @@ import (
 // runTestSampleRate は、まとめて進めた結果を比べるテストの音のサンプルレート。
 const runTestSampleRate = 48000
 
-// exactBus は、毎 M サイクル bus.tick で進める cpuBus。まとめて進めた結果と比べる基準にする。
+// exactBus は、何も起きないと数えた M サイクル数を毎回捨てて（bus.changed）、毎 M サイクル bus.tick で進めさせる cpuBus。まとめて進めた結果と比べる基準にする。
 type exactBus struct {
 	*gb
 }
@@ -277,23 +278,137 @@ func TestGBSkippedCyclesSTAT(t *testing.T) {
 	}
 }
 
-// TestGBSkippedCyclesClock は、まとめて進めている途中で MBC3 の時計をラッチしても、ラッチするまでに進んだ秒が入るかを確かめる。
-func TestGBSkippedCyclesClock(t *testing.T) {
+// TestGBSkippedCyclesRead は、先送りしているあいだに部品の値を読んでも、1 M サイクルずつ進めたときと同じ値を読めるかを確かめる。
+func TestGBSkippedCyclesRead(t *testing.T) {
 	t.Parallel()
 
-	g := newStateTestGB(t, stateTestROM(t, cartridgeMBC3TimerRAMBattery, 0x03), 0)
-	clock := g.bus.cart.(*mbc3).clock
-	g.write(0x6000, 0x00)
-	g.idle() // ここから先は先送りする
-	clock.sub = rtcCyclesPerSecond - 10
-	for range 20 {
-		g.idle()
+	type write struct {
+		addr uint16
+		data byte
 	}
-	if g.bus.deferred == 0 {
-		t.Fatal("cycles are not deferred")
+	tests := []struct {
+		name   string
+		writes []write // 読む前に書くもの
+		latch  bool    // 読む直前に時計をラッチする
+		addr   uint16
+	}{
+		{name: "when PCM12 is read, return current output", writes: []write{{nr22Addr, 0xF0}, {nr23Addr, 0xF0}, {nr24Addr, 0x87}}, addr: pcm12Addr},
+		{name: "when PCM34 is read, return current output", writes: []write{{nr42Addr, 0xF0}, {nr43Addr, 0x00}, {nr44Addr, 0x80}}, addr: pcm34Addr},
+		{name: "when LY is read, return current line", addr: lyAddr},
+		{name: "when STAT is read, return current mode", addr: statAddr},
+		{name: "when DIV is read, return current counter", addr: divAddr},
+		{name: "when TIMA is read, return current counter", writes: []write{{tacAddr, tacEnable | 1}}, addr: timaAddr},
+		{name: "when clock is latched, return current seconds", writes: []write{{0x0000, ramEnableValue}, {0x4000, rtcSeconds}, {0x6000, 0}}, latch: true, addr: extRAMStart},
 	}
-	g.write(0x6000, 0x01)
-	if got := clock.latched[0]; got != 1 {
-		t.Errorf("wrong latched seconds\nwant:1\ngot :%d", got)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rom := stateTestROM(t, cartridgeMBC3TimerRAMBattery, 0x03)
+			rom[headerCGBFlag] = cgbOnly
+			rom[headerChecksum] = headerChecksumOf(rom)
+			want, got := newStateTestGB(t, rom, 0), newStateTestGB(t, rom, 0)
+			exact := exactBus{want}
+			for _, bus := range []cpuBus{exact, got} {
+				for _, w := range tt.writes {
+					bus.write(w.addr, w.data)
+				}
+				bus.idle()
+			}
+			for _, g := range []*gb{want, got} {
+				// 先送りのあいだに時計が次の秒に進むようにする
+				g.bus.catchUp()
+				g.bus.cart.(*mbc3).clock.sub = rtcCyclesPerSecond - 50
+			}
+			for i := range 300 {
+				for range i % 7 {
+					exact.idle()
+					got.idle()
+				}
+				if tt.latch {
+					exact.write(0x6000, 1)
+					got.write(0x6000, 1)
+				}
+				if w, g := exact.read(tt.addr), got.read(tt.addr); w != g {
+					t.Fatalf("wrong value; read: %d, addr: %#04x\nwant:%#02x\ngot :%#02x", i, tt.addr, w, g)
+				}
+			}
+		})
 	}
+}
+
+// TestGBSkippedCyclesLoadState は、描いている途中などの状態を読み込んでも、続きが 1 M サイクルずつ進めた結果と同じになるかを確かめる。
+// 検査を通る範囲で値を乱数にするので、ふつうの動作ではならない状態（壊れたステート）も通す。
+func TestGBSkippedCyclesLoadState(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		cgbFlag byte
+	}{
+		{name: "when DMG loads random state, match cycle by cycle"},
+		{name: "when CGB loads random state, match cycle by cycle", cgbFlag: cgbOnly},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rom := stateTestROM(t, cartridgeMBC5RAMBattery, 0x03)
+			rom[headerCGBFlag] = tt.cgbFlag
+			rom[headerChecksum] = headerChecksumOf(rom)
+			for seed := range uint64(150) {
+				r := rand.New(rand.NewPCG(seed, 0))
+				want, got := newStateTestGB(t, rom, 0), newStateTestGB(t, rom, 0)
+				exact := exactBus{want}
+				s := randomState(r, want.state())
+				data, err := json.Marshal(s)
+				if err != nil {
+					t.Fatalf("failed to encode state; seed: %d: %v", seed, err)
+				}
+				got.idle() // 読み込む前の、何も起きない M サイクル数を持たせておく
+				for _, g := range []*gb{want, got} {
+					if err := g.LoadState(data); err != nil {
+						t.Fatalf("failed to load state; seed: %d: %v", seed, err)
+					}
+				}
+				for range 1500 {
+					exact.idle()
+					got.idle()
+					if w, g := want.bus.intr.flag, got.bus.intr.flag; w != g {
+						t.Fatalf("wrong IF; seed: %d\nwant:%#02x\ngot :%#02x", seed, w, g)
+					}
+				}
+				checkSameState(t, int(seed), want, got)
+				checkSameFrame(t, int(seed), want.bus.ppu.frame, got.bus.ppu.frame)
+			}
+		})
+	}
+}
+
+// randomState は、s の画面・タイマー・音の途中の値を、読み込むときの検査を通る範囲で乱数にした状態を返す。
+func randomState(r *rand.Rand, s gbState) gbState {
+	p := &s.PPU
+	for i := range p.VRAM {
+		p.VRAM[i] = byte(r.Uint32())
+	}
+	for i := range cramSize {
+		p.BGPalette.RAM[i], p.OBJPalette.RAM[i] = byte(r.Uint32()), byte(r.Uint32())
+	}
+	p.LCDC, p.STAT, p.SCX, p.WX = byte(r.Uint32())|lcdcEnable, byte(r.Uint32())&statSelect, byte(r.Uint32()), byte(r.Uint32())
+	p.Line, p.Dot, p.Mode = r.IntN(linesPerFrame), r.IntN(dotsPerLine), byte(r.IntN(modeDraw+1))
+	p.WindowY = r.IntN(2) == 0
+	p.X, p.Discard, p.Stall = r.IntN(screenWidth+1), r.IntN(tileWidth), r.IntN(20)
+	p.BGHead, p.BGLen = r.IntN(bgFIFOSize), r.IntN(bgFIFOSize+1)
+	p.Fetcher.Step, p.Fetcher.Dots, p.Fetcher.TileX = r.IntN(fetchPush+1), r.IntN(fetchStepDots), r.IntN(tileMapWidth)
+	for range r.IntN(objsPerLine) {
+		p.Objs = append(p.Objs, lineObjState{X: byte(r.Uint32()), Y: byte(p.Line + objYOffset), Tile: byte(r.Uint32())})
+	}
+	t := &s.Bus.Timer
+	t.Counter, t.TIMA, t.TAC = uint16(r.IntN(systemCounterMask+1)), byte(0xFC+r.IntN(4)), byte(r.IntN(8))
+	a := &s.APU
+	a.CH1.Timer, a.CH3.Timer, a.CH4.Timer = uint16(r.IntN(4)), uint16(r.IntN(4)), uint32(r.IntN(4))
+	a.CH3.Active, a.CH4.Active = true, true
+	return s
 }

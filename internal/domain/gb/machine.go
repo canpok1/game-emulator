@@ -125,7 +125,7 @@ func (g *gb) read(addr uint16) byte {
 // write は CPU の書き込み（cpuBus）。1 M サイクル進めてから書く。OAM DMA の転送中は $FF00〜$FFFF にしか書けず、ほかは無視する。
 func (g *gb) write(addr uint16, data byte) {
 	if g.bus.quiet > 0 {
-		g.bus.skip()
+		g.bus.skip() // read と同じ
 		g.bus.write(addr, data)
 		return
 	}
@@ -184,7 +184,7 @@ func (g *gb) stopped() bool {
 // idle は CPU がバスを使わない 1 M サイクル（cpuBus）。
 func (g *gb) idle() {
 	if g.bus.quiet > 0 {
-		g.bus.skip()
+		g.bus.skip() // read と同じ
 		return
 	}
 	g.runVDMA()

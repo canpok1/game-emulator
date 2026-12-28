@@ -118,7 +118,7 @@ type tickCountingCartridge struct {
 	ticks int
 }
 
-func (c *tickCountingCartridge) advance(int) { c.ticks++ }
+func (c *tickCountingCartridge) advance(cycles int) { c.ticks += cycles }
 
 // TestDoubleSpeedTick は、倍速モードの 1 M サイクルで、画面・音・タイマーがどれだけ進むかを確かめる。
 func TestDoubleSpeedTick(t *testing.T) {

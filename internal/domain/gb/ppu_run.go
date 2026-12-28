@@ -33,22 +33,22 @@ func (p *ppu) run(dots, lastDots int) (hblank bool) {
 // tickMany は、変わり目（モードかラインが変わるドット）の手前まで、limit ドット以内をまとめて進め、進めたドット数を返す。
 // 次のドットが変わり目なら、何もせずに 0 を返す。モード 3 の終わり（HBlank に入る）だけは、ここで進める。
 func (p *ppu) tickMany(limit int) int {
+	n := min(limit, p.nextChange()-1-p.dot)
+	if n <= 0 {
+		return 0
+	}
 	if p.mode == modeDraw {
 		if p.line >= screenHeight {
 			return 0 // 壊れたステートを読み込んだときだけ
 		}
-		return p.drawMany(min(limit, dotsPerLine-earlyOAMDots-1-p.dot))
-	}
-	n := min(limit, p.nextChange()-1-p.dot)
-	if n <= 0 {
-		return 0
+		return p.drawMany(n)
 	}
 	p.dot += n
 	p.compareLine()
 	return n
 }
 
-// nextChange は、モード 3 でないときに、いまのラインで次にモード・ライン・LY が変わるドットを返す（tick の場合分けと同じ）。
+// nextChange は、いまのラインで次にモード・ライン・LY が変わるドットを返す（tick の場合分けと同じ）。モード 3 の終わりは描いてみないと決まらないので含めない。
 func (p *ppu) nextChange() int {
 	switch {
 	case p.line == lastLine && p.dot < lyResetDots:
@@ -65,11 +65,11 @@ func (p *ppu) nextChange() int {
 }
 
 // dotsToEvent は、CPU に何かを知らせうるドットを終えるまでのドット数の下限を返す。知らせるものを足したら、ここにも足す。
-// いま知らせるのは、VBlank に入ること（割り込みとフレームの終わり）・STAT 割り込み・HBlank に入ること（hblank が true のとき。HDMA が待っている）。
-func (p *ppu) dotsToEvent(hblank bool) int {
+// いま知らせるのは、VBlank に入ること（割り込みとフレームの終わり）・STAT 割り込み・HBlank に入ること（hdmaWaiting が true のとき。HDMA が HBlank を待っている）。
+func (p *ppu) dotsToEvent(hdmaWaiting bool) int {
 	now := p.line*dotsPerLine + p.dot
 	n := dotsUntil(now, screenHeight*dotsPerLine)
-	if hblank || p.stat&statMode0 != 0 {
+	if hdmaWaiting || p.stat&statMode0 != 0 {
 		n = min(n, p.dotsToHBlank())
 	}
 	if p.stat&statLYC != 0 {
@@ -119,6 +119,9 @@ func (p *ppu) dotsToHBlank() int {
 // drawMany はモード 3 を limit ドット以内でまとめて進め、進めたドット数を返す。次のドットで、ウィンドウに切り替えるか
 // スプライトを取り込むかもしれないときは、何もせずに 0 を返す（drawDot で進める）。
 func (p *ppu) drawMany(limit int) int {
+	if p.x >= screenWidth {
+		return 0 // 壊れたステートを読み込んだときだけ
+	}
 	n := min(limit, p.dotsToWindow())
 	if n <= 0 {
 		return 0
@@ -221,7 +224,7 @@ func (p *ppu) outputPixels(n int) {
 		offset := p.frame.PixOffset(p.x, p.line)
 		pix := p.frame.Pix[offset : offset+n*4]
 		if noObj && p.frozenAccess == accessAll && p.model == modelCGB {
-			// 多くのところにはスプライトが無い
+			// 多くのところはスプライトが無く、画面が VRAM・OAM を使えるので、背景の色をそのまま出す
 			for i := range n {
 				c := p.bg[(p.bgHead+i)%bgFIFOSize] & (bgPixelPalette | bgPixelColor)
 				binary.LittleEndian.PutUint32(pix[i*4:], p.bgPalette.colors[c%paletteColors])
@@ -267,6 +270,7 @@ const repeatByte = 0x0101010101010101
 func (p *ppu) pushTile(lo, hi, attr byte) {
 	v := tileBits[lo] | tileBits[hi]<<1 | uint64(attr)*repeatByte
 	if p.bgHead%tileWidth == 0 {
+		// ふつうは 0 か 8 なので、FIFO の終わりで折り返さない。ほかの値になるのはステートを読み込んだときだけ
 		binary.LittleEndian.PutUint64(p.bg[p.bgHead:], v)
 	} else {
 		for i := range tileWidth {

@@ -1,10 +1,13 @@
 package gb
 
-// ハードを進める入口。計算を速くするために、CPU から見えない範囲でまとめて進める（NES の ppu_run.go・apu_run.go と同じ考え方）。
+// ハードを進める入口。計算を速くするために、CPU から見えない範囲でまとめて進める（internal/domain/nes の ppu_run.go・apu_run.go と同じ考え方）。
 //
 // tick は 1 M サイクルをそのまま進め、そのあと何 M サイクルは何も起きないか（quiet）を数えておく。
 // CPU がバスを使っても quiet のあいだは数えるだけにして（skip）、部品の計算は先送りする。先送りした分は catchUp がまとめて計算する。
 // catchUp を呼ぶのは、CPU が部品の状態に触る前（I/O レジスタ・VRAM・OAM の読み書きなど）と、次の tick の初め、フレームの終わり。
+//
+// 部品ごとの計算は timer_run.go・serial_run.go・ppu_run.go・apu_run.go に置く。どの quietCycles も、返す数に何かが起きる M サイクルそのものは含めない。
+// そこは必ず tick（部品ごとの細かい処理）で進める。
 //
 // 結果は、毎回 tick を呼ぶのと同じになる（machine_run_test.go で比べる）。
 
@@ -30,7 +33,7 @@ func (b *bus) catchUp() {
 	dots := n * b.dotsPerCycle()
 	b.frameDots += dots
 	b.timer.skip(n)
-	b.serial.skip(b.timer.counter, n)
+	b.serial.skip(b.timer.counter, n) // 進めたあとのシステムカウンタを渡す
 	// 音とカートリッジの時計は、倍速モードでは 2 M サイクルに 1 回進む（tick と同じ）
 	cycles := n
 	if b.cgb.doubleSpeed {
@@ -41,8 +44,10 @@ func (b *bus) catchUp() {
 	}
 	b.cart.advance(cycles)
 	b.apu.deferred += cycles
-	b.ppu.dmaActive = false // OAM DMA のあいだは先送りしない（quietCycles）
-	// HBlank に入ったことは、次に CPU がバスを使うときに見て下ろす。最後の M サイクルより前に入ったものは、もう見終わっている
+	// OAM DMA のあいだは先送りしない（quietCycles）ので、ここでは必ず動いていない。前の tick で転送を終えていると古い値が残っている
+	b.ppu.dmaActive = false
+	// HBlank に入ったことは、次に CPU がバスを使うときに見て下ろす。最後の M サイクルより前に入ったものは、もう見終わっているので、
+	// 前の値も残さずに上書きする
 	b.vdma.hblankEdge = b.ppu.run(dots, b.dotsPerCycle())
 }
 
@@ -72,60 +77,4 @@ func (b *bus) quietCycles() int {
 // pending は、CPU が次にバスを使う前に写すかを決めるもの（runVDMA）が残っているかを返す。
 func (v *vdma) pending() bool {
 	return v.running || v.missed || (v.hblankEdge && v.hblank)
-}
-
-// skip は n M サイクルを一度に進める。quietCycles の範囲で呼ぶ（TIMA はあふれず、DIV-APU も進まない）。
-func (t *timer) skip(n int) {
-	if t.tac&tacEnable != 0 {
-		t.tima += byte(fallsWithin(t.counter, tacCounterBit[t.tac&3], n))
-	}
-	t.counter = (t.counter + uint16(n)) & systemCounterMask
-}
-
-// quietCycles は、いまから何 M サイクルのあいだ、割り込みの要求も DIV-APU も無いかを返す。
-func (t *timer) quietCycles() int {
-	if t.overflowed || t.reloading {
-		return 0
-	}
-	n := cyclesToFall(t.counter, t.divAPUBit())
-	if t.tac&tacEnable != 0 {
-		// あふれるのは、TIMA を進めるビットが (256 − TIMA) 回 1 から 0 になったとき
-		bit := tacCounterBit[t.tac&3]
-		n = min(n, cyclesToFall(t.counter, bit)+(0xFF-int(t.tima))<<(bit+1))
-	}
-	return n - 1
-}
-
-// cyclesToFall は、システムカウンタが counter から進んで、ビット bit が次に 1 から 0 になるまでの M サイクル数を返す。
-func cyclesToFall(counter uint16, bit uint) int {
-	period := 1 << (bit + 1)
-	return period - int(counter)&(period-1)
-}
-
-// fallsWithin は、システムカウンタが counter から n 進むあいだに、ビット bit が 1 から 0 になる回数を返す。
-func fallsWithin(counter uint16, bit uint, n int) int {
-	return (int(counter)&(1<<(bit+1)-1) + n) >> (bit + 1)
-}
-
-// clockBit は、内部クロックを作るシステムカウンタのビット。
-func (s *serial) clockBit() uint {
-	if s.fast() {
-		return serialFastEdgeBit
-	}
-	return serialEdgeBit
-}
-
-// skip は、システムカウンタが counter まで n M サイクル進んだぶんを一度に進める。quietCycles の範囲で呼ぶ（ビットは送らない）。
-func (s *serial) skip(counter uint16, n int) {
-	if fallsWithin(counter-uint16(n), s.clockBit(), n)%2 != 0 {
-		s.clockHigh = !s.clockHigh
-	}
-}
-
-// quietCycles は、システムカウンタが counter のとき、いまから何 M サイクルのあいだビットを送らないかを返す。
-func (s *serial) quietCycles(counter uint16) int {
-	if !s.transferring() {
-		return systemCounterMask
-	}
-	return cyclesToFall(counter, s.clockBit()) - 1
 }
