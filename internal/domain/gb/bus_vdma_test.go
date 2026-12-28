@@ -64,10 +64,10 @@ func TestVDMAGeneral(t *testing.T) {
 				g.bus.stop(false)
 				g.bus.cgb.switchWait = 0
 			}
-			before := g.frameDots
+			before := g.bus.frameDots
 			g.write(vdmaLenAddr, tt.length)
 			got := g.read(vdmaLenAddr)
-			if cycles := (g.frameDots - before) / g.bus.dotsPerCycle(); cycles != tt.wantCycles {
+			if cycles := (g.bus.frameDots - before) / g.bus.dotsPerCycle(); cycles != tt.wantCycles {
 				t.Errorf("wrong M cycles\nwant:%v\ngot :%v", tt.wantCycles, cycles)
 			}
 			if n := copiedBlocks(g, tt.wantBank); n != tt.wantBlocks {

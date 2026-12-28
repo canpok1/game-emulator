@@ -74,6 +74,8 @@ type apu struct {
 	divAPU byte // DIV-APU のカウンタ（電源を切っても変わらない）
 
 	sampler *apuSampler // サンプルを作らないときは nil
+	// deferred は、時間だけ進めて計算を先送りしている M サイクル数（catchUp）
+	deferred int
 }
 
 // newAPU は電源投入（起動 ROM のあと）の APU を作る。sampleRate が 0 以下なら音のサンプルを作らない。
@@ -123,6 +125,7 @@ func keepLength(p apuPulse, l apuLength) apuPulse {
 
 // read は音のレジスタか波形 RAM の addr（$FF10〜$FF3F）を読む。
 func (a *apu) read(addr uint16) byte {
+	a.catchUp()
 	if addr >= waveRAMStart {
 		return a.ch3.readRAM(addr)
 	}
@@ -200,6 +203,7 @@ func lengthEnableBit(l apuLength) byte {
 // write は音のレジスタか波形 RAM の addr（$FF10〜$FF3F）に書く。
 // APU の電源が切れているあいだは、NR52・波形 RAM と、長さのタイマー（NR11・NR21・NR31・NR41 の長さ。DMG）にしか書けない。
 func (a *apu) write(addr uint16, v byte) {
+	a.catchUp()
 	switch {
 	case addr >= waveRAMStart:
 		a.ch3.writeRAM(addr, v)
@@ -389,6 +393,7 @@ func (a *apu) clockSweep() {
 // divEvent は DIV-APU を 1 進める（DIV の bit 4 が 1 から 0 になったとき、タイマーが呼ぶ）。
 // 2 回に 1 回長さ、4 回に 1 回スイープ、8 回に 1 回エンベロープを進める。どの回で進めるかは Pan Docs に無いので SameBoy に合わせた。
 func (a *apu) divEvent() {
+	a.catchUp()
 	a.divAPU++
 	if !a.power {
 		return

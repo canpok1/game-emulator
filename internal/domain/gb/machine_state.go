@@ -320,7 +320,9 @@ func (g *gb) LoadState(data []byte) error {
 	g.bus.ppu.setState(s.PPU)
 	g.bus.apu.setState(s.APU)
 	g.bus.cart.setState(s.Cartridge)
-	g.frameDots = 0
+	g.bus.frameDots = 0
+	// RunFrame の合間なので先送りは残っていない。何も起きない M サイクル数は、読み込んだ状態で数え直す
+	g.bus.changed()
 	return nil
 }
 

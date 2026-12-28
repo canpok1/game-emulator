@@ -37,6 +37,12 @@ type bus struct {
 
 	// stopped は STOP で止まっている（システムカウンタを進めない。白黒の GB は画面も進めない）。tick が、ジョイパッドのボタンが押されたのを見て抜ける
 	stopped bool
+
+	// 先送り（bus_run.go）
+	quiet    int // これから CPU に見えることが何も起きない M サイクル数。このあいだは計算を先送りできる
+	deferred int // 時間だけ進めて、部品の計算を先送りしている M サイクル数
+	// frameDots は、いまのフレームで進めた時間を画面のドットで数えたもの（LCD を切っているときのフレームの区切りに使う）
+	frameDots int
 }
 
 // 電源投入（起動 ROM のあと）の I/O レジスタの値（docs/spec/gb/memory-map.md の「電源投入時の I/O レジスタ」）。
@@ -75,6 +81,11 @@ func newBus(cart cartridge, sampleRate int, m model) *bus {
 // STOP で止まっているあいだは、システムカウンタ（DIV）を進めない。白黒の GB は画面も進めない（docs/spec/gb/cpu.md の STOP）。
 // STOP の直前に TIMA があふれていれば、TMA を入れて割り込みを要求するところまでは済ませる。
 func (b *bus) tick() {
+	if b.deferred > 0 {
+		b.catchUp()
+		b.vdma.hblankEdge = false // 先送りしたあいだに HBlank に入っても、この M サイクルの前に見終わっている（gb.runVDMA）
+	}
+	b.frameDots += b.dotsPerCycle()
 	if b.stopped && b.joypad.pressed() {
 		b.stopped = false
 		b.ppu.unfreezeAccess()
@@ -100,7 +111,8 @@ func (b *bus) tick() {
 	// 音とカートリッジの時計は CPU の速さによらないので、倍速モードでは 2 M サイクルに 1 回進める
 	b.cgb.oddCycle = b.cgb.doubleSpeed && !b.cgb.oddCycle
 	if !b.cgb.oddCycle {
-		b.cart.tick() // カートリッジの時計（MBC3）。STOP のあいだも進む（別の水晶で動くため）
+		b.cart.advance(1) // カートリッジの時計（MBC3）。STOP のあいだも進む（別の水晶で動くため）
+		b.apu.catchUp()
 		b.apu.tick(!b.stopped)
 	}
 	b.ppu.dmaActive = b.dma.active // PPU を進める前に入れる（モード 2 で OAM を読めるかの判定に使う）
@@ -114,10 +126,12 @@ func (b *bus) tick() {
 		}
 	}
 	b.dma.tick(b.peek, &b.ppu.oam)
+	b.quiet = b.quietCycles()
 }
 
 // readIO は I/O レジスタ addr（$FF00〜$FF7F）を読む。まだ作っていない部品と表に無いアドレスは openBus。
 func (b *bus) readIO(addr uint16) byte {
+	b.catchUp()
 	switch {
 	case addr == joypAddr:
 		return b.joypad.read()
@@ -142,6 +156,8 @@ func (b *bus) readIO(addr uint16) byte {
 
 // writeIO は I/O レジスタ addr（$FF00〜$FF7F）に書く。まだ作っていない部品と表に無いアドレスへの書き込みは無視する。
 func (b *bus) writeIO(addr uint16, data byte) {
+	b.catchUp()
+	b.changed()
 	switch {
 	case addr == joypAddr:
 		b.joypad.write(data)
@@ -167,10 +183,12 @@ func (b *bus) writeIO(addr uint16, data byte) {
 func (b *bus) read(addr uint16) byte {
 	switch {
 	case addr >= vramStart && addr < extRAMStart:
+		b.catchUp()
 		if !b.ppu.cpuCanAccessVRAM() {
 			return openBus
 		}
 	case addr >= oamStart && addr < ioStart:
+		b.catchUp()
 		if !b.ppu.cpuCanAccessOAM() {
 			return openBus
 		}
@@ -178,6 +196,7 @@ func (b *bus) read(addr uint16) byte {
 			return 0x00
 		}
 	case addr >= waveRAMStart && addr < apuEnd:
+		b.catchUp()
 		return b.apu.read(addr) // CH3 が鳴っているあいだは読めないことがある
 	}
 	return b.peek(addr)
@@ -215,18 +234,22 @@ func (b *bus) peek(addr uint16) byte {
 func (b *bus) write(addr uint16, data byte) {
 	switch {
 	case addr < vramStart:
+		b.catchUp() // MBC3 は時計をラッチする
 		b.cart.write(addr, data)
 	case addr < extRAMStart:
+		b.catchUp()
 		if b.ppu.cpuCanAccessVRAM() {
 			b.ppu.vram[b.vramOffset(addr)] = data
 		}
 	case addr < wramStart:
+		b.catchUp() // MBC3 では時計のレジスタかもしれない
 		b.cart.write(addr, data)
 	case addr < echoStart:
 		b.wram[b.wramOffset(addr-wramStart)] = data
 	case addr < oamStart:
 		b.wram[b.wramOffset(addr-echoStart)] = data
 	case addr < unusableStart:
+		b.catchUp()
 		if b.ppu.cpuCanAccessOAM() {
 			b.ppu.oam[addr-oamStart] = data
 		}
@@ -248,6 +271,8 @@ func (b *bus) write(addr uint16, data byte) {
 // CPU を speedSwitchMCycles M サイクル止める。止めているあいだに割り込みが待つようになれば、そこで止めるのをやめる（tick）。
 // 割り込みが待っていれば止めない（docs/spec/gb/cgb.md の「倍速モード」）。
 func (b *bus) stop(pending bool) {
+	b.catchUp()
+	b.changed()
 	b.timer.setCounter(0)
 	if b.model == modelCGB && b.cgb.prepare {
 		b.cgb.prepare = false

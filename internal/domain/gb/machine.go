@@ -88,8 +88,6 @@ func modelOf(cgbFlag byte) model {
 type gb struct {
 	bus *bus
 	cpu *cpu
-	// frameDots は、いまのフレームで進めた時間を画面のドットで数えたもの（LCD を切っているときのフレームの区切りに使う）
-	frameDots int
 	// checksum はヘッダのチェックサム（電源投入時の F を決める。ステートを読み込むときに電源を入れた直後の状態を作るのに使う）
 	checksum byte
 	// model は動かしているハードの種類（ステートを読み込むときに電源を入れた直後の状態を作るのに使う）
@@ -110,9 +108,14 @@ func newGB(cart cartridge, checksum byte, m model, sampleRate int) *gb {
 // 塞がれるかは、進める前の状態で決める。$FF46 に書いた次の M サイクルはまだ使え、その次から 160 M サイクル（転送する M サイクル）が塞がれる。
 // GBC の VRAM への DMA で写すものがあれば、先に写す（runVDMA。write・idle も同じ）。
 func (g *gb) read(addr uint16) byte {
+	if g.bus.quiet > 0 {
+		// 何も起きない M サイクル。DMA も動いていない（bus.quietCycles）
+		g.bus.skip()
+		return g.bus.read(addr)
+	}
 	g.runVDMA()
 	blocked := g.dmaBlocks(addr)
-	g.tick()
+	g.bus.tick()
 	if blocked {
 		return openBus
 	}
@@ -121,9 +124,14 @@ func (g *gb) read(addr uint16) byte {
 
 // write は CPU の書き込み（cpuBus）。1 M サイクル進めてから書く。OAM DMA の転送中は $FF00〜$FFFF にしか書けず、ほかは無視する。
 func (g *gb) write(addr uint16, data byte) {
+	if g.bus.quiet > 0 {
+		g.bus.skip()
+		g.bus.write(addr, data)
+		return
+	}
 	g.runVDMA()
 	blocked := g.dmaBlocks(addr)
-	g.tick()
+	g.bus.tick()
 	if blocked {
 		return
 	}
@@ -175,14 +183,19 @@ func (g *gb) stopped() bool {
 
 // idle は CPU がバスを使わない 1 M サイクル（cpuBus）。
 func (g *gb) idle() {
+	if g.bus.quiet > 0 {
+		g.bus.skip()
+		return
+	}
 	g.runVDMA()
-	g.tick()
+	g.bus.tick()
 }
 
-// tick は 1 M サイクル進める。タイマー・画面・OAM DMA を一緒に進める。
-func (g *gb) tick() {
-	g.frameDots += g.bus.dotsPerCycle()
-	g.bus.tick()
+// skipHalt は、HALT で割り込みを待っているあいだの、何も起きない M サイクルを一度に進める。
+func (g *gb) skipHalt() {
+	if g.cpu.halted && g.pendingInterrupts() == 0 {
+		g.bus.skipQuiet()
+	}
 }
 
 // RunFrame は、画面が VBlank に入るまで（1 フレーム描き終えるまで）CPU を進める。命令の途中で VBlank に入ったら、
@@ -191,11 +204,14 @@ func (g *gb) tick() {
 func (g *gb) RunFrame(in machine.Input) machine.Output {
 	g.bus.joypad.setButtons(in.Pads[0])
 	p := g.bus.ppu
-	for !p.frameReady && ((p.lcdc&lcdcEnable != 0 && !g.bus.ppuStopped()) || g.frameDots < dotsPerFrame) {
+	for !p.frameReady && ((p.lcdc&lcdcEnable != 0 && !g.bus.ppuStopped()) || g.bus.frameDots < dotsPerFrame) {
+		g.skipHalt()
 		g.cpu.step()
 	}
+	g.bus.catchUp()
+	g.bus.apu.catchUp()
 	p.frameReady = false
-	g.frameDots = 0
+	g.bus.frameDots = 0
 	var audio []machine.StereoSample
 	if s := g.bus.apu.sampler; s != nil {
 		audio = s.take()

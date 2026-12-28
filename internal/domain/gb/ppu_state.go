@@ -69,6 +69,9 @@ func (c *colorPalette) state() colorPaletteState {
 
 func (c *colorPalette) setState(s colorPaletteState) {
 	copy(c.ram[:], s.RAM)
+	for i := 0; i < cramSize; i += colorBytes {
+		c.setColor(i)
+	}
 	c.index = s.Index &^ cramIndexUnused
 }
 

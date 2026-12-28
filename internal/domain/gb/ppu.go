@@ -3,6 +3,7 @@ package gb
 import (
 	"image"
 	"image/color"
+	"math/bits"
 )
 
 // 仕様: docs/spec/gb/ppu.md
@@ -237,6 +238,11 @@ func (p *ppu) tick() {
 		p.firstLine = false
 		p.startDraw()
 	}
+	p.compareLine()
+}
+
+// compareLine は、進めたあとの位置から LY・LYC = LY の結果・STAT 割り込みの線を決め直す。
+func (p *ppu) compareLine() {
 	p.updateLY()
 	p.lycEqual = p.ly == p.lyc
 	p.updateSTAT(p.stat)
@@ -429,16 +435,12 @@ func (p *ppu) fetchDot() {
 	}
 	// GBC では属性のパレットの番号と優先を画素と一緒に入れる（白黒の GB では属性は 0）
 	attr := ((f.attr & bgAttrPalette) << bgPixelPaletteShift) | (f.attr & bgAttrPriority)
-	for i := range tileWidth {
-		// 左端の画素は bit 7（左右反転なら bit 0）。色番号は上位のビットが bit 1、下位のビットが bit 0
-		bit := tileWidth - 1 - i
-		if f.attr&bgAttrXFlip != 0 {
-			bit = i
-		}
-		c := ((f.hi>>bit)&1)<<1 | (f.lo>>bit)&1
-		p.bg[(p.bgHead+p.bgLen)%bgFIFOSize] = c | attr
-		p.bgLen++
+	// 左端の画素は bit 7（左右反転なら bit 0）。色番号は上位のビットが bit 1、下位のビットが bit 0
+	lo, hi := f.lo, f.hi
+	if f.attr&bgAttrXFlip != 0 {
+		lo, hi = bits.Reverse8(lo), bits.Reverse8(hi)
 	}
+	p.pushTile(lo, hi, attr)
 	f.tileX++
 	f.step = fetchTileNumber
 }

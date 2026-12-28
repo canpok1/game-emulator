@@ -19,3 +19,5 @@ paths:
 - `$FF0F`（IF）・`$FFFF`（IE）：[docs/spec/gb/cpu.md](../../docs/spec/gb/cpu.md#割り込み)
 - `$FF10`〜`$FF3F`（音・波形 RAM）：[docs/spec/gb/apu.md](../../docs/spec/gb/apu.md)
 - GBC で増えるレジスタ（`$FF4C`・`$FF4D`・`$FF4F`・`$FF51`〜`$FF56`・`$FF68`〜`$FF6C`・`$FF70`・`$FF72`〜`$FF77`。WRAM・VRAM のバンク、VRAM への DMA、倍速モード、パレット、赤外線など）・`$D000`〜`$DFFF`（WRAM のバンク）・シリアル転送の速さ（SC bit 1）：[docs/spec/gb/cgb.md](../../docs/spec/gb/cgb.md)
+
+ハードは計算を先送りしている（`internal/domain/gb/bus_run.go`。何も起きない M サイクルは数えるだけにして、`catchUp` でまとめて計算する）。CPU が部品（画面・音・タイマー・シリアル・カートリッジの時計）の状態を見る・変える道を足すときは、その前に `bus.catchUp` を呼び、進み方が変わる書き込みなら `bus.changed` も呼ぶ（I/O レジスタは `readIO`・`writeIO` が呼ぶ）。CPU に知らせるものや、1 M サイクルごとにバスがすることを足したら `bus.quietCycles` にも足す。食い違いは `machine_run_test.go` が、1 M サイクルずつ進めた結果と比べて見つける。

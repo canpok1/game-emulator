@@ -99,10 +99,15 @@ func (s *serial) fastEdge() {
 	}
 }
 
+// transferring は、内部クロックで転送しているとき true を返す（外部クロックの転送は進まない）。
+func (s *serial) transferring() bool {
+	return s.sc&(scTransfer|scInternal) == scTransfer|scInternal
+}
+
 // clock は内部クロックを入れ替え、低くなったら 1 ビット送る。
 func (s *serial) clock() {
 	s.clockHigh = !s.clockHigh
-	if s.clockHigh || s.sc&(scTransfer|scInternal) != scTransfer|scInternal {
+	if s.clockHigh || !s.transferring() {
 		return
 	}
 	s.sb = s.sb<<1 | 1

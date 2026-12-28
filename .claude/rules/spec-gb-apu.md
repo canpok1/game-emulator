@@ -11,3 +11,5 @@ paths:
 
 - DIV-APU（長さ・エンベロープ・スイープを進める元）を触るときは [docs/spec/gb/timer.md](../../docs/spec/gb/timer.md#div-と音div-apu) も読む
 - GBC の PCM12・PCM34（各チャンネルの出力を読むレジスタ）と、倍速モードでの DIV-APU は [docs/spec/gb/cgb.md](../../docs/spec/gb/cgb.md) にある
+
+ハードは計算を先送りしている（`internal/domain/gb/bus_run.go`。何も起きない M サイクルは数えるだけにして、`catchUp` でまとめて計算する）。チャンネルの `tick` か出力を変えたら、`apu_run.go` の `quietCycles`・`skip` もそろえて変える。音の状態を見る・変えるコードを足すときは、その前に `apu.catchUp` を呼ぶ。食い違いは `machine_run_test.go` が、1 M サイクルずつ進めた結果と比べて見つける。
