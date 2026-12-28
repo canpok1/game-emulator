@@ -35,15 +35,19 @@ type fakeSink struct {
 	path    string
 	opts    VideoOptions
 	sizes   []image.Point // 書いたフレームの大きさ
+	panels  []image.Point // 書いたフレームに足す帯の大きさ（帯の無いフレームは入れない）
 	closed  bool
 	aborted bool
 }
 
-func (s *fakeSink) WriteFrame(frame *image.RGBA, _ []machine.StereoSample) error {
+func (s *fakeSink) WriteFrame(frame, panel *image.RGBA, _ []machine.StereoSample) error {
 	if s.v.writeErr != nil {
 		return s.v.writeErr
 	}
 	s.sizes = append(s.sizes, frame.Bounds().Size())
+	if panel != nil {
+		s.panels = append(s.panels, panel.Bounds().Size())
+	}
 	return nil
 }
 
@@ -59,6 +63,7 @@ type sinkResult struct {
 	path    string
 	opts    VideoOptions
 	sizes   []image.Point // 書いたフレームの大きさ
+	panels  []image.Point // 書いたフレームに足す帯の大きさ（帯の無いフレームは入れない）
 	closed  bool
 	aborted bool
 }
@@ -66,7 +71,7 @@ type sinkResult struct {
 func (v *fakeVideo) results() []sinkResult {
 	var rs []sinkResult
 	for _, s := range v.sinks {
-		rs = append(rs, sinkResult{path: s.path, opts: s.opts, sizes: s.sizes, closed: s.closed, aborted: s.aborted})
+		rs = append(rs, sinkResult{path: s.path, opts: s.opts, sizes: s.sizes, panels: s.panels, closed: s.closed, aborted: s.aborted})
 	}
 	return rs
 }
@@ -212,13 +217,13 @@ func TestAppRecording(t *testing.T) {
 			wantNotice: "動画を保存しました: fake-20261211-120304.mp4",
 		},
 		{
-			name: "when panel is set, scale frames and put it under them",
+			name: "when panel is set, write it with each frame",
 			do: func(_ *testing.T, a *App) {
 				a.SetVideoPanel(func(w, h int) *image.RGBA { return image.NewRGBA(image.Rect(0, 0, w*VideoScale, h+1)) })
 				a.ToggleRecording()
 				stepN(a, 1)
 			},
-			want:       []sinkResult{{path: fakePath, opts: VideoOptions{Scale: 1, FPS: 60, SampleRate: 48000}, sizes: []image.Point{{6, 9}}}},
+			want:       []sinkResult{{path: fakePath, opts: fakeOpts, sizes: frameSizes(1), panels: []image.Point{{6, 3}}}},
 			wantNotice: "録画を始めました",
 		},
 	}

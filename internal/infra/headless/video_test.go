@@ -39,7 +39,7 @@ func (e *fakeEncoder) Start(path string, opts emulator.VideoOptions) (emulator.V
 	return e, nil
 }
 
-func (e *fakeEncoder) WriteFrame(_ *image.RGBA, audio []machine.StereoSample) error {
+func (e *fakeEncoder) WriteFrame(_, _ *image.RGBA, audio []machine.StereoSample) error {
 	if e.writeErr != nil {
 		return e.writeErr
 	}

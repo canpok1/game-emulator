@@ -27,6 +27,7 @@ func TestEncoder(t *testing.T) {
 		ffmpeg     string        // 空なら、その環境で飛ばす
 		scale      int           // 0 なら 2
 		frames     []*image.RGBA // 書くフレーム
+		panels     []*image.RGBA // フレームごとの、画面の下に足す帯。足りない分は足さない
 		samples    int           // 1 フレームあたりの音のサンプル数
 		wantStream string        // ffprobe で見たストリーム（ffprobe が無ければ見ない）
 		wantErr    error         // nil でなければ失敗し、前からあるファイルを変えない
@@ -39,6 +40,23 @@ func TestEncoder(t *testing.T) {
 		{
 			name: "when frames have no sound, save video without sound", ffmpeg: ffmpeg, frames: []*image.RGBA{frame(2), frame(2), frame(2)},
 			wantStream: "codec_type=video,width=4,height=4,nb_read_frames=3;",
+		},
+		{
+			name: "when frames have panel, save scaled frame with panel under it", ffmpeg: ffmpeg, frames: []*image.RGBA{frame(2), frame(2)},
+			panels:     []*image.RGBA{image.NewRGBA(image.Rect(0, 0, 4, 6)), image.NewRGBA(image.Rect(0, 0, 4, 6))},
+			wantStream: "codec_type=video,width=4,height=10,nb_read_frames=2;",
+		},
+		{
+			name: "when panel is not as wide as scaled frame, fail", ffmpeg: ffmpeg, frames: []*image.RGBA{frame(2)},
+			panels: []*image.RGBA{image.NewRGBA(image.Rect(0, 0, 2, 6))}, wantErr: errAny,
+		},
+		{
+			name: "when video with panel has odd height, fail", ffmpeg: ffmpeg, frames: []*image.RGBA{frame(2)},
+			panels: []*image.RGBA{image.NewRGBA(image.Rect(0, 0, 4, 5))}, wantErr: errAny,
+		},
+		{
+			name: "when panel disappears, fail", ffmpeg: ffmpeg, frames: []*image.RGBA{frame(2), frame(2)},
+			panels: []*image.RGBA{image.NewRGBA(image.Rect(0, 0, 4, 6))}, wantErr: errAny,
 		},
 		{name: "when ffmpeg is not found, fail before writing", ffmpeg: filepath.Join(t.TempDir(), "missing-ffmpeg"), wantErr: emulator.ErrVideoEncoderNotFound},
 		{name: "when folder cannot be written, fail before writing", ffmpeg: ffmpeg, noDir: true, wantErr: errAny},
@@ -58,7 +76,7 @@ func TestEncoder(t *testing.T) {
 
 			path := filepath.Join(t.TempDir(), "out.mp4")
 			if tt.noDir {
-				err := encode(Encoder{Path: tt.ffmpeg}, filepath.Join(t.TempDir(), "missing", "out.mp4"), 2, nil, 0)
+				err := encode(Encoder{Path: tt.ffmpeg}, filepath.Join(t.TempDir(), "missing", "out.mp4"), 2, nil, nil, 0)
 				if err == nil {
 					t.Fatalf("wrong error\nwant:error\ngot :nil")
 				}
@@ -72,7 +90,7 @@ func TestEncoder(t *testing.T) {
 			if scale == 0 {
 				scale = 2
 			}
-			err := encode(Encoder{Path: tt.ffmpeg}, path, scale, tt.frames, tt.samples)
+			err := encode(Encoder{Path: tt.ffmpeg}, path, scale, tt.frames, tt.panels, tt.samples)
 			if tt.wantErr != nil {
 				if err == nil || (!errors.Is(tt.wantErr, errAny) && !errors.Is(err, tt.wantErr)) {
 					t.Fatalf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
@@ -101,15 +119,19 @@ func TestEncoder(t *testing.T) {
 	}
 }
 
-// encode は e で path に frames を書いて保存する。途中で失敗したら Abort して、そのエラーを返す。
-func encode(e Encoder, path string, scale int, frames []*image.RGBA, samples int) error {
+// encode は e で path に、frames を、同じ番目の panels があればその帯を足して書き、保存する。途中で失敗したら Abort して、そのエラーを返す。
+func encode(e Encoder, path string, scale int, frames, panels []*image.RGBA, samples int) error {
 	sink, err := e.Start(path, emulator.VideoOptions{Scale: scale, FPS: 60, SampleRate: 48000})
 	if err != nil {
 		return err
 	}
 	defer sink.Abort()
-	for _, f := range frames {
-		if err := sink.WriteFrame(f, make([]machine.StereoSample, samples)); err != nil {
+	for i, f := range frames {
+		var panel *image.RGBA
+		if i < len(panels) {
+			panel = panels[i]
+		}
+		if err := sink.WriteFrame(f, panel, make([]machine.StereoSample, samples)); err != nil {
 			return err
 		}
 	}
