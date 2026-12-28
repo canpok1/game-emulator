@@ -17,7 +17,8 @@ var (
 	errRemoteNotRecording   = errors.New("not recording")
 	errRemotePersonRecord   = errors.New("the person watching started the recording, only they can stop it")
 	errRemoteRecordingEmpty = errors.New("recording was stopped but nothing was recorded, no file was saved")
-	errRemoteRecordingSave  = errors.New("recording was stopped but is still being saved after the longest wait")
+	errRemoteRecordingEnded = errors.New("it was stopped by the person watching or by opening another rom, and saved unless nothing was recorded")
+	errRemoteRecordingSave  = errors.New("recording was stopped but is still being saved after the longest wait, it keeps being saved")
 )
 
 // StartRecording は録画を始め、保存先のパスを返す（F9 で始めるのと同じ）。常時録画とは別に動く。
@@ -35,6 +36,7 @@ func (r *Remote) StartRecording(ctx context.Context) (string, error) {
 			return fmt.Errorf("failed to start recording from remote: %w", err)
 		}
 		a.rec.byRemote = true
+		a.remoteRecordEnd = nil
 		a.rebuildRecordItem()
 		path = a.rec.path
 		return nil
@@ -44,12 +46,19 @@ func (r *Remote) StartRecording(ctx context.Context) (string, error) {
 
 // StopRecording は StartRecording で始めた録画を止め、保存し終えるまで待って、保存したファイルのパスと録画した長さ（ゲームの時間）を返す。
 // 人が始めた録画は、人が撮りたいところを途中で切らないように止めない。人が開いたメニューでゲームを止めているあいだも断る。
+// 何も映っていないとき・保存に失敗したとき・maxRecordingSaveWait のあいだに保存が終わらないときもエラーを返すが、録画は止まっている。
+// AI が始めた録画がもう終わっていたとき（人が止めた・書き込みに失敗したなど）は、その理由を 1 度だけ返す。
 func (r *Remote) StopRecording(ctx context.Context) (string, time.Duration, error) {
 	var path string
 	var length time.Duration
 	result := make(chan error, 1)
 	if err := r.do(ctx, func(a *App) error {
 		if err := a.checkRecordable(); err != nil {
+			return fmt.Errorf("failed to stop recording from remote: %w", err)
+		}
+		if a.rec == nil && a.remoteRecordEnd != nil {
+			err := a.remoteRecordEnd
+			a.remoteRecordEnd = nil
 			return fmt.Errorf("failed to stop recording from remote: %w", err)
 		}
 		if a.rec == nil {
