@@ -165,6 +165,7 @@ CPU（2A03 の 6502 部分）は、命令の 1 サイクルごとにバスを 1 
 | 5 | `internal/domain/nes/cpu_op_*.go` | 命令の本体。種類ごと（`load`・`alu`・`modify`・`flow`・`stack`・`unofficial`） |
 | 6 | `internal/domain/nes/bus.go` | `read`・`write` が `tick` → 読み書き → `tickEnd` の順に呼ぶ。メモリだけの読み書きは `skipCycle` で数えるだけにすることがあり、数えた分は `applySkippedCycles` がまとめて進める |
 | 7 | `internal/domain/nes/machine.go` | `tick`（PPU 2 ドットと APU 1 サイクル）、`tickEnd`（PPU 1 ドット。数えるだけにしてよいサイクル数も決める）、`tickSkipped`（数えた分をまとめて進める）、`ppuDotsBeforeAccess`・`ppuDotsPerCPUCycle` |
+| 8 | `internal/domain/nes/idle_loop.go` | `skipIdleLoop`（CPU が割り込みを待って同じ所を回っているだけなら、次の知らせの手前まで周回をまとめて進める）。結果は 1 命令ずつ進めるのと同じ |
 
 ### 図
 
