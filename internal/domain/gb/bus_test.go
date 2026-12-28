@@ -13,7 +13,7 @@ func (c *fakeCartridge) write(addr uint16, data byte) { c.mem[addr] = data }
 
 func (*fakeCartridge) battery() batteryStore { return nil }
 
-func (*fakeCartridge) tick() {}
+func (*fakeCartridge) advance(int) {}
 
 func (*fakeCartridge) powerOnCopy() cartridge { return &fakeCartridge{} }
 

@@ -181,7 +181,7 @@ func TestStopRunFrame(t *testing.T) {
 
 			g := newGB(&fakeCartridge{}, 0, tt.model, 0)
 			for g.bus.ppu.line != 10 {
-				g.tick()
+				g.bus.tick()
 			}
 			g.bus.stop(false)
 			g.cpu.stopped = true

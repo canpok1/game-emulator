@@ -88,10 +88,10 @@ func (c *mbc3) clockSelected() bool {
 	return c.clock != nil && c.ram.enabled && c.sel >= rtcSeconds && c.sel <= rtcDayHigh
 }
 
-// tick は時計を 1 M サイクル進める。
-func (c *mbc3) tick() {
+// advance は時計を cycles M サイクル進める。
+func (c *mbc3) advance(cycles int) {
 	if c.clock != nil {
-		c.clock.tick()
+		c.clock.tick(cycles)
 	}
 }
 

@@ -134,8 +134,10 @@ func (b *bus) readCGBIO(addr uint16) (v byte, ok bool) {
 	case ff75Addr:
 		return b.cgb.undocumented[addr-ff72Addr] | ^byte(ff75Mask), true
 	case pcm12Addr:
+		b.apu.catchUp()
 		return b.apu.ch1.output() | b.apu.ch2.output()<<pcmShift, true
 	case pcm34Addr:
+		b.apu.catchUp()
 		return b.apu.ch3.output() | b.apu.ch4.output()<<pcmShift, true
 	}
 	return 0, false

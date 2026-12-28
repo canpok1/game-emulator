@@ -115,7 +115,7 @@ func TestRTCTick(t *testing.T) {
 				r.write(rtcSeconds+i, v)
 			}
 			for range tt.cycles {
-				r.tick()
+				r.tick(1)
 			}
 			if tt.latch {
 				r.latch(0)
@@ -147,11 +147,11 @@ func TestRTCSecondsWriteResetsSubSecond(t *testing.T) {
 
 			r := &rtc{}
 			for range rtcCyclesPerSecond / 2 {
-				r.tick()
+				r.tick(1)
 			}
 			r.write(tt.reg, 0)
 			for range rtcCyclesPerSecond / 2 {
-				r.tick()
+				r.tick(1)
 			}
 			if r.regs[0] != tt.wantSeconds {
 				t.Errorf("wrong seconds\nwant:%d\ngot :%d", tt.wantSeconds, r.regs[0])
@@ -299,7 +299,7 @@ func TestRTCLatch(t *testing.T) {
 
 			r := &rtc{}
 			for range rtcCyclesPerSecond {
-				r.tick()
+				r.tick(1)
 			}
 			for _, v := range tt.writes {
 				r.latch(v)
