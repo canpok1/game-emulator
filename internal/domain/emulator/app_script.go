@@ -117,7 +117,7 @@ func (a *App) PlayScript(path string, fromPowerOn bool) error {
 	return nil
 }
 
-// playScript は読み込んだ自動操作スクリプト script を再生し、メニューを閉じる（ファイルを読まない PlayScript）。
+// playScript はメニューを閉じて、読み込んだ自動操作スクリプト script を再生する（ファイルを読まない PlayScript）。
 // a.session が nil でないこと（ROM を開いていること）を呼ぶ側で確かめておく。失敗したときはプログラムを閉じる。
 func (a *App) playScript(script autoplay, opts PlayScriptOptions) error {
 	if opts.FromPowerOn {
@@ -126,7 +126,7 @@ func (a *App) playScript(script autoplay, opts PlayScriptOptions) error {
 			return fmt.Errorf("failed to power cycle: %w", err)
 		}
 	}
-	// 読み込んだだけで終わったときに、startScript が開いたメニュー（PauseAfter）を閉じてしまわないよう、始める前に閉じる
+	// 始める前に閉じる。読み込んだだけで終わる再生では、startScript が PauseAfter のメニューを開くので、あとで閉じるとそれを閉じてしまう
 	a.menu.close()
 	a.startScript(script, opts.PauseAfter)
 	// 人が始めた再生とする。AI が始めたときは、呼んだ側（Remote）が始めたあとで true にする
@@ -163,7 +163,7 @@ func (a *App) handleScriptEnd() {
 	}
 	a.reportedEnd = end
 	// 知らせがメニューの下にも出るように、知らせる前にメニューを開く。
-	// ScriptCanceled のうち AI が止めたときは、次の Step を待たずに Remote.StopScript が止める
+	// ScriptCanceled（人か AI が止めた）では開かない。人が止めたときはゲームを続け、AI が止めたときは Remote.StopScript がその場で開いている
 	if a.pauseAfterScript && end.Kind != ScriptCanceled {
 		a.openMenuByRemote()
 	}

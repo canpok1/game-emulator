@@ -13,6 +13,10 @@ func TestRemotePauseAfterScript(t *testing.T) {
 	t.Parallel()
 
 	const tick = 20 // 1 ティックに進めるフレーム数
+	state, err := SaveState(&fakeMachine{frames: 1}, []byte("rom"))
+	if err != nil {
+		t.Fatalf("failed to make state: %v", err)
+	}
 	pauseAfter := PlayScriptOptions{PauseAfter: true}
 	text := func(text string, opts PlayScriptOptions) func(ctx context.Context, r *Remote) error {
 		return func(ctx context.Context, r *Remote) error { return r.PlayScriptText(ctx, text, false, opts) }
@@ -120,6 +124,29 @@ func TestRemotePauseAfterScript(t *testing.T) {
 			wantFrames: tick,
 		},
 		{
+			name:       "when loading state ends script, keep running",
+			play:       text("30000 A", pauseAfter),
+			during:     func(ctx context.Context, r *Remote) error { return r.LoadState(ctx, "/r/s.state", "") },
+			wantFrames: tick,
+		},
+		{
+			name:       "when state is loaded with script after script with pause after, keep running after it",
+			play:       text("3 A", pauseAfter),
+			during:     func(ctx context.Context, r *Remote) error { return r.LoadState(ctx, "/r/s.state", "/r/play.txt") },
+			wantFrames: tick,
+		},
+		{
+			name: "when remote stops script after it ended and game resumed, keep running",
+			play: text("3 A", pauseAfter),
+			during: func(ctx context.Context, r *Remote) error {
+				if err := r.Resume(ctx); err != nil {
+					return err
+				}
+				return r.StopScript(ctx)
+			},
+			wantFrames: tick,
+		},
+		{
 			name: "when next script is played without pause after, keep running after it",
 			play: text("3 A", pauseAfter),
 			during: func(ctx context.Context, r *Remote) error {
@@ -135,7 +162,7 @@ func TestRemotePauseAfterScript(t *testing.T) {
 
 			var programs []*fakeProgram
 			loader := fakeLuaLoader(func() *fakeProgram { p := tt.program; return &p }, &programs)
-			a := openLuaApp(t, map[string]string{"/r/play.txt": "4 A\n"}, loader)
+			a := openLuaApp(t, map[string]string{"/r/play.txt": "4 A\n", "/r/s.state": string(state)}, loader)
 			a.ToggleMenu() // 人のメニューを閉じておく
 			run := func(op func(ctx context.Context, r *Remote) error) {
 				t.Helper()

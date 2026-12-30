@@ -225,8 +225,8 @@ func (a *App) Step(hand machine.Buttons) machine.Output {
 // StepInTick は、ウィンドウ版の 1 ティックの中の 1 フレームを、Step と同じく進める（Pacer.Tick に渡す）。
 // seen が false なら画面がウィンドウに出ないので、ほかに画面を使うもの（録画・MCP に返す画面・自動操作スクリプト）が無ければ、
 // ハードに画面を描くのを省かせて nil で返す。スクリプトが使うかは Session.step が見る。
-// 同じティックの前のフレームでメニューが開いていたら（自動操作スクリプトが終わって止めたとき。PlayScriptOptions.PauseAfter）、
-// 進めずに空を返す（1 ティックに何フレームも進める倍速で、止めたあとまで進めないため）。
+// ゲームを進めないとき（Running が false）は、進めずに空を返す。呼ぶ側はティックの初めに Running を確かめるが、同じティックの前の
+// フレームで自動操作スクリプトが終わってメニューを開くことがあり（PlayScriptOptions.PauseAfter）、倍速ではそのあとまで進めてしまうため。
 func (a *App) StepInTick(hand machine.Buttons, seen bool) machine.Output {
 	if !a.Running() {
 		return machine.Output{}
@@ -862,6 +862,7 @@ func (r *Remote) StopScript(ctx context.Context) error {
 		if a.session == nil {
 			return fmt.Errorf("failed to stop autoplay script: %w", errRemoteNotRunning)
 		}
+		// pauseAfterScript は再生が終わっても残るので、再生しているかも確かめる
 		pause := a.pauseAfterScript && a.session.Playing()
 		a.session.StopScript()
 		if pause {
