@@ -36,8 +36,8 @@ type Controller interface {
 	OpenPath(ctx context.Context, path string) error
 	ListROMs(ctx context.Context) (emulator.ROMList, error)
 	PowerCycle(ctx context.Context) error
-	PlayScript(ctx context.Context, path string, fromPowerOn bool) error
-	PlayScriptText(ctx context.Context, text string, lua, fromPowerOn bool) error
+	PlayScript(ctx context.Context, path string, opts emulator.PlayScriptOptions) error
+	PlayScriptText(ctx context.Context, text string, lua bool, opts emulator.PlayScriptOptions) error
 	WaitScript(ctx context.Context) error
 	StopScript(ctx context.Context) error
 	SaveState(ctx context.Context) (string, error)
@@ -98,6 +98,7 @@ type scriptInput struct {
 	Lua                bool   `json:"lua,omitempty" jsonschema:"optional, only with script: true if script is Lua, false (default) if it is text"`
 	FromPowerOn        bool   `json:"from_power_on,omitempty" jsonschema:"true to turn the ROM off and on and play from power-on, false to play from the current game"`
 	Wait               bool   `json:"wait,omitempty" jsonschema:"true to wait until the script ends or is stopped (at most about 10 minutes) and return the screen after it, false to return right after it starts"`
+	PauseAfter         bool   `json:"pause_after,omitempty" jsonschema:"optional, with or without wait: true to pause the game (same as pause) at the very frame the script ends, whether it finished, stopped by itself, failed or was stopped with stop_script, so that the game does not go on while you think. not paused when it ends by the person stopping it, a power cycle or loading a state. the next play_script resumes the game by itself; call resume before press_buttons. false (default) to keep the game running"`
 	SnapshotIntervalMs int    `json:"snapshot_interval_ms,omitempty" jsonschema:"optional, only with wait: also return the screens while playing, taken every this many milliseconds (50 to 10000; 500 is a good start), as one image. omit for only the screen after it"`
 	Scale              int    `json:"scale,omitempty" jsonschema:"optional, only with wait: make the returned screen this many times larger without blurring (1 to 3; omit for 1). 2 makes small text such as Japanese kana easier to read. only the screen after it gets larger; the screens while playing stay 1"`
 }
@@ -130,7 +131,7 @@ func NewServer(c Controller, version string) *sdk.Server {
 	sdk.AddTool(s, &sdk.Tool{Name: "open_rom", Description: "Open a ROM file and run it from power-on, or open a folder of ROMs (same as dropping it on the window)."}, h.openROM)
 	sdk.AddTool(s, &sdk.Tool{Name: "list_roms", Description: "List the recently used ROMs and the ROMs in the ROM folder, as the menu shows them."}, h.listROMs)
 	sdk.AddTool(s, &sdk.Tool{Name: "power_cycle", Description: "Turn the running ROM off and on again."}, h.powerCycle)
-	sdk.AddTool(s, &sdk.Tool{Name: "play_script", Description: "Play an autoplay script from a file (path) or given as text (script), for a series of inputs such as menu selections in one call. A Lua script (.lua, or script with lua) can look at screen colors to wait, repeat and stop by itself, for example to keep fighting until a party member falls; the status after it says why it ended (finished, stopped: reason, failed: error) and shows its log lines. With wait, returns the screen after it (with scale, made larger). With wait and snapshot_interval_ms, also returns the screens while playing, to see what happened on the way (a battle that started, a wall that stopped you, messages that are gone). After it ends, the controller goes back to manual input."}, h.playScript)
+	sdk.AddTool(s, &sdk.Tool{Name: "play_script", Description: "Play an autoplay script from a file (path) or given as text (script), for a series of inputs such as menu selections in one call. A Lua script (.lua, or script with lua) can look at screen colors to wait, repeat and stop by itself, for example to keep fighting until a party member falls; the status after it says why it ended (finished, stopped: reason, failed: error) and shows its log lines. With wait, returns the screen after it (with scale, made larger). With wait and snapshot_interval_ms, also returns the screens while playing, to see what happened on the way (a battle that started, a wall that stopped you, messages that are gone). After it ends, the controller goes back to manual input and the game keeps running; with pause_after, the game is paused right there instead."}, h.playScript)
 	sdk.AddTool(s, &sdk.Tool{Name: "stop_script", Description: "Stop playing the autoplay script."}, h.stopScript)
 	sdk.AddTool(s, &sdk.Tool{Name: "save_state", Description: "Save the game state to a file next to the ROM. Returns the path."}, h.saveState)
 	sdk.AddTool(s, &sdk.Tool{Name: "list_states", Description: "List the state files (.state) in the folder of the running ROM: first the ones saved for this ROM, newest first, then the others (named by hand or for another ROM) by name."}, h.listStates)
@@ -496,10 +497,11 @@ func (h *handlers) playScript(ctx context.Context, _ *sdk.CallToolRequest, in sc
 	if err := h.startSnapshots(ctx, in.SnapshotIntervalMs); err != nil {
 		return nil, nil, fmt.Errorf("failed to run tool; tool: play_script: %w", err)
 	}
+	opts := emulator.PlayScriptOptions{FromPowerOn: in.FromPowerOn, PauseAfter: in.PauseAfter}
 	if in.Script != "" {
-		err = h.c.PlayScriptText(ctx, in.Script, in.Lua, in.FromPowerOn)
+		err = h.c.PlayScriptText(ctx, in.Script, in.Lua, opts)
 	} else {
-		err = h.c.PlayScript(ctx, in.Path, in.FromPowerOn)
+		err = h.c.PlayScript(ctx, in.Path, opts)
 	}
 	if err != nil {
 		h.stopSnapshots(in.SnapshotIntervalMs)

@@ -89,13 +89,16 @@ type App struct {
 	// remoteScriptName は、AI が始めた再生の自動操作スクリプトのファイル名（帯に出すため）。文字列で渡されたときは空。
 	// scriptByRemote が true のときだけ意味を持つ
 	remoteScriptName string
+	// pauseAfterScript は、再生している自動操作スクリプトが終わったら、AI のメニューを開いてゲームを止めるか（PlayScriptOptions.PauseAfter）。
+	// 再生を始めるたびに startScript が決め直すので、再生しているときだけ意味を持つ
+	pauseAfterScript bool
 	// remoteRecordEnd は、AI が始めた録画が StopRecording のほかで終わったときの、その理由（AI が次に止めようとしたときに伝える）。無ければ nil
 	remoteRecordEnd error
 	// steppedRemote は、最後の Step で AI（MCP）が入れたボタン（外から押したボタンと、AI が始めたスクリプトのボタン。StepRemoteButtons）
 	steppedRemote machine.Buttons
 	// scriptLogs は、再生している（最後に再生した）自動操作スクリプトが記録に残した文（Lua の log）。新しいものが後ろ
 	scriptLogs []string
-	// reportedEnd は、知らせに出した（出さないと決めた）自動操作スクリプトの終わった理由（reportScriptEnd）
+	// reportedEnd は、もう扱った（知らせた・知らせないと決めた）自動操作スクリプトの終わった理由（handleScriptEnd）
 	reportedEnd  *ScriptEnd
 	quit         bool
 	err          error   // メニューの操作で起きた、ログに出すエラー。TakeError で取り出す
@@ -266,8 +269,17 @@ func (a *App) OpenMenu() {
 	if !a.menu.visible() {
 		a.message = ""
 		a.menu.open(a.mainPage())
-		// 人のメニューとして開く。AI が開いたとき（Remote.Pause・Remote.OpenPath）は、呼んだ側が開いたあとで false にする
+		// 人のメニューとして開く。AI が開いたとき（openMenuByRemote・Remote.OpenPath）は、呼んだ側が開いたあとで false にする
 		a.menuByPerson = true
+	}
+}
+
+// openMenuByRemote は、AI のメニューとして（AI が閉じられるように）メニューを開く。開いていれば何もしない
+// （人がもう開いているメニューは、人のメニューのままにする）。
+func (a *App) openMenuByRemote() {
+	if !a.menu.visible() {
+		a.OpenMenu()
+		a.menuByPerson = false
 	}
 }
 
