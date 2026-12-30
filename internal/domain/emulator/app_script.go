@@ -91,6 +91,16 @@ func (a *App) addScriptLog(msg string) {
 	a.scriptLogs = append(a.scriptLogs, msg)
 }
 
+// PlayScriptOptions は自動操作スクリプトの再生のしかた。
+type PlayScriptOptions struct {
+	// FromPowerOn は電源を入れ直してから再生するか。false ならいまから再生する。
+	FromPowerOn bool
+	// PauseAfter は、再生が終わったところで、AI のメニューを開いてゲームを止めるか（Remote.Pause と同じ止め方）。
+	// 最後まで再生したとき・スクリプトが止めたとき（stop）・誤りで止まったとき・AI が止めたとき（Remote.StopScript）に止める。
+	// 人がメニューで止めたとき・電源の入れ直し・ステートの読み込みで終わったときは止めない（その操作をした側が、続きを決めているため）。
+	PauseAfter bool
+}
+
 // PlayScript は path の自動操作スクリプトを再生し、メニューを閉じる。fromPowerOn なら電源を入れ直してから再生する。
 // 再生が終わると手で操作できるように戻る。失敗したときは状態を変えない。ROM を開いていなければ何もしない。
 func (a *App) PlayScript(path string, fromPowerOn bool) error {
@@ -101,7 +111,7 @@ func (a *App) PlayScript(path string, fromPowerOn bool) error {
 	if err != nil {
 		return err
 	}
-	if err := a.playScript(script, fromPowerOn); err != nil {
+	if err := a.playScript(script, PlayScriptOptions{FromPowerOn: fromPowerOn}); err != nil {
 		return fmt.Errorf("failed to play autoplay script; path: %v: %w", path, err)
 	}
 	return nil
@@ -109,45 +119,54 @@ func (a *App) PlayScript(path string, fromPowerOn bool) error {
 
 // playScript は読み込んだ自動操作スクリプト script を再生し、メニューを閉じる（ファイルを読まない PlayScript）。
 // a.session が nil でないこと（ROM を開いていること）を呼ぶ側で確かめておく。失敗したときはプログラムを閉じる。
-func (a *App) playScript(script autoplay, fromPowerOn bool) error {
-	if fromPowerOn {
+func (a *App) playScript(script autoplay, opts PlayScriptOptions) error {
+	if opts.FromPowerOn {
 		if err := a.PowerCycle(); err != nil {
 			script.close()
 			return fmt.Errorf("failed to power cycle: %w", err)
 		}
 	}
-	a.startScript(script)
+	// 読み込んだだけで終わったときに、startScript が開いたメニュー（PauseAfter）を閉じてしまわないよう、始める前に閉じる
+	a.menu.close()
+	a.startScript(script, opts.PauseAfter)
 	// 人が始めた再生とする。AI が始めたときは、呼んだ側（Remote）が始めたあとで true にする
 	a.scriptByRemote = false
 	a.remoteScriptName = ""
 	// 外から押したままのボタンは再生中はゲームに届かず、再生が終わったときに残っていると思わぬ入力になるので離す
 	a.remote.release()
-	a.menu.close()
 	return nil
 }
 
 // startScript は読み込んだ自動操作スクリプトを、次の Step から再生する。前の再生の終わった理由と記録は消す
 // （再生を始められなかったときは、続いている前の再生の記録を残すため、読み込むときではなくここで消す）。
-func (a *App) startScript(script autoplay) {
+// pauseAfter なら、再生が終わったところでゲームを止める（PlayScriptOptions.PauseAfter）。
+func (a *App) startScript(script autoplay, pauseAfter bool) {
+	a.pauseAfterScript = pauseAfter
 	a.reportedEnd = nil
 	a.scriptLogs = nil
 	if script.program != nil {
 		a.session.PlayProgram(script.program)
 		// 読み込んだだけで終わった（最初の Next で誤りが出た）ときも、終わった理由を知らせる
-		a.reportScriptEnd()
+		a.handleScriptEnd()
 		return
 	}
 	a.session.PlayScript(script.text)
 }
 
-// reportScriptEnd は、自動操作スクリプトが止まった（stop・誤り）ときに、その理由を知らせる（tell。ゲームの画面とメニューの下）。
-// 最後まで再生したときと、人や AI が止めたときは出さない。1 度の再生で 1 回だけ出す。
-func (a *App) reportScriptEnd() {
+// handleScriptEnd は、自動操作スクリプトが終わっていたら、頼まれていればゲームを止め（PlayScriptOptions.PauseAfter）、
+// 止まった（stop・誤り）ときはその理由を知らせる（tell。ゲームの画面とメニューの下）。
+// 最後まで再生したときと、人や AI が止めたときは知らせない。1 度の再生で 1 回だけ行う。
+func (a *App) handleScriptEnd() {
 	end := a.session.ScriptEnd()
 	if end == nil || end == a.reportedEnd {
 		return
 	}
 	a.reportedEnd = end
+	// 知らせがメニューの下にも出るように、知らせる前にメニューを開く。
+	// ScriptCanceled のうち AI が止めたときは、次の Step を待たずに Remote.StopScript が止める
+	if a.pauseAfterScript && end.Kind != ScriptCanceled {
+		a.openMenuByRemote()
+	}
 	switch end.Kind {
 	case ScriptStopped:
 		msg := "自動操作スクリプトが止めました: " + end.Reason

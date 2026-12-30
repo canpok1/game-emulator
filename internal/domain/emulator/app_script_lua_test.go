@@ -273,7 +273,9 @@ func TestRemoteLuaScript(t *testing.T) {
 	}
 	files := map[string]string{"/r/b.lua": "ok", "/r/broken.lua": "broken", "/r/s.state": string(state)}
 	playText := func(text string) func(ctx context.Context, r *Remote) error {
-		return func(ctx context.Context, r *Remote) error { return r.PlayScriptText(ctx, text, true, false) }
+		return func(ctx context.Context, r *Remote) error {
+			return r.PlayScriptText(ctx, text, true, PlayScriptOptions{})
+		}
 	}
 	loadState := func(path, script string) func(ctx context.Context, r *Remote) error {
 		return func(ctx context.Context, r *Remote) error { return r.LoadState(ctx, path, script) }
@@ -407,7 +409,7 @@ func TestAppLuaScriptReadFile(t *testing.T) {
 				a.ToggleMenu()
 				stop := runLoop(t, a, 0)
 				defer stop()
-				if err := a.Remote().PlayScriptText(t.Context(), "ok", true, false); err != nil {
+				if err := a.Remote().PlayScriptText(t.Context(), "ok", true, PlayScriptOptions{}); err != nil {
 					t.Fatalf("failed to play script: %v", err)
 				}
 			},

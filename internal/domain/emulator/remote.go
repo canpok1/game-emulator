@@ -204,11 +204,13 @@ func (a *App) RunRemote() {
 	}
 }
 
-// updateState は、ゲームループの外から見るゲームの状態（running・personMenu）を App に合わせる。
+// updateState は、ゲームループの外から見るゲームの状態（running・personMenu・playing など）を App に合わせる。
 func (r *Remote) updateState() {
+	// 再生が終わると同時にゲームを止めたとき（PlayScriptOptions.PauseAfter）に、WaitScript が「再生の途中で止まった」と
+	// 見誤らないように、playing を running より先に写す（WaitScript は逆の順に読む）
+	r.playing.Store(r.app.session != nil && r.app.session.Playing())
 	r.running.Store(r.app.Running())
 	r.personMenu.Store(r.app.personMenuOpen())
-	r.playing.Store(r.app.session != nil && r.app.session.Playing())
 	r.remoteScript.Store(r.app.PlayingRemoteScript())
 }
 
@@ -223,7 +225,12 @@ func (a *App) Step(hand machine.Buttons) machine.Output {
 // StepInTick は、ウィンドウ版の 1 ティックの中の 1 フレームを、Step と同じく進める（Pacer.Tick に渡す）。
 // seen が false なら画面がウィンドウに出ないので、ほかに画面を使うもの（録画・MCP に返す画面・自動操作スクリプト）が無ければ、
 // ハードに画面を描くのを省かせて nil で返す。スクリプトが使うかは Session.step が見る。
+// 同じティックの前のフレームでメニューが開いていたら（自動操作スクリプトが終わって止めたとき。PlayScriptOptions.PauseAfter）、
+// 進めずに空を返す（1 ティックに何フレームも進める倍速で、止めたあとまで進めないため）。
 func (a *App) StepInTick(hand machine.Buttons, seen bool) machine.Output {
+	if !a.Running() {
+		return machine.Output{}
+	}
 	return a.step(hand, seen || a.rec != nil || a.alwaysRecording() || a.remote.nextFrameUsed())
 }
 
@@ -240,7 +247,7 @@ func (a *App) step(hand machine.Buttons, needsFrame bool) machine.Output {
 	if remoteScript {
 		a.steppedRemote |= a.session.ScriptButtons()
 	}
-	a.reportScriptEnd()
+	a.handleScriptEnd()
 	out.Frame = visibleFrame(out.Frame, a.session.Machine().Info().Visible)
 	a.remote.frame(out.Frame)
 	a.recordFrame(out)
@@ -640,11 +647,7 @@ func (r *Remote) Pause(ctx context.Context) error {
 		if a.session == nil {
 			return fmt.Errorf("failed to pause: %w", errRemoteNotRunning)
 		}
-		// 人がもう開いているメニューは、人のメニューのままにする（AI のものにして閉じられるようにしない）
-		if !a.menu.visible() {
-			a.OpenMenu()
-			a.menuByPerson = false
-		}
+		a.openMenuByRemote()
 		return nil
 	})
 }
@@ -742,8 +745,8 @@ func (r *Remote) PowerCycle(ctx context.Context) error {
 	})
 }
 
-// PlayScript は path の自動操作スクリプトを再生する。fromPowerOn なら電源を入れ直してから再生する。外から押しているボタンは離す。
-func (r *Remote) PlayScript(ctx context.Context, path string, fromPowerOn bool) error {
+// PlayScript は path の自動操作スクリプトを opts のとおりに再生する。外から押しているボタンは離す。
+func (r *Remote) PlayScript(ctx context.Context, path string, opts PlayScriptOptions) error {
 	return r.do(ctx, func(a *App) error {
 		if a.session == nil {
 			return fmt.Errorf("failed to play autoplay script: %w", errRemoteNotRunning)
@@ -751,8 +754,12 @@ func (r *Remote) PlayScript(ctx context.Context, path string, fromPowerOn bool) 
 		if err := a.checkNotPersonMenu(); err != nil {
 			return fmt.Errorf("failed to play autoplay script: %w", err)
 		}
-		if err := a.PlayScript(path, fromPowerOn); err != nil {
+		script, err := a.readScriptFile(path)
+		if err != nil {
 			return fmt.Errorf("failed to play autoplay script from remote: %w", err)
+		}
+		if err := a.playScript(script, opts); err != nil {
+			return fmt.Errorf("failed to play autoplay script from remote; path: %v: %w", path, err)
 		}
 		a.scriptByRemote = true
 		a.remoteScriptName = filepath.Base(path)
@@ -764,10 +771,10 @@ func (r *Remote) PlayScript(ctx context.Context, path string, fromPowerOn bool) 
 }
 
 // PlayScriptText は文字列 text で渡された自動操作スクリプト（ファイルと同じ書式）を再生する。lua なら Lua のスクリプトとして読む。
-// fromPowerOn なら電源を入れ直してから再生する。人がファイルを書いてメニューから再生するのと同じことを、ファイルを書かずに行う。
+// 再生のしかたは opts で決める。人がファイルを書いてメニューから再生するのと同じことを、ファイルを書かずに行う。
 // 長すぎるもの（MaxScriptTextBytes・MaxScriptTextLines を超えるもの。テキストは MaxScriptTextDuration も）は断る。
 // Lua のスクリプトは長さが動かすまで分からないので、時間では断らない（待つときは WaitScript の上限で打ち切る）。外から押しているボタンは離す。
-func (r *Remote) PlayScriptText(ctx context.Context, text string, lua, fromPowerOn bool) error {
+func (r *Remote) PlayScriptText(ctx context.Context, text string, lua bool, opts PlayScriptOptions) error {
 	// 大きさと行数は読む前に確かめる（コメントと空行も 1 行と数える）
 	if len(text) > MaxScriptTextBytes {
 		return fmt.Errorf("failed to play autoplay script text; bytes: %v, max: %v: %w", len(text), MaxScriptTextBytes, errRemoteScriptLong)
@@ -800,7 +807,7 @@ func (r *Remote) PlayScriptText(ctx context.Context, text string, lua, fromPower
 			// 長さの上限はハードの FPS でフレーム数に直すので、ROM を開いているゲームループの中で確かめる
 			return fmt.Errorf("failed to play autoplay script text; frames: %v, max: %v: %w", script.text.TotalFrames(), maxFrames, errRemoteScriptLong)
 		}
-		if err := a.playScript(script, fromPowerOn); err != nil {
+		if err := a.playScript(script, opts); err != nil {
 			return fmt.Errorf("failed to play autoplay script text: %w", err)
 		}
 		a.scriptByRemote = true
@@ -823,6 +830,9 @@ func (r *Remote) WaitScript(ctx context.Context) error {
 	for {
 		// 待っているあいだも、外から使われている（Active）ことにする（「AI 操作中」と考えを出し続ける）
 		r.touch()
+		// running を playing より先に読む（updateState は逆の順に写す）。終わると同時にゲームを止めたときに、
+		// 止まったことだけを見て「再生の途中で止まった」と見誤らないため
+		running := r.running.Load()
 		if !r.playing.Load() {
 			return nil
 		}
@@ -832,7 +842,7 @@ func (r *Remote) WaitScript(ctx context.Context) error {
 		if r.closed.Load() {
 			return fmt.Errorf("failed to wait for autoplay script: %w", errRemoteClosed)
 		}
-		if !r.running.Load() {
+		if !running {
 			if r.personMenu.Load() {
 				return fmt.Errorf("failed to wait for autoplay script, it is still playing: %w", errRemotePersonMenu)
 			}
@@ -846,13 +856,17 @@ func (r *Remote) WaitScript(ctx context.Context) error {
 	}
 }
 
-// StopScript は自動操作スクリプトの再生をやめる。
+// StopScript は自動操作スクリプトの再生をやめる。PlayScriptOptions.PauseAfter で始めた再生なら、ゲームも止める。
 func (r *Remote) StopScript(ctx context.Context) error {
 	return r.do(ctx, func(a *App) error {
 		if a.session == nil {
 			return fmt.Errorf("failed to stop autoplay script: %w", errRemoteNotRunning)
 		}
+		pause := a.pauseAfterScript && a.session.Playing()
 		a.session.StopScript()
+		if pause {
+			a.openMenuByRemote()
+		}
 		return nil
 	})
 }
@@ -921,7 +935,7 @@ func (r *Remote) LoadState(ctx context.Context, path, scriptPath string) error {
 			return fmt.Errorf("failed to load state from remote: %w", err)
 		}
 		if scriptPath != "" {
-			a.startScript(script)
+			a.startScript(script, false)
 			a.scriptByRemote = true
 			a.remoteScriptName = filepath.Base(scriptPath)
 		}

@@ -76,21 +76,28 @@ func (f *fakeController) ListROMs(context.Context) (emulator.ROMList, error) {
 }
 
 func (f *fakeController) PowerCycle(context.Context) error { return f.record("power cycle") }
-func (f *fakeController) PlayScript(_ context.Context, path string, fromPowerOn bool) error {
-	if fromPowerOn {
-		return f.record("play " + path + " from power-on")
-	}
-	return f.record("play " + path)
+func (f *fakeController) PlayScript(_ context.Context, path string, opts emulator.PlayScriptOptions) error {
+	return f.record("play " + path + optionsText(opts))
 }
-func (f *fakeController) PlayScriptText(_ context.Context, text string, lua, fromPowerOn bool) error {
+func (f *fakeController) PlayScriptText(_ context.Context, text string, lua bool, opts emulator.PlayScriptOptions) error {
 	if lua {
 		text = "(lua) " + text
 	}
-	if fromPowerOn {
-		return f.record("play text " + text + " from power-on")
-	}
-	return f.record("play text " + text)
+	return f.record("play text " + text + optionsText(opts))
 }
+
+// optionsText は再生のしかた opts のうち、頼まれたものを、覚える操作の後ろに付ける文にする。
+func optionsText(opts emulator.PlayScriptOptions) string {
+	var s string
+	if opts.FromPowerOn {
+		s += " from power-on"
+	}
+	if opts.PauseAfter {
+		s += " and pause after"
+	}
+	return s
+}
+
 func (f *fakeController) WaitScript(context.Context) error {
 	if err := f.record("wait script"); err != nil {
 		return err
@@ -509,6 +516,22 @@ func TestTools(t *testing.T) {
 			wantText:   "ROM: /r/a.nes\ngame: running",
 			wantImages: 1,
 			wantSizes:  []image.Point{{4, 4}},
+		},
+		{
+			name:      "when play_script with pause_after without wait, play and pause after it",
+			tool:      "play_script",
+			args:      map[string]any{"path": "/r/a.txt", "pause_after": true},
+			wantCalls: []string{"play /r/a.txt and pause after"},
+			wantText:  "playing: /r/a.txt",
+		},
+		{
+			name:       "when play_script with script text, pause_after and wait, wait until it ends and return screen",
+			tool:       "play_script",
+			args:       map[string]any{"script": "2 A", "pause_after": true, "wait": true},
+			status:     running,
+			wantCalls:  []string{"play text 2 A and pause after", "wait script"},
+			wantText:   "ROM: /r/a.nes\ngame: running",
+			wantImages: 1,
 		},
 		{
 			name:      "when play_script has scale without wait, fail without playing",
