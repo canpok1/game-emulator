@@ -45,6 +45,8 @@ type AppOptions struct {
 	AlwaysRecord AlwaysRecordOverride
 	// Folders は常時録画の保存先をファイルマネージャで開くもの。nil なら設定のページに「保存先のフォルダを開く」を出さない。
 	Folders FolderOpener
+	// Cables は通信ケーブルで別のエミュレータとつなぐもの。nil なら通信ケーブルの項目を出さない。
+	Cables CableNetwork
 	// LoadScriptProgram は Lua の自動操作スクリプト（.lua）を読み込むもの（internal/infra/lua）。nil なら .lua を再生しない。
 	LoadScriptProgram ScriptProgramLoader
 }
@@ -121,6 +123,8 @@ type App struct {
 	battery batteryFile // 開いている ROM の電池付き RAM と .sav
 
 	remote *Remote // 外（MCP など）から操作する窓口
+
+	cable *cable // 差している（つなごうとしている）通信ケーブル。nil なら差していない
 
 	choosing *choosing // 出しているファイルを選ぶ画面。nil なら出していない
 
@@ -455,6 +459,13 @@ func (a *App) buildGameMenu(p *menuPage) {
 		speed = fmt.Sprintf("%d 倍", a.speed)
 	}
 	p.addValue("速さ", speed, a.opts.Keys.Speed, a.CycleSpeed)
+	if a.canPlugCable() {
+		if s := a.Cable(); s == CableUnplugged {
+			p.add("通信ケーブルを差す", a.plugCableAction)
+		} else {
+			p.addValue("通信ケーブルを抜く", s.label(), "", a.unplugCableAction)
+		}
+	}
 	p.sep()
 	// 電源の入れ直しは進み具合が消えるので、押し間違えにくい下のほうに置く
 	p.add("電源を入れ直す", func() {

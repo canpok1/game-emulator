@@ -42,6 +42,7 @@ func BatteryPath(romPath string) string {
 func (a *App) switchSession(romPath string, rom []byte, s *Session) {
 	// ROM を選ぶ画面を出したまま別の方法で始めたゲームが、あとで選んだ ROM に替わらないようにする
 	a.cancelChoosing()
+	a.unplugCable()
 	a.flushBatteryOrLog()
 	if romPath != a.romPath {
 		// 別の ROM に替えるときは、そこまでの録画を保存する（電源の入れ直しでは続ける）
@@ -125,6 +126,7 @@ func (a *App) SaveBattery() {
 // 外からの操作（Remote）も、これからは断る。何度呼んでもよい（書き換わっていなければ何もしない）。
 func (a *App) Close() {
 	a.remote.close()
+	a.unplugCable()
 	a.flushBatteryOrLog()
 	a.stopRecording()
 	a.stopAlwaysSegment()

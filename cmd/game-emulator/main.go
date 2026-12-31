@@ -61,6 +61,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var wo windowOptions
 	fs.BoolVar(&wo.disableSound, "disable-sound", false, "音を鳴らさない（オーディオデバイスを開かない。オーディオデバイスが無くて起動できないときに使う）")
 	fs.StringVar(&wo.mcpAddr, "mcp-listen-addr", "", "AI（Claude など）が MCP でウィンドウを操作できるように、このアドレス（localhost:8765 など。自分の PC の中だけ）で待ち受ける")
+	fs.BoolVar(&wo.plugCable, "plug-link-cable", false, "起動したらすぐ通信ケーブルを差す（ROM の指定が要る。GB・GBC だけ。相手のウィンドウでも差すとつながる）")
+	fs.StringVar(&wo.cableAddr, "link-cable-addr", defaultCableAddr, "通信ケーブルでつなぐときに使うアドレス（自分の PC の中だけ。つなぐ 2 つのウィンドウで同じにする。3 つ以上起動するときに、組ごとに変える）")
 	sf := addSettingsFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		if !errors.Is(err, flag.ErrHelp) {
@@ -92,9 +94,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	wo.settings = settings
 	if wo.mcpAddr != "" {
-		if err := checkMCPAddr(wo.mcpAddr); err != nil {
+		if err := checkLocalAddr(wo.mcpAddr); err != nil {
 			return fail(err)
 		}
+	}
+	if err := checkLocalAddr(wo.cableAddr); err != nil {
+		return fail(err)
 	}
 
 	if err := runWindow(storage.OS{}, fs.Arg(0), wo, logger); err != nil {

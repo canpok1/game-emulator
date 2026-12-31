@@ -380,9 +380,9 @@ func (g *game) drawFPS(screen *ebiten.Image) float64 {
 // recordingColor は録画中の印の色。
 var recordingColor = color.RGBA{R: 0xff, G: 0x40, B: 0x40, A: 0xff}
 
-// drawRecording は画面の右上の y の高さに、録画していることと録画した長さを描く。この印は動画には入らない。
-func (g *game) drawRecording(screen *ebiten.Image, t time.Duration, y float64) {
-	g.drawTopRight(screen, recordingLabel(t), y, recordingColor)
+// drawRecording は画面の右上の y の高さに、録画していることと録画した長さを描き、描いた行の下端を返す。この印は動画には入らない。
+func (g *game) drawRecording(screen *ebiten.Image, t time.Duration, y float64) float64 {
+	return g.drawTopRight(screen, recordingLabel(t), y, recordingColor)
 }
 
 // recordingLabel は録画中の印の文（「● 録画中 1:23」）。

@@ -13,18 +13,18 @@ import (
 	"github.com/canpok1/game-emulator/internal/infra/mcp"
 )
 
-// errMCPAddr は -mcp-listen-addr に、自分の PC の中からしかつながらないアドレス（localhost・127.0.0.1・::1）以外が指定されたときのエラー。
-var errMCPAddr = errors.New("mcp address must be localhost")
+// errLocalAddr は -mcp-listen-addr・-link-cable-addr に、自分の PC の中からしかつながらないアドレス（localhost・127.0.0.1・::1）以外が指定されたときのエラー。
+var errLocalAddr = errors.New("address must be localhost")
 
-// checkMCPAddr は addr が「ホスト:ポート」で、ホストが自分の PC の中からしかつながらないものかを確かめる。
-func checkMCPAddr(addr string) error {
+// checkLocalAddr は addr が「ホスト:ポート」で、ホストが自分の PC の中からしかつながらないものかを確かめる。
+func checkLocalAddr(addr string) error {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
-		return fmt.Errorf("failed to parse mcp address; addr: %v: %w: %w", addr, errWindowArgs, err)
+		return fmt.Errorf("failed to parse address; addr: %v: %w: %w", addr, errWindowArgs, err)
 	}
 	if host != "localhost" {
 		if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
-			return fmt.Errorf("failed to check mcp address; addr: %v: %w: %w", addr, errWindowArgs, errMCPAddr)
+			return fmt.Errorf("failed to check address; addr: %v: %w: %w", addr, errWindowArgs, errLocalAddr)
 		}
 	}
 	return nil

@@ -33,7 +33,7 @@
 
 ## いつ保存するか
 
-`RunFrame` の合間に保存・読み込みする。`RunFrame` はフレームを描き終えたところで返るので、読み込んだあとの次の `RunFrame` の入力から続きが再生できる。同じ状態から同じ入力を与えれば、同じフレームが同じ順で出る（`internal/domain/nes/machine_state_test.go`・`internal/domain/gb/machine_state_test.go`・`internal/domain/gba/machine_state_test.go`）。
+`RunFrame` の合間に保存・読み込みする。`RunFrame` はフレームを描き終えたところで返るので、読み込んだあとの次の `RunFrame` の入力から続きが再生できる。同じ状態から同じ入力を与えれば、同じフレームが同じ順で出る（`internal/domain/nes/machine_state_test.go`・`internal/domain/gb/machine_state_test.go`・`internal/domain/gba/machine_state_test.go`）。通信ケーブルでつないでいるあいだは、フレームの途中で相手を待つことがあり、片方だけ前の状態に戻ると 2 台が食い違うので、保存も読み込みも断る。
 
 ## 外側（ステートのファイル全体）
 

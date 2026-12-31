@@ -59,6 +59,9 @@ func (f *fakeController) SetSpeed(_ context.Context, speed int) error {
 	return f.record(fmt.Sprintf("speed %d", speed))
 }
 
+func (f *fakeController) PlugCable(context.Context) error   { return f.record("plug cable") }
+func (f *fakeController) UnplugCable(context.Context) error { return f.record("unplug cable") }
+
 func (f *fakeController) StartRecording(context.Context) (string, error) {
 	return "/r/a-1.mp4", f.record("start recording")
 }
@@ -422,6 +425,32 @@ func TestTools(t *testing.T) {
 			wantError: true,
 		},
 		{
+			name:      "when plug_link_cable, plug in",
+			tool:      "plug_link_cable",
+			wantCalls: []string{"plug cable"},
+			wantText:  "plugged in the link cable. it connects when the other window also plugs in; check link cable in the status",
+		},
+		{
+			name:      "when plug_link_cable fails, return error",
+			tool:      "plug_link_cable",
+			err:       errFake,
+			wantCalls: []string{"plug cable"},
+			wantError: true,
+		},
+		{
+			name:      "when unplug_link_cable, unplug",
+			tool:      "unplug_link_cable",
+			wantCalls: []string{"unplug cable"},
+			wantText:  "unplugged the link cable",
+		},
+		{
+			name:      "when unplug_link_cable fails, return error",
+			tool:      "unplug_link_cable",
+			err:       errFake,
+			wantCalls: []string{"unplug cable"},
+			wantError: true,
+		},
+		{
 			name:      "when start_recording, return path",
 			tool:      "start_recording",
 			wantCalls: []string{"start recording"},
@@ -694,6 +723,16 @@ func TestFormatStatus(t *testing.T) {
 			want:   "ROM: /r/a.nes\ngame: running\nspeed: 4x",
 		},
 		{
+			name:   "when link cable waits for the other window, show it",
+			status: emulator.WindowStatus{Running: true, ROM: "/r/a.gb", Cable: emulator.CableWaiting},
+			want:   "ROM: /r/a.gb\ngame: running\nlink cable: plugged in, waiting for the other window to plug in",
+		},
+		{
+			name:   "when link cable is connected and the other window is paused, show both",
+			status: emulator.WindowStatus{Running: true, ROM: "/r/a.gb", Cable: emulator.CableConnected, CableStalled: true},
+			want:   "ROM: /r/a.gb\ngame: running\nlink cable: connected\nlink cable: this game is waiting because the other window is paused or not running",
+		},
+		{
 			name:   "when recording, show length",
 			status: emulator.WindowStatus{Running: true, ROM: "/r/a.nes", Recording: true, RecordingTime: 1500 * time.Millisecond},
 			want:   "ROM: /r/a.nes\ngame: running\nrecording: 1.5 seconds so far",
@@ -744,7 +783,7 @@ func TestToolList(t *testing.T) {
 		got = append(got, tool.Name)
 	}
 	// 人にできない操作（メモリを読む・1 フレームずつ進める）とウィンドウを閉じる操作は出さない
-	want := []string{"hold_buttons", "list_roms", "list_states", "load_state", "open_rom", "pause", "play_script", "power_cycle", "press_buttons", "resume", "save_state", "screenshot", "set_speed", "show_thought", "start_recording", "stop_recording", "stop_script"}
+	want := []string{"hold_buttons", "list_roms", "list_states", "load_state", "open_rom", "pause", "play_script", "plug_link_cable", "power_cycle", "press_buttons", "resume", "save_state", "screenshot", "set_speed", "show_thought", "start_recording", "stop_recording", "stop_script", "unplug_link_cable"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("wrong tools\nwant:%#v\ngot :%#v", want, got)
 	}

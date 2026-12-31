@@ -32,6 +32,10 @@ func (a *App) SaveState() (string, error) {
 	if a.session == nil || a.opts.Clock == nil {
 		return "", nil
 	}
+	if a.Cable() == CableConnected {
+		return "", fmt.Errorf("failed to save state from app: %w", errStateLinked)
+	}
+	a.finishFrame()
 	data, err := a.session.SaveState()
 	if err != nil {
 		return "", fmt.Errorf("failed to save state from app: %w", err)
@@ -44,6 +48,14 @@ func (a *App) SaveState() (string, error) {
 		return "", fmt.Errorf("failed to write state file; path: %v: %w", path, err)
 	}
 	return path, nil
+}
+
+// finishFrame は、通信の相手を待って途中で返ったフレームが残っていれば、終わりまで進める（ステートはフレームの合間のものだけを扱うため）。
+// 通信ケーブルを抜いたあとに呼ぶ（相手がいないので、待たずに終わる）。
+func (a *App) finishFrame() {
+	if a.session.waiting {
+		a.Step(0)
+	}
 }
 
 // maxDatedNumber は同じ日時のファイルに付ける番号の上限。
@@ -88,10 +100,14 @@ func (a *App) LoadState(path string) error {
 	if a.session == nil {
 		return nil
 	}
+	if a.Cable() == CableConnected {
+		return fmt.Errorf("failed to load state from app; path: %v: %w", path, errStateLinked)
+	}
 	data, err := a.st.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("failed to read state file; path: %v: %w", path, err)
 	}
+	a.finishFrame()
 	// 電池付き RAM もステートの中身に変わる。いまの電池付き RAM を .sav に書いてから読み込み、読み込めたら
 	// .sav の控えを作る（ステートが壊れていて読み込めなかったときに、控えを作らないように）。控えを作れなければ元に戻す
 	if err := a.flushBattery(); err != nil {
@@ -243,6 +259,8 @@ func (a *App) confirmLoadPage(path string) *menuPage {
 // stateErrorReason はステートを読み込めない理由を、画面に出す文にする。
 func stateErrorReason(err error) string {
 	switch {
+	case errors.Is(err, errStateLinked):
+		return fileErrorReason(err)
 	case errors.Is(err, errBatteryBackup):
 		return ".sav の控えを作れません"
 	case errors.Is(err, machine.ErrStateForAnotherROM), errors.Is(err, errStateForAnotherSystem):
@@ -261,6 +279,8 @@ func stateErrorReason(err error) string {
 // fileErrorReason はファイルを読み書きできない理由を、画面に出す文にする。
 func fileErrorReason(err error) string {
 	switch {
+	case errors.Is(err, errStateLinked):
+		return "通信ケーブルを抜いてください"
 	case errors.Is(err, fs.ErrNotExist):
 		return "ファイルがありません"
 	case errors.Is(err, fs.ErrPermission):

@@ -356,3 +356,59 @@ func TestPacerSetSpeed(t *testing.T) {
 		})
 	}
 }
+
+// TestPacerTickWaiting は、通信の相手を待って途中で返ったフレームを、次のティックで進めるかを確かめる。
+func TestPacerTickWaiting(t *testing.T) {
+	t.Parallel()
+
+	frame := time.Second / 60
+	tests := []struct {
+		name  string
+		steps []time.Duration // ティックごとに進む時間（最初は数え始め）
+		// waits は、相手を待って返るティック。そのティックでは 1 フレームも終わらない
+		waits []bool
+		want  []int // ティックごとに終えたフレーム数
+	}{
+		{
+			name:  "when peer is late for 1 tick, catch up at next tick",
+			steps: []time.Duration{0, frame, frame, frame},
+			waits: []bool{false, true, false, false},
+			want:  []int{1, 0, 2, 1},
+		},
+		{
+			name:  "when peer is late for 3 ticks, catch up 2 frames per tick",
+			steps: []time.Duration{0, frame, frame, frame, frame, frame, frame, frame},
+			waits: []bool{false, true, true, true, false, false, false, false},
+			want:  []int{1, 0, 0, 0, 2, 2, 2, 1},
+		},
+		{
+			name:  "when peer stops for long, catch up only maxWaitedFrames",
+			steps: []time.Duration{0, frame, 10 * time.Second, 0, 0, 0, 0},
+			waits: []bool{false, true, false, false, false, false, false},
+			want:  []int{1, 0, 2, 2, 2, 0, 0},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p := NewPacer(60, 6000, nil, &fakeClock{now: time.Unix(0, 0), steps: tt.steps})
+			var got []int
+			for _, wait := range tt.waits {
+				n := 0
+				p.Tick(func(bool) machine.Output {
+					if wait {
+						return machine.Output{Waiting: true}
+					}
+					n++
+					return machine.Output{}
+				})
+				got = append(got, n)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("wrong frames\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
+	}
+}

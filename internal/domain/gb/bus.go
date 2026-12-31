@@ -38,6 +38,8 @@ type bus struct {
 	// stopped は STOP で止まっている（システムカウンタを進めない。白黒の GB は画面も進めない）。tick が、ジョイパッドのボタンが押されたのを見て抜ける
 	stopped bool
 
+	link *linkState // 差している通信ケーブル（serial_link.go）。nil なら差していない
+
 	// 先送り（bus_run.go）
 	quiet    int // これから CPU に見えることが何も起きない M サイクル数。このあいだは計算を先送りできる
 	deferred int // 時間だけ進めて、部品の計算を先送りしている M サイクル数
@@ -163,6 +165,9 @@ func (b *bus) writeIO(addr uint16, data byte) {
 		b.joypad.write(data)
 	case addr == sbAddr || addr == scAddr:
 		b.serial.write(addr, data)
+		if b.link != nil && addr == scAddr {
+			b.startLinkTransfer()
+		}
 	case addr >= divAddr && addr <= tacAddr:
 		b.timer.write(addr, data)
 	case addr == ifAddr:
