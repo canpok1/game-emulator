@@ -15,10 +15,10 @@
 | `$05000000` | パレット RAM | 1KB | 16MB の中で繰り返す |
 | `$06000000` | VRAM | 96KB | 128KB ごとに繰り返す。128KB の最後の 32KB は、その前の 32KB と同じ |
 | `$07000000` | OAM | 1KB | 16MB の中で繰り返す |
-| `$08000000` | カートリッジの ROM（ウェイトステート 0） | 32MB まで | 同じ ROM が 3 か所に見える |
+| `$08000000` | カートリッジの ROM（ウェイトステート 0） | 32MB まで | 同じ ROM が 3 か所に見える。EEPROM のあるカートリッジでは、`$0D000000` から EEPROM が見える（[cartridge.md](./cartridge.md#eeprom)） |
 | `$0A000000` | 同上（ウェイトステート 1） | | |
 | `$0C000000` | 同上（ウェイトステート 2） | | |
-| `$0E000000` | カートリッジの SRAM | 64KB まで | `$0FFFFFFF` まで繰り返す。32KB の SRAM は 64KB の中で 2 回繰り返す |
+| `$0E000000` | カートリッジの SRAM・Flash（[cartridge.md](./cartridge.md#セーブの種類)） | 64KB まで | `$0FFFFFFF` まで繰り返す。32KB の SRAM は 64KB の中で 2 回繰り返す |
 
 出典: [GBA Memory Map](https://problemkaputt.de/gbatek.htm#gbamemorymap)、[GBA Unpredictable Things](https://problemkaputt.de/gbatek.htm#gbaunpredictablethings)（Memory Mirrors）
 

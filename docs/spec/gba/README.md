@@ -2,7 +2,7 @@
 
 GBA（ゲームボーイアドバンス）を実装・レビューするときに参照する仕様の要約。一次情報は [GBATEK](https://problemkaputt.de/gbatek.htm) で、各節の「出典」に元の節へのリンクを書いてある。
 
-CPU・メモリ・割り込み・タイマー・DMA・画面・音を動かすのに要る点に絞っている。セーブは、作るときに足す。網羅はしていないので、ここに無いこと・ここの記述で判断がつかないことは出典を読む。書き方のルールは [docs/spec/README.md](../README.md#書き方のルール) にある。
+CPU・メモリ・割り込み・タイマー・DMA・画面・音・セーブを動かすのに要る点に絞っている。網羅はしていないので、ここに無いこと・ここの記述で判断がつかないことは出典を読む。書き方のルールは [docs/spec/README.md](../README.md#書き方のルール) にある。
 
 ## 部品ごとの要約
 
@@ -18,7 +18,7 @@ CPU・メモリ・割り込み・タイマー・DMA・画面・音を動かす�
 | [dma.md](./dma.md) | DMA 4 本 | `internal/domain/gba/dma*.go` |
 | [interrupt.md](./interrupt.md) | IE・IF・IME、BIOS の割り込み処理、HALT・STOP、ボタン（KEYINPUT・KEYCNT） | `internal/domain/gba/interrupt*.go`・`keypad*.go` |
 | [bios.md](./bios.md) | BIOS の役割、SWI の一覧、ROM へ飛んだ直後の状態、読み出しの保護 | `internal/domain/gba/bios*.go` |
-| [cartridge.md](./cartridge.md) | ROM のヘッダと大きさ | `internal/domain/gba/cartridge*.go` |
+| [cartridge.md](./cartridge.md) | ROM のヘッダと大きさ、セーブ（SRAM・Flash・EEPROM） | `internal/domain/gba/cartridge*.go` |
 
 本体（`machine*.go`）は部品を同期させ、割り込みと入力を配線する。`.claude/rules/spec-gba-*.md` の `paths` は、GBA の実装のファイル名に合わせてある。
 

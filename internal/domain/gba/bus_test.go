@@ -65,7 +65,7 @@ func TestBusByteWrite(t *testing.T) {
 	}
 }
 
-// TestBusReadOnly は、ROM・BIOS・SRAM（まだ無い）に書いても、読める値が変わらないことを確かめる。
+// TestBusReadOnly は、ROM・BIOS・SRAM（セーブの無いカートリッジ）に書いても、読める値が変わらないことを確かめる。
 func TestBusReadOnly(t *testing.T) {
 	t.Parallel()
 

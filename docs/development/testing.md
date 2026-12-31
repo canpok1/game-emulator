@@ -95,7 +95,7 @@ GB と同じく、ライセンスを確かめて同梱し、入手先とハッ�
 
 | ROM（`test/roms/` の下） | ライセンス | 見るもの | 合否の判定 |
 |---|---|---|---|
-| [jsmolka/gba-tests](https://github.com/jsmolka/gba-tests)（`gba-tests/`） | MIT | ARM 命令・Thumb 命令・メモリ。4 本だけ同梱 | 結果を画面に文字で出す。R12（`thumb.gba` は R7）が 0 なら合格、それ以外は不合格の番号。`internal/domain/gba/rom_test.go` が、レジスタと、結果の画面が出たことを確かめる |
+| [jsmolka/gba-tests](https://github.com/jsmolka/gba-tests)（`gba-tests/`） | MIT | ARM 命令・Thumb 命令・メモリ・セーブ（SRAM・Flash）。9 本だけ同梱 | 結果を画面に文字で出す。R12（`thumb.gba` は R7）が 0 なら合格、それ以外は不合格の番号。`internal/domain/gba/rom_test.go` が、レジスタと、結果の画面が出たことを確かめる |
 | [SingleStepTests/ARM7TDMI](https://github.com/SingleStepTests/ARM7TDMI)（`arm7tdmi/`） | MIT | CPU の命令 1 つずつ（ROM ではなく、命令の種類ごとのバイナリ。命令の前後のレジスタと、メモリの読み書き） | データの状態から 1 命令実行し、あとの状態と読み書きの順番を比べる。全部で約 900MB あるので、種類ごとに先頭 100 ケースだけを gzip で同梱する。`internal/domain/gba/cpu_arm7tdmi_test.go` が確かめる。GBATEK で禁止されている R15 などの使い方のケースと、掛け算のあとの C と、`thumb_undefined_bcc` は比べない。全ケースでの確認は手元で `go test ./internal/domain/gba/ -run TestARM7TDMI -args -arm7tdmi-dir <上流の v1 フォルダの絶対パス>` を動かし、結果を PR に書く |
 
 - 任天堂の BIOS は使えないので、任天堂の BIOS の中身を前提にしたテストは同梱しない。テストは代替の BIOS（`internal/domain/gba/bios/`）で動かす
