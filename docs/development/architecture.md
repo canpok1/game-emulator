@@ -8,9 +8,9 @@
 |---|---|---|
 | アプリケーション層 | `cmd/game-emulator/` | 組み立てだけ。インフラとハードを作って、エミュレータの機能に渡す。`internal/application` は作らない |
 | インフラ層 | `internal/infra/<名前>/` | 外部のライブラリや OS を包む。外部依存ごとに1パッケージ |
-| ドメイン層 | `internal/domain/<名前>/` | エミュレータの機能すべて。ハード（`machine`・`nes`・`gb`）と、エミュレータの機能（`emulator`） |
+| ドメイン層 | `internal/domain/<名前>/` | エミュレータの機能すべて。ハード（`machine`・`nes`・`gb`・`gba`）と、エミュレータの機能（`emulator`） |
 
-いまあるのは `cmd/game-emulator`・`internal/infra/desktop`・`internal/infra/dialog`・`internal/infra/headless`・`internal/infra/storage`・`internal/infra/mcp`・`internal/infra/ffmpeg`・`internal/infra/lua`・`internal/domain/machine`・`internal/domain/nes`・`internal/domain/gb`（ROM の判定・ヘッダ・メモリマップ・CPU・タイマー・割り込み・OAM DMA・画面の背景・ウィンドウ・スプライト・ジョイパッド・MBC1・MBC3（時計）・MBC5 と電池付き RAM・音・シリアル転送（相手なし）・ステート）・`internal/domain/emulator`（ROM の判定・自動操作スクリプト・ステートのファイル・セッション・速さ合わせ・設定・ファイルの読み書きのポート・ウィンドウ版の `App`（ROM を選んで開く・フォルダで起動・メニュー・ステートの保存と読み込み・自動操作スクリプトの再生・表示の設定・人の入力の割り当て・電池付き RAM の .sav・録画・常時録画・終了）と、外（MCP）から人と同じ操作をする `Remote` まで）。下の表のパッケージは、進め方（[roadmap.md](./roadmap.md)）に沿って足していく。
+いまあるのは `cmd/game-emulator`・`internal/infra/desktop`・`internal/infra/dialog`・`internal/infra/headless`・`internal/infra/storage`・`internal/infra/mcp`・`internal/infra/ffmpeg`・`internal/infra/lua`・`internal/domain/machine`・`internal/domain/nes`・`internal/domain/gba`（CPU とサイクル数だけ。`cmd/` には未登録）・`internal/domain/gb`（ROM の判定・ヘッダ・メモリマップ・CPU・タイマー・割り込み・OAM DMA・画面の背景・ウィンドウ・スプライト・ジョイパッド・MBC1・MBC3（時計）・MBC5 と電池付き RAM・音・シリアル転送（相手なし）・ステート）・`internal/domain/emulator`（ROM の判定・自動操作スクリプト・ステートのファイル・セッション・速さ合わせ・設定・ファイルの読み書きのポート・ウィンドウ版の `App`（ROM を選んで開く・フォルダで起動・メニュー・ステートの保存と読み込み・自動操作スクリプトの再生・表示の設定・人の入力の割り当て・電池付き RAM の .sav・録画・常時録画・終了）と、外（MCP）から人と同じ操作をする `Remote` まで）。下の表のパッケージは、進め方（[roadmap.md](./roadmap.md)）に沿って足していく。
 
 ### パッケージ
 

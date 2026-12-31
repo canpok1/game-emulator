@@ -150,7 +150,7 @@ linters:
           deny:
             - pkg: github.com/canpok1/game-emulator/internal/domain/nes
               desc: ハード同士は import しない（docs/development/architecture.md）
-            - pkg: github.com/canpok1/game-emulator/internal/domain/gb$
+            - pkg: github.com/canpok1/game-emulator/internal/domain/gb$ # $ が無いと、前方一致で gba 自身も止まる
               desc: ハード同士は import しない（docs/development/architecture.md）
             - pkg: github.com/canpok1/game-emulator/internal/domain/emulator
               desc: ハードは emulator に依存しない（docs/development/architecture.md）

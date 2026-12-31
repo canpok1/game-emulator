@@ -3,6 +3,7 @@ package gba
 import (
 	"encoding/binary"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -193,6 +194,241 @@ func TestCPUReturnFromInterrupt(t *testing.T) {
 	}
 }
 
+// TestCPUCartridgeCycles は、カートリッジの ROM で動く命令の、続きの読み出しが途切れるところと先読みを確かめる。
+func TestCPUCartridgeCycles(t *testing.T) {
+	t.Parallel()
+
+	const (
+		thumbMOV = 0x2300                // MOV R3,#0
+		thumbLDR = 0x6803                // LDR R3,[R0]
+		prefetch = 1<<14 | 1<<2 | 1<<4   // 先読みを使う。待ちは N = 3、S = 1（16 ビットの読み出しは 4 と 2 サイクル）
+		sram     = regionSRAM<<24 | 0x10 // 待ちは 4（5 サイクル）
+	)
+	tests := []struct {
+		name    string
+		waitcnt uint16
+		addr    uint32
+		data    uint32 // R0
+		idle    int64  // code の前に進める内部サイクル
+		code    []uint32
+		want    int64
+	}{
+		{"when fetch crosses 128KB, N", 0, testROM + 0x20000 - 4, 0, 0, []uint32{thumbMOV}, 5},
+		{"when data is in SRAM, next fetch is N", 0, testROM, sram, 0, []uint32{thumbLDR, thumbMOV}, 3 + 5 + 1 + 5},
+		{"when data is in ROM with prefetch, next fetch is N", prefetch, testROM, testROM, 0, []uint32{thumbLDR, thumbMOV}, 2 + (4 + 2) + 1 + 4},
+		{"when idle with prefetch, each fetch is shortened to 1", prefetch, testROM, 0, 2, []uint32{thumbMOV, thumbMOV, thumbMOV}, 2 + 1 + 1 + 2},
+		{"when idle long with prefetch, only 8 halfwords are kept", prefetch, testROM, 0, 100, slices.Repeat([]uint32{thumbMOV}, 17), 100 + 16 + 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := newTestCPU(tt.addr, true, tt.waitcnt, tt.code...)
+			c.r[0] = tt.data
+			if tt.idle > 0 {
+				c.idle(tt.idle)
+			}
+			for range tt.code {
+				c.step()
+			}
+			if got := c.clk.now; got != tt.want {
+				t.Errorf("wrong cycles\nwant:%d\ngot :%d", tt.want, got)
+			}
+		})
+	}
+}
+
+// TestCPURareOperands は、同梱したテストデータ（各ファイルの先頭 100 ケース）に出てこない、命令の特別な形を確かめる。
+func TestCPURareOperands(t *testing.T) {
+	t.Parallel()
+
+	const carry, zero = psrC, psrZ
+	type result struct {
+		r     [4]uint32
+		flags uint32
+	}
+	tests := []struct {
+		name    string
+		thumb   bool
+		op      uint32
+		initial result
+		want    result
+	}{
+		{"when RRX with C clear, shift in 0", false, 0xE1B03062, result{r: [4]uint32{2: 5}}, result{[4]uint32{2: 5, 3: 2}, carry}},
+		{"when RRX with C set, shift in 1", false, 0xE1B03062, result{[4]uint32{2: 4}, carry}, result{[4]uint32{2: 4, 3: 0x80000002}, psrN}},
+		{"when shift by register is 0, keep value and C", false, 0xE1B03132, result{[4]uint32{2: 7}, carry}, result{[4]uint32{2: 7, 3: 7}, carry}},
+		{"when Thumb shift by register is 0, keep value and C", true, 0x40CB, result{[4]uint32{3: 7}, carry}, result{[4]uint32{3: 7}, carry}},
+		{"when Thumb CMP is equal, set Z and C", true, 0x4288, result{r: [4]uint32{9, 9}}, result{[4]uint32{9, 9}, zero | carry}},
+		{"when Thumb CMP borrows, clear C", true, 0x4288, result{r: [4]uint32{8, 9}}, result{[4]uint32{8, 9}, psrN}},
+		{"when CMP to R15 has no SPSR, set flags", false, 0xE150F001, result{r: [4]uint32{9, 9}}, result{[4]uint32{9, 9}, zero | carry}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := newTestCPU(testIWRAM, tt.thumb, 0, tt.op)
+			copy(c.r[:], tt.initial.r[:])
+			c.setFlags(tt.initial.flags)
+			c.step()
+
+			got := result{[4]uint32(c.r[:4]), c.cpsr() & (psrN | psrZ | psrC | psrV)}
+			if got != tt.want {
+				t.Errorf("wrong result\nwant:%#x\ngot :%#x", tt.want, got)
+			}
+		})
+	}
+}
+
+// TestCPUEmptyList は、レジスタの一覧が空の LDM・STM が R15 だけを読み書きし、ベースが 16 個ぶん動くことを確かめる。
+func TestCPUEmptyList(t *testing.T) {
+	t.Parallel()
+
+	const base = testData + 0x100
+	tests := []struct {
+		name     string
+		op       uint32
+		wantAddr uint32 // 読み書きするアドレス
+		wantBase uint32
+	}{
+		{"when STMIA, write at base", 0xE8A00000, base, base + 0x40},
+		{"when STMIB, write at base + 4", 0xE9A00000, base + 4, base + 0x40},
+		{"when STMDA, write at base - $3C", 0xE8200000, base - 0x3C, base - 0x40},
+		{"when STMDB, write at base - $40", 0xE9200000, base - 0x40, base - 0x40},
+		{"when LDMIA, read at base", 0xE8B00000, base, base + 0x40},
+		{"when LDMDB, read at base - $40", 0xE9300000, base - 0x40, base - 0x40},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			const target = testIWRAM + 0x200
+			load := tt.op&(1<<20) != 0
+			c := newTestCPU(testIWRAM, false, 0, tt.op)
+			c.r[0] = base
+			if load {
+				c.bus.write32(tt.wantAddr, target)
+			}
+			c.step()
+
+			if c.r[0] != tt.wantBase {
+				t.Errorf("wrong base\nwant:%#x\ngot :%#x", tt.wantBase, c.r[0])
+			}
+			if load {
+				if got := c.r[regPC] - 8; got != target {
+					t.Errorf("wrong loaded address\nwant:%#x\ngot :%#x", target, got)
+				}
+				return
+			}
+			if want, got := uint32(testIWRAM+12), c.bus.read32(tt.wantAddr); got != want {
+				t.Errorf("wrong stored R15\nwant:%#x\ngot :%#x", want, got)
+			}
+		})
+	}
+}
+
+// TestCPUException は、SWI と未定義の命令で例外に入ったあとの状態を確かめる。
+func TestCPUException(t *testing.T) {
+	t.Parallel()
+
+	type result struct{ pc, lr, spsr, mode uint32 }
+	undefined := result{pc: vectorUndefined, mode: modeUndefined}
+	swi := result{pc: vectorSWI, mode: modeSupervisor}
+	tests := []struct {
+		name  string
+		thumb bool
+		op    uint32
+		want  result
+	}{
+		{"when ARM SWI, enter Supervisor", false, 0xEF000000, swi},
+		{"when ARM undefined, enter Undefined", false, 0xE7F000F0, undefined},
+		{"when ARM coprocessor, enter Undefined", false, 0xEE000000, undefined},
+		{"when Thumb SWI, enter Supervisor", true, 0xDF00, swi},
+		{"when Thumb condition is E, enter Undefined", true, 0xDE00, undefined},
+		{"when Thumb $E8xx, enter Undefined", true, 0xE800, undefined},
+		{"when Thumb $B1xx, enter Undefined", true, 0xB100, undefined},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := newTestCPU(testIWRAM, tt.thumb, 0, tt.op)
+			want := tt.want
+			want.lr, want.spsr = testIWRAM+c.instructionSize(), c.cpsr()
+			c.step()
+
+			got := result{c.r[regPC] - 8, c.r[regLR], c.spsr[c.bank], c.mode}
+			if got != want {
+				t.Errorf("wrong state\nwant:%#x\ngot :%#x", want, got)
+			}
+			if c.thumb || !c.irqOff {
+				t.Errorf("wrong CPSR\nwant:thumb: %v, irqOff: %v\ngot :thumb: %v, irqOff: %v", false, true, c.thumb, c.irqOff)
+			}
+		})
+	}
+}
+
+// TestCPUChangeStateWithoutJump は、飛ばずに T だけを 1 にしても（禁止された使い方）、止まらずに動き続けることを確かめる。
+func TestCPUChangeStateWithoutJump(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		op   uint32
+	}{
+		{"when MSR sets T, keep running", 0xE321F03F},
+		{"when CMP to R15 restores T, keep running", 0xE35FF000},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := newTestCPU(testIWRAM, false, 0, tt.op, 0xE1A00000, 0xE1A00000)
+			c.setMode(modeIRQ)
+			c.spsr[bankIRQ] = modeSystem | psrT
+			for range 3 {
+				c.step()
+			}
+			if !c.thumb {
+				t.Errorf("wrong state\nwant:thumb: %v\ngot :thumb: %v", true, c.thumb)
+			}
+		})
+	}
+}
+
+// TestCPUBIOSLatch は、BIOS の中から飛んだときだけ、最後に先読みした BIOS の命令を覚えることを確かめる。
+func TestCPUBIOSLatch(t *testing.T) {
+	t.Parallel()
+
+	const old, prefetched = 0x11111111, 0x22222222
+	tests := []struct {
+		name string
+		from uint32
+		want uint32
+	}{
+		{"when jump from BIOS, remember the prefetched instruction", 0x100, prefetched},
+		{"when jump from IWRAM, keep the old value", testIWRAM, old},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// B（自分の次へ）、次の命令、その次の命令
+			c := newTestCPU(tt.from, false, 0, 0xEAFFFFFF, 0, prefetched)
+			c.biosLatch = old
+			c.step()
+			if c.biosLatch != tt.want {
+				t.Errorf("wrong latch\nwant:%#x\ngot :%#x", tt.want, c.biosLatch)
+			}
+		})
+	}
+}
+
 // TestCPUCodeWindow は、codeWindow の範囲の中ではそのメモリから、範囲を出たら bus から命令を読むことを確かめる。
 func TestCPUCodeWindow(t *testing.T) {
 	t.Parallel()
@@ -204,14 +440,22 @@ func TestCPUCodeWindow(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			bus := &windowBus{base: testIWRAM, window: make([]byte, 12)}
+			bus := &windowBus{base: testIWRAM, window: []byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}}
 			c := newCPU(bus, &clock{}, newWaitStates())
 			c.thumb = thumb
 			c.jump(testIWRAM + 12 - 2*c.instructionSize())
 			if bus.fetches != 0 {
 				t.Errorf("wrong bus fetches in the window\nwant:%d\ngot :%d", 0, bus.fetches)
 			}
+			want := [2]uint32{0x07060504, 0x0B0A0908}
+			if thumb {
+				want = [2]uint32{0x0908, 0x0B0A}
+			}
+			if c.pipe != want {
+				t.Errorf("wrong instructions\nwant:%#x\ngot :%#x", want, c.pipe)
+			}
 			c.jumped = false
+			c.pipe[0] = 0 // 飛ばない命令
 			c.step()
 			if bus.fetches != 1 {
 				t.Errorf("wrong bus fetches out of the window\nwant:%d\ngot :%d", 1, bus.fetches)

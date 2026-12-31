@@ -79,7 +79,7 @@ func shift(kind, v, amount uint32) (uint32, bool) {
 	}
 }
 
-// multiplyCycles は掛け算の内部サイクル数 m（1〜4）を返す。signed なら、上位がすべて 1 のときも短くなる。
+// multiplyCycles は掛け算の内部サイクル数 m（1〜4）を返す。rs は掛ける数。signed なら、上位がすべて 1 のときも短くなる（MUL・MLA と、符号付きの 64 ビットの形）。
 func multiplyCycles(rs uint32, signed bool) int64 {
 	if signed && int32(rs) < 0 {
 		rs = ^rs

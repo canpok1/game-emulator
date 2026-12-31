@@ -227,7 +227,8 @@ func arm7Diff(want, got *arm7State) string {
 }
 
 // arm7Skip は、比べないファイル（名前の拡張子より前）。
-// thumb_undefined_bcc は、未定義の命令（$DExx）がいつも成り立つ分岐になっている。GBATEK に合わせて未定義命令の例外にする。
+// thumb_undefined_bcc は、GBATEK で未定義の命令（$DExx）がいつも成り立つ分岐になっている。実機の動きを確かめられないので、
+// cpu はほかの未定義の命令と同じ例外にしている（docs/development/roadmap.md の「GBA の既知の課題」）。
 var arm7Skip = []string{"thumb_undefined_bcc"}
 
 // arm7Unpredictable は、GBATEK で禁止されている、R15 などの使い方のケースかを返す。実機の動きがはっきりしないので比べない。
@@ -251,7 +252,7 @@ func arm7Unpredictable(name string, op uint32) bool {
 
 // arm7IsMultiply は、C が壊れる（GBATEK に値の決まりが無い）掛け算かを返す。
 func arm7IsMultiply(name string, op uint32) bool {
-	return strings.HasPrefix(name, "arm_mul") || name == "thumb_data_proc" && op>>6 == 0b0100001101
+	return strings.HasPrefix(name, "arm_mul") || name == "thumb_data_proc" && op>>6 == 0b0100001101 // Thumb の MUL
 }
 
 // TestARM7TDMI は SingleStepTests/ARM7TDMI のデータで、命令を 1 つずつ確かめる（レジスタ・先読み・読み書きの順番と値）。

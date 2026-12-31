@@ -6,7 +6,7 @@ import "encoding/binary"
 // 仕様: docs/spec/gba/cpu.md
 
 // cpuBus は CPU から見たメモリ。かかるサイクル数は CPU が waitStates を見て数えるので、ここでは時間を進めない。
-// アドレスは幅に合わせて切り捨てて読み書きする（ずれたアドレスで値を回すのは CPU）。
+// アドレスは、幅にそろえずに渡す。そろえるのはメモリの側（SRAM だけは、そろえずに使う）で、ずれたアドレスで値を回すのは CPU。
 type cpuBus interface {
 	read8(addr uint32) uint32
 	read16(addr uint32) uint32
@@ -141,6 +141,8 @@ type cpu struct {
 	biosLatch uint32
 }
 
+// newCPU は、起動の処理が終わったあとのモード（System、割り込みを受け付ける）の CPU を作る。
+// 命令はまだ読んでいないので、動かす前に jump で最初のアドレスへ飛ぶ。
 func newCPU(bus cpuBus, clk *clock, wait *waitStates) *cpu {
 	return &cpu{bus: bus, clk: clk, wait: wait, mode: modeSystem}
 }
@@ -248,7 +250,9 @@ func (c *cpu) step() {
 	c.pipe[0] = c.pipe[1]
 	if c.thumb {
 		c.pipe[1] = c.fetch16(c.r[regPC])
-		thumbTable[op>>6](c, op)
+		// ふつうは 16 ビットに収まっている。MSR などで飛ばずに T だけを 1 にすると（禁止された使い方）、先に読んだ ARM 命令が残る
+		op &= 0xFFFF
+		thumbTable[op>>6](c, op) // bit 15〜6
 		if !c.jumped {
 			c.r[regPC] += 2
 			return
@@ -258,7 +262,7 @@ func (c *cpu) step() {
 	}
 	c.pipe[1] = c.fetch32(c.r[regPC])
 	if op>>28 == condAL || c.condition(op>>28) {
-		armTable[op>>16&0xFF0|op>>4&0xF](c, op)
+		armTable[op>>16&0xFF0|op>>4&0xF](c, op) // bit 27〜20 と bit 7〜4
 	}
 	if !c.jumped {
 		c.r[regPC] += 4
@@ -269,7 +273,7 @@ func (c *cpu) step() {
 
 // jump は addr へ飛び、先読みを読み直す（1N + 1S）。ARM か Thumb かは c.thumb で決まる。
 func (c *cpu) jump(addr uint32) {
-	if c.codeBase == biosStart && c.r[regPC] < biosSize {
+	if c.codeBase == biosStart && c.r[regPC] < biosSize { // BIOS の中から飛ぶ。飛ぶ前の最後の先読みを覚えておく
 		c.biosLatch = c.pipe[1]
 	}
 	c.code, c.codeBase = c.bus.codeWindow(addr)

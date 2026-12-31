@@ -81,10 +81,10 @@ func (w *waitStates) setEWRAM(wait int64) {
 	w.set16(regionEWRAM, 1+wait, 1+wait)
 }
 
-// setWAITCNT は、WAITCNT の値からカートリッジのサイクル数を決める。
+// setWAITCNT は、WAITCNT の値からカートリッジのサイクル数（1 + 待ち）を決める。
 func (w *waitStates) setWAITCNT(v uint16) {
-	first := [4]int64{4, 3, 2, 8}
-	second := [3][2]int64{{2, 1}, {4, 1}, {8, 1}}
+	first := [4]int64{4, 3, 2, 8}                 // N（と SRAM）の待ち
+	second := [3][2]int64{{2, 1}, {4, 1}, {8, 1}} // ウェイトステート 0・1・2 の S の待ち
 	for i := range uint32(3) {
 		n := first[v>>(2+3*i)&3]
 		s := second[i][v>>(4+3*i)&1]

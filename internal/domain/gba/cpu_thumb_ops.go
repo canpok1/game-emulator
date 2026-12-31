@@ -137,7 +137,7 @@ func (c *cpu) thumbALU(op uint32) {
 	case 0xB: // CMN
 		c.add(a, b, 0)
 	case 0xD: // MUL
-		c.idle(multiplyCycles(a, true))
+		c.idle(multiplyCycles(a, true)) // ARM の Rs にあたるのは Rd の元の値
 		c.r[rd] = a * b
 		c.setNZ(c.r[rd])
 	case 0x8: // TST
@@ -183,24 +183,24 @@ func (c *cpu) thumbTransferRegister(op uint32) {
 	addr, rd := c.r[op>>3&7]+c.r[op>>6&7], op&7
 	var v uint32
 	switch op >> 9 & 7 {
-	case 0:
+	case 0: // STR
 		c.store32(addr, c.r[rd])
 		return
-	case 1:
+	case 1: // STRH
 		c.store16(addr, c.r[rd])
 		return
-	case 2:
+	case 2: // STRB
 		c.store8(addr, c.r[rd])
 		return
-	case 3:
+	case 3: // LDSB
 		v = signExtend8(c.load8(addr))
-	case 4:
+	case 4: // LDR
 		v = c.load32(addr)
-	case 5:
+	case 5: // LDRH
 		v = c.load16(addr)
-	case 6:
+	case 6: // LDRB
 		v = c.load8(addr)
-	default:
+	default: // LDSH
 		v = c.loadSigned16(addr)
 	}
 	c.idle(1)
@@ -266,7 +266,7 @@ func (c *cpu) thumbAdjustSP(op uint32) {
 	}
 }
 
-// thumbPushPop は形 14。
+// thumbPushPop は形 14。同じ動きをする ARM の STMDB・LDMIA の命令に直して実行する。bit 8 は R14（PUSH）か R15（POP）。
 func (c *cpu) thumbPushPop(op uint32) {
 	const (
 		push = 0xE92D0000 // STMDB SP!
@@ -280,7 +280,7 @@ func (c *cpu) thumbPushPop(op uint32) {
 	c.armBlockTransfer(pop | list | op&(1<<8)<<(regPC-8))
 }
 
-// thumbBlockTransfer は形 15。
+// thumbBlockTransfer は形 15。同じ動きをする ARM の STMIA・LDMIA の命令に直して実行する。
 func (c *cpu) thumbBlockTransfer(op uint32) {
 	const (
 		stmia = 0xE8A00000 // STMIA Rn!

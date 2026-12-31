@@ -18,6 +18,7 @@ func buildARMTable() [4096]func(*cpu, uint32) {
 }
 
 // decodeARM は、命令の bit 27〜20（hi）と bit 7〜4（lo）から実行する関数を決める。
+// マスクは、docs/spec/gba/cpu-arm.md の「見分け方」の表のビットに対応する。
 func decodeARM(hi, lo uint32) func(*cpu, uint32) {
 	switch hi >> 5 {
 	case 0b000:
@@ -241,6 +242,7 @@ func (c *cpu) armMSR(op uint32) {
 	c.setCPSR(c.cpsr()&^mask | v&mask)
 }
 
+// armMultiply は MUL・MLA。C は壊れる決まりだが、値が決まっていないので変えない。
 func (c *cpu) armMultiply(op uint32) {
 	rs := c.r[op>>8&0xF]
 	v := c.r[op&0xF] * rs
@@ -265,8 +267,8 @@ func (c *cpu) armMultiplyLong(op uint32) {
 	} else {
 		v = uint64(rm) * uint64(rs)
 	}
-	c.idle(multiplyCycles(rs, signed) + 1)
-	if op&(1<<21) != 0 { // UMLAL・SMLAL
+	c.idle(multiplyCycles(rs, signed) + 1) // 64 ビットの形は 1I 多い
+	if op&(1<<21) != 0 {                   // UMLAL・SMLAL
 		v += uint64(c.r[hi])<<32 | uint64(c.r[lo])
 		c.idle(1)
 	}
@@ -373,7 +375,7 @@ func (c *cpu) armTransferHalf(op uint32) {
 	}
 	rd := op >> 12 & 0xF
 	addr, next := indexed(op, c.r[op>>16&0xF], offset)
-	kind := op >> 5 & 3
+	kind := op >> 5 & 3 // 1：LDRH・STRH、2：LDRSB、3：LDRSH
 
 	if op&(1<<20) == 0 {
 		if kind == 1 { // 2・3 は ARMv5 からの LDRD・STRD
@@ -413,14 +415,14 @@ func (c *cpu) armBlockTransfer(op uint32) {
 		addr += 4
 	}
 	writeBack := op&(1<<21) != 0
-	special := op&(1<<22) != 0
+	sBit := op&(1<<22) != 0 // R15 も読む LDM なら CPSR を戻し、それ以外なら User の実体のレジスタを使う
 
 	if op&(1<<20) == 0 {
-		c.storeBlock(blockTransfer{list: list, addr: addr, rn: rn, next: next, writeBack: writeBack, user: special})
+		c.storeBlock(blockTransfer{list: list, addr: addr, rn: rn, next: next, writeBack: writeBack, user: sBit})
 		return
 	}
-	restore := special && list&(1<<regPC) != 0
-	c.loadBlock(blockTransfer{list: list, addr: addr, rn: rn, next: next, writeBack: writeBack, user: special && !restore, restore: restore})
+	restore := sBit && list&(1<<regPC) != 0
+	c.loadBlock(blockTransfer{list: list, addr: addr, rn: rn, next: next, writeBack: writeBack, user: sBit && !restore, restore: restore})
 }
 
 // blockTransfer はまとめて読み書きする命令の内容。
