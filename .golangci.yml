@@ -94,9 +94,11 @@ linters:
             - pkg: github.com/canpok1/game-emulator/internal/infra
               desc: internal/infra のパッケージ同士は import しない。組み合わせるのは cmd/（docs/development/architecture.md）
             - pkg: github.com/canpok1/game-emulator/internal/domain/nes
-              desc: internal/infra はハード（nes・gb）を直接使わない。machine・emulator を通して使う（docs/development/architecture.md）
+              desc: internal/infra はハード（nes・gb・gba）を直接使わない。machine・emulator を通して使う（docs/development/architecture.md）
             - pkg: github.com/canpok1/game-emulator/internal/domain/gb
-              desc: internal/infra はハード（nes・gb）を直接使わない。machine・emulator を通して使う（docs/development/architecture.md）
+              desc: internal/infra はハード（nes・gb・gba）を直接使わない。machine・emulator を通して使う（docs/development/architecture.md）
+            - pkg: github.com/canpok1/game-emulator/internal/domain/gba
+              desc: internal/infra はハード（nes・gb・gba）を直接使わない。machine・emulator を通して使う（docs/development/architecture.md）
         # emulator（エミュレータの機能）は machine だけを見る。個々のハードは cmd/ から Factory で受け取る
         emulator:
           files:
@@ -105,6 +107,8 @@ linters:
             - pkg: github.com/canpok1/game-emulator/internal/domain/nes
               desc: emulator はハードを直接使わない。machine の interface を通して使う（docs/development/architecture.md）
             - pkg: github.com/canpok1/game-emulator/internal/domain/gb
+              desc: emulator はハードを直接使わない。machine の interface を通して使う（docs/development/architecture.md）
+            - pkg: github.com/canpok1/game-emulator/internal/domain/gba
               desc: emulator はハードを直接使わない。machine の interface を通して使う（docs/development/architecture.md）
         # machine（ハードの共通の interface）はどのハードにも、エミュレータの機能にも依存しない
         machine:
@@ -115,6 +119,8 @@ linters:
               desc: machine は個々のハードに依存しない（docs/development/architecture.md）
             - pkg: github.com/canpok1/game-emulator/internal/domain/gb
               desc: machine は個々のハードに依存しない（docs/development/architecture.md）
+            - pkg: github.com/canpok1/game-emulator/internal/domain/gba
+              desc: machine は個々のハードに依存しない（docs/development/architecture.md）
             - pkg: github.com/canpok1/game-emulator/internal/domain/emulator
               desc: machine は emulator に依存しない（docs/development/architecture.md）
         # ハード同士は import しない。ハードは emulator に依存しない
@@ -124,6 +130,8 @@ linters:
           deny:
             - pkg: github.com/canpok1/game-emulator/internal/domain/gb
               desc: ハード同士は import しない（docs/development/architecture.md）
+            - pkg: github.com/canpok1/game-emulator/internal/domain/gba
+              desc: ハード同士は import しない（docs/development/architecture.md）
             - pkg: github.com/canpok1/game-emulator/internal/domain/emulator
               desc: ハードは emulator に依存しない（docs/development/architecture.md）
         gb:
@@ -131,6 +139,18 @@ linters:
             - "**/internal/domain/gb/**"
           deny:
             - pkg: github.com/canpok1/game-emulator/internal/domain/nes
+              desc: ハード同士は import しない（docs/development/architecture.md）
+            - pkg: github.com/canpok1/game-emulator/internal/domain/gba
+              desc: ハード同士は import しない（docs/development/architecture.md）
+            - pkg: github.com/canpok1/game-emulator/internal/domain/emulator
+              desc: ハードは emulator に依存しない（docs/development/architecture.md）
+        gba:
+          files:
+            - "**/internal/domain/gba/**"
+          deny:
+            - pkg: github.com/canpok1/game-emulator/internal/domain/nes
+              desc: ハード同士は import しない（docs/development/architecture.md）
+            - pkg: github.com/canpok1/game-emulator/internal/domain/gb$
               desc: ハード同士は import しない（docs/development/architecture.md）
             - pkg: github.com/canpok1/game-emulator/internal/domain/emulator
               desc: ハードは emulator に依存しない（docs/development/architecture.md）
