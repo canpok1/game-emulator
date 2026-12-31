@@ -91,9 +91,8 @@ func (g *gba) RunFrame(in machine.Input) machine.Output {
 		}
 		b.processEvents()
 	}
-	b.overflowTimers()
 	if b.stopped {
-		b.apu.silence()
+		b.apu.silence(b.clk.now)
 	}
 	out := machine.Output{Audio: b.apu.takeSamples(b.clk.now)}
 	if !in.SkipFrame {

@@ -10,7 +10,7 @@
 | 4 | 雑音 | エンベロープ |
 | A・B | 符号つき 8 ビットのデータ | 2 段階 |
 
-チャンネル 1〜4 の細かい動きで GBATEK の GBA の節に無いもの（長さ・スイープ・エンベロープを進める順番、スイープがあふれたとき、エンベロープの上位 5 ビットが 0 のとき）は、GB の要約（[gb/apu.md](../gb/apu.md)）と同じとする。鳴らしている途中の書き込みで起きる、GB の変わった動き（Obscure Behavior）は入れない。
+チャンネル 1〜4 の細かい動きで GBATEK の GBA の節に無いもの（長さ・スイープ・エンベロープを進める順番、スイープがあふれたとき、エンベロープの上位 5 ビットが 0 のとき）は、GB の要約（[gb/apu.md](../gb/apu.md)）と同じとする。
 
 出典: [GBA Sound Controller](https://problemkaputt.de/gbatek.htm#gbasoundcontroller)、[GBA Comparison of CGB and GBA Sound](https://problemkaputt.de/gbatek.htm#gbacomparisonofcgbandgbasound)
 
@@ -46,6 +46,8 @@
 - 音量の初めの値と向きが両方 0（レジスタの bit 11〜15 が 0）なら、チャンネルは止まる
 - スイープ：間隔ごとに、周波数の値 X を X ± (X >> n) にする。2047 を越えるとチャンネル 1 が止まる
 
+出典: [GBA Sound Channel 1 - Tone & Sweep](https://problemkaputt.de/gbatek.htm#gbasoundchannel1tonesweep)、[gb/apu.md](../gb/apu.md#div-apu)（進める順番）
+
 ## チャンネル 1・2
 
 | アドレス | 名前 | 内容 |
@@ -69,7 +71,7 @@
 
 - 波形 RAM は 2 面ある。CPU が読み書きするのは、bit 6 で選んでいないほうの面
 - 値は 8 × (2048 − X) サイクルごとに次へ進む。面の終わりまで来たら、bit 5 が 0 なら同じ面、1 ならもう片方の面に続く
-- 実機の波形 RAM は、鳴らすと中身がずれていくシフトレジスタで、鳴らしたあとに読むと位置が変わっている。これは真似ない
+- 実機の波形 RAM は、鳴らすと中身がずれていくシフトレジスタで、鳴らしたあとに読むと位置が変わっている
 
 出典: [GBA Sound Channel 3 - Wave Output](https://problemkaputt.de/gbatek.htm#gbasoundchannel3waveoutput)
 

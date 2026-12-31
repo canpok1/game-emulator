@@ -25,9 +25,9 @@ type pulseChannel struct {
 // writeDuty は、波の形・長さ・エンベロープのレジスタに書いたときの処理。reg は書いたあとの値。
 func (c *pulseChannel) writeDuty(v, mask, reg uint16) {
 	if mask&0xFF != 0 {
-		c.length.load(pulseLengthMax - v&0x3F)
+		c.length.load(pulseLengthMax - (v & 0x3F))
 	}
-	if reg&envelopeOn == 0 {
+	if reg&envelopeSound == 0 {
 		c.on = false
 	}
 }
@@ -41,7 +41,7 @@ func (c *pulseChannel) writeControl(v, mask, envelope uint16) bool {
 	if v&mask&soundTrigger == 0 {
 		return false
 	}
-	c.on = envelope&envelopeOn != 0
+	c.on = envelope&envelopeSound != 0
 	c.length.trigger(pulseLengthMax)
 	c.envelope.trigger(envelope)
 	c.left = c.interval()

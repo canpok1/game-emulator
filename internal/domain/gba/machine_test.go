@@ -3,6 +3,7 @@ package gba
 import (
 	"errors"
 	"math"
+	"slices"
 	"testing"
 
 	"github.com/canpok1/game-emulator/internal/domain/machine"
@@ -158,6 +159,9 @@ func TestStop(t *testing.T) {
 	if got, want := len(out.Audio), 803; got != want {
 		t.Errorf("wrong number of samples while stopped\nwant:%d\ngot :%d", want, got)
 	}
+	if i := slices.IndexFunc(out.Audio, func(s machine.StereoSample) bool { return s != machine.StereoSample{} }); i >= 0 {
+		t.Errorf("wrong sample %d while stopped\nwant:0\ngot :%v", i, out.Audio[i])
+	}
 	if got := b.clk.now; got != before {
 		t.Errorf("wrong time while stopped\nwant:%d\ngot :%d", before, got)
 	}
@@ -166,6 +170,19 @@ func TestStop(t *testing.T) {
 	g.RunFrame(in)
 	if got := b.clk.now; got <= before {
 		t.Errorf("wrong time after wake up\nwant:more than %d\ngot :%d", before, got)
+	}
+}
+
+// TestStopSound は、フレームの途中で STOP に入ると、それまでの音のあとに無音が続くことを確かめる。
+func TestStopSound(t *testing.T) {
+	t.Parallel()
+
+	b := newTestSound(memoryWrite{0x04000068, 0xF000}, memoryWrite{0x0400006C, soundTrigger})
+	b.advance(2 * testSampleCycles)
+	b.write8(0x04000301, 0x80)
+	got := levels((&gba{bus: b}).RunFrame(machine.Input{}).Audio)
+	if want := []int{120, 120, 0, 0}; !slices.Equal(got[:len(want)], want) {
+		t.Errorf("wrong sound\nwant:%v\ngot :%v", want, got[:len(want)])
 	}
 }
 

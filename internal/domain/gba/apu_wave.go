@@ -106,8 +106,10 @@ func (c *waveChannel) run(cycles int64, control, level uint16) int64 {
 
 // digit は、面 bank から始めたときの、いま出している値を返す。1 バイトのうち上位の 4 ビットが先。
 func (c *waveChannel) digit(bank int) int64 {
-	bank ^= c.position / waveBankDigits
-	v := c.ram[bank&1][c.position%waveBankDigits/2]
+	if c.position >= waveBankDigits { // 2 つの面を続けて鳴らしていて、もう片方の面に入った
+		bank = 1 - bank
+	}
+	v := c.ram[bank][c.position%waveBankDigits/2]
 	if c.position%2 == 0 {
 		return int64(v >> 4)
 	}

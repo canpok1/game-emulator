@@ -12,9 +12,9 @@ const (
 // エンベロープのビット（SOUND1CNT_H・SOUND2CNT_L・SOUND4CNT_L）。
 const (
 	envelopeUp = 1 << 11
-	// envelopeOn が全部 0 なら、チャンネルは鳴らない
-	envelopeOn = 0xF800
-	volumeMax  = 15
+	// envelopeSound は、初めの音量と向きのビット。全部 0 なら、チャンネルは鳴らない
+	envelopeSound = 0xF800
+	volumeMax     = 15
 )
 
 // soundLength は、音を止めるまでの長さ（256 Hz で数える）。
@@ -98,7 +98,7 @@ func (*sweep) interval(reg uint16) uint8 {
 	return 8
 }
 
-// next は、次の周波数の値を返す。大きすぎれば、チャンネル c を止める。
+// next は、次の周波数の値を返す。大きすぎれば、チャンネル c を止める（止めるかを決めるためだけに呼ぶこともある）。
 func (s *sweep) next(c *pulseChannel, reg uint16) uint16 {
 	delta := s.frequency >> (reg & sweepShift)
 	if reg&sweepDown != 0 {

@@ -31,7 +31,7 @@ const (
 	soundMaster = 1 << 7
 	// soundBiasInitial は、BIOS の起動の処理が終わったあとの SOUNDBIAS
 	soundBiasInitial = 0x200
-	soundBiasLevel   = 0x3FE
+	soundBiasMask    = 0x3FE // 音の真ん中の値のビット
 
 	// sequencerCycles は、長さ・スイープ・エンベロープを進める間隔（512 Hz）
 	sequencerCycles = clockHz / 512
@@ -52,7 +52,7 @@ var apuReadable = [(regWaveRAM - regSOUND1CNTL) / 2]uint16{
 	(regSOUNDCNTL - regSOUND1CNTL) / 2:  0xFF77,
 	(regSOUNDCNTH - regSOUND1CNTL) / 2:  0x770F,
 	(regSOUNDCNTX - regSOUND1CNTL) / 2:  soundMaster,
-	(regSOUNDBIAS - regSOUND1CNTL) / 2:  0xC000 | soundBiasLevel,
+	(regSOUNDBIAS - regSOUND1CNTL) / 2:  0xC000 | soundBiasMask,
 }
 
 // apu は音。サイクルごとには進めず、レジスタを読み書きするときなどに、前に進めた時刻から今までをまとめて進める（catchUp）。
@@ -88,10 +88,11 @@ func (a *apu) enabled() bool {
 	return *a.reg(regSOUNDCNTX)&soundMaster != 0
 }
 
-// read は、時刻 now に音のレジスタを読む。読めないレジスタなら ok が false。
+// read は、時刻 now に音のレジスタを読む。先に overflowTimers を呼び、now までの FIFO を進めておくこと（write も同じ）。
+// 読めないレジスタなら ok が false。
 func (a *apu) read(off uint32, now int64) (v uint16, ok bool) {
 	switch {
-	case off >= regFIFOA || off > regSOUNDBIAS+2 && off < regWaveRAM:
+	case off >= regFIFOA || (off > regSOUNDBIAS+2 && off < regWaveRAM):
 		return 0, false
 	case off >= regWaveRAM:
 		return a.wave.readRAM(off-regWaveRAM, *a.reg(regSOUND3CNTL)), true
@@ -176,7 +177,7 @@ func (a *apu) writeChannel(off uint32, v, mask uint16) {
 		}
 	case regSOUND3CNTH:
 		if mask&0xFF != 0 {
-			a.wave.length.load(256 - v&0xFF)
+			a.wave.length.load(waveLengthMax - (v & 0xFF))
 		}
 	case regSOUND3CNTX:
 		a.wave.writeControl(v, mask, *a.reg(regSOUND3CNTL))
@@ -202,7 +203,7 @@ func (a *apu) catchUp(now int64) {
 	}
 }
 
-// run は cycles だけ進めて、そのあいだの音を足す。途中で、音の大きさや割り当てが変わらない長さで呼ぶ。
+// run は、進めた時刻（at）を cycles だけ進めて、そのあいだの音を足す。途中で、音の大きさや割り当てが変わらない長さで呼ぶ。
 func (a *apu) run(cycles int64) {
 	a.at += cycles
 	var left, right int64
@@ -210,13 +211,14 @@ func (a *apu) run(cycles int64) {
 		left, right = a.mix(cycles)
 	}
 	if a.sampler.rate > 0 {
-		a.sampler.add(left, right, cycles, int64(*a.reg(regSOUNDBIAS)&soundBiasLevel))
+		a.sampler.add(left, right, cycles, int64(*a.reg(regSOUNDBIAS)&soundBiasMask))
 	}
 }
 
 // mix は、全部のチャンネルを cycles だけ進め、左右の音の大きさの合計（大きさ × サイクル数）を返す。
 // 大きさは、SOUNDBIAS と同じ 10 ビットの単位の mixScale 倍。
 func (a *apu) mix(cycles int64) (left, right int64) {
+	// volume は、下位 8 ビットが左右の音量、上位 8 ビットがチャンネルごとの左右の割り当て
 	volume, control := *a.reg(regSOUNDCNTL), *a.reg(regSOUNDCNTH)
 	outs := [...]int64{
 		a.pulse1.run(cycles, *a.reg(regSOUND1CNTH)),
@@ -232,13 +234,13 @@ func (a *apu) mix(cycles int64) (left, right int64) {
 			left += out
 		}
 	}
-	// 全体の音量は 8 段階。SOUNDCNT_H の割合は 0 = 25%、1 = 50%、2 = 100%（3 は禁止。100% とする）
+	// 全体の音量は 1〜8、SOUNDCNT_H の割合は 0 = 1 倍（25%）、1 = 2 倍（50%）、2 = 4 倍（100%。禁止の 3 も同じ）。両方の最大をかけると mixScale になる
 	ratio := min(control&3, 2)
-	right = right * int64(volume&7+1) << ratio
-	left = left * int64(volume>>4&7+1) << ratio
+	right = right * int64((volume&7)+1) << ratio
+	left = left * int64((volume>>4&7)+1) << ratio
 
 	for i := range a.fifo {
-		out := int64(a.fifo[i].sample) * 2 * mixScale * cycles // 50%
+		out := int64(a.fifo[i].sample) * 2 * mixScale * cycles // 100% は 4 倍なので、50% は 2 倍
 		if control>>(2+i)&1 != 0 {
 			out *= 2
 		}
@@ -255,21 +257,20 @@ func (a *apu) mix(cycles int64) (left, right int64) {
 
 // stepSequencer は 512 Hz の 1 回。2 回に 1 回長さ、4 回に 1 回スイープ、8 回に 1 回エンベロープを進める。
 func (a *apu) stepSequencer() {
-	step := a.step
-	a.step = (step + 1) & 7
+	a.step = (a.step + 1) & 7
 	if !a.enabled() {
 		return
 	}
-	if step%2 == 0 {
+	if a.step%2 == 1 {
 		a.pulse1.on = a.pulse1.length.clock(a.pulse1.on)
 		a.pulse2.on = a.pulse2.length.clock(a.pulse2.on)
 		a.wave.on = a.wave.length.clock(a.wave.on)
 		a.noise.on = a.noise.length.clock(a.noise.on)
 	}
-	if step%4 == 2 {
+	if a.step%4 == 3 {
 		a.sweep.clock(&a.pulse1, *a.reg(regSOUND1CNTL))
 	}
-	if step == 7 {
+	if a.step == 7 {
 		a.pulse1.envelope.clock()
 		a.pulse2.envelope.clock()
 		a.noise.envelope.clock()
@@ -282,8 +283,9 @@ func (a *apu) takeSamples(now int64) []machine.StereoSample {
 	return a.sampler.take()
 }
 
-// silence は、時刻を進めずに、1 フレームぶんの無音を足す。STOP で部品が止まっているあいだも、ウィンドウ版は音のサンプルの数で速さを合わせるため。
-func (a *apu) silence() {
+// silence は、時刻 now までの音のあとに、1 フレームぶんの無音を足す。止まっている時間なので、時刻（at）は進めない。STOP で部品が止まっているあいだも、ウィンドウ版は音のサンプルの数で速さを合わせるため。
+func (a *apu) silence(now int64) {
+	a.catchUp(now)
 	if a.sampler.rate <= 0 {
 		return
 	}

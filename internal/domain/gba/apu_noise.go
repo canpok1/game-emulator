@@ -21,14 +21,14 @@ type noiseChannel struct {
 // writeEnvelope は、長さ・エンベロープのレジスタに書いたときの処理。reg は書いたあとの値。
 func (c *noiseChannel) writeEnvelope(v, mask, reg uint16) {
 	if mask&0xFF != 0 {
-		c.length.load(noiseLengthMax - v&0x3F)
+		c.length.load(noiseLengthMax - (v & 0x3F))
 	}
-	if reg&envelopeOn == 0 {
+	if reg&envelopeSound == 0 {
 		c.on = false
 	}
 }
 
-// writeControl は、周波数と鳴らし始めのレジスタに書いたときの処理。envelope は SOUND4CNT_L、reg は書いたあとの SOUND4CNT_H。
+// writeControl は、乱数の進み方・長さを使うか・鳴らし始めのレジスタに書いたときの処理。envelope は SOUND4CNT_L、reg は書いたあとの SOUND4CNT_H。
 func (c *noiseChannel) writeControl(v, mask, envelope, reg uint16) {
 	if mask&soundUseLength != 0 {
 		c.length.used = v&soundUseLength != 0
@@ -36,7 +36,7 @@ func (c *noiseChannel) writeControl(v, mask, envelope, reg uint16) {
 	if v&mask&soundTrigger == 0 {
 		return
 	}
-	c.on = envelope&envelopeOn != 0
+	c.on = envelope&envelopeSound != 0
 	c.length.trigger(noiseLengthMax)
 	c.envelope.trigger(envelope)
 	c.lfsr = 0x4000
