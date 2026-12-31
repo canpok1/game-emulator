@@ -270,7 +270,7 @@ func (p *ppu) frameOffset() int {
 	return 0
 }
 
-// color はパレットの i 番の色を返す。
+// color はパレットの i 番の色を返す。スプライトのパレットは 256 番から。
 func (b *bus) color(i int) uint16 {
 	return binary.LittleEndian.Uint16(b.palette[i*2&(paletteSize-2):]) & colorMask
 }
