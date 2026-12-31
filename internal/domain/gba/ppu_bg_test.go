@@ -61,7 +61,11 @@ func TestPPUText(t *testing.T) {
 		{"when 256 colors and flip x, draw at right end", []memoryWrite{{bg0CNT, control | bg256}, {tileMap, mapFlipX | 2}}, 7, 0, wantRed},
 		{"when scroll, move left and up", []memoryWrite{{tileMap + (32+2)*2, 1}, {bg0X, 3}, {bg0Y, 5}}, 13, 3, wantRed},
 		{"when scroll past the map, wrap", []memoryWrite{{tileMap, 1}, {bg0X, 250}, {bg0Y, 253}}, 6, 3, wantRed},
-		{"when scroll has unused bits, ignore them", []memoryWrite{{tileMap, 1}, {bg0X, 0xFE00}}, 0, 0, wantRed},
+		{"when scroll has unused bits, ignore them", []memoryWrite{{tileMap, 1}, {bg0X, 0xFE00}, {bg0Y, 0xFE00}}, 0, 0, wantRed},
+		{"when BG3, use its own scroll", []memoryWrite{
+			{0x04000000, dispBG0 << 3}, {bg0CNT + 6, control}, {tileMap + (32+2)*2, 1}, {bg0X, 1}, {bg0X + 12, 3}, {bg0Y + 12, 5},
+		}, 13, 3, wantRed},
+		{"when palette color has bit 15, still opaque", []memoryWrite{{tileMap, 1}, {0x05000002, 0x8000}}, 0, 0, wantBlack},
 		{"when 512 wide, right map follows", []memoryWrite{{bg0CNT, control | 1<<14}, {tileMap + mapBlock, 1}, {bg0X, 256}}, 0, 0, wantRed},
 		{"when 512 high, lower map follows", []memoryWrite{{bg0CNT, control | 2<<14}, {tileMap + mapBlock, 1}, {bg0Y, 256}}, 0, 0, wantRed},
 		{"when 512 both, lower left is third", []memoryWrite{{bg0CNT, control | 3<<14}, {tileMap + 2*mapBlock, 1}, {bg0Y, 256}}, 0, 0, wantRed},
@@ -165,9 +169,13 @@ func TestPPUAffine(t *testing.T) {
 		{"when size is 256, map has 32 columns", []memoryWrite{
 			{bg2CNT, control | 1<<14}, {testVRAM + 16*mapBlock + 2*32 + 2, 1},
 		}, 16, 16, wantRed},
-		{"when tile is over 64KB, transparent", []memoryWrite{
-			{bg2CNT, 3<<2 | 28<<8}, {testVRAM + 28*mapBlock, 0xFFFF}, {testVRAM + 0xC000 + 255*64, 0}, {testVRAM + 0x10000, 1},
-		}, 0, 0, wantBlue},
+		{"when size is 1024, map has 128 columns", []memoryWrite{
+			{bg2CNT, control | 3<<14}, {testVRAM + 16*mapBlock + 2*128 + 100, 1}, {bg2X, 800 << 8 & 0xFFFF}, {bg2X + 2, 800 << 8 >> 16},
+		}, 0, 16, wantRed},
+		{"when PB is negative, slant to right", []memoryWrite{{bg2PB, minus1}}, 8 + 16, 16, wantRed},
+		{"when BG3, use its own registers", []memoryWrite{
+			{0x04000000, 2 | dispBG0<<3}, {0x0400000E, control}, {bg2X, 1 << 8}, {bg2X + 0x10, 3 << 8}, {bg2Y + 0x10, 5 << 8},
+		}, 5, 11, wantRed},
 	}
 
 	for _, tt := range tests {
@@ -206,6 +214,7 @@ func TestPPUAffineBitmap(t *testing.T) {
 		{"when mode 3, shift", 3, testRed, 10, 20, wantRed},
 		{"when mode 4, shift", 4, 1, 10, 20, wantRed},
 		{"when mode 5, shift", 5, testRed, 10, 20, wantRed},
+		{"when direct color has bit 15, still opaque", 3, 0x8000, 10, 20, wantBlack},
 		{"when mode 3 and outside, backdrop", 3, testRed, 9, 20, wantBlue},
 		{"when mode 4 and outside, backdrop", 4, 1, 10, 19, wantBlue},
 		{"when mode 5 and outside, backdrop", 5, testRed, 9, 20, wantBlue},
@@ -288,6 +297,7 @@ func TestPPURegister(t *testing.T) {
 		addr uint32
 		want uint32
 	}{
+		{"when green swap, keep value", 0x04000002, 0xFFFF},
 		{"when BG0CNT, bit 13 is unused", 0x04000008, 0xDFFF},
 		{"when BG1CNT, bit 13 is unused", 0x0400000A, 0xDFFF},
 		{"when BG2CNT, all bits", 0x0400000C, 0xFFFF},

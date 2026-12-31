@@ -63,6 +63,7 @@ func buildRGBATable() [colorMask + 1]uint32 {
 // ppu は画面。ラインごとに、HBlank に入るときにまとめて描く。
 type ppu struct {
 	dispcnt, dispstat uint16
+	greenSwap         uint16 // 値を持つだけで、効かない
 	bg                [bgCount]background
 	affine            [2]affineBG // BG2・BG3
 	windows           windows
@@ -132,7 +133,7 @@ func (b *bus) enterHBlank() {
 		if !p.skip {
 			b.drawLine()
 		}
-		p.stepAffine()
+		p.stepAffine() // 描き終えたので、次のラインの位置にする。見えるラインのぶんだけ進める
 		b.dma.trigger(dmaAtHBlank)
 	}
 	if p.dispstat&statHBlankIRQ != 0 {

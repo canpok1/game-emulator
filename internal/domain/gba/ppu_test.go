@@ -18,6 +18,7 @@ var (
 	wantRed   = color.RGBA{R: 0xFF, A: 0xFF}
 	wantGreen = color.RGBA{G: 0xFF, A: 0xFF}
 	wantBlue  = color.RGBA{B: 0xFF, A: 0xFF}
+	wantBlack = color.RGBA{A: 0xFF}
 	wantWhite = color.RGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
 )
 

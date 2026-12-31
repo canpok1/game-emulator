@@ -2,11 +2,11 @@ package gba
 
 import "encoding/binary"
 
-// 仕様: docs/spec/gba/ppu.md の「背景」「回転・拡大縮小」「ビットマップのモード」
+// 仕様: docs/spec/gba/ppu.md の「背景のレジスタ」から「ビットマップのモード」まで
 
 const (
 	bgCount = 4
-	// bgVRAMSize は、タイルの背景が使える VRAM の大きさ
+	// bgVRAMSize は、タイルの背景が使える VRAM の大きさ。これを越えるタイルは透明にする
 	bgVRAMSize = 64 << 10
 	// mapBlock は、タイルを並べた表（32×32）の大きさ、tileBlock は、タイルの絵の置き場所の単位
 	mapBlock  = 2 << 10
@@ -81,7 +81,9 @@ const (
 	bgNone bgKind = iota
 	bgText
 	bgAffine
-	bgBitmap
+	bgBitmap3 // モード 3〜5 のビットマップ
+	bgBitmap4
+	bgBitmap5
 )
 
 // bgKinds は、モードごとの、BG0〜BG3 の描き方。
@@ -89,9 +91,9 @@ var bgKinds = [8][bgCount]bgKind{
 	0: {bgText, bgText, bgText, bgText},
 	1: {bgText, bgText, bgAffine},
 	2: {2: bgAffine, 3: bgAffine},
-	3: {2: bgBitmap},
-	4: {2: bgBitmap},
-	5: {2: bgBitmap},
+	3: {2: bgBitmap3},
+	4: {2: bgBitmap4},
+	5: {2: bgBitmap5},
 }
 
 // drawBG は、背景 i の今のラインの色を返す。
@@ -107,10 +109,10 @@ func (b *bus) drawText(i int) []uint16 {
 	p := &b.ppu
 	bg := &p.bg[i]
 	y := p.line + int(bg.y)
-	// 表は 32×32 のタイルごとに分かれ、右・下の表は後ろに続く
-	size := bg.control >> 14
+	// 表は 32×32 のタイル（1 行 64 バイト）ごとに分かれ、右の表、下の段の表の順に後ろに続く
+	size := bg.control >> 14 // bit 0 が 1 なら横が、bit 1 が 1 なら縦が 512 ドット
 	rowStart := int(bg.control>>8&0x1F)*mapBlock + y/tileSize%32*64
-	right := 0
+	right := 0 // 右の表までの距離
 	if size&1 != 0 {
 		right = mapBlock
 	}
@@ -189,26 +191,27 @@ func (b *bus) drawTile8(out *[tileSize]uint16, addr, palette int, flip bool) {
 	}
 }
 
-// drawAffine は、回転・拡大縮小のある背景（タイルかビットマップ）を描く。
+// drawAffine は、回転・拡大縮小のある背景（タイルかビットマップ）を描く。i は 2 か 3。
 func (b *bus) drawAffine(i int, kind bgKind) []uint16 {
 	p := &b.ppu
 	a := &p.affine[i-2]
 	x, y, dx, dy := a.x, a.y, int32(int16(a.pa)), int32(int16(a.pc))
 	out := p.lines.bg[:screenWidth]
-	switch {
-	case kind == bgAffine:
-		b.drawAffineTiles(out, p.bg[i].control, x, y, dx, dy)
-	case p.dispcnt&dispMode == 4:
+	switch kind {
+	case bgBitmap3:
+		drawDirect(out, b.vram[:], screenWidth, screenHeight, x, y, dx, dy)
+	case bgBitmap4:
 		b.drawIndexed(out, x, y, dx, dy)
-	case p.dispcnt&dispMode == 5:
+	case bgBitmap5:
 		drawDirect(out, b.vram[p.frameOffset():], mode5Width, mode5Height, x, y, dx, dy)
 	default:
-		drawDirect(out, b.vram[:], screenWidth, screenHeight, x, y, dx, dy)
+		b.drawAffineTiles(out, p.bg[i].control, x, y, dx, dy)
 	}
 	return out
 }
 
 // drawAffineTiles は、回転・拡大縮小のあるタイルの背景の 1 ラインを、背景の (x, y) から、1 ドットごとに (dx, dy) ずつ進みながら描く。
+// x・y・dx・dy は 1/256 ドット単位。
 func (b *bus) drawAffineTiles(out []uint16, control uint16, x, y, dx, dy int32) {
 	size := 128 << (control >> 14) // 1 辺のドット数
 	tiles := size / tileSize
@@ -225,11 +228,7 @@ func (b *bus) drawAffineTiles(out []uint16, control uint16, x, y, dx, dy int32) 
 			continue
 		}
 		entry := tileMap + py/tileSize*tiles + px/tileSize
-		addr := base + int(b.vram[entry])*64 + py%tileSize*tileSize + px%tileSize
-		if addr >= bgVRAMSize {
-			continue
-		}
-		if dot := b.vram[addr]; dot != 0 {
+		if dot := b.vram[base+int(b.vram[entry])*64+py%tileSize*tileSize+px%tileSize]; dot != 0 {
 			out[i] = b.color(int(dot))
 		}
 	}

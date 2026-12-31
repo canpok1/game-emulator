@@ -32,6 +32,7 @@ BIOS は起動の処理を終えると、`$08000000` へ ARM 状態・System モ
 
 - `$03007E00`〜`$03007FFF` は 0 で埋まる
 - POSTFLG（`$04000300`）は 1
+- 背景の PA・PD（`$04000020`・`$04000026`・`$04000030`・`$04000036`）は `$0100`（等倍）。GBATEK に無いが、[jsmolka/gba-tests](../../../test/roms/gba-tests/README.md) は設定しないでビットマップを出す
 
 出典: [BIOS Reset Functions](https://problemkaputt.de/gbatek.htm#biosresetfunctions)、[GBA Interrupt Control](https://problemkaputt.de/gbatek.htm#gbainterruptcontrol)、[GBA Cartridge Header](https://problemkaputt.de/gbatek.htm#gbacartridgeheader)、[GBA System Control](https://problemkaputt.de/gbatek.htm#gbasystemcontrol)
 

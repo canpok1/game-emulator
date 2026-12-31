@@ -5,6 +5,7 @@ package gba
 // 画面のレジスタの、I/O レジスタの先頭からの位置。
 const (
 	regDISPCNT  = 0x000
+	regGREENSWP = 0x002
 	regDISPSTAT = 0x004
 	regVCOUNT   = 0x006
 	regBG0CNT   = 0x008
@@ -47,6 +48,8 @@ func (p *ppu) read(off uint32) (v uint16, ok bool) {
 	switch {
 	case off == regDISPCNT:
 		return p.dispcnt, true
+	case off == regGREENSWP:
+		return p.greenSwap, true
 	case off == regDISPSTAT:
 		return p.dispstat, true
 	case off == regVCOUNT:
@@ -71,6 +74,8 @@ func (p *ppu) write(off uint32, v, mask uint16) {
 	switch {
 	case off == regDISPCNT:
 		p.writeDISPCNT(v, mask)
+	case off == regGREENSWP:
+		merge(&p.greenSwap, v, mask)
 	case off == regDISPSTAT:
 		p.writeDISPSTAT(v, mask)
 	case off >= regBG0CNT && off < regBG0HOFS:
@@ -118,10 +123,10 @@ func (a *affineBG) write(off uint32, v, mask uint16) {
 		merge(&a.pc, v, mask)
 	case 6:
 		merge(&a.pd, v, mask)
-	case 8, 10:
+	case 8, 10: // BGxX の下位・上位
 		mergeHalf(&a.refX, off-8, v, mask)
 		a.x = signExtend28(a.refX)
-	default:
+	default: // BGxY の下位・上位
 		mergeHalf(&a.refY, off-12, v, mask)
 		a.y = signExtend28(a.refY)
 	}

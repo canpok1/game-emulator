@@ -2,7 +2,7 @@ package gba
 
 // 仕様: docs/spec/gba/ppu.md の「重ねる順番」
 
-// transparent は、透明なドットを表す値。15 ビットの色には無い値にする。
+// transparent は、透明なドットを表す値。15 ビットの色には無い値なので、色は必ず colorMask で切ってから使う。
 const transparent = 0x8000
 
 var transparentTile = [tileSize]uint16{
@@ -32,14 +32,14 @@ func (b *bus) composeLine() *[screenWidth]uint16 {
 			if kinds[i] == bgNone || p.dispcnt&(dispBG0<<i) == 0 || int(p.bg[i].control&bgPriority) != priority {
 				continue
 			}
-			l.merge(b.drawBG(i, kinds[i]))
+			l.overlay(b.drawBG(i, kinds[i]))
 		}
 	}
 	return &l.top
 }
 
-// merge は、1 ラインの背景を手前に重ねる。
-func (l *lineBuffers) merge(src []uint16) {
+// overlay は、1 ラインの背景を手前に重ねる。
+func (l *lineBuffers) overlay(src []uint16) {
 	src = src[:screenWidth]
 	for x, c := range src {
 		if c != transparent {
