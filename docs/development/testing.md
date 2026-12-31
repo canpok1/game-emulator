@@ -53,7 +53,7 @@ func TestRun(t *testing.T) {
 - 市販ゲームの ROM はリポジトリに入れない。テストやドキュメントにも中身を貼らない。市販 ROM が要る確認は、リポジトリの外（手元）で行う
 - 同梱してよいのは、配布条件（ライセンス）が明記されている ROM と、自作の ROM だけ。`test/roms/<名前>/` に ROM とライセンスのファイル（`LICENSE` などで始まる名前）を一緒に置く。上流のディレクトリ構成のまま置くとき（mooneye-test-suite など）は、ライセンスのファイルは `test/roms/<名前>/` の一番上にあればよい
 - 自作の ROM はソースも置き、ソースから作り直せるようにする（NES は cc65、GB は RGBDS）
-- NES で同梱している ROM は `test/roms/accuracycoin/`（AccuracyCoin、MIT。入手先とハッシュは同じフォルダの README.md）と、自作の `test/roms/mmc1-test/`（マッパー1 の MMC1。`test/it/mmc1_test.go` が使う）。GB は下の「GB のテスト用 ROM」
+- NES で同梱している ROM は `test/roms/accuracycoin/`（AccuracyCoin、MIT。入手先とハッシュは同じフォルダの README.md）と、自作の `test/roms/mmc1-test/`（マッパー1 の MMC1。`test/it/mmc1_test.go` が使う）。GB と GBA は下の「GB のテスト用 ROM」「GBA のテスト用 ROM」
 - 自作の ROM は `make roms`（NES）・`make gb-roms`（GB）でソースから作り直し、結果の `.nes`・`.gb` もコミットする。CI は `make check-roms`・`make check-gb-roms` で、作り直した結果がコミット済みのものと一致するか確かめる（cc65・RGBDS が要る）
 - AccuracyCoin のテストは、不合格の項目も含めて今の結果を `expected.tsv` に固定している。エミュレータを直して結果が変わったら `go test ./test/it/ -run TestAccuracyCoin -update-accuracycoin` で書き直し、差分（合格が増えた・落ちた項目）を PR に書く。実行に十数秒かかる
 - 合格の数は README の「対応状況」と画像（`docs/images/accuracycoin.png`）、roadmap.md の「既知の課題」にも書いてあるので、変わったら合わせて直す。画像は、`120 -`・`5 START`・`4500 -` の自動操作スクリプトで `game-emulator headless -autoplay <スクリプト> -stop-frame 4600 -screenshot-frames 4600 -screenshot-dir <フォルダ> test/roms/accuracycoin/AccuracyCoin.nes` を動かし、できた PNG をドットをぼかさずに 2 倍にして撮り直す
@@ -88,3 +88,15 @@ GB のテスト用 ROM として、ライセンスを確かめて（各リポジ
 - ライセンスが明記されていない ROM は同梱しない。GB では blargg のテスト ROM（cpu_instrs など）がこれにあたる（配布元にライセンスの表示が無い）。NES の nestest と同じく、手元で確かめて結果を PR に書くのには使ってよい
 - 自作のテスト ROM は RGBDS で作り、**1 命令につき 1 ファイル** にする。1 命令は [gbz80(7)](https://rgbds.gbdev.io/docs/gbz80.7) の命令の項目 1 つ（`LD r8,r8`・`BIT u3,r8` のように、レジスタだけが違うものはまとめて 1 つ）。`$CB` 前置の命令も含み、無効なオペコードは含まない。ソースは `test/roms/gb-cpu-test/` に置き、`make gb-roms` で作り直す（[README](../../test/roms/gb-cpu-test/README.md)）。合否は mooneye と同じ `LD B,B` とレジスタの値で決め、同じ仕組みで判定できるようにする
 - テストの期待値は [docs/spec/gb/](../spec/gb/README.md) の要約と、その出典の Pan Docs に合わせる
+
+### GBA のテスト用 ROM
+
+GB と同じく、ライセンスを確かめて同梱し、入手先とハッシュを同じフォルダの README.md に書いている。
+
+| ROM（`test/roms/` の下） | ライセンス | 見るもの | 合否の判定 |
+|---|---|---|---|
+| [jsmolka/gba-tests](https://github.com/jsmolka/gba-tests)（`gba-tests/`） | MIT | ARM 命令・Thumb 命令・メモリ。4 本だけ同梱 | 結果を画面に文字で出す。R12 が 0 なら合格、それ以外は不合格の番号 |
+| [SingleStepTests/ARM7TDMI](https://github.com/SingleStepTests/ARM7TDMI)（`arm7tdmi/`） | MIT | CPU の命令 1 つずつ（ROM ではなく、命令の種類ごとのバイナリ。命令の前後のレジスタと、メモリの読み書き） | データの状態から 1 命令実行し、あとの状態と読み書きの順番を比べる。全部で約 900MB あるので、種類ごとに先頭 100 ケースだけを gzip で同梱する |
+
+- 任天堂の BIOS は使えないので、任天堂の BIOS の中身を前提にしたテストは同梱しない。テストは代替の BIOS（`internal/domain/gba/bios/`）で動かす
+- FuzzARM（GPLv3）と armwrestler（ライセンスの表示が無い）は同梱しない

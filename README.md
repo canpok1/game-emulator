@@ -123,8 +123,9 @@ make test
 - 仕様は [NESdev Wiki](https://www.nesdev.org/wiki/)、[Pan Docs](https://gbdev.io/pandocs/)、[GBATEK](https://problemkaputt.de/gbatek.htm) を出典にしている
 - 精度の確認に [AccuracyCoin](https://github.com/100thCoin/AccuracyCoin)（MIT）を使っている
 - GB の確認に [mooneye-test-suite](https://github.com/Gekkio/mooneye-test-suite)（MIT）・[dmg-acid2](https://github.com/mattcurrie/dmg-acid2)（MIT）・[mealybug-tearoom-tests](https://github.com/mattcurrie/mealybug-tearoom-tests)（MIT）・[rtc3test](https://github.com/aaaaaa123456789/rtc3test)（Unlicense）・[SingleStepTests/sm83](https://github.com/SingleStepTests/sm83)（MIT）を使う
+- GBA の確認に [jsmolka/gba-tests](https://github.com/jsmolka/gba-tests)（MIT）・[SingleStepTests/ARM7TDMI](https://github.com/SingleStepTests/ARM7TDMI)（MIT）を使う。BIOS は [Cult-of-GBA/BIOS](https://github.com/Cult-of-GBA/BIOS)（MIT）を使う
 - 画面・音・入力は [Ebitengine](https://ebitengine.org/)、メニューのフォントは M PLUS 1p（OFL）を使っている
 
 ## ライセンス
 
-[MIT](LICENSE)。ただし、リポジトリのテスト用 ROM は `test/roms/` の各フォルダのライセンスに、メニューのフォント（M PLUS 1p）は OFL（リポジトリでは `internal/infra/desktop/fonts/mplus1p/`、配布物では `licenses/`、macOS のアプリでは中の `Contents/Resources/licenses/`）に従う。
+[MIT](LICENSE)。ただし、リポジトリのテスト用 ROM は `test/roms/` の各フォルダのライセンスに、GBA の代替の BIOS は `internal/domain/gba/bios/` の MIT ライセンスに、メニューのフォント（M PLUS 1p）は OFL（リポジトリでは `internal/infra/desktop/fonts/mplus1p/`、配布物では `licenses/`、macOS のアプリでは中の `Contents/Resources/licenses/`）に従う。
