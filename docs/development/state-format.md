@@ -25,6 +25,7 @@
 |---|---|---|---|
 | NES | `wram`・`exram` | `oam`・`name_tables`・`palettes` | `chr_ram`（CHR-RAM のカートリッジだけ） |
 | GB | `wram`・`hram`・カートリッジの `ram` | `oam`・`vram` の $9800〜$9FFF（タイルの並び） | `vram` の $8000〜$97FF |
+| GBA | `ewram`・`iwram`・カートリッジの `save` | `oam`・`palette`・`vram` のうちタイルの並び | `vram` の残り。`ewram`・`iwram` に絵を置くゲームもある |
 
 「ROM から写した絵」は、ゲームのプログラムが ROM にある絵のデータを読み、CHR-RAM や VRAM へ書き込んだもの（圧縮を解いて書くゲームもある）。ステートを保存した時点で書き込まれていた絵が、そのまま入る。NES の CHR-ROM のカートリッジ（マッパー0 など）は、絵を ROM から直接読むので、ステートには入らない。
 
@@ -32,7 +33,7 @@
 
 ## いつ保存するか
 
-`RunFrame` の合間に保存・読み込みする。`RunFrame` はフレームを描き終えたところで返るので、読み込んだあとの次の `RunFrame` の入力から続きが再生できる。同じ状態から同じ入力を与えれば、同じフレームが同じ順で出る（`internal/domain/nes/machine_state_test.go`・`internal/domain/gb/machine_state_test.go`）。
+`RunFrame` の合間に保存・読み込みする。`RunFrame` はフレームを描き終えたところで返るので、読み込んだあとの次の `RunFrame` の入力から続きが再生できる。同じ状態から同じ入力を与えれば、同じフレームが同じ順で出る（`internal/domain/nes/machine_state_test.go`・`internal/domain/gb/machine_state_test.go`・`internal/domain/gba/machine_state_test.go`）。
 
 ## 外側（ステートのファイル全体）
 
@@ -50,7 +51,7 @@
 |---|---|
 | `format` | `"game-emulator-state"` で固定。違えばステートのファイルではないとして断る |
 | `version` | 外側の形式の版（整数、いまは 1）。これより新しければ断る。無いか 1 未満なら、壊れたものとして断る |
-| `system` | ハードの種類（`Machine.Info().System`。`nes`・`gb`）。いま動かしているハードと違えば断る |
+| `system` | ハードの種類（`Machine.Info().System`。`nes`・`gb`・`gba`）。いま動かしているハードと違えば断る |
 | `rom_sha256` | ROM ファイルの中身全体（ヘッダを含む）の SHA-256（16進の小文字）。いま開いている ROM と違えば断る |
 | `machine` | ハードの状態（下記）。ハードが `SaveState` で作り、`LoadState` で読む |
 
@@ -256,12 +257,108 @@ NES と同じく、バイト列の大きさが違うとき・値が範囲外の�
 
 時計は保存したときの値のまま戻し、保存してから過ぎた時間は進めない（`.sav` から戻すときは進める）。
 
+## GBA
+
+`machine` の中身。NES と同じく、部品の中の状態をそのままの形で書く。ほかの値から決まるもの（WAITCNT で決まる待ちのサイクル数など）は書かず、読み込むときに決め直す。
+
+```json
+{
+  "version": 1,
+  "cpu": { ... },
+  "bus": { ... },
+  "ppu": { ... },
+  "apu": { ... },
+  "timers": [ ... ],
+  "dma": { ... },
+  "cartridge": { ... }
+}
+```
+
+GBA はサイクルごとに部品を進めないので、時刻をいくつも持つ。どれも、電源を入れてからのサイクル数。時刻どうしが合わないとき（次に HBlank になる時刻が、いまより前など）も断る。そのほか、バイト列の大きさが違うとき・使うと表の範囲を外れたり終わらなくなったりする値のときに断る。レジスタの使われないビットは確かめない。範囲の一覧は `internal/domain/gba/*_state.go` の `validate`。
+
+| キー | 値 |
+|---|---|
+| `version` | GBA の状態の形式の版（整数、いまは 1）。これより新しければ断る。無いか 1 未満なら、壊れたものとして断る |
+| ほか | 部品ごとの状態（下記）。無ければその部品は電源を入れた直後の状態になる |
+
+数値とバイト列の書き方は NES と同じ。レジスタは、書いた値を 16 ビットのまま持つ。
+
+### `cpu`
+
+| キー | 値 |
+|---|---|
+| `r`・`cpsr` | いまのモードの R0〜R15・CPSR。R15 は次に実行する命令 + 8（Thumb は + 4） |
+| `banked_sp_lr`・`spsr` | モードごとの R13・R14 の組と SPSR。User・FIQ・IRQ・Supervisor・Abort・Undefined の順。いまのモードの R13・R14 は `r` にあり、ここの値は使わない |
+| `user_r8_r12`・`fiq_r8_r12` | 使っていないほうの R8〜R12（FIQ モードなら User の、それ以外なら FIQ の） |
+| `pipe` | 先に読んだ命令 2 つ（次に実行するもの・その次） |
+| `halted` | HALT か STOP で止まっている |
+| `fetch_n`・`prefetched` | カートリッジの上の命令の、次の読み出しが N サイクルになるか・先読みで先に済んでいるサイクル数 |
+| `bios_latch` | BIOS の外から BIOS を読んだときに見える値 |
+
+### `bus`
+
+| キー | 値 |
+|---|---|
+| `now` | いまの時刻 |
+| `ewram`・`iwram` | 作業用メモリ（256KB・32KB） |
+| `stopped` | STOP で、CPU のほかの部品も止まっている |
+| `waitcnt`・`postflg`・`memory_control` | WAITCNT・POSTFLG・`$04000800` |
+| `serial` | 通信のレジスタ（`$04000120`〜`$04000159`）に書いた値。16 ビットずつ |
+| `interrupt_enable`・`interrupt_flag`・`interrupt_master` | IE・IF・IME |
+| `key_control`・`key_matched` | KEYCNT・その条件が成り立っているか。押しているボタンは入れない（読み込んだ次の `RunFrame` で入れ直す） |
+
+### `ppu`
+
+| キー | 値 |
+|---|---|
+| `palette`・`vram`・`oam` | パレット（1KB）・VRAM（96KB）・OAM（1KB） |
+| `dispcnt`・`dispstat`・`green_swap`・`mosaic` | レジスタ |
+| `line`・`next_at` | いまのライン（VCOUNT、0〜227）・次に HBlank かラインの頭になる時刻 |
+| `backgrounds` | BG0〜BG3 の `control`（BGxCNT）・`x`・`y`（スクロール） |
+| `affine` | BG2・BG3 の `pa`〜`pd`・`ref_x`・`ref_y`（レジスタ）・`x`・`y`（いまのラインの左端に出す位置） |
+| `windows` | `horizontal`・`vertical`（WIN0・WIN1 の範囲）・`inside`・`outside`（WININ・WINOUT） |
+| `blend` | `control`・`alpha`・`brightness`（BLDCNT・BLDALPHA・BLDY） |
+
+描いている途中の画面は入れない（`RunFrame` は VBlank に入ったところで返るので、次のフレームで描き直される）。
+
+### `apu`
+
+| キー | 値 |
+|---|---|
+| `at` | どの時刻まで音を進めたか |
+| `registers` | `$04000060`〜`$0400008F` の、読めるビット。16 ビットずつ |
+| `next_step`・`step` | 512 Hz のシーケンサーを次に進める時刻・何回目か（0〜7） |
+| `channel1`・`channel2` | 矩形波。`on`（鳴っているか）・`frequency`（周波数の値）・`length`・`envelope`・`position`（波の形のどこか、0〜7）・`left`（次に進むまでのサイクル数） |
+| `sweep` | チャンネル 1 のスイープ。`frequency`（計算の元の値）・`on`・`left` |
+| `channel3` | 波形。`on`・`frequency`・`length`・`position`（0〜63）・`left`・`ram`（波形 RAM の 2 つの面） |
+| `channel4` | 雑音。`on`・`length`・`envelope`・`lfsr`（乱数）・`high`（高いほうを出しているか）・`left` |
+| `fifo` | A・B の `data`（32 個）・`first`（次に出す場所）・`count`（残りの数）・`sample`（出している値） |
+
+`length` は `left`（残り）・`used`（長さを使うか）、`envelope` は `volume`（0〜15）・`up`・`interval`・`left`（次に変えるまで）。サンプルを作っている途中経過は入れない。
+
+### `timers`・`dma`
+
+| キー | 値 |
+|---|---|
+| `timers` | タイマー 0〜3 の `reload`・`control`・`count`（時刻 `since` でのカウンタの値）・`since` |
+| `dma.active` | 写している DMA のビット |
+| `dma.channels` | DMA0〜3 の `source`・`dest`・`length`・`control`（レジスタ）・`src`・`dst`・`left`（写している最中の写し元・写し先・残りの回数）・`started`（1 回目を写したあとか） |
+
+### `cartridge`
+
+`save` はセーブの中身（セーブの無いカートリッジでは空）。`flash`・`eeprom` は、その種類のカートリッジだけが持つ。いま差しているカートリッジと違えば断る。読み込むと `.sav` に書き戻す印を付ける。
+
+| キー | 値 |
+|---|---|
+| `flash` | `state`（次の書き込みを何とみなすか。0 = ふつう、1 = `$AA` のあと、2 = コマンド、3 = 書く値、4 = バンクの番号）・`erasing`（消去のコマンドの 1 つ目を受け取ったか）・`show_id`（番号を見せているか）・`bank` |
+| `eeprom` | `sized`（大きさが決まったか）・`request`（受け取ったビット。1 つを 1 バイトで書く）・`left`（受け取るビットの残り）・`reply`・`reply_left`（返す値とその残りのビット数） |
+
 ## 状態を足すとき
 
 部品に状態（フィールド）を足したら、次をそろえる。足し忘れると、読み込んだあとの振る舞いが保存しなかったときとずれる。
 
-1. `internal/domain/nes/*_state.go`・`internal/domain/gb/*_state.go` の状態の構造体と `state`・`setState`（範囲のある値は `validate` も）にキーを足す（キー名は英語の snake_case）
+1. `internal/domain/nes/*_state.go`・`internal/domain/gb/*_state.go`・`internal/domain/gba/*_state.go` の状態の構造体と `state`・`setState`（範囲のある値は `validate` も）にキーを足す（キー名は英語の snake_case）
 2. このドキュメントの表に足す
 3. キーの意味を変えるときだけ、そのハードの `stateVersion` を上げる
 
-`TestNESStateAllFields`・`TestGBStateAllFields` は、部品のフィールド（マッパーの中身を含む。マッパーごとにカートリッジを替えて確かめる）をすべて埋めて保存・読み込みし、同じ値に戻るかを確かめる。足し忘れるとここで失敗する（状態に入れないフィールドは、テストの `stateSkipFields` に理由と一緒に書く）。
+`TestNESStateAllFields`・`TestGBStateAllFields`・`TestStateAllFields`（GBA）は、部品のフィールド（マッパーの中身を含む。マッパーごとにカートリッジを替えて確かめる）をすべて埋めて保存・読み込みし、同じ値に戻るかを確かめる。足し忘れるとここで失敗する（状態に入れないフィールドは、テストの `stateSkipFields` に理由と一緒に書く）。

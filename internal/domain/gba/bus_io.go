@@ -150,6 +150,6 @@ func merge(r *uint16, v, mask uint16) {
 // writeMemoryControl は $04000800 に書く。32 ビットの書き込みだけを受け付ける。
 func (b *bus) writeMemoryControl(v uint32) {
 	b.io.memoryControl = v
-	b.wait.setEWRAM(int64(15 - v>>24&0xF))
+	b.wait.setEWRAMControl(v)
 	b.cpu.updateCodeWait(b.cpu.r[regPC])
 }
