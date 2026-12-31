@@ -42,7 +42,7 @@ bit 25：2 つ目の値が 0 = レジスタ、1 = 即値。bit 24〜21：演算�
 
 - 8〜B で S = 0 の形は `MRS`・`MSR`・`BX` などに使われている
 - 足し算・引き算は N・Z・C・V を変える。論理演算（AND・EOR・TST・TEQ・ORR・MOV・BIC・MVN）は N・Z を変え、C はシフトで外へ出たビット、V はそのまま
-- **S = 1 で Rd が R15** のとき、フラグを結果で変えずに、CPSR に今のモードの SPSR を写す（例外から戻るのに使う）
+- **S = 1 で Rd が R15** のとき、フラグを結果で変えずに、CPSR に今のモードの SPSR を写す（例外から戻るのに使う）。User・System モードでは SPSR が無いので、ふつうにフラグを結果で変える（GBATEK に無く、SingleStepTests/ARM7TDMI の期待値に合わせる）
 
 ### 2 つ目の値（Op2）
 
@@ -78,7 +78,8 @@ bit 25：2 つ目の値が 0 = レジスタ、1 = 即値。bit 24〜21：演算�
 - `MRS`：Rd に CPSR（bit 22 = 0）か、今のモードの SPSR（bit 22 = 1）を入れる
 - `MSR`：CPSR か SPSR に、Rm か即値（演算と同じ回し方）を書く。bit 19〜16 で書くバイトを選ぶ（bit 19：31〜24、bit 18：23〜16、bit 17：15〜8、bit 16：7〜0）
 - User モードで CPSR に書けるのはフラグ（bit 31〜24）だけ。User・System モードに SPSR は無い
-- `MSR` で T を変えてはいけない
+- `MSR` で T を変えてはいけない（変えたときの動きは GBATEK に無い）
+- モードの bit 4 は、0 を書いても 1 のまま（GBATEK に無く、SingleStepTests/ARM7TDMI の期待値に合わせる）
 
 出典: [ARM Opcodes: PSR Transfer](https://problemkaputt.de/gbatek.htm#armopcodespsrtransfermrsmsr)
 
