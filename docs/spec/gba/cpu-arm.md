@@ -67,7 +67,7 @@ bit 25：2 つ目の値が 0 = レジスタ、1 = 即値。bit 24〜21：演算�
 | ASR | 全ビットが bit 31、C = bit 31 | 32 と同じ |
 | ROR | 結果は元のまま、C = bit 31 | 量を 32 で割った余りで回す（余り 0 は 32 と同じ） |
 
-32 以上のときの値は GBATEK に書かれていない。同梱する SingleStepTests/ARM7TDMI の期待値に合わせる。
+32 以上のときの値は GBATEK に書かれていない。テストデータの [SingleStepTests/ARM7TDMI](https://github.com/SingleStepTests/ARM7TDMI) の期待値に合わせる。
 
 量をレジスタで指定する形では、Rn・Rm に R15 を使うと「実行中の命令 + 12」になる。
 
@@ -111,14 +111,14 @@ S = 1 なら N・Z を結果（64 ビットの形では 64 ビット全体）で
 | bit | 内容 |
 |---|---|
 | 25 | ずらす量が 0 = 12 ビットの即値、1 = Rm を即値の量でシフトした値（量 0 の意味は演算と同じ） |
-| 24（P） | 1 = 足してから読み書き（プリ）、0 = 読み書きしてから足す（ポスト） |
+| 24（P） | 1 = 足してから読み書き（プリインデックス、以下「プリ」）、0 = 読み書きしてから足す（ポストインデックス、以下「ポスト」） |
 | 23（U） | 1 = 足す、0 = 引く |
 | 22（B） | 1 = 8 ビット、0 = 32 ビット |
 | 21（W） | プリのとき、1 で Rn に書き戻す。ポストではいつも書き戻し、W = 1 は User モードとしての読み書き |
 | 20（L） | 1 = 読む、0 = 書く |
 
 - 8 ビットの読み出しは上位を 0 で埋める
-- 読む先（Rd）と Rn が同じときは、読んだ値が残る
+- 読む先（Rd）と Rn が同じときは、読んだ値が残る（GBATEK に無く、SingleStepTests/ARM7TDMI の期待値に合わせる）
 - `LDR PC` は T を変えない
 
 出典: [ARM Opcodes: Memory: Single Data Transfer](https://problemkaputt.de/gbatek.htm#armopcodesmemorysingledatatransferldrstrpld)
@@ -150,6 +150,6 @@ bit 24：P、bit 23：U、bit 22：S、bit 21：W、bit 20：L、bit 19〜16：R
 
 ## SWP
 
-Rd に [Rn] を読み、[Rn] に Rm を書く。bit 22 が 1 なら 8 ビット。Rd と Rm が同じでも正しく入れ替わる（書くのは元の Rm）。
+Rd に [Rn] を読み、[Rn] に Rm を書く。bit 22 が 1 なら 8 ビット。Rm と Rn が同じでも正しく動く。
 
 出典: [ARM Opcodes: Memory: Single Data Swap](https://problemkaputt.de/gbatek.htm#armopcodesmemorysingledataswapswp)

@@ -19,13 +19,13 @@ CPU・メモリ・割り込み・タイマー・DMA と、ビットマップの�
 | [bios.md](./bios.md) | BIOS の役割、SWI の一覧、ROM へ飛んだ直後の状態、読み出しの保護 | `internal/domain/gba/bios*.go` |
 | [cartridge.md](./cartridge.md) | ROM のヘッダと大きさ | `internal/domain/gba/cartridge*.go` |
 
-本体（`machine*.go`）は部品を同期させ、割り込みと入力を配線する。`.claude/rules/spec-gba-*.md` の `paths` は、GBA の実装のファイル名（まだ無い部品は、置く予定の名前）に合わせてある。
+本体（`machine*.go`）は部品を同期させ、割り込みと入力を配線する。`.claude/rules/spec-gba-*.md` の `paths` は、GBA の実装のファイル名に合わせてある。
 
 ## 出典の読み方
 
 GBATEK は 1 ページに全部の節があり、とても長い。`problemkaputt.de` に届かない環境では、同じ文書を Markdown にした [mgba-emu/gbatek の gba.md](https://raw.githubusercontent.com/mgba-emu/gbatek/master/gba.md)（no$gba 3.06 のもの）で読める。リンクの `#gbamemorymap` のような名前は、この Markdown の中の `<a name="...">` と同じ。この要約は Markdown 版を読んで書いた。
 
-GBATEK に無い・はっきりしない細かい動きは、同梱するテスト（[testing.md](../../development/testing.md)）の期待値に合わせ、そのことを要約に書く。
+GBATEK に無い・はっきりしない細かい動きは、テスト（[testing.md](../../development/testing.md)）の期待値に合わせ、そのことを要約に書く。
 
 ## GB・NES とちがうところ
 

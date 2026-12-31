@@ -15,7 +15,7 @@
 | 2 | VCOUNT の一致 | 12 | ボタン |
 | 3〜6 | タイマー 0〜3 | 13 | カートリッジ |
 
-IME の bit 0 が 1、IE & IF が 0 でなく、CPSR の I が 0 のとき、CPU が IRQ の例外に入る（[cpu.md](./cpu.md#例外)）。IF は、IE で受け付けていない割り込みでも立つ。
+IME の bit 0 が 1、IE & IF が 0 でなく、CPSR の I が 0 のとき、CPU が IRQ の例外に入る（[cpu.md](./cpu.md#例外)）。IF は、IE で受け付けていない割り込みでも立つ（GBATEK に明記は無い）。
 
 出典: [GBA Interrupt Control](https://problemkaputt.de/gbatek.htm#gbainterruptcontrol)
 

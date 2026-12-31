@@ -38,7 +38,7 @@
 
 （※）画面が同時に使っているときは 1 サイクル待つ。画面が描いている最中でも、CPU の読み書きは失われない。
 
-EWRAM の待ちは `$04000800` の bit 24〜27 で変えられる（`15 − 値` サイクル。電源投入時は `$0D000020` で 2）。
+EWRAM の待ちは `$04000800` の bit 24〜27 で変えられる（`15 − 値` サイクル。電源投入時はレジスタ全体が `$0D000020` で、値は `$D`、待ちは 2）。
 
 出典: [GBA Memory Map](https://problemkaputt.de/gbatek.htm#gbamemorymap)、[GBA System Control](https://problemkaputt.de/gbatek.htm#gbasystemcontrol)
 

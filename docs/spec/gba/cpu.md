@@ -100,10 +100,10 @@ CPU は命令を 2 つ先まで読んでいる（パイプライン）。その�
 |---|---|
 | `STR`・`STRH`・`STM`・`LDM`・`PUSH`・`POP` | 下位ビットを無視して、そろえたアドレスに読み書きする |
 | `LDR`・`SWP` の読み出し | そろえたアドレスから読み、`(アドレス & 3) × 8` ビット右に回す（`SWP` の書き込みは回さない） |
-| `LDRH` で奇数 | 1 つ前の偶数のアドレスから読み、8 ビット右に回す（32 ビットで回すので、上位バイトは bit 0〜7、下位バイトは bit 24〜31 に入る） |
+| `LDRH` で奇数 | 1 つ前の偶数のアドレスから読み、8 ビット右に回す（結果の bit 0〜7 に読んだ 16 ビットの上位バイト、bit 24〜31 に下位バイトが入り、あいだは 0） |
 | `LDRSH` で奇数 | そのアドレスの 1 バイトを符号拡張する（`LDRSB` と同じ） |
 
-`LDM`・`STM` で書き戻すベースの値は、そろえる前のアドレスから計算する。
+`LDM`・`STM` で書き戻すベースの値は、そろえる前のアドレスから計算する（GBATEK に無く、SingleStepTests/ARM7TDMI の期待値に合わせる）。
 
 出典: [ARM CPU Memory Alignments](https://problemkaputt.de/gbatek.htm#armcpumemoryalignments)
 
@@ -122,7 +122,8 @@ N と S にかかるサイクル数は、読み書きする場所と幅で決ま
 | 演算・MRS・MSR | 1S | R15 に書くと + 1S + 1N、シフト量がレジスタなら + 1I |
 | `B`・`BL`（ARM）・`BX` | 2S + 1N | |
 | `BL`（Thumb、2 命令ぶん） | 3S + 1N | |
-| `SWI`・例外 | 2S + 1N | |
+| `SWI`・IRQ | 2S + 1N | |
+| 未定義命令 | 2S + 1I + 1N | |
 | `LDR` の仲間 | 1S + 1N + 1I | R15 に読むと + 1S + 1N |
 | `STR` の仲間 | 2N | |
 | `LDM`（n 個） | nS + 1N + 1I | R15 に読むと + 1S + 1N |
@@ -132,7 +133,7 @@ N と S にかかるサイクル数は、読み書きする場所と幅で決ま
 | `UMULL`・`SMULL` | 1S + (m + 1)I | `UMLAL`・`SMLAL` は + 1I |
 | 条件が成り立たない | 1S | |
 
-- 命令の読み出しは命令のある場所の、データの読み書きはデータのある場所のサイクル数で数える。`LDR` の 1N、`STR` の 1N、`LDM` の (n − 1)S + 1N、`STM` の (n − 1)S + 1N がデータで、残りが命令。飛んだときの命令のサイクルは、飛んだ先の場所で数える（Thumb の `BL` の最初の 1S は元の場所）
+- 命令の読み出しは命令のある場所の、データの読み書きはデータのある場所のサイクル数で数える。`LDR` の 1N、`STR` の 1N、`LDM` の (n − 1)S + 1N、`STM` の (n − 1)S + 1N、`SWP` の 2N がデータで、残りが命令。飛んだときの命令のサイクルは、飛んだ先の場所で数える（Thumb の `BL` の最初の 1S は元の場所）
 - m は掛ける数（Rs。Thumb の `MUL` では Rd の元の値）の上位ビットで決まる。bit 31〜8 がすべて 0 かすべて 1 なら 1、bit 31〜16 なら 2、bit 31〜24 なら 3、それ以外は 4。`UMULL`・`UMLAL` では「すべて 0」のときだけ小さくなる
 
 出典: [ARM CPU Instruction Cycle Times](https://problemkaputt.de/gbatek.htm#armcpuinstructioncycletimes)、[ARM Opcodes: Multiply](https://problemkaputt.de/gbatek.htm#armopcodesmultiplyandmultiplyaccumulatemulmla)
