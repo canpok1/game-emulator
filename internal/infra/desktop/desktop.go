@@ -299,7 +299,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 		if t, ok := g.app.Recording(); ok {
 			y = g.drawRecording(screen, t, y)
 		}
-		if g.app.WaitingCablePeer() {
+		if g.app.CableStalled() {
 			g.drawTopRight(screen, waitingCablePeerText, y, speedColor)
 		}
 	}

@@ -26,6 +26,7 @@ const (
 // Factory.New で作り直す。
 type Machine interface {
 	// RunFrame は入力を1フレームぶん受け取り、画面を1枚出し終えるまで進める。
+	// 通信の相手（Linker）を待つときは、フレームの途中で返る（Output.Waiting）。次の RunFrame はその続きを進める。
 	// 返す Output の中身は次の RunFrame で上書きされる。
 	RunFrame(in Input) Output
 	// Info はハードの情報を返す。

@@ -218,6 +218,9 @@ func (g *gb) RunFrame(in machine.Input) machine.Output {
 	p := g.bus.ppu
 	for !p.frameReady && ((p.lcdc&lcdcEnable != 0 && !g.bus.ppuStopped()) || g.bus.frameDots < dotsPerFrame) {
 		if g.bus.link != nil && !g.bus.syncLink() {
+			// 途中で返っても、部品の状態を外から見られるように先送りを残さない
+			g.bus.catchUp()
+			g.bus.apu.catchUp()
 			return machine.Output{Waiting: true}
 		}
 		g.skipHalt()

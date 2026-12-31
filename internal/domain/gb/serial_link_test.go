@@ -340,11 +340,17 @@ func TestLinkUnplug(t *testing.T) {
 			for !a.RunFrame(machine.Input{}).Waiting {
 				continue
 			}
+			if !a.Linked() {
+				t.Fatal("wrong link before unplug\nwant:linked\ngot :not linked")
+			}
 			tt.unplug(a, la, lb)
 			for range 10 {
 				if a.RunFrame(machine.Input{}).Waiting {
 					t.Fatal("wrong result after unplug\nwant:not waiting\ngot :waiting")
 				}
+			}
+			if a.Linked() {
+				t.Error("wrong link after unplug\nwant:not linked\ngot :linked")
 			}
 			// 相手がいないので、続きは $FF を受け取る
 			if got := a.bus.peek(linkTestResult + 100); got != 0xFF {
@@ -367,7 +373,7 @@ func TestLinkLoadState(t *testing.T) {
 	if err := a.LoadState(data); err != nil {
 		t.Fatalf("failed to load state: %v", err)
 	}
-	if a.bus.link != nil || a.bus.serial.linked {
+	if a.Linked() || a.bus.serial.linked {
 		t.Error("wrong link after loading state\nwant:unplugged\ngot :plugged")
 	}
 }
@@ -389,6 +395,7 @@ func TestLinkExchangeBits(t *testing.T) {
 		{name: "when slave waits from the start, exchange all bits", slave: linkMessage{mode: linkExternal, sb: 0xA5, since: 0}, wantMaster: 0xA5, wantSlave: 0x3C},
 		{name: "when slave starts waiting before the last 3 bits, exchange 3 bits", slave: linkMessage{mode: linkExternal, sb: 0xA5, since: end - 2*bit - 1}, wantMaster: 0x05, wantSlave: 0x2C, wantCount: 3},
 		{name: "when slave has 3 bits left, exchange 3 bits and finish", slave: linkMessage{mode: linkExternal, sb: 0xA5, since: 0, count: 5}, wantMaster: 0xA0, wantSlave: 0x29},
+		{name: "when slave starts waiting after the last bit, exchange nothing", slave: linkMessage{mode: linkExternal, sb: 0xA5, since: end + 5*bit}, wantMaster: 0x00, wantSlave: 0xA5},
 		{name: "when slave does not wait, master receives 0", slave: linkMessage{mode: linkIdle, sb: 0xA5}, wantMaster: 0x00, wantSlave: 0xA5},
 	}
 
@@ -403,7 +410,7 @@ func TestLinkExchangeBits(t *testing.T) {
 				b.serial.sb, b.serial.count = m.sb, int(m.count)
 				return b
 			}
-			master := linkMessage{at: end, mode: linkInternal, sb: 0x3C, done: true, bit: bit}
+			master := linkMessage{at: end, last: end, mode: linkInternal, sb: 0x3C, done: true, bit: bit}
 			slave := tt.slave
 			slave.at = end
 			m, s := newSide(master), newSide(slave)

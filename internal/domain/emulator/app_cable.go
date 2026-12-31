@@ -31,7 +31,7 @@ var ErrCableMismatch = errors.New("cable peer is not compatible")
 // errCableUnsupported は、開いている ROM のハードが通信ケーブルに対応していないときのエラー。
 var errCableUnsupported = errors.New("link cable is not supported")
 
-// errCableBroken は、相手から届いたものがおかしく、ハードがケーブルを抜いたときのエラー。
+// errCableBroken は、相手から届いたものがおかしい（形が違う・時刻が食い違う）ので、ハードがケーブルを抜いたときのエラー。
 var errCableBroken = errors.New("machine unplugged link cable, message from peer is broken")
 
 // errStateLinked は、通信ケーブルでつながっているあいだにステートを保存・読み込もうとしたときのエラー。
@@ -153,6 +153,10 @@ func (a *App) UpdateCable() {
 	if c == nil {
 		return
 	}
+	if !a.Running() {
+		// メニューで止めていた長さを、戻ってから相手を待った長さに数えない
+		c.stalledAt = time.Time{}
+	}
 	if c.conn != nil {
 		err := c.conn.Err()
 		if err == nil && !a.session.Machine().(machine.Linker).Linked() {
@@ -218,8 +222,8 @@ func (a *App) cableStalledFor() time.Duration {
 	return a.remote.now().Sub(a.cable.stalledAt)
 }
 
-// WaitingCablePeer は、通信の相手（メニューを開いて止めているなど）を待ってゲームが止まっていることを、画面に出すかを返す。
-func (a *App) WaitingCablePeer() bool {
+// CableStalled は、通信の相手（メニューを開いて止めているなど）を待ってゲームが止まっていることを、画面に出すかを返す。
+func (a *App) CableStalled() bool {
 	return a.cableStalledFor() >= cableWaitingAfter
 }
 

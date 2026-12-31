@@ -22,7 +22,7 @@ import (
 //
 // 同期点は CPU の命令の合間に見るので、割り込みは最大で 1 命令ぶん（GBC の VRAM への DMA の途中では、それが終わるまで）遅れる。
 
-// linkInterval は 2 台の時刻をそろえる間隔（ドット）。遅いクロックの転送のいちばん短い長さ（倍速モードで、7 ビットぶんの 1792 ドットと、
+// linkInterval は 2 台の時刻をそろえる間隔（ドット）。遅いクロックの転送のいちばん短い長さ（GBC の CPU の倍速モードで、7 ビットぶんの 1792 ドットと、
 // 最初のビットまでの端数）を越えないようにして、遅いクロックの転送の長さを変えないようにする。
 const linkInterval = 1792
 
@@ -38,8 +38,9 @@ type linkState struct {
 	// end は自分が内部クロックでしている転送が終わる時刻。0 ならしていない。相手にはまだ知らせていないことがある（endSent）
 	end     int64
 	endSent bool
-	// bit は自分がしている転送の 1 ビットの長さ（ドット）
-	bit int64
+	// bit は自分がしている転送の 1 ビットの長さ（ドット）、last は最後のビットを送る時刻。end と違い、引き延ばす前の実機の長さで数える
+	bit  int64
+	last int64
 	// since は、最後に SC に書いた時刻。外部クロックで待っているなら、待ち始めた時刻
 	since int64
 	// sent は、いまの同期点で送ったもの。nil ならまだ送っていない。送ってから相手のものが届くまで CPU は進まないので、シリアルの状態は送ったときのまま
@@ -53,7 +54,8 @@ type linkMessage struct {
 	sb    byte
 	done  bool  // この同期点で、自分が内部クロックでしていた転送が終わる
 	end   int64 // 新しく始めた転送が終わる時刻。0 なら無い
-	bit   int64 // 自分が内部クロックでしている転送の、1 ビットの長さ
+	bit   int64 // 自分が内部クロックでしている転送の、1 ビットの長さ（linkState.bit）
+	last  int64 // その転送の最後のビットを送る時刻（linkState.last）
 	since int64 // 外部クロックで待ち始めた時刻
 	count byte  // 外部クロックで、もう送ったビット数
 }
@@ -68,7 +70,7 @@ const (
 )
 
 // linkMessageSize は linkMessage をバイト列にしたときの長さ。
-const linkMessageSize = 36
+const linkMessageSize = 44
 
 // encode は m を相手に送るバイト列にする。
 func (m *linkMessage) encode() []byte {
@@ -81,6 +83,7 @@ func (m *linkMessage) encode() []byte {
 	b = append(b, byte(m.mode), m.sb, done, m.count)
 	b = binary.BigEndian.AppendUint64(b, uint64(m.end))
 	b = binary.BigEndian.AppendUint64(b, uint64(m.bit))
+	b = binary.BigEndian.AppendUint64(b, uint64(m.last))
 	return binary.BigEndian.AppendUint64(b, uint64(m.since))
 }
 
@@ -97,7 +100,8 @@ func decodeLinkMessage(b []byte) (m linkMessage, ok bool) {
 		count: b[11],
 		end:   int64(binary.BigEndian.Uint64(b[12:])),
 		bit:   int64(binary.BigEndian.Uint64(b[20:])),
-		since: int64(binary.BigEndian.Uint64(b[28:])),
+		last:  int64(binary.BigEndian.Uint64(b[28:])),
+		since: int64(binary.BigEndian.Uint64(b[36:])),
 	}
 	return m, m.count < serialBits && (!m.done || m.bit > 0)
 }
@@ -160,12 +164,8 @@ func (b *bus) startLinkTransfer() {
 		cycles += half
 	}
 	l.bit = int64(2 * half * b.dotsPerCycle())
-	length := int64(cycles * b.dotsPerCycle())
-	if length <= linkInterval {
-		length = linkInterval + 1
-		l.bit = length / serialBits
-	}
-	l.end = max(now+length, linkInterval+1)
+	l.last = now + int64(cycles*b.dotsPerCycle())
+	l.end = max(l.last, now+linkInterval+1, linkInterval+1)
 }
 
 // linkMode はシリアル転送で何をしているかを返す。
@@ -187,7 +187,7 @@ func (b *bus) syncLink() bool {
 		l := b.link
 		if l.sent == nil {
 			at := l.next()
-			m := &linkMessage{at: at, mode: b.serial.linkMode(), sb: b.serial.sb, done: l.end == at, bit: l.bit, since: l.since, count: byte(b.serial.count)}
+			m := &linkMessage{at: at, mode: b.serial.linkMode(), sb: b.serial.sb, done: l.end == at, bit: l.bit, last: l.last, since: l.since, count: byte(b.serial.count)}
 			if !l.endSent {
 				m.end = l.end
 			}
@@ -239,6 +239,7 @@ func (b *bus) exchange(own, peer linkMessage) {
 			return
 		}
 		skipped, n := shiftedBits(own, peer)
+		// 初めの skipped ビットは 0、続く n ビットは相手の SB の上から n ビット、残り（相手がもう 1 バイト送り終えたあと）は 0
 		b.finishLinkTransfer(bitsAt(peer.sb, 0, n) << (serialBits - skipped - n))
 	case peer.done:
 		skipped, n := shiftedBits(peer, own)
@@ -266,8 +267,9 @@ func shiftedBits(master, slave linkMessage) (skipped, n int) {
 	if slave.mode != linkExternal {
 		return 0, 0
 	}
-	// 1 ビット送るのは、終わる時刻から bit ずつさかのぼった時刻。待ち始めたあとのものを数える
-	heard := int(min(serialBits, (master.at-slave.since+master.bit-1)/master.bit))
+	// 1 ビット送るのは、last から bit ずつさかのぼった時刻。待ち始めたあとのものを数える（last より後に待ち始めたら 0）。
+	// たとえば最後の 3 回のクロックの前に待ち始めたら、heard は 3 で、初めの 5 ビットは送っていない
+	heard := int(min(serialBits, max(0, master.last-slave.since+master.bit-1)/master.bit))
 	return serialBits - heard, min(heard, serialBits-int(slave.count))
 }
 

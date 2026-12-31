@@ -143,21 +143,37 @@ func TestAppPlugCableUnsupported(t *testing.T) {
 func TestAppConnectCableFails(t *testing.T) {
 	t.Parallel()
 
-	for _, err := range []error{ErrCableMismatch, errFakeCable} {
-		synctest.Test(t, func(t *testing.T) {
-			a, cables := newCableApp(t)
-			if err := a.PlugCable(); err != nil {
-				t.Fatalf("failed to plug cable: %v", err)
-			}
-			cables.peer <- cableResult{err: err}
-			synctest.Wait()
-			a.UpdateCable()
-			if got := a.Cable(); got != CableUnplugged {
-				t.Errorf("wrong cable\nwant:%v\ngot :%v", CableUnplugged, got)
-			}
-			if got := a.TakeError(); !errors.Is(got, err) {
-				t.Errorf("wrong error\nwant:%v\ngot :%v", err, got)
-			}
+	tests := []struct {
+		name       string
+		err        error
+		wantNotice string
+	}{
+		{name: "when peer is not compatible, tell the reason", err: ErrCableMismatch, wantNotice: "通信ケーブルをつなげません: 相手のハードかエミュレータの版が違います"},
+		{name: "when connection fails, tell it", err: errFakeCable, wantNotice: "通信ケーブルをつなげません"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				a, cables := newCableApp(t)
+				if err := a.PlugCable(); err != nil {
+					t.Fatalf("failed to plug cable: %v", err)
+				}
+				cables.peer <- cableResult{err: tt.err}
+				synctest.Wait()
+				a.UpdateCable()
+				if got := a.Cable(); got != CableUnplugged {
+					t.Errorf("wrong cable\nwant:%v\ngot :%v", CableUnplugged, got)
+				}
+				if got := a.TakeNotice(); got != tt.wantNotice {
+					t.Errorf("wrong notice\nwant:%v\ngot :%v", tt.wantNotice, got)
+				}
+				if got := a.TakeError(); !errors.Is(got, tt.err) {
+					t.Errorf("wrong error\nwant:%v\ngot :%v", tt.err, got)
+				}
+			})
 		})
 	}
 }
@@ -276,7 +292,7 @@ func TestAppCableMenu(t *testing.T) {
 	})
 }
 
-func TestAppWaitingCablePeer(t *testing.T) {
+func TestAppCableStalled(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
@@ -291,7 +307,7 @@ func TestAppWaitingCablePeer(t *testing.T) {
 		for _, d := range []time.Duration{0, time.Second, 4 * time.Second, 0} { // 最後の Step は待たない
 			now = now.Add(d)
 			a.Step(0)
-			got = append(got, result{a.WaitingCablePeer(), a.cableStuck()})
+			got = append(got, result{a.CableStalled(), a.cableStuck()})
 		}
 		want := []result{{}, {waiting: true}, {waiting: true, stuck: true}, {}}
 		if !slices.Equal(got, want) {
@@ -381,7 +397,9 @@ func TestSessionStepWaiting(t *testing.T) {
 	for range 2 {
 		m.waits = 2
 		for s.Step(buttons(machine.ButtonSelect)).Waiting {
-			continue
+			if !s.Playing() {
+				t.Error("wrong playing before the frame ends\nwant:playing\ngot :ended")
+			}
 		}
 	}
 	s.Step(buttons(machine.ButtonSelect))
@@ -391,5 +409,192 @@ func TestSessionStepWaiting(t *testing.T) {
 	}
 	if m.calls != 8 {
 		t.Errorf("wrong RunFrame calls\nwant:8\ngot :%v", m.calls)
+	}
+}
+
+// TestAppUnplugCableJustConnected は、つながったのを UpdateCable が見る前に抜いても、つながった相手を閉じるかを確かめる。
+func TestAppUnplugCableJustConnected(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		a, cables := newCableApp(t)
+		for range 2 { // もう差していれば何もしない
+			if err := a.PlugCable(); err != nil {
+				t.Fatalf("failed to plug cable: %v", err)
+			}
+		}
+		conn := &fakeCableConn{}
+		cables.peer <- cableResult{conn: conn}
+		synctest.Wait()
+		a.unplugCable()
+		synctest.Wait()
+		if !conn.closed {
+			t.Error("wrong connection after unplugging\nwant:closed\ngot :open")
+		}
+	})
+}
+
+func TestAppCableMenuActions(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		a, _ := newCableApp(t)
+		tests := []struct {
+			action     func()
+			want       CableStatus
+			wantNotice string
+		}{
+			{action: a.plugCableAction, want: CableWaiting, wantNotice: "通信ケーブルを差しました。相手が差すのを待っています"},
+			{action: a.unplugCableAction, want: CableUnplugged, wantNotice: ""},
+		}
+		for _, tt := range tests {
+			a.OpenMenu()
+			tt.action()
+			if got, notice := a.Cable(), a.TakeNotice(); got != tt.want || notice != tt.wantNotice || a.MenuVisible() {
+				t.Errorf("wrong result of menu\nwant:%v, %q, menu closed\ngot :%v, %q, menu visible %v", tt.want, tt.wantNotice, got, notice, a.MenuVisible())
+			}
+		}
+	})
+}
+
+func TestStateErrorReasonLinked(t *testing.T) {
+	t.Parallel()
+
+	const want = "通信ケーブルを抜いてください"
+	if got := stateErrorReason(errStateLinked); got != want {
+		t.Errorf("wrong reason\nwant:%v\ngot :%v", want, got)
+	}
+}
+
+// TestAppSaveStateAfterUnplug は、フレームの途中で抜いたあとの保存が、そのフレームを終えてから行われるかを確かめる。
+func TestAppSaveStateAfterUnplug(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		a, cables := newCableApp(t)
+		_, m := connectCable(t, a, cables)
+		m.waits = 1
+		a.Step(0)
+		a.unplugCable()
+		if _, err := a.SaveState(); err != nil {
+			t.Fatalf("failed to save state: %v", err)
+		}
+		if a.session.waiting || m.frames != 1 {
+			t.Errorf("wrong session after saving\nwant:not waiting, 1 frame\ngot :waiting %v, %v frames", a.session.waiting, m.frames)
+		}
+	})
+}
+
+// TestAppCableStalledAfterPause は、メニューで止めていた長さを、相手を待った長さに数えないかを確かめる。
+func TestAppCableStalledAfterPause(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		a, cables := newCableApp(t)
+		_, m := connectCable(t, a, cables)
+		now := time.Unix(0, 0)
+		a.remote.now = func() time.Time { return now }
+		m.waits = 1
+		a.Step(0)
+		a.OpenMenu()
+		a.UpdateCable()
+		now = now.Add(cableStuckAfter)
+		a.menu.close()
+		if a.cableStuck() || a.CableStalled() {
+			t.Error("wrong waiting after pause\nwant:not waiting\ngot :waiting")
+		}
+	})
+}
+
+// TestRemotePressWhileFrameWaiting は、途中で返ったフレームの残りを、押す長さに数えないかを確かめる。
+func TestRemotePressWhileFrameWaiting(t *testing.T) {
+	t.Parallel()
+
+	a, _ := newCableApp(t)
+	m := a.Session().Machine().(*linkMachine)
+	m.waits = 1
+	a.Step(0)
+	stop := runLoop(t, a, 0)
+	err := a.Remote().Press(t.Context(), buttons(machine.ButtonA), time.Millisecond)
+	stop()
+	if err != nil {
+		t.Fatalf("failed to press: %v", err)
+	}
+	n := 0
+	for _, b := range m.pads {
+		if b == buttons(machine.ButtonA) {
+			n++
+		}
+	}
+	if n < 1 || m.pads[0] == buttons(machine.ButtonA) && n != 2 {
+		t.Errorf("wrong pressed frames\nwant:the rest of the frame and 1 more\ngot :%v", m.pads)
+	}
+}
+
+// TestAppStepWaiting は、途中で返ったフレームを、進めたフレームに数えないかを確かめる。
+func TestAppStepWaiting(t *testing.T) {
+	t.Parallel()
+
+	a, _ := newCableApp(t)
+	m := a.Session().Machine().(*linkMachine)
+	m.waits = 2
+	var got []uint64
+	for range 3 {
+		a.Step(0)
+		got = append(got, a.remote.frames)
+	}
+	if want := []uint64{0, 0, 1}; !slices.Equal(got, want) {
+		t.Errorf("wrong frames\nwant:%v\ngot :%v", want, got)
+	}
+}
+
+// TestSessionProgramWaiting は、プログラムの自動操作スクリプトに、終えたフレームごとに 1 回だけボタンを聞くかを確かめる。
+func TestSessionProgramWaiting(t *testing.T) {
+	t.Parallel()
+
+	buttonA := buttons(machine.ButtonA)
+	m := &linkMachine{}
+	s := NewSession(m, []byte("rom"))
+	s.Step(0)
+	first := &fakeProgram{buttons: []machine.Buttons{buttonA, buttonA, buttonA}}
+	s.PlayProgram(first)
+	m.waits = 2
+	for s.Step(0).Waiting {
+		continue
+	}
+	if got := len(first.screens); got != 2 {
+		t.Errorf("wrong calls of program\nwant:2\ngot :%v", got)
+	}
+
+	// フレームの途中で別のプログラムに替えても、そのフレームの終わりには聞かない
+	m.waits = 1
+	s.Step(0)
+	second := &fakeProgram{buttons: []machine.Buttons{buttonA, buttonA}}
+	s.PlayProgram(second)
+	s.Step(0)
+	if got := len(second.screens); got != 1 {
+		t.Errorf("wrong calls of replaced program\nwant:1\ngot :%v", got)
+	}
+}
+
+// TestSessionLoadStateWaiting は、フレームの途中でステートを読み込んだら、次の Step が新しいフレームになるかを確かめる。
+func TestSessionLoadStateWaiting(t *testing.T) {
+	t.Parallel()
+
+	m := &linkMachine{}
+	s := NewSession(m, []byte("rom"))
+	s.Step(0)
+	data, err := s.SaveState()
+	if err != nil {
+		t.Fatalf("failed to save state: %v", err)
+	}
+	m.waits = 1
+	s.Step(0)
+	if err := s.LoadState(data); err != nil {
+		t.Fatalf("failed to load state: %v", err)
+	}
+	s.Step(0)
+	if s.frames != 1 {
+		t.Errorf("wrong frames after loading\nwant:1\ngot :%v", s.frames)
 	}
 }

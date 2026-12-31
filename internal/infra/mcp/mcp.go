@@ -194,7 +194,7 @@ func FormatStatus(st emulator.WindowStatus) string {
 		case emulator.CableConnected:
 			sb.WriteString("link cable: connected\n")
 		}
-		if st.CablePeerWaiting {
+		if st.CableStalled {
 			sb.WriteString("link cable: this game is waiting because the other window is paused or not running\n")
 		}
 		if st.Recording {

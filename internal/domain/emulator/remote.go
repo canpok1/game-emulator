@@ -106,8 +106,8 @@ type WindowStatus struct {
 	Speed int
 	// Cable は通信ケーブルの様子。
 	Cable CableStatus
-	// CablePeerWaiting は、通信の相手が止まっていて、ゲームを進められずに待っているか。
-	CablePeerWaiting bool
+	// CableStalled は、通信の相手が止まっていて、ゲームを進められずに待っているか。
+	CableStalled bool
 	// MenuVisible はメニューを開いているか。
 	MenuVisible bool
 	// MenuTitle はメニューのいまのページの見出し。
@@ -484,6 +484,10 @@ func (r *Remote) Press(ctx context.Context, bs machine.Buttons, d time.Duration)
 		resets = r.resets
 		// 次の Step から frames 回のあいだ押す。離すのは Step のあと（frame）で行い、ゲームループの遅れでずれないようにする
 		releaseAt = r.frames + uint64(frames)
+		if a.session.waiting {
+			// 通信の相手を待って途中で返ったフレームの残りは、押した長さに数えない（ゲームがもうボタンを見たあとかもしれない）
+			releaseAt++
+		}
 		r.releaseAt = releaseAt
 		r.buttons.Store(uint32(bs))
 		return nil
@@ -610,7 +614,7 @@ func (a *App) windowStatus() WindowStatus {
 	st.Paused = st.Running && st.MenuVisible
 	st.PausedByPerson = a.personMenuOpen()
 	st.Cable = a.Cable()
-	st.CablePeerWaiting = a.WaitingCablePeer()
+	st.CableStalled = a.CableStalled()
 	st.RecordingTime, st.Recording = a.Recording()
 	st.RecordingByPerson = st.Recording && !a.rec.byRemote
 	if st.MenuVisible {

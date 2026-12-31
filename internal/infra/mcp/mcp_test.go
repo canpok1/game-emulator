@@ -729,7 +729,7 @@ func TestFormatStatus(t *testing.T) {
 		},
 		{
 			name:   "when link cable is connected and the other window is paused, show both",
-			status: emulator.WindowStatus{Running: true, ROM: "/r/a.gb", Cable: emulator.CableConnected, CablePeerWaiting: true},
+			status: emulator.WindowStatus{Running: true, ROM: "/r/a.gb", Cable: emulator.CableConnected, CableStalled: true},
 			want:   "ROM: /r/a.gb\ngame: running\nlink cable: connected\nlink cable: this game is waiting because the other window is paused or not running",
 		},
 		{

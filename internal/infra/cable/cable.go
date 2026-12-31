@@ -95,12 +95,12 @@ func newConn(ctx context.Context, c net.Conn, hello string, second bool) (emulat
 	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 	r := bufio.NewReader(c)
 	err := exchangeHello(c, r, hello)
-	if !stop() && err == nil {
+	if !stop() && err == nil { // stop が false なら、待つのをやめて c をもう閉じている
 		err = fmt.Errorf("failed to connect cable: %w", ctx.Err())
 	}
 	if err != nil {
 		_ = c.Close()
-		return nil, err
+		return nil, fmt.Errorf("failed to exchange cable hello; peer: %v: %w", c.RemoteAddr(), err)
 	}
 	cn := &conn{c: c, second: second, inbox: make(chan []byte, inboxSize)}
 	go cn.read(r)

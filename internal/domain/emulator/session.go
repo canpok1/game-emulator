@@ -49,6 +49,7 @@ func NewSession(m machine.Machine, rom []byte) *Session {
 }
 
 // Step は 1 フレーム進める。通信ケーブルを差していて相手を待ったときは、フレームの途中で返る（Output.Waiting）。そのときはもう一度呼ぶと続きを進める。
+// 続きには、スクリプトのボタンは途中までと同じものを、手の入力はそのとき渡された hand を入れる。
 // 自動操作スクリプトを再生中ならスクリプトの入力を、そうでなければ hand を 1P に入れる。
 // スクリプトを最後まで使うと再生を終え、次の Step からは hand に戻る。プログラムの自動操作スクリプトには、
 // フレームを出し終えたところで画面を渡して次のフレームのボタンを聞く。
@@ -77,6 +78,11 @@ func (s *Session) step(hand machine.Buttons, needsFrame bool) machine.Output {
 	if out.Frame != nil {
 		s.screen = visibleFrame(out.Frame, s.m.Info().Visible)
 	}
+	if s.script != nil && s.scriptFrame >= s.script.TotalFrames() {
+		// 最後のフレームを終えてから、再生を終える（途中で返ったときに、先に終わったことにしない）
+		s.script = nil
+		s.scriptEnd = &ScriptEnd{Kind: ScriptFinished}
+	}
 	if s.waitingProgram && s.program != nil {
 		// 次のフレームのボタンを、いま出した画面を見て決めておく。終わったなら、この Step のあとは Playing が false になる
 		s.nextProgramButtons()
@@ -97,10 +103,6 @@ func (s *Session) takeScriptButtons() (buttons *machine.Buttons, program bool) {
 			s.scriptButtons = b
 		}
 		s.scriptFrame++
-		if s.scriptFrame >= s.script.TotalFrames() {
-			s.script = nil
-			s.scriptEnd = &ScriptEnd{Kind: ScriptFinished}
-		}
 	case s.program != nil:
 		b := s.programButtons
 		buttons = &b

@@ -56,14 +56,14 @@ DMG にあるもの。
 - ケーブルがつながっていないと、受け取るビットは 1 になる（`$FF` を受け取る）
 - 外部クロック（bit 0 = 0）では、相手がクロックを出すまで転送は進まない
 - つないだ 2 台は、内部クロックを選んだ側がクロックを出し、その 1 回ごとに 1 ビットずつ、2 台の SB を入れ替える。8 ビット送ると、どちらも SC の bit 7 が 0 になり、割り込みが立つ
-- 相手が転送していないとき（SC の bit 7 が 0）と、2 台とも内部クロックのときに何を受け取るかは Pan Docs に無い。SameBoy の `Core/gb.c` では、転送していない相手からは 0（`$00`）、内部クロックどうしなら 1（`$FF`）を受け取る。この実装も同じにする
+- 相手が転送していないとき（SC の bit 7 が 0）と、2 台とも内部クロックのときに何を受け取るかは Pan Docs に無い。SameBoy の `Core/gb.c` では、転送していない相手からは 0（`$00`）、内部クロックどうしなら 1（`$FF`）を受け取る
 - 外部クロックの側が転送の途中から待ち始めたら、残りのクロックのぶんだけビットが入れ替わる。外部クロックの側は 8 ビットに足りないので、次の転送のクロックで残りを送る（クロック 1 回で 1 ビットという決まりから導いたもの）
 - SC の読めないビット（bit 6〜1）は 1 で読める（電源投入時は `$7E`）。GBC の CGB モードでは bit 1 が速いクロックのビットになる（[cgb.md](./cgb.md#シリアル転送の速さ)）
 - 内部クロックは、SC に書いた時刻ではなく電源投入からの大きなカウンタで決まる（mooneye-test-suite の boot_sclk_align の説明）。どのカウンタのどのビットかは Pan Docs に無い。[SameBoy](https://github.com/LIJI32/SameBoy)（MIT）の `Core/timing.c` では、システムカウンタ（ドットで数えて）の bit 7 が 1 から 0 になるたびに入れ替わるクロックを持ち、それが 0 になるたびに 1 ビット送る（512 ドットで 1 ビット = 8192 Hz）。DIV に書くとシステムカウンタは 0 になるので、そのときも入れ替わることがある
 
 - SC に書くと、送ったビットの数え直しになる（SameBoy の `Core/memory.c`。途中でやめて新しく始めた転送も 8 ビット送る）
 
-出典: [Serial Data Transfer (Link Cable)](https://gbdev.io/pandocs/Serial_Data_Transfer_(Link_Cable).html)、[Power Up Sequence](https://gbdev.io/pandocs/Power_Up_Sequence.html)（SC の `$7E`）、[mooneye-test-suite](https://github.com/Gekkio/mooneye-test-suite)（`acceptance/serial/boot_sclk_align-dmgABCmgb`）、[SameBoy](https://github.com/LIJI32/SameBoy)（`Core/timing.c`・`Core/memory.c`）
+出典: [Serial Data Transfer (Link Cable)](https://gbdev.io/pandocs/Serial_Data_Transfer_(Link_Cable).html)、[Power Up Sequence](https://gbdev.io/pandocs/Power_Up_Sequence.html)（SC の `$7E`）、[mooneye-test-suite](https://github.com/Gekkio/mooneye-test-suite)（`acceptance/serial/boot_sclk_align-dmgABCmgb`）、[SameBoy](https://github.com/LIJI32/SameBoy)（`Core/timing.c`・`Core/memory.c`・`Core/gb.c`）
 
 ## OAM DMA（`$FF46`）
 
