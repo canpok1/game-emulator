@@ -78,7 +78,7 @@ func (b *bus) memory(addr uint32) (mem []byte, off uint32) {
 		if !isROM(regionOf(addr)) {
 			return nil, 0
 		}
-		if off := addr % romWindow; off < uint32(len(b.cart.rom)) {
+		if off := addr % romWindow; off < uint32(len(b.cart.rom)) && !b.cart.eepromAt(addr) {
 			return b.cart.rom, off
 		}
 	}
@@ -139,6 +139,8 @@ func (b *bus) readSpecial(addr uint32) uint32 {
 		return b.cpu.biosLatch
 	case region == regionIO:
 		return b.readIO32(addr &^ 3)
+	case b.cart.eepromAt(addr):
+		return b.cart.eeprom.read() * 0x00010001 // 上位と下位のどちらの 16 ビットを読んでも同じ
 	case isROM(region):
 		// ROM の終わりより先は、アドレスを 2 で割った値が見える
 		half := (addr &^ 3) / 2
@@ -203,6 +205,10 @@ func (b *bus) write16(addr, v uint32) {
 	switch regionOf(addr) {
 	case regionIO:
 		b.writeIO16(addr&^1, uint16(v), 0xFFFF)
+	case regionEEPROM:
+		if b.cart.eepromAt(addr) {
+			b.cart.eeprom.write(byte(v))
+		}
 	default:
 		if mem, off := b.memory(addr &^ 1); mem != nil && !isROM(regionOf(addr)) {
 			binary.LittleEndian.PutUint16(mem[off:], uint16(v))

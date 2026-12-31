@@ -15,16 +15,22 @@ const gbaTestsDir = "../../../test/roms/gba-tests"
 func TestGBATestROMs(t *testing.T) {
 	t.Parallel()
 
-	// frames は動かすフレーム数。どれも数フレームで終わる。余裕を見た数
-	const frames = 30
+	// quick は動かすフレーム数。ほとんどは数フレームで終わる。余裕を見た数
+	const quick = 30
 	tests := []struct {
 		name     string
 		register int // 不合格の番号が入るレジスタ
+		frames   int
 	}{
-		{"arm.gba", 12},
-		{"thumb.gba", 7},
-		{"memory.gba", 12},
-		{"nes.gba", 12},
+		{"arm.gba", 12, quick},
+		{"thumb.gba", 7, quick},
+		{"memory.gba", 12, quick},
+		{"nes.gba", 12, quick},
+		{"unsafe.gba", 12, quick},
+		{"save/none.gba", 12, quick},
+		{"save/sram.gba", 12, quick},
+		{"save/flash64.gba", 12, 600}, // 64KB を 1 バイトずつ書くので時間がかかる
+		{"save/flash128.gba", 12, 600},
 	}
 
 	for _, tt := range tests {
@@ -45,7 +51,7 @@ func TestGBATestROMs(t *testing.T) {
 			}
 			// 途中で止まったときもレジスタは 0 のことがあるので、結果の画面（白い地に黒い文字）が出たことも確かめる
 			var out machine.Output
-			for range frames {
+			for range tt.frames {
 				out = g.RunFrame(machine.Input{})
 			}
 			if got := g.bus.cpu.r[tt.register]; got != 0 {

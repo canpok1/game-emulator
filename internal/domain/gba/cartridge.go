@@ -16,6 +16,10 @@ const (
 type cartridge struct {
 	// rom は ROM の中身（4 の倍数の長さ）
 	rom []byte
+	// save は SRAM の場所につながるもの（SRAM・Flash）。無ければ nil
+	save saveChip
+	// eeprom は EEPROM。無ければ nil
+	eeprom *eeprom
 }
 
 func newCartridge(rom []byte) (*cartridge, error) {
@@ -28,13 +32,22 @@ func newCartridge(rom []byte) (*cartridge, error) {
 	// 32 ビットで読んでも終わりを越えないように、長さを 4 の倍数にそろえた写しを持つ
 	aligned := make([]byte, (len(rom)+romAlign-1)/romAlign*romAlign)
 	copy(aligned, rom)
-	return &cartridge{rom: aligned}, nil
+	c := &cartridge{rom: aligned}
+	c.attachSave()
+	return c, nil
 }
 
-// readSRAM は、カートリッジの SRAM の場所を読む。セーブはまだ無いので、何もつながっていない値を返す。
-func (*cartridge) readSRAM(uint32) byte {
-	return 0xFF
+// readSRAM は、カートリッジの SRAM の場所を読む。何もつながっていなければ $FF。
+func (c *cartridge) readSRAM(addr uint32) byte {
+	if c.save == nil {
+		return erasedByte
+	}
+	return c.save.read(addr)
 }
 
-// writeSRAM は、カートリッジの SRAM の場所に書く。セーブはまだ無いので何もしない。
-func (*cartridge) writeSRAM(uint32, byte) {}
+// writeSRAM は、カートリッジの SRAM の場所に書く。
+func (c *cartridge) writeSRAM(addr uint32, v byte) {
+	if c.save != nil {
+		c.save.write(addr, v)
+	}
+}

@@ -203,6 +203,9 @@ func (b *bus) runDMA() {
 	if c.feedsFIFO(i) {
 		size, srcStep, dstStep = 4, dmaStep(c.control>>7&3, 4), 0
 	}
+	if i == dmaLast && !c.started && b.cart.eepromAt(c.dst) {
+		b.cart.eeprom.begin(int(c.left)) // ビット列の長さは DMA の回数で決まる
+	}
 	for {
 		b.transfer(c, size)
 		c.src += srcStep

@@ -16,6 +16,7 @@ const (
 	regionVRAM    = 0x6
 	regionOAM     = 0x7
 	regionROM     = 0x8 // $8〜$D。2 つずつウェイトステート 0・1・2
+	regionEEPROM  = 0xD // ROM の場所の 1 つ。EEPROM のあるカートリッジだけ
 	regionSRAM    = 0xE // $E・$F
 )
 

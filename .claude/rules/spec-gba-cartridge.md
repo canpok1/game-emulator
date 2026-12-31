@@ -1,6 +1,7 @@
 ---
 paths:
   - "internal/domain/gba/cartridge*.go"
+  - "internal/domain/gba/machine_battery.go"
 ---
 
 # GBA のカートリッジを触るときに読む仕様
