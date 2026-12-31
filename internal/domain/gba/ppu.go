@@ -24,8 +24,11 @@ const (
 	dispMode        = 7
 	dispGBCMode     = 1 << 3
 	dispFrame1      = 1 << 4
+	dispHBlankFree  = 1 << 5 // HBlank のあいだ OAM を使えるようにする
+	dispOBJ1D       = 1 << 6 // スプライトのタイルを 1 次元に並べる
 	dispForcedBlank = 1 << 7
 	dispBG0         = 1 << 8 // 背景 n は 8 + n ビット目
+	dispOBJ         = 1 << 12
 )
 
 // DISPSTAT のビット。
