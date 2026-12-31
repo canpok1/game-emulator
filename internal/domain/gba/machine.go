@@ -1,12 +1,12 @@
 // Package gba は GBA（ゲームボーイアドバンス）のハード。
 //
 // CPU（cpu*.go）は、次に何かが起きる時刻（clock.next）までまとめて命令を実行する。画面・タイマー・DMA は
-// bus がその時刻ごとに進める（processEvents・runDMA）。音は、レジスタを読み書きするときなどにまとめて進める（apu.catchUp）。サイクルごとに全部品を進めないのは、CPU が速く、毎サイクル
-// 進めると遅くなりすぎるため。
+// bus がその時刻ごとに進める（processEvents・runDMA）。音は、レジスタを
+// 読み書きするときなどにまとめて進める（apu.catchUp）。サイクルごとに全部品を進めないのは、CPU が速く、
+// 毎サイクル進めると遅くなりすぎるため。
 package gba
 
 import (
-	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -23,9 +23,6 @@ const (
 	// fps は 1 秒あたりのフレーム数（約 59.73）
 	fps = float64(clockHz) / cyclesPerFrame
 )
-
-// errStateUnsupported は、ステートを使おうとしたときのエラー。
-var errStateUnsupported = errors.New("GBA state is not supported yet")
 
 // Factory は GBA を作る。machine.Factory を満たす。
 type Factory struct{}
@@ -118,16 +115,6 @@ func (b *bus) processEvents() {
 // Info は machine.Machine を満たす。
 func (*gba) Info() machine.Info {
 	return machine.Info{System: machine.SystemGBA, FPS: fps}
-}
-
-// SaveState は machine.Machine を満たす。まだ使えない。
-func (*gba) SaveState() ([]byte, error) {
-	return nil, errStateUnsupported
-}
-
-// LoadState は machine.Machine を満たす。まだ使えない。
-func (*gba) LoadState([]byte) error {
-	return errStateUnsupported
 }
 
 // ReadMemory は machine.MemoryReader を満たす。

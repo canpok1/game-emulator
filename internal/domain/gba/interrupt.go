@@ -30,10 +30,15 @@ func (b *bus) request(kind uint16) {
 	b.updateInterrupt()
 }
 
+// requested は、CPU に割り込みの要求が届くかを返す。
+func (i *interrupts) requested() bool {
+	return i.enable&i.flag != 0 && i.master != 0
+}
+
 // updateInterrupt は、CPU に割り込みの要求が届くかを決め直し、受け付ける要求があれば HALT・STOP から動きだす。
 func (b *bus) updateInterrupt() {
 	pending := b.intr.enable & b.intr.flag
-	b.cpu.irqLine = pending != 0 && b.intr.master != 0
+	b.cpu.irqLine = b.intr.requested()
 	if b.stopped {
 		if pending&intWakeStop == 0 {
 			return

@@ -1,7 +1,6 @@
 package gba
 
 import (
-	"errors"
 	"math"
 	"slices"
 	"testing"
@@ -194,18 +193,5 @@ func TestInfo(t *testing.T) {
 	got := newTestGBA().Info()
 	if got.System != want.System || math.Abs(got.FPS-want.FPS) > 0.0001 {
 		t.Errorf("wrong info\nwant:%+v\ngot :%+v", want, got)
-	}
-}
-
-// TestStateUnsupported は、ステートがまだ使えないことをエラーで知らせるのを確かめる。
-func TestStateUnsupported(t *testing.T) {
-	t.Parallel()
-
-	g := newTestGBA()
-	if _, err := g.SaveState(); !errors.Is(err, errStateUnsupported) {
-		t.Errorf("wrong save error\nwant:%v\ngot :%v", errStateUnsupported, err)
-	}
-	if err := g.LoadState(nil); !errors.Is(err, errStateUnsupported) {
-		t.Errorf("wrong load error\nwant:%v\ngot :%v", errStateUnsupported, err)
 	}
 }

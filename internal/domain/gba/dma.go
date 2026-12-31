@@ -9,6 +9,8 @@ const (
 	// dmaRegisters は DMA 1 本のレジスタの大きさ
 	dmaRegisters = 12
 	dmaLast      = dmaCount - 1
+	// dmaLengthMax は写す回数の最大（DMA3。DMA0〜2 はこれより少ない）
+	dmaLengthMax = 1 << 16
 )
 
 // CNT_H のビット。
@@ -144,7 +146,7 @@ func (c *dmaChannel) count(i int) uint32 {
 	}
 	limit := uint32(1 << 14)
 	if i == dmaLast {
-		limit = 1 << 16
+		limit = dmaLengthMax
 	}
 	if n := uint32(c.length) & (limit - 1); n != 0 {
 		return n

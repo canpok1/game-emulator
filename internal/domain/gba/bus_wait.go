@@ -82,6 +82,11 @@ func (w *waitStates) setEWRAM(wait int64) {
 	w.set16(regionEWRAM, 1+wait, 1+wait)
 }
 
+// setEWRAMControl は、$04000800 の値から EWRAM の待ちを決める。
+func (w *waitStates) setEWRAMControl(v uint32) {
+	w.setEWRAM(int64(15 - v>>24&0xF))
+}
+
 // setWAITCNT は、WAITCNT の値からカートリッジのサイクル数（1 + 待ち）を決める。
 func (w *waitStates) setWAITCNT(v uint16) {
 	first := [4]int64{4, 3, 2, 8}                 // N（と SRAM）の待ち
