@@ -24,6 +24,7 @@ const (
 	objAffine     = 1 << 8
 	objDisable    = 1 << 9 // 回転・拡大縮小が無いとき
 	objDoubleSize = 1 << 9 // 回転・拡大縮小があるとき
+	objMosaic     = 1 << 12
 	obj256        = 1 << 13
 )
 
@@ -35,8 +36,9 @@ const (
 
 // スプライトの種類（属性 0 の bit 10〜11）。
 const (
-	objWindow     = 2
-	objProhibited = 3
+	objSemiTransparent = 1
+	objWindow          = 2
+	objProhibited      = 3
 )
 
 // objSizes は、形（属性 0 の bit 14〜15）と大きさ（属性 1 の bit 14〜15）ごとの、幅と高さ。
@@ -51,6 +53,8 @@ var objSizes = [4][4][2]int{
 type objLine struct {
 	color    [screenWidth]uint16
 	priority [screenWidth]uint8
+	semi     [screenWidth]bool // 半透明か
+	window   [screenWidth]bool // スプライトのウィンドウの中か
 	// used は、使われている優先度のビット
 	used uint8
 }
@@ -71,6 +75,7 @@ func (b *bus) drawObjects() {
 	for x := range line.color {
 		line.color[x] = transparent
 	}
+	clear(line.window[:])
 	line.used = 0
 	cycles := objCycles
 	if b.ppu.dispcnt&dispHBlankFree != 0 {
@@ -114,7 +119,7 @@ func (b *bus) readObject(o *object, i int) bool {
 		top -= 256
 	}
 	row := b.ppu.line - top
-	if mode := attr0 >> 10 & 3; row < 0 || row >= boxHeight || mode == objWindow || mode == objProhibited {
+	if row < 0 || row >= boxHeight || attr0>>10&3 == objProhibited {
 		return false
 	}
 	*o = object{
@@ -133,6 +138,11 @@ func (b *bus) drawObject(o *object, dots int) {
 	// (u, v) は絵の中の位置（1/256 ドット単位）、du・dv は右に 1 ドット進んだときに進む量
 	var u, v, du, dv int
 	row := o.row
+	mosaicX := 1
+	if o.attr0&objMosaic != 0 {
+		mosaicX = int(b.ppu.mosaic>>8&0xF) + 1
+		row = max(0, row-b.ppu.line%(int(b.ppu.mosaic>>12)+1))
+	}
 	if o.attr0&objAffine != 0 {
 		params := b.oam[(o.attr1>>9&0x1F)*32:] // 1 組は、OAM のとなり合う 4 枚ぶん（32 バイト）に散らばる
 		// param(0)〜param(3) は PA・PB・PC・PD
@@ -152,8 +162,16 @@ func (b *bus) drawObject(o *object, dots int) {
 		}
 		v = row << 8
 	}
+	// モザイクの最後のまとまりは、範囲の外まで続く。サイクルが足りずに途中で切れるときは、そこで終わる
+	if over := (o.x + dots) % mosaicX; dots == o.boxWidth && over > 0 {
+		dots += mosaicX - over
+	}
 	for i := max(0, -o.x); i < min(dots, screenWidth-o.x); i++ {
-		b.putObjectDot(o, o.x+i, (u+du*i)>>8, (v+dv*i)>>8)
+		at := i
+		if mosaicX > 1 {
+			at = max(0, i-(o.x+i)%mosaicX) // まとまりの左端の色。範囲より左なら、範囲の左端の色
+		}
+		b.putObjectDot(o, o.x+i, (u+du*at)>>8, (v+dv*at)>>8)
 	}
 }
 
@@ -168,7 +186,13 @@ func (b *bus) putObjectDot(o *object, x, u, v int) {
 	if tile < objBitmapTile && b.ppu.dispcnt&dispMode >= 3 {
 		return // ビットマップの場所なので、スプライトには使えない
 	}
-	line := &b.ppu.lines.obj
+	line, mode := &b.ppu.lines.obj, o.attr0>>10&3
+	if mode == objWindow {
+		if b.objectColor(o, tile, u%tileSize, v%tileSize) != transparent {
+			line.window[x] = true
+		}
+		return
+	}
 	priority := uint8(o.attr2 >> 10 & 3)
 	if line.color[x] != transparent && line.priority[x] <= priority {
 		return
@@ -178,6 +202,7 @@ func (b *bus) putObjectDot(o *object, x, u, v int) {
 	line.used |= 1 << priority
 	if color := b.objectColor(o, tile, u%tileSize, v%tileSize); color != transparent {
 		line.color[x] = color
+		line.semi[x] = mode == objSemiTransparent
 	}
 }
 

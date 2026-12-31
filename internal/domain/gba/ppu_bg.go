@@ -21,6 +21,7 @@ const (
 // BGxCNT のビット。
 const (
 	bgPriority = 3
+	bgMosaic   = 1 << 6
 	bg256      = 1 << 7
 	bgWrap     = 1 << 13 // BG2・BG3 だけ
 )
@@ -98,17 +99,32 @@ var bgKinds = [8][bgCount]bgKind{
 
 // drawBG は、背景 i の今のラインの色を返す。
 func (b *bus) drawBG(i int, kind bgKind) []uint16 {
-	if kind == bgText {
-		return b.drawText(i)
+	p := &b.ppu
+	// width はモザイクのまとまりの幅、back は、まとまりのいちばん上のラインまでの距離
+	width, back := 1, 0
+	if p.bg[i].control&bgMosaic != 0 {
+		width = int(p.mosaic&0xF) + 1
+		back = p.line % (int(p.mosaic>>4&0xF) + 1)
 	}
-	return b.drawAffine(i, kind)
+	var out []uint16
+	if kind == bgText {
+		out = b.drawText(i, back)
+	} else {
+		out = b.drawAffine(i, kind, back)
+	}
+	if width > 1 {
+		for x := range out { // まとまりの左端の色を広げる
+			out[x] = out[x-x%width]
+		}
+	}
+	return out
 }
 
-// drawText は、回転なしのタイルの背景を描く。
-func (b *bus) drawText(i int) []uint16 {
+// drawText は、回転なしのタイルの背景を描く。モザイクのために、今のラインの back ライン上を描く。
+func (b *bus) drawText(i, back int) []uint16 {
 	p := &b.ppu
 	bg := &p.bg[i]
-	y := p.line + int(bg.y)
+	y := p.line - back + int(bg.y)
 	// 表は 32×32 のタイル（1 行 64 バイト）ごとに分かれ、右の表、下の段の表の順に後ろに続く
 	size := bg.control >> 14 // bit 0 が 1 なら横が、bit 1 が 1 なら縦が 512 ドット
 	rowStart := int(bg.control>>8&0x1F)*mapBlock + y/tileSize%32*64
@@ -191,11 +207,13 @@ func (b *bus) drawTile8(out *[tileSize]uint16, addr, palette int, flip bool) {
 	}
 }
 
-// drawAffine は、回転・拡大縮小のある背景（タイルかビットマップ）を描く。i は 2 か 3。
-func (b *bus) drawAffine(i int, kind bgKind) []uint16 {
+// drawAffine は、回転・拡大縮小のある背景（タイルかビットマップ）を描く。i は 2 か 3、back は drawText と同じ。
+func (b *bus) drawAffine(i int, kind bgKind, back int) []uint16 {
 	p := &b.ppu
 	a := &p.affine[i-2]
-	x, y, dx, dy := a.x, a.y, int32(int16(a.pa)), int32(int16(a.pc))
+	// 1 ラインで (pb, pd) ずつ進んできたので、back ラインぶん戻す
+	x, y := a.x-int32(back)*int32(int16(a.pb)), a.y-int32(back)*int32(int16(a.pd))
+	dx, dy := int32(int16(a.pa)), int32(int16(a.pc))
 	out := p.lines.bg[:screenWidth]
 	switch kind {
 	case bgBitmap3:

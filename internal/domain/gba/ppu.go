@@ -29,6 +29,9 @@ const (
 	dispForcedBlank = 1 << 7
 	dispBG0         = 1 << 8 // 背景 n は 8 + n ビット目
 	dispOBJ         = 1 << 12
+	dispWindow0     = 1 << 13 // WIN1 は次のビット
+	dispWindow1     = 1 << 14
+	dispOBJWindow   = 1 << 15
 )
 
 // DISPSTAT のビット。
@@ -179,7 +182,7 @@ func (b *bus) drawLine() {
 		return
 	}
 	for x, c := range b.composeLine() {
-		putPixel(out, x, c)
+		putPixel(out, x, uint16(c)) // 色だけにする
 	}
 }
 
