@@ -7,8 +7,10 @@ const (
 	flashSectorSize = 4 << 10
 
 	// flashUnlock1・flashUnlock2 は、コマンドの前に順に決まった値（$AA・$55）を書く場所
-	flashUnlock1 = 0x5555
-	flashUnlock2 = 0x2AAA
+	flashUnlock1      = 0x5555
+	flashUnlock2      = 0x2AAA
+	flashUnlock1Value = 0xAA
+	flashUnlock2Value = 0x55
 )
 
 // コマンド。
@@ -37,7 +39,7 @@ const (
 type flash struct {
 	saveMemory
 	state flashState
-	// erasing は、消去のコマンドの 1 つ目を受け取ったか
+	// erasing は、消去のコマンドの 1 つ目（flashErase）を受け取ったか。2 つ目も $AA・$55 から始まるので、state とは別に、次のコマンドまで覚えておく
 	erasing bool
 	// showID は、先頭の 2 バイトに、メーカーとチップの番号を出しているか
 	showID bool
@@ -75,11 +77,11 @@ func (f *flash) write(addr uint32, v byte) {
 		if off == 0 {
 			f.bank = uint32(v) % uint32(len(f.data)/flashBankSize)
 		}
-	case state == flashReady && off == flashUnlock1 && v == 0xAA:
+	case state == flashReady && off == flashUnlock1 && v == flashUnlock1Value:
 		f.state = flashUnlocking
 	case state == flashReady && off == flashUnlock1 && v == flashLeaveID:
 		f.showID, f.erasing = false, false
-	case state == flashUnlocking && off == flashUnlock2 && v == 0x55:
+	case state == flashUnlocking && off == flashUnlock2 && v == flashUnlock2Value:
 		f.state = flashCommand
 	case state == flashCommand:
 		f.command(off, v)

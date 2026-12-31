@@ -20,17 +20,20 @@ const (
 	// eepromReadExtra・eepromWriteExtra は、頼むビット列の長さのうち、番地を除いた数（読むときは 2 + 1、書くときは 2 + 64 + 1）
 	eepromReadExtra  = 3
 	eepromWriteExtra = 67
-	// eepromReplyBits は、読んだ値を返すビット列の長さ。先頭の 4 つは意味が無い
-	eepromReplyBits = 68
+	// eepromReplyBits は、読んだ値を返すビット列の長さ。意味の無い 4 ビットのあとに、値の 64 ビットが続く
+	eepromReplyBits = 4 + eepromValueBits
+	eepromValueBits = eepromBlock * 8
 
-	// eepromHighROM より大きい ROM では、EEPROM は $0DFFFF00 からの 256 バイトだけに見える
-	eepromHighROM   = 16 << 20
-	eepromHighStart = 0x01FFFF00
+	// eepromFullROMMax より大きい ROM では、EEPROM は $0DFFFF00 から（ROM の場所の先頭から数えて eepromTailStart から）の 256 バイトだけに見える
+	eepromFullROMMax = 16 << 20
+	eepromTailStart  = 0x01FFFF00
 )
 
 // eeprom は EEPROM。1 ビットずつ、DMA3 で読み書きする。
 //
-// 大きさ（512 バイトか 8KB）は ROM からは分からない。最初に頼まれたビット列の長さで決め、それまでは 8KB としておく。
+// 大きさ（512 バイトか 8KB）は ROM からは分からない。戻した .sav の大きさか、最初に頼まれたビット列の長さの、早いほうで決める。それまでは 8KB としておく。
+//
+// アドレスを使わずビット列でやりとりし、つながる場所も SRAM・Flash と違うので、saveChip にはしない。
 type eeprom struct {
 	saveMemory
 	// sized は、大きさが決まったか
@@ -107,6 +110,7 @@ func (e *eeprom) execute() {
 		e.replyLeft = eepromReplyBits
 		return
 	}
+	e.replyLeft = 0 // 前に読んだ値が残っていても、書いたあとは終わったことを表す 1 を返す
 	binary.BigEndian.PutUint64(block, bitsValue(e.request[2+width:length-1]))
 	e.dirty = true
 }
@@ -132,7 +136,7 @@ func (e *eeprom) read() uint32 {
 		return 1
 	}
 	e.replyLeft--
-	if e.replyLeft >= eepromBlock*8 {
+	if e.replyLeft >= eepromValueBits {
 		return 0
 	}
 	return uint32(e.reply >> e.replyLeft & 1)
@@ -143,5 +147,5 @@ func (c *cartridge) eepromAt(addr uint32) bool {
 	if c.eeprom == nil || regionOf(addr) != regionEEPROM {
 		return false
 	}
-	return len(c.rom) <= eepromHighROM || addr%romWindow >= eepromHighStart
+	return len(c.rom) <= eepromFullROMMax || addr%romWindow >= eepromTailStart
 }

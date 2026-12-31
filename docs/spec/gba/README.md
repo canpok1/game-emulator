@@ -18,7 +18,7 @@ CPU・メモリ・割り込み・タイマー・DMA・画面・音・セーブ�
 | [dma.md](./dma.md) | DMA 4 本 | `internal/domain/gba/dma*.go` |
 | [interrupt.md](./interrupt.md) | IE・IF・IME、BIOS の割り込み処理、HALT・STOP、ボタン（KEYINPUT・KEYCNT） | `internal/domain/gba/interrupt*.go`・`keypad*.go` |
 | [bios.md](./bios.md) | BIOS の役割、SWI の一覧、ROM へ飛んだ直後の状態、読み出しの保護 | `internal/domain/gba/bios*.go` |
-| [cartridge.md](./cartridge.md) | ROM のヘッダと大きさ | `internal/domain/gba/cartridge*.go` |
+| [cartridge.md](./cartridge.md) | ROM のヘッダと大きさ、セーブ（SRAM・Flash・EEPROM） | `internal/domain/gba/cartridge*.go` |
 
 本体（`machine*.go`）は部品を同期させ、割り込みと入力を配線する。`.claude/rules/spec-gba-*.md` の `paths` は、GBA の実装のファイル名に合わせてある。
 

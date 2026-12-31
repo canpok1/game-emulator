@@ -15,21 +15,22 @@ const gbaTestsDir = "../../../test/roms/gba-tests"
 func TestGBATestROMs(t *testing.T) {
 	t.Parallel()
 
-	// quick は動かすフレーム数。ほとんどは数フレームで終わる。余裕を見た数
-	const quick = 30
+	// defaultFrames は動かすフレーム数。ほとんどは数フレームで終わる。余裕を見た数
+	const defaultFrames = 30
 	tests := []struct {
 		name     string
 		register int // 不合格の番号が入るレジスタ
 		frames   int
 	}{
-		{"arm.gba", 12, quick},
-		{"thumb.gba", 7, quick},
-		{"memory.gba", 12, quick},
-		{"nes.gba", 12, quick},
-		{"unsafe.gba", 12, quick},
-		{"save/none.gba", 12, quick},
-		{"save/sram.gba", 12, quick},
-		{"save/flash64.gba", 12, 600}, // 64KB を 1 バイトずつ書くので時間がかかる
+		{"arm.gba", 12, defaultFrames},
+		{"thumb.gba", 7, defaultFrames},
+		{"memory.gba", 12, defaultFrames},
+		{"nes.gba", 12, defaultFrames},
+		{"unsafe.gba", 12, defaultFrames},
+		{"save/none.gba", 12, defaultFrames},
+		{"save/sram.gba", 12, defaultFrames},
+		// Flash は 64KB を 1 バイトずつ書くので時間がかかる
+		{"save/flash64.gba", 12, 600},
 		{"save/flash128.gba", 12, 600},
 	}
 

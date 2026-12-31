@@ -1,6 +1,6 @@
 # jsmolka/gba-tests
 
-GBA の CPU とメモリの動きを確かめる ROM。終わると、画面（モード 4）に「All tests passed」か「Failed test 番号」を出す。
+GBA の CPU・メモリ・セーブの動きを確かめる ROM。終わると、画面（モード 4）に「All tests passed」か「Failed test 番号」を出す。
 
 | ROM | 見るもの | SHA-256 |
 |---|---|---|

@@ -39,7 +39,7 @@ EEPROM のあるカートリッジでは、`$0D000000` からの場所に ROM �
 
 - `SRAM_F_Vnnn`（FRAM）は GBATEK の一覧に無いが、FRAM の動きは SRAM と同じ
 - SRAM・FRAM・Flash は `$0E000000` から、8 ビットずつ読み書きする（16・32 ビットのときは [memory-map.md](./memory-map.md#使われていない場所の読み出し)）
-- 何も書いていない場所は `$FF`（GBATEK に書いてあるのは Flash を消したあとだけ。SRAM・EEPROM は [jsmolka/gba-tests](../../../test/roms/gba-tests/README.md) と mGBA に合わせる）
+- 何も書いていない場所は `$FF`（GBATEK に書いてあるのは Flash を消したあとだけ。SRAM は [jsmolka/gba-tests](../../../test/roms/gba-tests/README.md) に、EEPROM は mGBA 0.10.2 に合わせる）
 
 出典: [GBA Cart Backup IDs](https://problemkaputt.de/gbatek.htm#gbacartbackupids)
 
@@ -70,7 +70,7 @@ EEPROM のあるカートリッジでは、`$0D000000` からの場所に ROM �
 
 ## EEPROM
 
-データバスの bit 0 だけで、1 ビットずつ読み書きする。`$0D000000`〜`$0DFFFFFF`（ROM が 16MB より大きければ `$0DFFFF00`〜`$0DFFFFFF`）に見える。ビット列は、DMA3 で 16 ビットずつまとめて送り、まとめて受け取る。CPU で 1 つずつ読み書きしても動かない。
+データバスの bit 0 だけで、1 ビットずつ読み書きする。`$0D000000`〜`$0DFFFFFF`（ROM が 16MB より大きければ `$0DFFFF00`〜`$0DFFFFFF`）に見える。ビット列は、DMA3 で 16 ビットずつまとめて送り、まとめて受け取る。CPU で 1 つずつ送ったり受け取ったりしても動かない。
 
 | 頼むこと | 送るビット列 |
 |---|---|
@@ -79,6 +79,6 @@ EEPROM のあるカートリッジでは、`$0D000000` からの場所に ROM �
 
 - 番地は 8 バイトごとで、512 バイトなら 6 ビット、8KB なら 14 ビット（使うのは下位 10 ビット）。どちらも上位のビットから送る。どちらの大きさかを調べる方法は無く、ゲームが決め打ちで使う
 - 読むよう頼んだあと、68 ビットを受け取る。先頭の 4 ビットは意味が無く、残りが値（上位のビットから）
-- 書いたあと、終わるまで（約 108368 サイクル）は 0、終わると 1 が読める
+- 書いたあと、終わるまで（約 108368 サイクル）は 0、終わると 1 が読める。これは CPU の `LDRH` で読む
 
 出典: [GBA Cart Backup EEPROM](https://problemkaputt.de/gbatek.htm#gbacartbackupeeprom)

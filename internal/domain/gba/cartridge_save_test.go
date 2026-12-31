@@ -21,6 +21,31 @@ func newSaveGBA(t *testing.T, id string, size int) *gba {
 	return newGBA(cart, 0)
 }
 
+// checkSave は、セーブの中身 got を want と比べ、違えば大きさと、最初に違う場所の値を出す。
+func checkSave(t *testing.T, got, want []byte) {
+	t.Helper()
+
+	if len(got) != len(want) {
+		t.Errorf("wrong save size\nwant:%d\ngot :%d", len(want), len(got))
+		return
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("wrong save data; offset: %#x\nwant:%#x\ngot :%#x", i, want[i], got[i])
+			return
+		}
+	}
+}
+
+// checkDirty は、セーブが書き換わった印を確かめる。
+func checkDirty(t *testing.T, g *gba, when string, want bool) {
+	t.Helper()
+
+	if got := g.BatteryDirty(); got != want {
+		t.Errorf("wrong BatteryDirty %s\nwant:%v\ngot :%v", when, want, got)
+	}
+}
+
 // testSaveROMSize は、セーブのテストで使う ROM の大きさ。
 const testSaveROMSize = 1 << 10
 
@@ -69,13 +94,26 @@ func TestSRAM(t *testing.T) {
 
 	b := newSaveGBA(t, "SRAM_V113", testSaveROMSize).bus
 	b.write8(0x0E000012, 0x5A)
-	for _, addr := range []uint32{0x0E000012, 0x0E008012, 0x0E010012, 0x0F000012} {
-		if got, want := b.read8(addr), uint32(0x5A); got != want {
-			t.Errorf("wrong value; addr: %#x\nwant:%#x\ngot :%#x", addr, want, got)
-		}
+	tests := []struct {
+		name string
+		addr uint32
+		want uint32
+	}{
+		{"when same address, written value", 0x0E000012, 0x5A},
+		{"when 32KB later, same", 0x0E008012, 0x5A},
+		{"when 64KB later, same", 0x0E010012, 0x5A},
+		{"when region $F, same", 0x0F000012, 0x5A},
+		{"when unwritten, $FF", 0x0E000013, erasedByte},
 	}
-	if got, want := b.read8(0x0E000013), uint32(erasedByte); got != want {
-		t.Errorf("wrong value of unwritten byte\nwant:%#x\ngot :%#x", want, got)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := b.read8(tt.addr); got != tt.want {
+				t.Errorf("wrong value\nwant:%#x\ngot :%#x", tt.want, got)
+			}
+		})
 	}
 }
 
@@ -131,6 +169,8 @@ func TestFlash(t *testing.T) {
 			b.write8(0x0E000000, 9)
 		}, []uint32{1, 2, 3}},
 		{"when sector is erased, only the sector", id64, func(b *bus) { b.flashEraseAt(0x0E000000) }, []uint32{0xFF, 0xFF, 3}},
+		{"when second sector is erased, only the sector", id64, func(b *bus) { b.flashEraseAt(0x0E001000) }, []uint32{1, 2, 0xFF}},
+		{"when erase address is inside the sector, whole sector", id64, func(b *bus) { b.flashEraseAt(0x0E000FFF) }, []uint32{0xFF, 0xFF, 3}},
 		{"when chip is erased, everything", id64, func(b *bus) {
 			b.flashDo(flashErase)
 			b.flashDo(flashEraseChip)
@@ -140,6 +180,20 @@ func TestFlash(t *testing.T) {
 			b.flashDo(flashErase)
 			b.write8(0x0E005555, flashLeaveID)
 			b.flashDo(flashEraseChip)
+		}, []uint32{1, 2, 3}},
+		{"when another command comes after erase, erase is canceled", id64, func(b *bus) {
+			b.flashDo(flashErase)
+			b.flashDo(flashLeaveID)
+			b.flashDo(flashEraseChip)
+		}, []uint32{1, 2, 3}},
+		{"when command is written to another address, ignore", id64, func(b *bus) {
+			b.write8(0x0E005555, 0xAA)
+			b.write8(0x0E002AAA, 0x55)
+			b.write8(0x0E005554, flashEnterID)
+		}, []uint32{1, 2, 3}},
+		{"when bank is written to another address, ignore", id128, func(b *bus) {
+			b.flashDo(flashSelectBank)
+			b.write8(0x0E000001, 1)
 		}, []uint32{1, 2, 3}},
 		{"when 64KB shows ID, Panasonic", id64, func(b *bus) { b.flashDo(flashEnterID) }, []uint32{0x32, 2, 3}},
 		{"when 128KB shows ID, Sanyo", id128, func(b *bus) { b.flashDo(flashEnterID) }, []uint32{0x62, 2, 3}},
@@ -187,6 +241,32 @@ func TestFlash(t *testing.T) {
 			}
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("wrong values\nwant:%#x\ngot :%#x", tt.want, got)
+			}
+		})
+	}
+}
+
+// TestFlashID は、チップの番号（$0E000001）を確かめる。
+func TestFlashID(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		id   string
+		want uint32
+	}{
+		{"when 64KB, Panasonic", "FLASH512_V131", 0x1B},
+		{"when 128KB, Sanyo", "FLASH1M_V103", 0x13},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := newSaveGBA(t, tt.id, testSaveROMSize).bus
+			b.flashDo(flashEnterID)
+			if got := b.read8(0x0E000001); got != tt.want {
+				t.Errorf("wrong device ID\nwant:%#x\ngot :%#x", tt.want, got)
 			}
 		})
 	}
@@ -248,6 +328,7 @@ func TestEEPROM(t *testing.T) {
 		{"when 6 bits, 512 bytes", testSaveROMSize, 0x0D000000, 6, 0x3F, 512, 0x3F * 8},
 		{"when 14 bits, 8KB", testSaveROMSize, 0x0D000000, 14, 0x3FF, 8 << 10, 0x3FF * 8},
 		{"when 14 bits, upper 4 bits are ignored", testSaveROMSize, 0x0D000000, 14, 0x3C01, 8 << 10, 8},
+		{"when ROM is just 16MB, everywhere", 16 << 20, 0x0D000000, 14, 2, 8 << 10, 16},
 		{"when ROM is over 16MB, last 256 bytes", 16<<20 + 4, 0x0DFFFF00, 14, 2, 8 << 10, 16},
 	}
 
@@ -261,18 +342,71 @@ func TestEEPROM(t *testing.T) {
 			if got, want := b.read16(tt.addr), uint32(1); got != want {
 				t.Errorf("wrong ready bit\nwant:%#x\ngot :%#x", want, got)
 			}
-			if !g.BatteryDirty() {
-				t.Errorf("not dirty after write")
-			}
+			checkDirty(t, g, "after write", true)
 			if got := b.eepromGet(tt.addr, tt.block, tt.width); got != value {
 				t.Errorf("wrong value\nwant:%#x\ngot :%#x", uint64(value), got)
 			}
 			want := bytes.Repeat([]byte{erasedByte}, tt.wantSize)
 			copy(want[tt.wantOff:], []byte{0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF})
-			if got := g.BatteryRAM(); !bytes.Equal(got, want) {
-				t.Errorf("wrong save data; size: %d, want size: %d", len(got), len(want))
+			checkSave(t, g.BatteryRAM(), want)
+		})
+	}
+}
+
+// TestEEPROMSize は、一度決まった大きさが変わらないことを確かめる。
+func TestEEPROMSize(t *testing.T) {
+	t.Parallel()
+
+	const addr = 0x0D000000
+	tests := []struct {
+		name    string
+		prepare func(t *testing.T, g *gba)
+		want    int
+	}{
+		{"when 6 bits then 14 bits, 512 bytes", func(_ *testing.T, g *gba) {
+			g.bus.eepromPut(addr, 0, 6, 1)
+			g.bus.eepromPut(addr, 0, 14, 1)
+		}, 512},
+		{"when 512 bytes are loaded then 14 bits, 512 bytes", func(t *testing.T, g *gba) {
+			t.Helper()
+			if err := g.LoadBatteryRAM(make([]byte, 512)); err != nil {
+				t.Fatalf("failed to load: %v", err)
+			}
+			g.bus.eepromPut(addr, 0, 14, 1)
+		}, 512},
+		{"when 6 bits then 8KB is loaded, error and 512 bytes", func(t *testing.T, g *gba) {
+			t.Helper()
+			g.bus.eepromPut(addr, 0, 6, 1)
+			if err := g.LoadBatteryRAM(make([]byte, 8<<10)); !errors.Is(err, errSaveSize) {
+				t.Errorf("wrong error\nwant:%v\ngot :%v", errSaveSize, err)
+			}
+		}, 512},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			g := newSaveGBA(t, "EEPROM_V122", testSaveROMSize)
+			tt.prepare(t, g)
+			if got := len(g.BatteryRAM()); got != tt.want {
+				t.Errorf("wrong size\nwant:%d\ngot :%d", tt.want, got)
 			}
 		})
+	}
+}
+
+// TestEEPROMReadyAfterWrite は、読んだ値を受け取りきらずに書いても、書き終わったこと（1）が読めるのを確かめる。
+func TestEEPROMReadyAfterWrite(t *testing.T) {
+	t.Parallel()
+
+	const addr = 0x0D000000
+	b := newSaveGBA(t, "EEPROM_V122", testSaveROMSize).bus
+	b.eepromPut(addr, 0, 6, 0)
+	b.eepromSend(addr, append(append(eepromBits(0b11, 2), eepromBits(0, 6)...), 0))
+	b.eepromPut(addr, 1, 6, 0)
+	if got, want := b.read16(addr), uint32(1); got != want {
+		t.Errorf("wrong ready bit\nwant:%#x\ngot :%#x", want, got)
 	}
 }
 
@@ -295,6 +429,13 @@ func TestEEPROMIgnore(t *testing.T) {
 			}
 		}},
 		{"when ROM is over 16MB and address is lower, ignore", 16<<20 + 4, func(b *bus) { b.eepromSend(0x0D000000, write) }},
+		{"when sent by DMA2, ignore", testSaveROMSize, func(b *bus) {
+			for i, v := range write {
+				b.write16(testDMASource+uint32(i)*2, v)
+			}
+			b.setDMA(2, testDMASource, 0x0D000000, uint32(len(write)), dmaEnable)
+			b.advance(1)
+		}},
 	}
 
 	for _, tt := range tests {
@@ -303,9 +444,7 @@ func TestEEPROMIgnore(t *testing.T) {
 
 			g := newSaveGBA(t, "EEPROM_V122", tt.romSize)
 			tt.send(g.bus)
-			if g.BatteryDirty() {
-				t.Errorf("dirty after wrong request")
-			}
+			checkDirty(t, g, "after wrong request", false)
 		})
 	}
 }
@@ -344,12 +483,8 @@ func TestBattery(t *testing.T) {
 			if tt.wantErr != nil {
 				want = before
 			}
-			if g.BatteryDirty() {
-				t.Errorf("dirty after load")
-			}
-			if got := g.BatteryRAM(); !bytes.Equal(got, want) {
-				t.Errorf("wrong save data; size: %d, want size: %d", len(got), len(want))
-			}
+			checkDirty(t, g, "after load", false)
+			checkSave(t, g.BatteryRAM(), want)
 		})
 	}
 }
@@ -359,17 +494,11 @@ func TestBatteryDirty(t *testing.T) {
 	t.Parallel()
 
 	g := newSaveGBA(t, "SRAM_V113", testSaveROMSize)
-	if g.BatteryDirty() {
-		t.Errorf("dirty before write")
-	}
+	checkDirty(t, g, "before write", false)
 	g.bus.write8(0x0E000000, 0x12)
-	if !g.BatteryDirty() {
-		t.Errorf("not dirty after write")
-	}
+	checkDirty(t, g, "after write", true)
 	if got, want := g.BatteryRAM()[0], byte(0x12); got != want {
 		t.Errorf("wrong value\nwant:%#x\ngot :%#x", want, got)
 	}
-	if g.BatteryDirty() {
-		t.Errorf("dirty after copy")
-	}
+	checkDirty(t, g, "after copy", false)
 }

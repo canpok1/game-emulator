@@ -90,7 +90,7 @@ var saveIDs = [...]struct {
 // attachSave は、ROM の中の文字列からセーブの種類を決めてつなぐ。文字列は 4 の倍数の場所にあり、最初に見つかったものを使う。無ければセーブは無い。
 func (c *cartridge) attachSave() {
 	for off := headerSize; off < len(c.rom); off += romAlign {
-		if b := c.rom[off]; b != 'S' && b != 'F' && b != 'E' {
+		if b := c.rom[off]; b != 'S' && b != 'F' && b != 'E' { // saveIDs の先頭の文字。ほとんどの場所を、文字列を比べずに飛ばす
 			continue
 		}
 		for _, s := range saveIDs {
