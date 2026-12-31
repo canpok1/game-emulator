@@ -4,7 +4,7 @@
 [![Go](https://img.shields.io/github/go-mod/go-version/canpok1/game-emulator)](https://github.com/canpok1/game-emulator/blob/main/go.mod)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Go で書く、複数のゲーム機に対応したエミュレータ。いまは NES（ファミコン）と GB（ゲームボーイ、白黒とカラー）が動く。ウィンドウで遊ぶほかに、画面を出さずに動かして画面や動画を保存したり、AI（Claude など）に MCP で操作させたりできる。
+Go で書く、複数のゲーム機に対応したエミュレータ。いまは NES（ファミコン）・GB（ゲームボーイ、白黒とカラー）・GBA（ゲームボーイアドバンス）が動く。ウィンドウで遊ぶほかに、画面を出さずに動かして画面や動画を保存したり、AI（Claude など）に MCP で操作させたりできる。
 
 ![NES の精度テスト ROM（AccuracyCoin）の結果画面。147 項目すべてに合格](docs/images/accuracycoin.png)
 
@@ -14,7 +14,7 @@ Go で書く、複数のゲーム機に対応したエミュレータ。いま�
 - **画面なしで動かす**: 全速で動かし、指定のフレームの画面を PNG に、画面と音を MP4 に、状態をファイルに保存する。CPU の実行ログやメモリの読み書きの記録も取れる
 - **自動操作スクリプト**: ボタンを押すフレームをテキストで書き、ウィンドウでも画面なしでも再生する。Lua で書けば画面の色や切り抜いた画像と比べたり、画面がどれだけ変わったかを数えたりして、待つ・止めるもできる
 - **AI に操作させる（MCP）**: 人がウィンドウでするのと同じ操作だけを AI に許す
-- **実機に近い動き**: CPU のバスの読み書き 1 回ごとに PPU・APU を進める。精度テスト ROM（AccuracyCoin）の結果を CI で固定している
+- **実機に近い動き**: NES と GB は、CPU のバスの読み書き 1 回ごとに PPU・APU を進める。精度テスト ROM（AccuracyCoin）の結果を CI で固定している
 - **Windows・macOS・Linux で動く**: OS ごとの実行ファイルを配る。macOS は、ダブルクリックで開けるアプリ（`.app`）も配る
 
 ## 対応状況
@@ -23,7 +23,7 @@ Go で書く、複数のゲーム機に対応したエミュレータ。いま�
 |---|---|---|
 | NES（ファミコン） | 動く | マッパー0（NROM）とマッパー1（MMC1、PRG-ROM 512KB の SUROM を含む）。NES の精度を確かめるテスト ROM の AccuracyCoin は 147 項目すべてに合格（上の画像）。実機とのずれは[既知の課題](docs/development/roadmap.md#既知の課題) |
 | GB（ゲームボーイ、白黒とカラー） | 動く | `.gb`・`.gbc` を開くと GB と判定する。ROM のヘッダで GBC（ゲームボーイカラー）の機能を使うとしている ROM は、GBC 専用のものも白黒の GB でも動くものも GBC として色付きで動かす。GBC の機能を使わない ROM は白黒で動かす（実機の GBC がこうした ROM に自動で付ける色は付けない）。MBC1・MBC3（時計も）・MBC5 のカートリッジと電池付き RAM（`.sav`）、音、ステートに対応。シリアル転送は相手のいない形だけ。精度を確かめるテスト ROM の mooneye-test-suite で通らない項目と、実機とのずれは [testing.md](docs/development/testing.md#gb-のテスト用-rom) と[既知の課題](docs/development/roadmap.md#gb-の既知の課題)。GBC はメモリのバンク・カラーパレット・VRAM への DMA・倍速モードに対応し、テスト ROM の cgb-acid2 と SameSuite の同梱分が合格 |
-| GBA（ゲームボーイアドバンス） | 作っている途中 | `.gba` を開くと画面と音が出て、ボタンで操作でき、セーブとステートも残せる。使い方の説明がまだ無い。CPU のテスト ROM は画面に合格を出す。残りは[進め方](docs/development/roadmap.md) |
+| GBA（ゲームボーイアドバンス） | 動く | `.gba` を開くと GBA と判定する。画面・音・セーブ（SRAM・Flash・EEPROM の `.sav`）・ステートに対応。BIOS は一から書かれた代替のものを同梱しているので、用意しなくてよい（電源を入れたときのロゴの画面は出ない）。カートリッジの時計・振動・傾きや光のセンサーと、通信ケーブルには対応していない。CPU・メモリ・セーブのテスト ROM（jsmolka/gba-tests）の同梱分が合格。画面はラインごとにまとめて描くので、ラインの途中で絵を変える演出は出ない。ほかの実機とのずれは[既知の課題](docs/development/roadmap.md#gba-の既知の課題) |
 
 | OS | 配っているもの |
 |---|---|
@@ -114,7 +114,7 @@ make test
 
 市販ゲームの ROM はリポジトリにも配布物にも含めない。リポジトリに置く ROM は、ライセンスを明記したテスト用の ROM（`test/roms/`）と自作のものだけ。
 
-ステート（`.state`）は ROM そのものを含まないが、ゲームの RAM や、ROM から写した絵（NES の CHR-RAM のカートリッジと、GB の VRAM）を含む。市販ゲームの ROM で作ったステートも ROM と同じく、リポジトリに置かず、公開・配布もしない（[state-format.md](docs/development/state-format.md#中身と扱い)）。
+ステート（`.state`）は ROM そのものを含まないが、ゲームの RAM や、ROM から写した絵（NES の CHR-RAM のカートリッジと、GB・GBA の VRAM）を含む。市販ゲームの ROM で作ったステートも ROM と同じく、リポジトリに置かず、公開・配布もしない（[state-format.md](docs/development/state-format.md#中身と扱い)）。
 
 市販ゲームの画面（スクリーンショット・録画・画面なしで作った PNG や MP4）を公開するときは、その作品の権利者が出しているガイドライン（動画・画像の投稿の条件）に従う。ガイドラインの無い作品は公開しない。エミュレータで遊んだ映像を認めないガイドラインもあるので、エミュレータでの扱いも確かめる。権利表記（©）・ネタバレの表記・公開してはいけない場面（エンディングなど）の決まりがあることも多い。
 
