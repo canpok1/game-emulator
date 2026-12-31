@@ -68,6 +68,8 @@ func TestPPUObject(t *testing.T) {
 		{"when prohibited mode, no draw", dispOBJ | dispOBJ1D, 5, objProhibited<<10 | 20, 10, 5, 10, 20, wantBlue},
 		{"when palette 1, use color 17", dispOBJ | dispOBJ1D, 5, 20, 10, 1<<12 | 5, 10, 20, wantGreen},
 		{"when 256 colors, ignore palette number", dispOBJ | dispOBJ1D, 6, obj256 | 20, 10, 1<<12 | 6, 10, 20, wantRed},
+		{"when 256 colors and dot is 0, transparent", dispOBJ | dispOBJ1D, 6, obj256 | 20, 10, 6, 11, 20, wantBlue},
+		{"when 256 colors and last tile, second half wraps", dispOBJ | dispOBJ1D, 0, obj256 | 20, 10, 1023, 10, 24, wantRed},
 		{"when x is over 256, cut at the left", dispOBJ | dispOBJ1D, 1, 20, size1 | (512 - 8), 0, 0, 20, wantRed},
 		{"when y wraps, cut at the top", dispOBJ | dispOBJ1D, 2, 256 - 8, size1 | 10, 0, 10, 0, wantRed},
 		{"when flip x, draw at right end", dispOBJ | dispOBJ1D, 0, 20, size1 | objFlipX | 10, 0, 25, 20, wantRed},
@@ -155,7 +157,7 @@ func TestPPUObjectSize(t *testing.T) {
 }
 
 // TestPPUObjectAffine は、回転・拡大縮小のあるスプライトの、ドットの位置を確かめる。
-// 16×16 のスプライトを (40, 40) に置き、絵の (8, 0) に赤いドットを 1 つ置く。
+// 16×16 のスプライトを (40, 40) に置き、絵の (u, v) に赤いドットを 1 つ置く。
 func TestPPUObjectAffine(t *testing.T) {
 	t.Parallel()
 
@@ -168,22 +170,24 @@ func TestPPUObjectAffine(t *testing.T) {
 		attr0  uint32
 		attr1  uint32
 		params []memoryWrite
+		u, v   uint32
 		x, y   int
 		want   color.RGBA
 	}{
-		{"when no change, same position", objAffine, 0, affineWrites(0x100, 0, 0, 0x100), 48, 40, wantRed},
-		{"when mirrored, turn around the center", objAffine, 0, affineWrites(minus1, 0, 0, 0x100), 48, 40, wantRed},
-		{"when upside down, turn around the center", objAffine, 0, affineWrites(0x100, 0, 0, minus1), 48, 56, wantBlue},
-		{"when rotated 90 degrees, swap x and y", objAffine, 0, affineWrites(0, 0x100, 0x100, 0), 40, 48, wantRed},
-		{"when half size, move to the center", objAffine, 0, affineWrites(0x200, 0, 0, 0x200), 48, 44, wantRed},
-		{"when double size area, center moves", square2x, 0, affineWrites(0x100, 0, 0, 0x100), 56, 48, wantRed},
-		{"when double size area and magnified, fit in the area", square2x, 0, affineWrites(0x80, 0, 0, 0x80), 57, 41, wantRed},
+		{"when no change, same position", objAffine, 0, affineWrites(0x100, 0, 0, 0x100), 8, 0, 48, 40, wantRed},
+		{"when mirrored, turn around the center", objAffine, 0, affineWrites(minus1, 0, 0, 0x100), 4, 0, 52, 40, wantRed},
+		{"when upside down, turn around the center", objAffine, 0, affineWrites(0x100, 0, 0, minus1), 8, 4, 48, 52, wantRed},
+		{"when rotated 90 degrees, swap x and y", objAffine, 0, affineWrites(0, 0x100, 0x100, 0), 8, 0, 40, 48, wantRed},
+		{"when PB is set, shift x by line", objAffine, 0, affineWrites(0x100, 0x80, 0, 0x100), 8, 0, 52, 40, wantRed},
+		{"when half size, move to the center", objAffine, 0, affineWrites(0x200, 0, 0, 0x200), 8, 0, 48, 44, wantRed},
+		{"when double size area, center moves", square2x, 0, affineWrites(0x100, 0, 0, 0x100), 8, 0, 56, 48, wantRed},
+		{"when double size area and magnified, fit in the area", square2x, 0, affineWrites(0x80, 0, 0, 0x80), 8, 0, 57, 41, wantRed},
 		{"when group 1, use its own values", objAffine, 1 << 9, []memoryWrite{
 			{testOAM + 32 + 6, 0x100}, {testOAM + 32 + 30, 0x100},
-		}, 48, 40, wantRed},
+		}, 8, 0, 48, 40, wantRed},
 		{"when affine, flip bits are part of the group number", objAffine, objFlipX, []memoryWrite{
 			{testOAM + 8*32 + 6, 0x100}, {testOAM + 8*32 + 30, 0x100},
-		}, 48, 40, wantRed},
+		}, 8, 0, 48, 40, wantRed},
 	}
 
 	for _, tt := range tests {
@@ -191,7 +195,7 @@ func TestPPUObjectAffine(t *testing.T) {
 			t.Parallel()
 
 			g := newTestObjectGBA()
-			g.bus.write16(testOBJTile+32, 1)
+			g.bus.write16(testOBJTile+tt.u/8*32+tt.v*4+tt.u%8/2, 1<<(tt.u%4*4))
 			g.bus.writeAll(objectWrites(0, tt.attr0|40, 1<<14|tt.attr1|40, 0))
 			g.bus.writeAll(tt.params)
 			out := g.RunFrame(machine.Input{})
@@ -207,10 +211,10 @@ func TestPPUObjectTall(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name  string
-		y     uint32
-		line  int
-		wantY color.RGBA
+		name string
+		y    uint32
+		line int
+		want color.RGBA
 	}{
 		{"when Y is 128, draw at the bottom", 128, 159, wantRed},
 		{"when Y is over 128, not at the bottom", 136, 159, wantBlue},
@@ -228,8 +232,8 @@ func TestPPUObjectTall(t *testing.T) {
 			g.bus.writeAll(objectWrites(0, objAffine|objDoubleSize|tt.y, 3<<14, 0))
 			g.bus.writeAll(affineWrites(0x80, 0, 0, 0x80))
 			out := g.RunFrame(machine.Input{})
-			if got := out.Frame.RGBAAt(64, tt.line); got != tt.wantY {
-				t.Errorf("wrong color\nwant:%v\ngot :%v", tt.wantY, got)
+			if got := out.Frame.RGBAAt(64, tt.line); got != tt.want {
+				t.Errorf("wrong color\nwant:%v\ngot :%v", tt.want, got)
 			}
 		})
 	}
@@ -291,17 +295,18 @@ func TestPPUObjectCycles(t *testing.T) {
 		name    string
 		dispcnt uint32
 		attr0   uint32
-		y       uint32
+		x, y    uint32
 		count   uint32
 		want    color.RGBA
 	}{
-		{"when 18 x 64 = 1152 cycles, draw", 0, 0, 0, 18, wantRed},
-		{"when 19 x 64 = 1216 cycles, over 1210", 0, 0, 0, 19, wantBlue},
-		{"when HBlank free and 14 x 64 = 896 cycles, draw", dispHBlankFree, 0, 0, 14, wantRed},
-		{"when HBlank free and 15 x 64 = 960 cycles, over 954", dispHBlankFree, 0, 0, 15, wantBlue},
-		{"when affine and 8 x 138 = 1104 cycles, draw", 0, affine, 0, 8, wantRed},
-		{"when affine and 9 x 138 = 1242 cycles, over 1210", 0, affine, 0, 9, wantBlue},
-		{"when others are on other lines, draw", 0, 0, 80, 100, wantRed},
+		{"when 18 x 64 = 1152 cycles, draw", 0, 0, 0, 0, 18, wantRed},
+		{"when 19 x 64 = 1216 cycles, over 1210", 0, 0, 0, 0, 19, wantBlue},
+		{"when HBlank free and 14 x 64 = 896 cycles, draw", dispHBlankFree, 0, 0, 0, 14, wantRed},
+		{"when HBlank free and 15 x 64 = 960 cycles, over 954", dispHBlankFree, 0, 0, 0, 15, wantBlue},
+		{"when affine and 8 x 138 = 1104 cycles, draw", 0, affine, 0, 0, 8, wantRed},
+		{"when affine and 9 x 138 = 1242 cycles, over 1210", 0, affine, 0, 0, 9, wantBlue},
+		{"when others are outside of the screen, use cycles too", 0, 0, 240, 0, 19, wantBlue},
+		{"when others are on other lines, draw", 0, 0, 0, 80, 100, wantRed},
 	}
 
 	for _, tt := range tests {
@@ -313,12 +318,89 @@ func TestPPUObjectCycles(t *testing.T) {
 			b.write16(0x04000000, tt.dispcnt|dispOBJ|dispOBJ1D)
 			b.write16(testOBJTile+512*32, 1)
 			for i := range tt.count {
-				b.writeAll(objectWrites(i, tt.attr0|tt.y, 3<<14, 0))
+				b.writeAll(objectWrites(i, tt.attr0|tt.y, 3<<14|tt.x, 0))
 			}
 			b.writeAll(objectWrites(tt.count, 0, 0, 512))
 			out := g.RunFrame(machine.Input{})
 			if got := out.Frame.RGBAAt(0, 0); got != tt.want {
 				t.Errorf("wrong color\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
+	}
+}
+
+// TestPPUObjectBitmapPriority は、ビットマップのモードで出ないタイルのスプライトが、
+// 下にあるスプライトの優先度を変えないことを確かめる。
+func TestPPUObjectBitmapPriority(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		tile uint32
+		want color.RGBA
+	}{
+		{"when tile is under 512, keep priority", 511, wantWhite},
+		{"when tile is available and transparent, raise priority", 513, wantRed},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			g := newTestObjectGBA()
+			b := g.bus
+			b.writeAll([]memoryWrite{
+				{0x04000000, 3 | dispBG0<<2 | dispOBJ | dispOBJ1D},
+				{0x0400000C, 1},    // BG2 の優先度
+				{testVRAM, 0x7FFF}, // BG2 の左上
+				{testOBJTile + 512*32, 1},
+			})
+			b.writeAll(objectWrites(0, 0, 0, 2<<10|512))
+			b.writeAll(objectWrites(1, 0, 0, tt.tile))
+			out := g.RunFrame(machine.Input{})
+			if got := out.Frame.RGBAAt(0, 0); got != tt.want {
+				t.Errorf("wrong color\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
+	}
+}
+
+// TestPPUObjectCyclesPartial は、サイクルが足りなくなったスプライトが、途中のドットまで出ることを確かめる。
+// 幅 64 の透明なスプライトを count 枚置いたあとの番号に、幅 64 の赤いスプライトを置く。
+func TestPPUObjectCyclesPartial(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		attr0 uint32
+		count uint32
+		want  int
+	}{
+		{"when 1210 - 18 x 64 = 58 cycles are left, 58 dots", 0, 18, 58},
+		{"when affine and 1210 - 8 x 138 = 106 cycles are left, (106 - 10) / 2 dots", objAffine, 8, 48},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			g := newTestObjectGBA()
+			b := g.bus
+			for i := range uint32(64 * 32 / 2) {
+				b.write16(testOBJTile+512*32+i*2, 0x1111)
+			}
+			for i := range tt.count {
+				b.writeAll(objectWrites(i, tt.attr0, 3<<14, 0))
+			}
+			b.writeAll(objectWrites(tt.count, tt.attr0, 3<<14, 512))
+			b.writeAll(affineWrites(0x100, 0, 0, 0x100))
+			out := g.RunFrame(machine.Input{})
+			got := 0
+			for x := 0; x < screenWidth && out.Frame.RGBAAt(x, 0) == wantRed; x++ {
+				got++
+			}
+			if got != tt.want {
+				t.Errorf("wrong number of dots\nwant:%v\ngot :%v", tt.want, got)
 			}
 		})
 	}

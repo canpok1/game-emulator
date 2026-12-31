@@ -40,6 +40,7 @@ const (
 )
 
 // objSizes は、形（属性 0 の bit 14〜15）と大きさ（属性 1 の bit 14〜15）ごとの、幅と高さ。
+// 形 3 は禁止の値で、大きさ 0（出ない）とする。
 var objSizes = [4][4][2]int{
 	{{8, 8}, {16, 16}, {32, 32}, {64, 64}},
 	{{16, 8}, {32, 8}, {32, 16}, {64, 32}},
@@ -87,7 +88,7 @@ func (b *bus) drawObjects() {
 			cost = objAffineCycles + o.boxWidth*2
 		}
 		if dots <= 0 {
-			return
+			return // 使い切った。残りの（番号の大きい）スプライトは出ない
 		}
 		b.drawObject(&o, dots)
 		cycles -= cost
@@ -107,7 +108,7 @@ func (b *bus) readObject(o *object, i int) bool {
 	if affine && attr0&objDoubleSize != 0 {
 		boxWidth, boxHeight = 2*boxWidth, 2*boxHeight
 	}
-	// 画面の下にはみ出す位置（256 を越える）は、上からはみ出しているとみなす
+	// Y は 256 で一周する。下端が 256 を越えるスプライトは、画面の上にはみ出しているとみなす
 	top := int(attr0 & 0xFF)
 	if top+boxHeight > 256 {
 		top -= 256
@@ -134,6 +135,7 @@ func (b *bus) drawObject(o *object, dots int) {
 	row := o.row
 	if o.attr0&objAffine != 0 {
 		params := b.oam[(o.attr1>>9&0x1F)*32:] // 1 組は、OAM のとなり合う 4 枚ぶん（32 バイト）に散らばる
+		// param(0)〜param(3) は PA・PB・PC・PD
 		param := func(i int) int { return int(int16(binary.LittleEndian.Uint16(params[i*8+6:]))) }
 		du, dv = param(0), param(2)
 		// 絵の中心を、出す範囲の中心に合わせる
@@ -156,46 +158,52 @@ func (b *bus) drawObject(o *object, dots int) {
 }
 
 // putObjectDot は、スプライト o の絵の中の (u, v) のドットを、画面の x に重ねる。
+//
+// 優先度の値が小さいほうが手前。同じなら、先に描いた（番号の小さい）ほうが手前。
 func (b *bus) putObjectDot(o *object, x, u, v int) {
 	if uint(u) >= uint(o.width) || uint(v) >= uint(o.height) {
 		return
 	}
+	tile := b.objectTile(o, u/tileSize, v/tileSize)
+	if tile < objBitmapTile && b.ppu.dispcnt&dispMode >= 3 {
+		return // ビットマップの場所なので、スプライトには使えない
+	}
 	line := &b.ppu.lines.obj
-	color := b.objectColor(o, u, v)
 	priority := uint8(o.attr2 >> 10 & 3)
 	if line.color[x] != transparent && line.priority[x] <= priority {
 		return
 	}
-	// 透明なドットでも、下にある、番号の小さいスプライトの優先度を上げる
+	// ここに来たドットは、透明でも優先度は書く（色は、下にあるスプライトのまま）
 	line.priority[x] = priority
 	line.used |= 1 << priority
-	if color != transparent {
+	if color := b.objectColor(o, tile, u%tileSize, v%tileSize); color != transparent {
 		line.color[x] = color
 	}
 }
 
-// objectColor は、スプライト o の絵の中の (u, v) のドットの色を返す。
-func (b *bus) objectColor(o *object, u, v int) uint16 {
-	// タイル番号は、256 色でも 32 バイト単位
+// objectTile は、スプライト o の絵の、左から column 枚目、上から row 段目のタイルの番号を返す。
+// 番号は 32 バイト単位なので、256 色のタイル（64 バイト）は 2 つぶん使う。
+func (b *bus) objectTile(o *object, column, row int) int {
 	tile, step := int(o.attr2&0x3FF), 1
 	if o.attr0&obj256 != 0 {
 		step = 2
 	}
-	row, column := v/tileSize, u/tileSize*step
 	if b.ppu.dispcnt&dispOBJ1D != 0 {
-		tile = (tile + row*(o.width/tileSize)*step + column) & 0x3FF
-	} else {
-		// 32×32 のタイルの表から切り取る。端を越えると反対側に戻る
-		first := tile % 32 &^ (step - 1)
-		tile = (tile/32+row)%32*32 + (first+column)%32
+		return (tile + (row*(o.width/tileSize)+column)*step) & 0x3FF
 	}
-	if tile < objBitmapTile && b.ppu.dispcnt&dispMode >= 3 {
-		return transparent
-	}
-	addr := objVRAM + tile*32
-	u, v = u%tileSize, v%tileSize
+	// 32×32 のタイルの表から切り取る。端を越えると反対側に戻る
+	left, top := tile%32, tile/32
 	if step == 2 {
-		// 最後のタイル（番号 $3FF）の後ろ半分は、VRAM の終わりを越えるので、繰り返しで戻る
+		left &^= 1
+	}
+	return (top+row)%32*32 + (left+column*step)%32
+}
+
+// objectColor は、スプライト o のタイルの中の (u, v) のドットの色を返す。
+func (b *bus) objectColor(o *object, tile, u, v int) uint16 {
+	addr := objVRAM + tile*32
+	if o.attr0&obj256 != 0 {
+		// 64 バイト読むので、最後の番号（$3FF）では VRAM の終わりを越える。越えたぶんは繰り返しで戻る
 		dot := int(b.vram[vramOffset(uint32(addr+v*8+u))])
 		if dot == 0 {
 			return transparent
