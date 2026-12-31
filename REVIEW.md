@@ -62,11 +62,12 @@ readability-reviewer エージェント（前提を知らない軽量モデル�
 |---|---|---|
 | `internal/domain/nes/` | `docs/spec/nes/` | NESdev Wiki（https://www.nesdev.org/wiki/） |
 | `internal/domain/gb/` | `docs/spec/gb/` | Pan Docs（https://gbdev.io/pandocs/） |
+| `internal/domain/gba/` | `docs/spec/gba/` | GBATEK（https://problemkaputt.de/gbatek.htm） |
 
 - CPU：フラグの更新、サイクル数（ページをまたぐとき・分岐が成立したときの追加）、スタックの扱い、割り込み
 - メモリマップ：ミラーリングのアドレス計算、範囲外アクセス、I/O レジスタの読み書きの行き先
 - 画面（PPU）：レジスタの読み書きの副作用、スキャンライン・ドットのタイミング、割り込みの発生条件
-- カートリッジ：ヘッダの各ビット、マッパー・MBC のバンク切り替え
+- カートリッジ：ヘッダの各ビット、マッパー・MBC のバンク切り替え、GBA のウェイトステート
 - テストの期待値が docs/spec/ の記述と食い違っていないか（誤った期待値のテストは、誤った振る舞いを固定してしまう）
 
 ## 指摘の書き方
