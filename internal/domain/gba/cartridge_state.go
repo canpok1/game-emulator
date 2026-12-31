@@ -78,10 +78,11 @@ func (s *cartridgeState) validate(c *cartridge) error {
 }
 
 // validate は、中身の大きさが size の EEPROM の状態として使えるかを確かめる。大きさが決まっていなければ 8KB。
+// ビット列は DMA で送るので、長さの上限は DMA の写す回数の上限と同じ。
 func (s *eepromState) validate(size int) error {
 	errs := []error{
 		checkStateRange("cartridge.eeprom.left", int64(s.Left), 0, dmaLengthMax),
-		checkStateRange("cartridge.eeprom.request (length)", int64(len(s.Request)), 0, dmaLengthMax),
+		checkStateRange("cartridge.eeprom.request", int64(len(s.Request)), 0, dmaLengthMax),
 		checkStateRange("cartridge.eeprom.reply_left", int64(s.ReplyLeft), 0, eepromReplyBits),
 	}
 	if !s.Sized || size != eepromSmall {

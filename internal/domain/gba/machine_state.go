@@ -12,6 +12,7 @@ import (
 //   - JSON で、部品の種類（cpu・bus・ppu・apu・timers・dma・cartridge）をキーにして部品ごとの状態を置く。キーは英語の snake_case
 //   - 読み込むときは、電源を入れた直後の値を初期値にして、JSON にあるキーだけ上書きする。知らないキーは無視する
 //   - 形式の版（stateVersion）は、キーの意味が変わって古い JSON を正しく読めなくなるときだけ上げる
+//   - 時刻（bus.now・ppu.next_at・apu.at・apu.next_step）は互いに合っていないと断るので、時刻の進んだ状態では省けない
 //   - 範囲を確かめるのは、そのまま使うと、表の外を引く・終わらない・時刻がずれる値だけ。レジスタの使われないビットなどは、保存した値をそのまま使う
 //   - 外側の version・system・rom_sha256 はエミュレータの機能がこの JSON を包んで付けるので、ここには含めない
 
@@ -27,20 +28,21 @@ var (
 
 // gbaState は GBA 全体の状態。時刻はどれも、電源を入れてからのサイクル数。
 type gbaState struct {
-	Version   int                  `json:"version"`
-	CPU       cpuState             `json:"cpu"`
-	Bus       busState             `json:"bus"`
-	PPU       ppuState             `json:"ppu"`
-	APU       apuState             `json:"apu"`
-	Timers    [timerCount]timerRow `json:"timers"`
-	DMA       dmaState             `json:"dma"`
-	Cartridge cartridgeState       `json:"cartridge"`
+	Version   int                    `json:"version"`
+	CPU       cpuState               `json:"cpu"`
+	Bus       busState               `json:"bus"`
+	PPU       ppuState               `json:"ppu"`
+	APU       apuState               `json:"apu"`
+	Timers    [timerCount]timerState `json:"timers"`
+	DMA       dmaState               `json:"dma"`
+	Cartridge cartridgeState         `json:"cartridge"`
 }
 
 // cpuState は CPU の状態。
 type cpuState struct {
-	R      [16]uint32  `json:"r"`
-	CPSR   uint32      `json:"cpsr"`
+	R    [16]uint32 `json:"r"`
+	CPSR uint32     `json:"cpsr"`
+	// SPLR と SPSR は、モードごとの R13・R14 と SPSR。UserHi と FIQHi は、使っていないほうの R8〜R12
 	SPLR   [][2]uint32 `json:"banked_sp_lr"`
 	UserHi [5]uint32   `json:"user_r8_r12"`
 	FIQHi  [5]uint32   `json:"fiq_r8_r12"`
@@ -71,11 +73,9 @@ func (s *cpuState) validate() error {
 // setState は状態を戻す。命令を読む範囲とサイクル数を決め直すので、メモリと待ちを戻したあとに呼ぶ。
 func (c *cpu) setState(s cpuState) {
 	c.r = s.R
-	// 実体のレジスタも一緒に戻すので、モードを変えるときの入れ替え（setMode）はしない
-	c.setFlags(s.CPSR)
-	c.irqOff, c.fiqOff, c.thumb = s.CPSR&psrI != 0, s.CPSR&psrF != 0, s.CPSR&psrT != 0
-	c.mode = s.CPSR&psrMode | modeUser
-	c.bank = bankOf(c.mode)
+	// レジスタの実体も一緒に戻すので、setCPSR がモードごとのレジスタを入れ替えないように、先に bank を合わせる
+	c.bank = bankOf(s.CPSR&psrMode | modeUser)
+	c.setCPSR(s.CPSR)
 	copy(c.spLR[:], s.SPLR)
 	c.userHi, c.fiqHi = s.UserHi, s.FIQHi
 	copy(c.spsr[:], s.SPSR)
@@ -119,7 +119,7 @@ func (b *bus) state() busState {
 	}
 }
 
-// stateTimeMax は、時刻の上限。電源を入れたまま 1000 年より長いので、越えるのは壊れた値だけ。足し算であふれないようにするため。
+// stateTimeMax は、時刻（サイクル数）の上限。電源を入れたまま 1000 年より長いので、越えるのは壊れた値だけ。足し算であふれないようにするため。
 const stateTimeMax = 1 << 60
 
 func (s *busState) validate() error {
@@ -143,29 +143,29 @@ func (b *bus) setState(s busState) {
 	b.keys.control, b.keys.wasMatched = s.KeyControl, s.KeyMatched
 }
 
-// timerRow はタイマー 1 本の状態。
-type timerRow struct {
+// timerState はタイマー 1 本の状態。
+type timerState struct {
 	Reload  uint16 `json:"reload"`
 	Control uint16 `json:"control"`
 	Count   uint16 `json:"count"`
 	Since   int64  `json:"since"`
 }
 
-func (ts *timers) state() [timerCount]timerRow {
-	var rows [timerCount]timerRow
+func (ts *timers) state() [timerCount]timerState {
+	var rows [timerCount]timerState
 	for i, t := range ts {
-		rows[i] = timerRow{Reload: t.reload, Control: t.control, Count: t.count, Since: t.since}
+		rows[i] = timerState{Reload: t.reload, Control: t.control, Count: t.count, Since: t.since}
 	}
 	return rows
 }
 
-func (r *timerRow) timer() timer {
-	t := timer{reload: r.Reload, control: r.Control, count: r.Count, since: r.Since}
+func (s *timerState) timer() timer {
+	t := timer{reload: s.Reload, control: s.Control, count: s.Count, since: s.Since}
 	t.schedule()
 	return t
 }
 
-func validateTimers(rows [timerCount]timerRow, now int64) error {
+func validateTimers(rows [timerCount]timerState, now int64) error {
 	errs := make([]error, 0, 2*timerCount)
 	for i, r := range rows {
 		key := fmt.Sprintf("timers[%d].since", i)
@@ -180,12 +180,12 @@ func validateTimers(rows [timerCount]timerRow, now int64) error {
 
 // dmaState は DMA の状態。
 type dmaState struct {
-	Active   uint8            `json:"active"`
-	Channels [dmaCount]dmaRow `json:"channels"`
+	Active   uint8                     `json:"active"`
+	Channels [dmaCount]dmaChannelState `json:"channels"`
 }
 
-// dmaRow は DMA 1 本の状態。
-type dmaRow struct {
+// dmaChannelState は DMA 1 本の状態。
+type dmaChannelState struct {
 	Source  uint32 `json:"source"`
 	Dest    uint32 `json:"dest"`
 	Length  uint16 `json:"length"`
@@ -199,7 +199,7 @@ type dmaRow struct {
 func (d *dmaController) state() dmaState {
 	s := dmaState{Active: d.active}
 	for i, c := range d.ch {
-		s.Channels[i] = dmaRow{
+		s.Channels[i] = dmaChannelState{
 			Source: c.source, Dest: c.dest, Length: c.length, Control: c.control,
 			Src: c.src, Dst: c.dst, Left: c.left, Started: c.started,
 		}
@@ -246,7 +246,7 @@ func (s *gbaState) validate(cart *cartridge) error {
 }
 
 // SaveState はいまの状態を JSON にする。RunFrame の合間に呼ぶ。
-// RunFrame は VBlank に入ったところで返るので、読み込んだあとの次の RunFrame の入力から続きを再生できる。
+// RunFrame は VBlank に入ったところか STOP で止まっているときに返るので、読み込んだあとの次の RunFrame の入力から続きを再生できる。
 func (g *gba) SaveState() ([]byte, error) {
 	data, err := json.MarshalIndent(g.state(), "", "  ")
 	if err != nil {
@@ -270,7 +270,7 @@ func (g *gba) LoadState(data []byte) error {
 		return fmt.Errorf("failed to load GBA state, version is newer; version: %v, supported: %v: %w", v.Version, stateVersion, errStateVersion)
 	}
 	// 電源を入れた直後の値を初期値にする（セーブも、何も書いていない値）
-	s := newGBA(g.bus.cart.powerOnCopy(), 0).state()
+	s := newGBA(g.bus.cart.powerOnCopy(), 0).state() // 0 は音のサンプリングレート（鳴らさない）
 	if err := json.Unmarshal(data, &s); err != nil {
 		return fmt.Errorf("failed to load GBA state: %w: %w", errStateFormat, err)
 	}

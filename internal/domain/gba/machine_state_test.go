@@ -36,7 +36,7 @@ var stateSkipFields = map[string]string{
 	"gba.bus.keys.input":        "読み込んだ次の RunFrame で入れ直す",
 	"gba.bus.io.stored":         "通信のレジスタのほかは、書いても読めず、効かない。通信のぶんは collectState で確かめる",
 	"gba.bus.ppu.lines":         "ラインを描くあいだだけ使う",
-	"gba.bus.ppu.frame":         "描いている画面。読み込んだ次のフレームで描き直される",
+	"gba.bus.ppu.frame":         "描いている画面。読み込んだ次のフレームで描き直される。STOP で止まっているあいだは状態に入れる（TestStateContinue）",
 	"gba.bus.ppu.skip":          "RunFrame の初めに入れ直す",
 	"gba.bus.ppu.frameDone":     "RunFrame の初めに入れ直す",
 	"gba.bus.apu.sampler":       "サンプルを作っている途中経過。読み込んだあとも鳴らしている続きのまま使う",
@@ -83,8 +83,9 @@ func walkState(t *testing.T, v reflect.Value, path, key string, visit func(path 
 	}
 }
 
-// fillState は状態に入るすべての値を value（bool は true、バイト列は全バイト value）にする。
-// 1 と 2 は、時刻のほかはどのキーでも範囲に入る。時刻と CPU のモードは、あとで使える値にする。
+// fillState は状態に入るすべての値を埋める。value は 1 か 2 で、どちらで埋めたかで、すべてのキーが違う値になる。
+// 狭い範囲しか使えない型（int・uint8）は value、bool は true、ほかは、キーどうしの取り違えも見つけられるように、キーごとに違う値にする。
+// 時刻と CPU のモードは、あとで使える値にする。
 func fillState(t *testing.T, g *gba, value int) {
 	t.Helper()
 
@@ -92,23 +93,34 @@ func fillState(t *testing.T, g *gba, value int) {
 	if b.cart.eeprom != nil {
 		b.cart.eeprom.request = make([]byte, value)
 	}
+	n := 1000 * (value - 1) // 周波数（0〜2047）に入るように、小さい値から順に使う
 	walkState(t, reflect.ValueOf(g), "gba", "gba", func(path string, v reflect.Value) {
+		n++
 		w := reflect.NewAt(v.Type(), unsafe.Pointer(v.UnsafeAddr())).Elem() // 非公開のフィールドに書くため
 		switch w.Kind() {
 		case reflect.Bool:
 			w.SetBool(true)
-		case reflect.Int, reflect.Int8, reflect.Int32, reflect.Int64:
+		case reflect.Int, reflect.Int64:
 			w.SetInt(int64(value))
-		case reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		case reflect.Int8:
+			w.SetInt(int64(int8(n)))
+		case reflect.Int32:
+			w.SetInt(int64(n))
+		case reflect.Uint8:
 			w.SetUint(uint64(value))
+		case reflect.Uint16, reflect.Uint32, reflect.Uint64:
+			w.SetUint(uint64(n))
 		case reflect.Array, reflect.Slice:
 			for i := range w.Len() {
-				w.Index(i).SetUint(uint64(value))
+				w.Index(i).SetUint(uint64(uint8(n)))
 			}
 		default:
 			t.Fatalf("failed to fill state, unknown kind; path: %v, kind: %v", path, w.Kind())
 		}
 	})
+	if n > 1000*value {
+		t.Fatalf("too many values to fill; count: %v", n)
+	}
 	now := int64(value) * 1000
 	b.clk.now, b.apu.at, b.apu.nextStep, b.ppu.nextAt = now, now-int64(value), now+int64(value), now+int64(value)
 	b.cpu.mode = []uint32{modeIRQ, modeFIQ}[value-1]
@@ -180,31 +192,52 @@ func TestStateAllFields(t *testing.T) {
 func TestStateFlags(t *testing.T) {
 	t.Parallel()
 
-	for _, id := range []string{"FLASH1M_V103", "EEPROM_V122"} {
-		var paths []string
-		walkState(t, reflect.ValueOf(newSaveGBA(t, id, testSaveROMSize)), "gba", "gba", func(path string, v reflect.Value) {
+	tests := []struct {
+		name string
+		id   string
+	}{
+		{"when FLASH, restore each flag", "FLASH1M_V103"},
+		{"when EEPROM, restore each flag", "EEPROM_V122"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			testStateFlags(t, tt.id)
+		})
+	}
+}
+
+func testStateFlags(t *testing.T, id string) {
+	t.Helper()
+
+	var paths []string
+	walkState(t, reflect.ValueOf(newSaveGBA(t, id, testSaveROMSize)), "gba", "gba", func(path string, v reflect.Value) {
+		if v.Kind() == reflect.Bool {
+			paths = append(paths, path)
+		}
+	})
+	for _, target := range paths {
+		src := newSaveGBA(t, id, testSaveROMSize)
+		fillState(t, src, 1)
+		walkState(t, reflect.ValueOf(src), "gba", "gba", func(path string, v reflect.Value) {
 			if v.Kind() == reflect.Bool {
-				paths = append(paths, path)
+				reflect.NewAt(v.Type(), unsafe.Pointer(v.UnsafeAddr())).Elem().SetBool(path == target)
 			}
 		})
-		for _, target := range paths {
-			src := newSaveGBA(t, id, testSaveROMSize)
-			fillState(t, src, 1)
-			walkState(t, reflect.ValueOf(src), "gba", "gba", func(path string, v reflect.Value) {
-				if v.Kind() == reflect.Bool {
-					reflect.NewAt(v.Type(), unsafe.Pointer(v.UnsafeAddr())).Elem().SetBool(path == target)
-				}
-			})
-			data, err := src.SaveState()
-			if err != nil {
-				t.Fatalf("failed to save state: %v", err)
-			}
-			dst := newSaveGBA(t, id, testSaveROMSize)
-			if err := dst.LoadState(data); err != nil {
-				t.Fatalf("failed to load state; path: %v: %v", target, err)
-			}
-			if want, got := collectState(t, src), collectState(t, dst); !reflect.DeepEqual(got, want) {
-				t.Errorf("wrong values after load; only true: %v", target)
+		data, err := src.SaveState()
+		if err != nil {
+			t.Fatalf("failed to save state: %v", err)
+		}
+		dst := newSaveGBA(t, id, testSaveROMSize)
+		if err := dst.LoadState(data); err != nil {
+			t.Fatalf("failed to load state; path: %v: %v", target, err)
+		}
+		want, got := collectState(t, src), collectState(t, dst)
+		for path, w := range want {
+			if got[path] != w {
+				t.Errorf("wrong value after load; only true: %v, path: %v\nwant:%.80v\ngot :%.80v", target, path, w, got[path])
 			}
 		}
 	}
@@ -230,11 +263,14 @@ func TestStateContinue(t *testing.T) {
 		rom  string // test/roms/gba-tests の ROM。空なら、画面・音・タイマー・DMA を動かす設定をした GBA
 		// save は保存するまでのフレーム数、more は、そのあと比べるフレーム数
 		save, more int
+		// stop なら、保存する前に、フレームの途中で STOP で止める。A を押すと動きだす
+		stop bool
 	}{
-		{"when saved right after power-on, continue the same", "", 0, 5},
-		{"when picture, sound, timers and DMA are running, continue the same", "", 3, 20},
-		{"when CPU test is running, continue the same", "arm.gba", 1, 10},
-		{"when flash is being written, continue the same", "save/flash128.gba", 60, 200},
+		{"when saved right after power-on, continue the same", "", 0, 5, false},
+		{"when picture, sound, timers and DMA are running, continue the same", "", 3, 20, false},
+		{"when CPU test is running, continue the same", "arm.gba", 1, 10, false},
+		{"when flash is being written, continue the same", "save/flash128.gba", 60, 200, false},
+		{"when stopped in the middle of a frame, keep the picture and continue the same", "", 5, 10, true},
 	}
 
 	for _, tt := range tests {
@@ -280,6 +316,14 @@ func TestStateContinue(t *testing.T) {
 			for i := range tt.save {
 				src.RunFrame(input(i))
 			}
+			if tt.stop {
+				for src.bus.ppu.line != screenHeight/2 {
+					src.bus.cpu.run()
+					src.bus.processEvents()
+				}
+				src.bus.writeAll([]memoryWrite{{0x04000132, keyIRQEnable | 1}, {0x04000200, intKeypad}})
+				src.bus.halt(true)
+			}
 			data, err := src.SaveState()
 			if err != nil {
 				t.Fatalf("failed to save state: %v", err)
@@ -289,22 +333,22 @@ func TestStateContinue(t *testing.T) {
 			if err := dst.LoadState(data); err != nil {
 				t.Fatalf("failed to load state: %v", err)
 			}
+			src.bus.apu.sampler.samples = nil         // フレームの途中で止めたときは、まだ渡していないサンプルがある
 			dst.bus.apu.sampler = src.bus.apu.sampler // サンプルを作る途中経過は状態に入らないので、音を比べるためにそろえる
-			dst.bus.apu.sampler.samples = nil
 
 			for i := tt.save; i < tt.save+tt.more; i++ {
 				want, got := src.RunFrame(input(i)), dst.RunFrame(input(i))
 				if !slices.Equal(want.Frame.Pix, got.Frame.Pix) {
-					t.Fatalf("wrong frame after load; frame: %v", i)
+					t.Fatalf("wrong picture after load; frame: %v\nwant:same as without loading\ngot :different", i)
 				}
 				if !slices.Equal(want.Audio, got.Audio) {
-					t.Fatalf("wrong sound after load; frame: %v", i)
+					t.Fatalf("wrong sound after load; frame: %v\nwant:same as without loading\ngot :different", i)
 				}
 			}
 			wantState, _ := src.SaveState()
 			gotState, _ := dst.SaveState()
 			if string(wantState) != string(gotState) {
-				t.Errorf("wrong state after the last frame")
+				t.Errorf("wrong state after the last frame\nwant:same as without loading\ngot :different")
 			}
 		})
 	}
@@ -344,7 +388,38 @@ func TestLoadStatePartial(t *testing.T) {
 			wantState, _ := want.SaveState()
 			gotState, _ := g.SaveState()
 			if string(wantState) != string(gotState) {
-				t.Errorf("wrong state after load")
+				t.Errorf("wrong state after load\nwant:%.300s\ngot :%.300s", wantState, gotState)
+			}
+		})
+	}
+}
+
+// TestLoadStateLimits は、範囲の端の値を読めることを確かめる。
+func TestLoadStateLimits(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		id   string
+		data string
+	}{
+		{"when CPU, picture and DMA are at limits, load", "", `{"version":1,"cpu":{"prefetched":1232},"ppu":{"line":227,"next_at":1232},` +
+			`"dma":{"active":15,"channels":[{"left":65536},{"left":65536},{"left":1},{"left":65536}]}}`},
+		{"when sound is at limits, load", "", `{"version":1,"apu":{"next_step":32768,"step":7,` +
+			`"channel1":{"on":true,"left":1,"frequency":2047,"position":7,"envelope":{"volume":15}},"channel2":{"frequency":2047,"position":7},` +
+			`"sweep":{"frequency":2047},"channel3":{"frequency":2047,"position":63},"channel4":{"envelope":{"volume":15}},` +
+			`"fifo":[{"first":31,"count":32},{"first":31,"count":32}]}}`},
+		{"when sound is one frame late, load", "", `{"version":1,"bus":{"now":1000000},"ppu":{"next_at":1000001},"apu":{"at":719104,"next_step":719105}}`},
+		{"when FLASH is at limits, load", "FLASH1M_V103", `{"version":1,"cartridge":{"flash":{"state":4,"bank":1}}}`},
+		{"when EEPROM is at limits, load", "EEPROM_V122", `{"version":1,"cartridge":{"eeprom":{"left":65536,"reply_left":68,"request":"` + strings.Repeat("00", dmaLengthMax) + `"}}}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if err := newSaveGBA(t, tt.id, testSaveROMSize).LoadState([]byte(tt.data)); err != nil {
+				t.Errorf("wrong error\nwant:nil\ngot :%v", err)
 			}
 		})
 	}
@@ -378,17 +453,21 @@ func TestLoadStateError(t *testing.T) {
 		{"when banked registers are missing, fail", "", `{"version":1,"cpu":{"banked_sp_lr":[]}}`, errStateFormat, "cpu.banked_sp_lr"},
 		{"when SPSR is missing, fail", "", `{"version":1,"cpu":{"spsr":[]}}`, errStateFormat, "cpu.spsr"},
 		{"when prefetched cycles are negative, fail", "", `{"version":1,"cpu":{"prefetched":-1}}`, errStateFormat, "cpu.prefetched"},
+		{"when prefetched cycles are too many, fail", "", `{"version":1,"cpu":{"prefetched":1233}}`, errStateFormat, "cpu.prefetched"},
+		{"when frame size is wrong, fail", "", `{"version":1,"ppu":{"frame":"00"}}`, errStateFormat, "ppu.frame"},
 		{"when palette size is wrong, fail", "", `{"version":1,"ppu":{"palette":"00"}}`, errStateFormat, "ppu.palette"},
 		{"when VRAM size is wrong, fail", "", `{"version":1,"ppu":{"vram":"00"}}`, errStateFormat, "ppu.vram"},
 		{"when OAM size is wrong, fail", "", `{"version":1,"ppu":{"oam":"00"}}`, errStateFormat, "ppu.oam"},
 		{"when line is out of range, fail", "", `{"version":1,"ppu":{"line":228}}`, errStateFormat, "ppu.line"},
 		{"when next event is in the past, fail", "", `{"version":1,"ppu":{"next_at":0}}`, errStateFormat, "ppu.next_at"},
 		{"when timer starts in the future, fail", "", `{"version":1,"timers":[{"since":100000}]}`, errStateFormat, "timers[0].since"},
-		{"when timer has already overflowed, fail", "", `{"version":1,"bus":{"now":1000},"ppu":{"next_at":1001},"timers":[{},{"control":128,"count":65535}]}`, errStateFormat, "timers[1].since"},
+		{"when timer has already overflowed, fail", "", `{"version":1,"bus":{"now":1000},"ppu":{"next_at":1001},"timers":[{},{"control":128,"count":65535,"since":999}]}`, errStateFormat, "timers[1].since"},
 		{"when active DMA is out of range, fail", "", `{"version":1,"dma":{"active":16}}`, errStateFormat, "dma.active"},
 		{"when active DMA has nothing left, fail", "", `{"version":1,"dma":{"active":2}}`, errStateFormat, "dma.channels[1].left"},
 		{"when DMA has too many left, fail", "", `{"version":1,"dma":{"channels":[{"left":65537}]}}`, errStateFormat, "dma.channels[0].left"},
 		{"when sound time is in the future, fail", "", `{"version":1,"apu":{"at":100000}}`, errStateFormat, "apu.at"},
+		{"when sound time is too old, fail", "", `{"version":1,"bus":{"now":1000000},"ppu":{"next_at":1000001},"apu":{"at":719103,"next_step":719104}}`, errStateFormat, "apu.at"},
+		{"when sequencer is too far ahead, fail", "", `{"version":1,"apu":{"next_step":32769}}`, errStateFormat, "apu.next_step"},
 		{"when sound registers are missing, fail", "", `{"version":1,"apu":{"registers":[]}}`, errStateFormat, "apu.registers"},
 		{"when sequencer is in the past, fail", "", `{"version":1,"apu":{"next_step":0}}`, errStateFormat, "apu.next_step"},
 		{"when sequencer step is out of range, fail", "", `{"version":1,"apu":{"step":8}}`, errStateFormat, "apu.step"},
@@ -400,7 +479,7 @@ func TestLoadStateError(t *testing.T) {
 		{"when channel 3 frequency is out of range, fail", "", `{"version":1,"apu":{"channel3":{"frequency":2048}}}`, errStateFormat, "apu.channel3.frequency"},
 		{"when channel 3 position is out of range, fail", "", `{"version":1,"apu":{"channel3":{"position":64}}}`, errStateFormat, "apu.channel3.position"},
 		{"when channel 3 plays and does not advance, fail", "", `{"version":1,"apu":{"channel3":{"on":true}}}`, errStateFormat, "apu.channel3.left"},
-		{"when wave RAM has one bank, fail", "", `{"version":1,"apu":{"channel3":{"ram":["00"]}}}`, errStateFormat, "apu.channel3.ram"},
+		{"when wave RAM has one bank, fail", "", `{"version":1,"apu":{"channel3":{"ram":["` + strings.Repeat("00", waveBankSize) + `"]}}}`, errStateFormat, "apu.channel3.ram,"},
 		{"when wave RAM size is wrong, fail", "", `{"version":1,"apu":{"channel3":{"ram":["00","00"]}}}`, errStateFormat, "apu.channel3.ram[1]"},
 		{"when channel 4 volume is out of range, fail", "", `{"version":1,"apu":{"channel4":{"envelope":{"volume":-1}}}}`, errStateFormat, "apu.channel4.envelope.volume"},
 		{"when channel 4 plays and does not advance, fail", "", `{"version":1,"apu":{"channel4":{"on":true}}}`, errStateFormat, "apu.channel4.left"},
@@ -417,7 +496,8 @@ func TestLoadStateError(t *testing.T) {
 		{"when FLASH bank is out of range, fail", flashID, `{"version":1,"cartridge":{"flash":{"bank":2}}}`, errStateFormat, "cartridge.flash.bank"},
 		{"when EEPROM size is wrong, fail", eepromID, `{"version":1,"cartridge":{"save":"00","eeprom":{"sized":true}}}`, errStateFormat, "cartridge.save"},
 		{"when EEPROM is 512 bytes and not sized, fail", eepromID, `{"version":1,"cartridge":{"save":"` + strings.Repeat("00", eepromSmall) + `"}}`, errStateFormat, "cartridge.save"},
-		{"when EEPROM request is too long, fail", eepromID, `{"version":1,"cartridge":{"eeprom":{"left":65537}}}`, errStateFormat, "cartridge.eeprom.left"},
+		{"when EEPROM request is too long, fail", eepromID, `{"version":1,"cartridge":{"eeprom":{"request":"` + strings.Repeat("00", dmaLengthMax+1) + `"}}}`, errStateFormat, "cartridge.eeprom.request"},
+		{"when EEPROM has too many bits to receive, fail", eepromID, `{"version":1,"cartridge":{"eeprom":{"left":65537}}}`, errStateFormat, "cartridge.eeprom.left"},
 		{"when EEPROM reply is too long, fail", eepromID, `{"version":1,"cartridge":{"eeprom":{"reply_left":69}}}`, errStateFormat, "cartridge.eeprom.reply_left"},
 	}
 

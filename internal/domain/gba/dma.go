@@ -9,7 +9,7 @@ const (
 	// dmaRegisters は DMA 1 本のレジスタの大きさ
 	dmaRegisters = 12
 	dmaLast      = dmaCount - 1
-	// dmaLengthMax は写す回数の最大（DMA3）
+	// dmaLengthMax は写す回数の最大（DMA3。DMA0〜2 はこれより少ない）
 	dmaLengthMax = 1 << 16
 )
 
