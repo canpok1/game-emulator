@@ -9,7 +9,7 @@ const (
 	keyMask = 0x3FF
 	// keyIRQEnable・keyIRQAll は KEYCNT のビット
 	keyIRQEnable   = 1 << 14
-	keyIRQAll      = 1 << 15
+	keyIRQAll      = 1 << 15 // 選んだボタンを全部押したとき（0 なら、どれか 1 つ）
 	keyControlMask = keyMask | keyIRQEnable | keyIRQAll
 )
 
@@ -24,8 +24,8 @@ var keyBits = [...]machine.Button{
 type keypad struct {
 	// input は KEYINPUT、control は KEYCNT
 	input, control uint16
-	// matched は、KEYCNT の条件が成り立っているか（成り立ったときに 1 回だけ割り込みを要求する）
-	matched bool
+	// wasMatched は、前に確かめたとき KEYCNT の条件が成り立っていたか（成り立った瞬間に 1 回だけ割り込みを要求する）
+	wasMatched bool
 }
 
 // setButtons は押しているボタンを変える。
@@ -42,10 +42,10 @@ func (b *bus) setButtons(pressed machine.Buttons) {
 // checkKeys は、KEYCNT の条件が成り立ったら割り込みを要求する。
 func (b *bus) checkKeys() {
 	matched := b.keys.match()
-	if matched && !b.keys.matched {
+	if matched && !b.keys.wasMatched {
 		b.request(intKeypad)
 	}
-	b.keys.matched = matched
+	b.keys.wasMatched = matched
 }
 
 // match は、KEYCNT で選んだボタンの条件が成り立っているかを返す。

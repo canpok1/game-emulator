@@ -28,8 +28,8 @@ type clock struct {
 	next int64
 }
 
-// interrupt は、いまの命令が終わったら CPU を止めて、ほかの部品の処理（processEvents）をさせる。
-func (c *clock) interrupt() {
+// yield は、いまの命令が終わったら CPU を止めて、ほかの部品の処理（processEvents）をさせる。
+func (c *clock) yield() {
 	c.next = c.now
 }
 

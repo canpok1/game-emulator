@@ -72,7 +72,10 @@ func (b *bus) memory(addr uint32) (mem []byte, off uint32) {
 		return b.vram[:], vramOffset(addr)
 	case regionOAM:
 		return b.oam[:], addr % oamSize
-	case 0x8, 0x9, 0xA, 0xB, 0xC, 0xD:
+	default:
+		if !isROM(regionOf(addr)) {
+			return nil, 0
+		}
 		if off := addr % romWindow; off < uint32(len(b.cart.rom)) {
 			return b.cart.rom, off
 		}
@@ -111,7 +114,7 @@ func (b *bus) read16(addr uint32) uint32 {
 	if mem, off := b.memory(addr); mem != nil {
 		return uint32(binary.LittleEndian.Uint16(mem[off:]))
 	}
-	return b.readSpecial(addr) >> (addr & 2 * 8) & 0xFFFF
+	return b.readSpecial(addr) >> ((addr & 2) * 8) & 0xFFFF
 }
 
 func (b *bus) read8(addr uint32) uint32 {
@@ -121,7 +124,7 @@ func (b *bus) read8(addr uint32) uint32 {
 	if mem, off := b.memory(addr); mem != nil {
 		return uint32(mem[off])
 	}
-	return b.readSpecial(addr) >> (addr & 3 * 8) & 0xFF
+	return b.readSpecial(addr) >> ((addr & 3) * 8) & 0xFF
 }
 
 // readSpecial は、そのまま読めるメモリでない場所の、addr を含む 32 ビットのまとまりを返す。
@@ -136,14 +139,15 @@ func (b *bus) readSpecial(addr uint32) uint32 {
 		return b.readIO32(addr &^ 3)
 	case isROM(region):
 		// ROM の終わりより先は、アドレスを 2 で割った値が見える
-		half := addr &^ 3 / 2
-		return half&0xFFFF | (half+1)&0xFFFF<<16
+		half := (addr &^ 3) / 2
+		return half&0xFFFF | ((half+1)&0xFFFF)<<16
 	default:
 		return b.openBus()
 	}
 }
 
 // openBus は、何も無い場所を読んだときの値（CPU が最後に先読みした命令）を返す。
+// 命令が 16 ビットの Thumb では、残りの 16 ビットに何が見えるかが、命令のある場所のバスの作りで変わる（GBATEK の表のとおり）。
 func (b *bus) openBus() uint32 {
 	c := b.cpu
 	last := c.pipe[1]
@@ -169,6 +173,10 @@ func (b *bus) openBus() uint32 {
 }
 
 func (b *bus) write32(addr, v uint32) {
+	if usesSRAM(addr) {
+		b.cart.writeSRAM(addr, byte(v>>((addr&3)*8)))
+		return
+	}
 	switch regionOf(addr) {
 	case regionIO:
 		addr &^= 3
@@ -178,48 +186,48 @@ func (b *bus) write32(addr, v uint32) {
 		}
 		b.writeIO16(addr, uint16(v), 0xFFFF)
 		b.writeIO16(addr+2, uint16(v>>16), 0xFFFF)
-	case 0x8, 0x9, 0xA, 0xB, 0xC, 0xD: // ROM には書けない
-	case regionSRAM, regionSRAM + 1:
-		b.cart.writeSRAM(addr, byte(v>>(addr&3*8)))
 	default:
-		if mem, off := b.memory(addr &^ 3); mem != nil {
+		if mem, off := b.memory(addr &^ 3); mem != nil && !isROM(regionOf(addr)) {
 			binary.LittleEndian.PutUint32(mem[off:], v)
 		}
 	}
 }
 
 func (b *bus) write16(addr, v uint32) {
+	if usesSRAM(addr) {
+		b.cart.writeSRAM(addr, byte(v>>((addr&1)*8)))
+		return
+	}
 	switch regionOf(addr) {
 	case regionIO:
 		b.writeIO16(addr&^1, uint16(v), 0xFFFF)
-	case 0x8, 0x9, 0xA, 0xB, 0xC, 0xD: // ROM には書けない
-	case regionSRAM, regionSRAM + 1:
-		b.cart.writeSRAM(addr, byte(v>>(addr&1*8)))
 	default:
-		if mem, off := b.memory(addr &^ 1); mem != nil {
+		if mem, off := b.memory(addr &^ 1); mem != nil && !isROM(regionOf(addr)) {
 			binary.LittleEndian.PutUint16(mem[off:], uint16(v))
 		}
 	}
 }
 
 func (b *bus) write8(addr, v uint32) {
+	if usesSRAM(addr) {
+		b.cart.writeSRAM(addr, byte(v))
+		return
+	}
 	switch regionOf(addr) {
 	case regionEWRAM:
 		b.ewram[addr%ewramSize] = byte(v)
 	case regionIWRAM:
 		b.iwram[addr%iwramSize] = byte(v)
 	case regionIO:
-		shift := addr & 1 * 8
-		b.writeIO16(addr&^1, uint16(v&0xFF<<shift), 0xFF<<shift)
+		shift := (addr & 1) * 8
+		b.writeIO16(addr&^1, uint16((v&0xFF)<<shift), 0xFF<<shift)
 	case regionPalette:
-		b.write16(addr, v&0xFF*0x0101)
+		b.write16(addr, (v&0xFF)*0x0101)
 	case regionVRAM:
 		// スプライトの VRAM には 8 ビットで書けない
 		if vramOffset(addr) < b.ppu.objectVRAMStart() {
-			b.write16(addr, v&0xFF*0x0101)
+			b.write16(addr, (v&0xFF)*0x0101)
 		}
-	case regionSRAM, regionSRAM + 1:
-		b.cart.writeSRAM(addr, byte(v))
 	}
 }
 

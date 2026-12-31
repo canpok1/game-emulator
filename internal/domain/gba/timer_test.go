@@ -56,6 +56,89 @@ func TestTimer(t *testing.T) {
 	}
 }
 
+// TestTimerChain は、つないだタイマーが順にあふれるのと、最後のタイマー 3 があふれるのを確かめる。
+func TestTimerChain(t *testing.T) {
+	t.Parallel()
+
+	const last = timerEnable | timerCascade | timerIRQ
+	tests := []struct {
+		name     string
+		controls [timerCount]uint32
+		reloads  [timerCount]uint32
+		cycles   int64
+		want     [timerCount]uint32
+		wantIF   uint32
+	}{
+		{
+			"when all overflow together, reload all", [timerCount]uint32{timerEnable, last, last, last},
+			[timerCount]uint32{0xFFF0, 0xFFFF, 0xFFFF, 0xFFFF}, 16, [timerCount]uint32{0xFFF0, 0xFFFF, 0xFFFF, 0xFFFF}, 7 << 4,
+		},
+		{
+			"when timer 1 needs 2 overflows, timer 2 counts half", [timerCount]uint32{timerEnable, last, last},
+			[timerCount]uint32{0xFFF0, 0xFFFE, 0}, 16 * 6, [timerCount]uint32{0xFFF0, 0xFFFE, 3}, 1 << 4,
+		},
+		{
+			"when timer 3 counts by itself, reload", [timerCount]uint32{3: timerEnable | timerIRQ},
+			[timerCount]uint32{3: 0xFFF0}, 18, [timerCount]uint32{3: 0xFFF2}, 1 << 6,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := newTestBus()
+			for i := timerCount - 1; i >= 0; i-- {
+				b.write32(testTM0Count+uint32(i)*4, tt.controls[i]<<16|tt.reloads[i])
+			}
+			b.advance(tt.cycles)
+			var got [timerCount]uint32
+			for i := range got {
+				got[i] = b.read16(testTM0Count + uint32(i)*4)
+			}
+			if got != tt.want {
+				t.Errorf("wrong counts\nwant:%#x\ngot :%#x", tt.want, got)
+			}
+			if got := b.read16(0x04000202); got != tt.wantIF {
+				t.Errorf("wrong IF\nwant:%#x\ngot :%#x", tt.wantIF, got)
+			}
+		})
+	}
+}
+
+// TestTimerLateAccess は、CPU が命令の途中であふれる時刻を過ぎ、イベントの処理の前にレジスタを読み書きしても、あふれが消えないことを確かめる。
+func TestTimerLateAccess(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		late   int64 // あふれてからのサイクル数
+		access func(*bus)
+		want   uint32
+	}{
+		{"when read, count from reload", 1, func(*bus) {}, 0xFFF1},
+		{"when stop, keep count from reload", 1, func(b *bus) { b.write16(testTM0Control, 0) }, 0xFFF1},
+		{"when 2 overflows are late, process both", 16 + 2, func(*bus) {}, 0xFFF2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := newTestBus()
+			b.write32(testTM0Count, (timerEnable|timerIRQ)<<16|0xFFF0)
+			b.clk.now += 16 + tt.late
+			tt.access(b)
+			if got := b.read16(testTM0Count); got != tt.want {
+				t.Errorf("wrong count\nwant:%#x\ngot :%#x", tt.want, got)
+			}
+			if got, want := b.read16(0x04000202), uint32(intTimer0); got != want {
+				t.Errorf("wrong IF\nwant:%#x\ngot :%#x", want, got)
+			}
+		})
+	}
+}
+
 // TestTimerReload は、動いているあいだに入れ直す値を書いても、次にあふれるまで変わらないことと、止めると値が残ることを確かめる。
 func TestTimerReload(t *testing.T) {
 	t.Parallel()

@@ -96,16 +96,19 @@ func (ts *timers) next() int64 {
 	return min(ts[0].overflowAt, ts[1].overflowAt, ts[2].overflowAt, ts[3].overflowAt)
 }
 
-// overflowTimers は、時刻が来たタイマーのあふれを処理する。
+// overflowTimers は、時刻が来たタイマーのあふれを、残りが無くなるまで処理する。
+// CPU は命令の途中で時刻を進めるので、あふれる時刻を過ぎてからレジスタを読み書きすることがある。そのときも、先にこれを呼ぶ。
 func (b *bus) overflowTimers() {
-	for i := range b.timers {
-		t := &b.timers[i]
-		if t.overflowAt > b.clk.now {
-			continue
+	for b.timers.next() <= b.clk.now {
+		for i := range b.timers {
+			t := &b.timers[i]
+			if t.overflowAt > b.clk.now {
+				continue
+			}
+			t.since = t.overflowAt
+			b.reloadTimer(i)
+			t.schedule()
 		}
-		t.since = t.overflowAt
-		b.reloadTimer(i)
-		t.schedule()
 	}
 }
 

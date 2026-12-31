@@ -8,6 +8,10 @@ const (
 	ioMask = 0xFFFFFF
 	// memoryControlInitial は $04000800 の電源投入時の値
 	memoryControlInitial = 0x0D000020
+	// waitcntMask は WAITCNT の書けるビット（bit 13 は未使用、bit 15 は読むだけ）
+	waitcntMask = 0x5FFF
+	// haltcntStop は、HALTCNT の STOP のビット（POSTFLG と合わせた 16 ビットの中の位置）。0 なら HALT
+	haltcntStop = 1 << 15
 )
 
 // I/O レジスタの、先頭（$04000000）からの位置。
@@ -46,8 +50,9 @@ const (
 // ioRegisters は、どの部品のものでもない I/O レジスタ。
 type ioRegisters struct {
 	// stored は、まだ作っていない部品（タイルの背景・特殊効果・音・通信）のレジスタに書いた値。読むと同じ値を返す
-	stored        [ioSize / 2]uint16
-	waitcnt       uint16
+	stored  [ioSize / 2]uint16
+	waitcnt uint16
+	// postflg は POSTFLG（$300）。同じ 16 ビットの上位の HALTCNT（$301）は書くだけなので、値を持たない
 	postflg       uint16
 	memoryControl uint32
 }
@@ -77,6 +82,7 @@ func (b *bus) readIO16(off uint32) (v uint16, ok bool) {
 	case off >= regDMA0 && off < regDMAEnd:
 		return b.dma.read(off - regDMA0)
 	case off >= regTimer0 && off < regTimers:
+		b.overflowTimers()
 		return b.timers.read(off-regTimer0, b.clk.now), true
 	case off == regKEYINPUT:
 		return b.keys.input, true
@@ -119,11 +125,12 @@ func (b *bus) writeIO16(addr uint32, v, mask uint16) {
 	case off == regVCOUNT, off == regKEYINPUT: // 読むだけ
 	case off >= regDMA0 && off < regDMAEnd:
 		if b.dma.write(off-regDMA0, v, mask) {
-			b.clk.interrupt()
+			b.clk.yield()
 		}
 	case off >= regTimer0 && off < regTimers:
+		b.overflowTimers()
 		b.timers.write(off-regTimer0, v, mask, b.clk.now)
-		b.clk.interrupt()
+		b.clk.yield()
 	case off == regKEYCNT:
 		merge(&b.keys.control, v, mask&keyControlMask)
 		b.checkKeys()
@@ -134,7 +141,7 @@ func (b *bus) writeIO16(addr uint32, v, mask uint16) {
 		b.intr.flag &^= v & mask
 		b.updateInterrupt()
 	case off == regWAITCNT:
-		merge(&b.io.waitcnt, v, mask&0x5FFF)
+		merge(&b.io.waitcnt, v, mask&waitcntMask)
 		b.wait.setWAITCNT(b.io.waitcnt)
 		b.cpu.updateCodeWait(b.cpu.r[regPC])
 	case off == regIME:
@@ -143,7 +150,7 @@ func (b *bus) writeIO16(addr uint32, v, mask uint16) {
 	case off == regPOSTFLG:
 		b.io.postflg |= v & mask & 1
 		if mask&0xFF00 != 0 {
-			b.halt(v&0x8000 != 0)
+			b.halt(v&haltcntStop != 0)
 		}
 	case off < ioSize:
 		merge(&b.io.stored[off/2], v, mask)

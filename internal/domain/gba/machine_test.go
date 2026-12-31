@@ -66,6 +66,21 @@ func TestFactoryNew(t *testing.T) {
 	}
 }
 
+// TestBoot は、カートリッジへ飛んだ直後のレジスタを確かめる。
+func TestBoot(t *testing.T) {
+	t.Parallel()
+
+	type state struct{ pc, sp, spIRQ, spSupervisor, postflg uint32 }
+	b := newTestBus()
+	c := b.cpu
+	got := state{c.r[regPC], c.r[regSP], c.spLR[bankIRQ][0], c.spLR[bankSupervisor][0], b.read8(0x04000300)}
+	// 実行中の PC は、ARM では命令の 2 つ先
+	want := state{romStart + 8, 0x03007F00, 0x03007FA0, 0x03007FE0, 1}
+	if got != want {
+		t.Errorf("wrong state\nwant:%#x\ngot :%#x", want, got)
+	}
+}
+
 // TestRunFrameOutput は、返す画面と音のサンプルの数を確かめる。
 func TestRunFrameOutput(t *testing.T) {
 	t.Parallel()
@@ -112,6 +127,7 @@ func TestVBlankIntrWait(t *testing.T) {
 	} {
 		b.write32(handler+uint32(i)*4, op)
 	}
+	// $03007FFC は割り込みの処理のアドレス、$03007FF8（上の最後の値）は BIOS が見る、済んだ割り込みのビット
 	b.write32(0x03007FFC, handler)
 	b.write16(0x04000004, statVBlankIRQ)
 	b.write16(0x04000200, intVBlank)

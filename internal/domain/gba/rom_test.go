@@ -57,7 +57,7 @@ func TestGBATestROMs(t *testing.T) {
 			}
 			white, black := [4]byte{0xFF, 0xFF, 0xFF, 0xFF}, [4]byte{0, 0, 0, 0xFF}
 			if len(colors) != 2 || colors[black] == 0 || colors[white] < colors[black] {
-				t.Errorf("wrong screen, want black text on white\ngot :%v", colors)
+				t.Errorf("wrong screen\nwant:%s\ngot :%v", "2 colors, black text on white", colors)
 			}
 		})
 	}

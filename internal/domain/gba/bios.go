@@ -24,11 +24,13 @@ var biosImage []byte
 // boot は、BIOS の起動の処理が終わってカートリッジへ飛んだ直後の状態にする。
 func (b *bus) boot() {
 	c := b.cpu
+	// spLR の [0] は SP
 	c.spLR[bankIRQ][0] = stackIRQ
 	c.spLR[bankSupervisor][0] = stackSupervisor
 	c.r[regSP] = stackUser
 	b.io.postflg = 1
 	c.jump(romStart)
+	// 命令で飛んだのではなく、BIOS の命令も読んでいないので、jump が変えたものを起動の直後の値に直す
 	c.jumped = false
 	c.biosLatch = biosStartupLatch
 }

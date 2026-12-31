@@ -36,7 +36,7 @@ const (
 	statVBlankIRQ = 1 << 3
 	statHBlankIRQ = 1 << 4
 	statVCountIRQ = 1 << 5
-	statWritable  = 0xFF38
+	statWritable  = 0xFF38 // 割り込みの 3 ビットと、比べるライン（bit 8〜15）
 )
 
 const (
@@ -83,6 +83,7 @@ func (p *ppu) powerOn() {
 	p.updateVCount()
 }
 
+// writeDISPCNT は DISPCNT に書く。GBC モードのビットは BIOS しか変えられない。
 func (p *ppu) writeDISPCNT(v, mask uint16) {
 	merge(&p.dispcnt, v, mask&^dispGBCMode)
 }
@@ -166,7 +167,7 @@ func (b *bus) drawLine() {
 		return
 	}
 	backdrop := b.color(0)
-	if p.dispcnt&dispBG2 == 0 {
+	if p.dispcnt&dispBG2 == 0 { // ビットマップは BG2 として出る
 		fillLine(out, backdrop)
 		return
 	}

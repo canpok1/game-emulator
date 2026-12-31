@@ -17,8 +17,8 @@ const (
 	dmaWord        = 1 << 10
 	dmaIRQ         = 1 << 14
 	dmaEnable      = 1 << 15
-	dmaControlMask = 0xF7E0 // DMA3 は bit 11 も使う
-	dmaGamePakDRQ  = 1 << 11
+	dmaControlMask = 0xFFE0
+	dmaGamePakDRQ  = 1 << 11 // DMA3 だけにある。値を持つだけで、まだ効かない
 )
 
 // アドレスの動かし方（CNT_H の bit 5〜6・7〜8）。
@@ -41,7 +41,7 @@ type dmaChannel struct {
 	source, dest    uint32
 	length, control uint16
 
-	// src・dst・left は写している最中の写し元・写し先・残りの回数
+	// src・dst・left は写している最中の写し元・写し先・残りの回数。写し終えると left は 0 になる
 	src, dst, left uint32
 	// started は、1 回目を写したあとか（1 回目は N、続きは S）
 	started bool
@@ -143,12 +143,21 @@ func (c *dmaChannel) count(i int) uint32 {
 	return limit
 }
 
-// trigger は、timing で始まる DMA を始める。
+// trigger は、timing で始まる DMA を始める。繰り返しの 2 回目からは、ここで回数と写し先を入れ直す。
 func (d *dmaController) trigger(timing uint16) {
 	for i := range d.ch {
 		c := &d.ch[i]
-		if c.control&dmaEnable != 0 && c.timing() == timing {
-			d.active |= 1 << i
+		if c.control&dmaEnable == 0 || c.timing() != timing {
+			continue
+		}
+		d.active |= 1 << i
+		if c.left != 0 { // 1 回目か、まだ写している途中
+			continue
+		}
+		c.left = c.count(i)
+		if c.control>>5&3 == dmaReload {
+			_, mask := addressMask(i)
+			c.dst = c.dest & mask
 		}
 	}
 }
@@ -180,22 +189,11 @@ func (b *bus) runDMA() {
 
 // transfer は 1 回ぶんを写す。
 func (b *bus) transfer(c *dmaChannel, size uint32) {
-	from, to := regionOf(c.src), regionOf(c.dst)
-	w := b.wait
-	switch {
-	case size == 4 && c.started:
-		b.clk.now += w.s32[from] + w.s32[to]
-	case size == 4:
-		b.clk.now += w.n32[from] + w.n32[to]
-	case c.started:
-		b.clk.now += w.s16[from] + w.s16[to]
-	default:
-		b.clk.now += w.n16[from] + w.n16[to]
-	}
+	b.clk.now += b.wait.dmaCycles(c.src, size, c.started) + b.wait.dmaCycles(c.dst, size, c.started)
 	if !c.started {
 		c.started = true
 		b.clk.now += 2 // 準備
-		if usesGamePakBus(from) && usesGamePakBus(to) {
+		if usesGamePakBus(regionOf(c.src)) && usesGamePakBus(regionOf(c.dst)) {
 			b.clk.now += 2
 		}
 	}
@@ -204,6 +202,24 @@ func (b *bus) transfer(c *dmaChannel, size uint32) {
 		return
 	}
 	b.write16(c.dst&^1, b.read16(c.src&^1))
+}
+
+// dmaCycles は、DMA が addr を 1 回読み書きするサイクル数を返す。sequential は 2 回目からか（S で数える）。
+func (w *waitStates) dmaCycles(addr, size uint32, sequential bool) int64 {
+	region := regionOf(addr)
+	if isROM(region) && addr&^(size-1)&romBlockMask == 0 {
+		sequential = false
+	}
+	switch {
+	case size == 4 && sequential:
+		return w.s32[region]
+	case size == 4:
+		return w.n32[region]
+	case sequential:
+		return w.s16[region]
+	default:
+		return w.n16[region]
+	}
 }
 
 // dmaStep は、1 回写すごとにアドレスに足す値を返す。
@@ -224,13 +240,7 @@ func (b *bus) finishDMA(i int) {
 	b.dma.active &^= 1 << i
 	c.started = false
 	b.cpu.fetchN = true
-	if c.control&dmaRepeat != 0 && c.timing() != dmaImmediate {
-		c.left = c.count(i)
-		if c.control>>5&3 == dmaReload {
-			_, mask := addressMask(i)
-			c.dst = c.dest & mask
-		}
-	} else {
+	if c.control&dmaRepeat == 0 || c.timing() == dmaImmediate {
 		c.control &^= dmaEnable
 	}
 	if c.control&dmaIRQ != 0 {

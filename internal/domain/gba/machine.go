@@ -103,6 +103,7 @@ func (g *gba) RunFrame(in machine.Input) machine.Output {
 }
 
 // silence は 1 フレームぶんの無音を返す。音はまだ作っていないが、ウィンドウ版は音のサンプルの数で速さを合わせるので、数だけはそろえる。
+// 返すスライスは次のフレームでも使い回す。
 func (g *gba) silence() []machine.StereoSample {
 	if g.sampleRate <= 0 {
 		return nil

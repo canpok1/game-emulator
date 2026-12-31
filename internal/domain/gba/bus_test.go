@@ -177,12 +177,43 @@ func TestBusWaitControl(t *testing.T) {
 	if got, want := b.read16(0x04000204), uint32(0x5FFF); got != want {
 		t.Errorf("wrong WAITCNT\nwant:%#x\ngot :%#x", want, got)
 	}
-	// CPU は ROM の上の ARM 命令を実行している。待ちは N = 8、S = 1
+	// CPU は ROM の上の ARM 命令を実行している。待ちは N = 8、S = 1。32 ビットなので、2 回目の 16 ビット（1 + 1）が足される
 	if got, want := [2]int64{b.cpu.codeN, b.cpu.codeS}, [2]int64{9 + 2, 2 + 2}; got != want {
 		t.Errorf("wrong code cycles\nwant:%v\ngot :%v", want, got)
 	}
 	b.write32(0x04000800, 0x0E000020)
 	if got, want := b.wait.n16[regionEWRAM], int64(2); got != want {
 		t.Errorf("wrong EWRAM cycles\nwant:%d\ngot :%d", want, got)
+	}
+}
+
+// TestBusStoredRegister は、まだ作っていない部品のレジスタに書いた値が読めることを確かめる。
+func TestBusStoredRegister(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		addr  uint32
+		write func(b *bus, addr uint32)
+		want  uint32
+	}{
+		{"when background control, keep 16bit", 0x04000008, func(b *bus, addr uint32) { b.write16(addr, 0x1234) }, 0x1234},
+		{"when sound, keep 16bit", 0x04000088, func(b *bus, addr uint32) { b.write16(addr, 0x0200) }, 0x0200},
+		{"when write upper byte, keep lower byte", 0x04000050, func(b *bus, addr uint32) {
+			b.write16(addr, 0x1234)
+			b.write8(addr+1, 0x56)
+		}, 0x5634},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := newTestBus()
+			tt.write(b, tt.addr)
+			if got := b.read16(tt.addr); got != tt.want {
+				t.Errorf("wrong value\nwant:%#x\ngot :%#x", tt.want, got)
+			}
+		})
 	}
 }

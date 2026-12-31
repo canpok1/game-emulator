@@ -114,3 +114,35 @@ func TestKeypad(t *testing.T) {
 		})
 	}
 }
+
+// TestKeypadRequestOnce は、ボタンの割り込みを、KEYCNT の条件が成り立った瞬間に 1 回だけ要求することを確かめる。
+func TestKeypadRequestOnce(t *testing.T) {
+	t.Parallel()
+
+	a := machine.Buttons(0).With(machine.ButtonA)
+	tests := []struct {
+		name string
+		then []machine.Buttons // A を押して IF を消したあとの、フレームごとのボタン
+		want uint32
+	}{
+		{"when held, no more request", []machine.Buttons{a, a}, 0},
+		{"when released and pressed again, request again", []machine.Buttons{0, a}, intKeypad},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := newTestBus()
+			b.write16(0x04000132, keyIRQEnable|1)
+			b.setButtons(a)
+			b.write16(0x04000202, 0xFFFF)
+			for _, pressed := range tt.then {
+				b.setButtons(pressed)
+			}
+			if got := b.read16(0x04000202); got != tt.want {
+				t.Errorf("wrong IF\nwant:%#x\ngot :%#x", tt.want, got)
+			}
+		})
+	}
+}

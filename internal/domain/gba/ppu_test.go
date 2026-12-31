@@ -44,6 +44,7 @@ func TestPPUBitmap(t *testing.T) {
 		{"when mode 5 and right of bitmap, backdrop", 5 | dispBG2, 0, testRed, 160, 0, wantBlue},
 		{"when mode 5 and below bitmap, backdrop", 5 | dispBG2, 0, testRed, 0, 128, wantBlue},
 		{"when BG2 is off, backdrop", 3, (y*240 + x) * 2, testRed, x, y, wantBlue},
+		{"when tile mode is not supported yet, backdrop", dispBG2, 0, testRed, x, y, wantBlue},
 		{"when forced blank, white", 3 | dispBG2 | dispForcedBlank, (y*240 + x) * 2, testRed, x, y, wantWhite},
 	}
 
@@ -100,6 +101,33 @@ func TestPPUStatus(t *testing.T) {
 			}
 			if got, want := b.read16(0x04000004), tt.wantStatus|match<<8|statVBlankIRQ|statHBlankIRQ|statVCountIRQ; got != want {
 				t.Errorf("wrong DISPSTAT\nwant:%#x\ngot :%#x", want, got)
+			}
+		})
+	}
+}
+
+// TestPPUCompareLine は、DISPSTAT に比べるラインを書くと、VCount のフラグがすぐ変わることを確かめる。今のラインは 0。
+func TestPPUCompareLine(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		line uint32
+		want uint32
+	}{
+		{"when current line, set", 0, statVCount},
+		{"when other line, clear", 1, 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			b := newTestBus()
+			b.write16(0x04000004, (1-tt.line)<<8)
+			b.write16(0x04000004, tt.line<<8)
+			if got := b.read16(0x04000004) & statVCount; got != tt.want {
+				t.Errorf("wrong VCount flag\nwant:%#x\ngot :%#x", tt.want, got)
 			}
 		})
 	}
