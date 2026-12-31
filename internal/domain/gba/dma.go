@@ -28,11 +28,12 @@ const (
 	dmaReload    = 3 // 写し先だけ
 )
 
-// 始めるとき（CNT_H の bit 12〜13）。3 の「特別」（音の FIFO・ビデオキャプチャ）はまだ始まらない。
+// 始めるとき（CNT_H の bit 12〜13）。dmaSpecial は、DMA1・2 では音の FIFO が続きを頼んだとき。DMA3 のビデオキャプチャはまだ始まらない。
 const (
 	dmaImmediate = 0
 	dmaAtVBlank  = 1
 	dmaAtHBlank  = 2
+	dmaSpecial   = 3
 )
 
 // dmaChannel は DMA 1 本。
@@ -131,8 +132,16 @@ func (c *dmaChannel) timing() uint16 {
 	return c.control >> 12 & 3
 }
 
-// count は CNT_L の写す回数を返す。0 は最大の回数。
+// feedsFIFO は、音の FIFO に続きを写す DMA かを返す。回数・幅・写し先の動かし方の設定によらず、32 ビットを 4 回、同じ場所に写す。
+func (c *dmaChannel) feedsFIFO(i int) bool {
+	return (i == 1 || i == 2) && c.timing() == dmaSpecial
+}
+
+// count は写す回数を返す。CNT_L の 0 は最大の回数。
 func (c *dmaChannel) count(i int) uint32 {
+	if c.feedsFIFO(i) {
+		return fifoTransfers
+	}
 	limit := uint32(1 << 14)
 	if i == dmaLast {
 		limit = 1 << 16
@@ -143,23 +152,42 @@ func (c *dmaChannel) count(i int) uint32 {
 	return limit
 }
 
-// trigger は、timing で始まる DMA を始める。繰り返しの 2 回目からは、ここで回数と写し先を入れ直す。
+// trigger は、timing で始まる DMA を始める。
 func (d *dmaController) trigger(timing uint16) {
 	for i := range d.ch {
 		c := &d.ch[i]
 		if c.control&dmaEnable == 0 || c.timing() != timing {
 			continue
 		}
-		d.active |= 1 << i
-		if c.left != 0 { // 1 回目か、まだ写している途中
-			continue
-		}
-		c.left = c.count(i)
-		if c.control>>5&3 == dmaReload {
-			_, mask := addressMask(i)
-			c.dst = c.dest & mask
+		d.start(i)
+	}
+}
+
+// start は DMA i を始める。繰り返しの 2 回目からは、回数と写し先を入れ直す。
+func (d *dmaController) start(i int) {
+	c := &d.ch[i]
+	d.active |= 1 << i
+	if c.left != 0 { // 1 回目か、まだ写している途中
+		return
+	}
+	c.left = c.count(i)
+	if c.control>>5&3 == dmaReload {
+		_, mask := addressMask(i)
+		c.dst = c.dest & mask
+	}
+}
+
+// triggerFIFO は、I/O レジスタの先頭から fifo の位置にある音の FIFO に写す DMA を始める。始めたら true を返す。
+func (d *dmaController) triggerFIFO(fifo uint32) bool {
+	started := false
+	for i := range d.ch {
+		c := &d.ch[i]
+		if c.control&dmaEnable != 0 && c.feedsFIFO(i) && regionOf(c.dst) == regionIO && c.dst&ioMask == fifo {
+			d.start(i)
+			started = true
 		}
 	}
+	return started
 }
 
 // runDMA は、写している DMA のうち番号のいちばん小さいものを、次のイベントの時刻か終わりまで進める。
@@ -172,6 +200,9 @@ func (b *bus) runDMA() {
 	}
 	srcStep := dmaStep(c.control>>7&3, size)
 	dstStep := dmaStep(c.control>>5&3, size)
+	if c.feedsFIFO(i) {
+		size, srcStep, dstStep = 4, dmaStep(c.control>>7&3, 4), 0
+	}
 	for {
 		b.transfer(c, size)
 		c.src += srcStep

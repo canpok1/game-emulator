@@ -2,7 +2,7 @@
 
 GBA（ゲームボーイアドバンス）を実装・レビューするときに参照する仕様の要約。一次情報は [GBATEK](https://problemkaputt.de/gbatek.htm) で、各節の「出典」に元の節へのリンクを書いてある。
 
-CPU・メモリ・割り込み・タイマー・DMA と、画面を動かすのに要る点に絞っている。音・セーブは、それぞれを作るときに足す。網羅はしていないので、ここに無いこと・ここの記述で判断がつかないことは出典を読む。書き方のルールは [docs/spec/README.md](../README.md#書き方のルール) にある。
+CPU・メモリ・割り込み・タイマー・DMA・画面・音を動かすのに要る点に絞っている。セーブは、作るときに足す。網羅はしていないので、ここに無いこと・ここの記述で判断がつかないことは出典を読む。書き方のルールは [docs/spec/README.md](../README.md#書き方のルール) にある。
 
 ## 部品ごとの要約
 
@@ -13,6 +13,7 @@ CPU・メモリ・割り込み・タイマー・DMA と、画面を動かすの�
 | [cpu-thumb.md](./cpu-thumb.md) | 16 ビットの Thumb 命令の形と動き | `internal/domain/gba/cpu_thumb*.go` |
 | [memory-map.md](./memory-map.md) | アドレス空間、ミラー、バスの幅と待ち、WAITCNT と先読み、使われていない場所の読み出し、画面用メモリへの 8 ビットの書き込み、I/O レジスタの一覧 | `internal/domain/gba/bus*.go` |
 | [ppu.md](./ppu.md) | 画面：フレームのタイミング、DISPCNT・DISPSTAT・VCOUNT、背景（タイル・回転と拡大縮小・ビットマップ）、スプライト、ウィンドウ、モザイク、特殊効果、パレットと色 | `internal/domain/gba/ppu*.go` |
+| [apu.md](./apu.md) | 音：チャンネル 1〜4、DMA の音（FIFO）、音量と足し方 | `internal/domain/gba/apu*.go` |
 | [timer.md](./timer.md) | タイマー 4 本 | `internal/domain/gba/timer*.go` |
 | [dma.md](./dma.md) | DMA 4 本 | `internal/domain/gba/dma*.go` |
 | [interrupt.md](./interrupt.md) | IE・IF・IME、BIOS の割り込み処理、HALT・STOP、ボタン（KEYINPUT・KEYCNT） | `internal/domain/gba/interrupt*.go`・`keypad*.go` |
