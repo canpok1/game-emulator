@@ -6,6 +6,7 @@
 |---|---|---|
 | NES | [`docs/spec/nes/`](./nes/README.md) | [NESdev Wiki](https://www.nesdev.org/wiki/) |
 | GB | [`docs/spec/gb/`](./gb/README.md) | [Pan Docs](https://gbdev.io/pandocs/)（命令の細部は [gbz80(7)](https://rgbds.gbdev.io/docs/gbz80.7)） |
+| GBA | [`docs/spec/gba/`](./gba/README.md) | [GBATEK](https://problemkaputt.de/gbatek.htm)（届かない環境での読み方は [gba/README.md](./gba/README.md#出典の読み方)） |
 
 ## 書き方のルール
 

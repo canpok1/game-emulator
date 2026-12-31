@@ -2,7 +2,7 @@
 
 ## プロジェクト概要
 
-game-emulator は Go で書く、複数のゲーム機に対応したエミュレータ。NES（ファミコン）と GB（ゲームボーイ、白黒とカラー）を動かす。NES は [canpok1/nes-go](https://github.com/canpok1/nes-go) から移植する。
+game-emulator は Go で書く、複数のゲーム機に対応したエミュレータ。NES（ファミコン）と GB（ゲームボーイ、白黒とカラー）を動かす。GBA（ゲームボーイアドバンス）は作っている途中。NES は [canpok1/nes-go](https://github.com/canpok1/nes-go) から移植する。
 進め方は [docs/development/roadmap.md](../docs/development/roadmap.md) を参照する。
 
 ## CLAUDE.md の方針
@@ -38,7 +38,7 @@ game-emulator は Go で書く、複数のゲーム機に対応したエミュ�
 - 市販ゲームの画面（スクリーンショット・録画・画面なしの PNG や MP4）を、リポジトリ・PR・Issue・コメントに載せない。テストや説明の画面は `test/roms/` の ROM で撮る
 - PR・コミット・コード・ドキュメントに市販ゲームの作品名を書かない（「マッパー0の市販 ROM」のように書く）
 - 機能の要望（MCP・自動操作スクリプト・ウィンドウなど）を受けたら、作る前に [feature-policy.md](../docs/development/feature-policy.md) の基準に照らして、入れる・説明で済ませる・入れないのどれかを理由つきで返す。入れたか入れなかったかを決めたら、同じ文書の「これまでの判断」に足す
-- エミュレーションの振る舞いを実装・修正するときは、[docs/spec/](../docs/spec/README.md) のハードごとの仕様要約に従う。要約に無いことは出典（NES は NESdev Wiki、GB は Pan Docs）で確かめ、記憶だけで実装しない
+- エミュレーションの振る舞いを実装・修正するときは、[docs/spec/](../docs/spec/README.md) のハードごとの仕様要約に従う。要約に無いことは出典（NES は NESdev Wiki、GB は Pan Docs、GBA は GBATEK）で確かめ、記憶だけで実装しない
 - `.go` を変更したら、コミット前に `make check` と `make test` を通す（[contributing.md](../docs/development/contributing.md)）。層の依存の向きや使ってはいけない関数は golangci-lint で検査している
 - main に直接コミットしない（フックで止まる）。作業ブランチを切って PR を出す
 - PR のタイトルは「種別：内容」（全角コロン）にする。スカッシュマージで main のコミットの件名になり、リリースノートの元になる（[contributing.md](../docs/development/contributing.md#pr-のタイトルとコミットの件名)）
