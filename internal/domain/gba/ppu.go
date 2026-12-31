@@ -182,7 +182,7 @@ func (b *bus) drawLine() {
 		return
 	}
 	for x, c := range b.composeLine() {
-		putPixel(out, x, uint16(c))
+		putPixel(out, x, uint16(c)) // 色だけにする
 	}
 }
 

@@ -109,16 +109,17 @@ func TestPPUWindowObject(t *testing.T) {
 		attr0   uint32
 		inside  uint32
 		outside uint32
-		x       int
+		x, y    int
 		want    color.RGBA
 	}{
-		{"when dot is not transparent, inside", dispOBJ | dispOBJWindow, window, 0, hideBG0<<8 | showAll, 0, wantGreen},
-		{"when dot is transparent, outside", dispOBJ | dispOBJWindow, window, 0, hideBG0<<8 | showAll, 1, wantRed},
-		{"when OBJ is off, no window", dispOBJWindow, window, 0, hideBG0<<8 | showAll, 0, wantRed},
-		{"when object window is off, no window", dispOBJ, window, 0, hideBG0<<8 | showAll, 0, wantRed},
-		{"when window 1 overlaps, window 1 is used", dispOBJ | dispOBJWindow | dispWindow1, window, showAll << 8, hideBG0<<8 | hideBG, 0, wantRed},
-		{"when objects are shown outside, draw", dispOBJ | dispWindow1, 0, 0, 1<<layerOBJ | 1, 0, wantWhite},
-		{"when objects are hidden outside, no draw", dispOBJ | dispWindow0, 0, 0, 1, 0, wantRed},
+		{"when dot is not transparent, inside", dispOBJ | dispOBJWindow, window, 0, hideBG0<<8 | showAll, 0, 0, wantGreen},
+		{"when dot is transparent, outside", dispOBJ | dispOBJWindow, window, 0, hideBG0<<8 | showAll, 1, 0, wantRed},
+		{"when line is under the object, outside", dispOBJ | dispOBJWindow, window, 0, hideBG0<<8 | showAll, 0, 8, wantRed},
+		{"when OBJ is off, no window", dispOBJWindow, window, 0, hideBG0<<8 | showAll, 0, 0, wantRed},
+		{"when object window is off, no window", dispOBJ, window, 0, hideBG0<<8 | showAll, 0, 0, wantRed},
+		{"when window 1 overlaps, window 1 is used", dispOBJ | dispOBJWindow | dispWindow1, window, showAll << 8, hideBG0<<8 | hideBG, 0, 0, wantRed},
+		{"when objects are shown outside, draw", dispOBJ | dispWindow1, 0, 0, 1<<layerOBJ | 1, 0, 0, wantWhite},
+		{"when objects are hidden outside, no draw", dispOBJ | dispWindow0, 0, 0, 1, 0, 0, wantRed},
 	}
 
 	for _, tt := range tests {
@@ -136,7 +137,7 @@ func TestPPUWindowObject(t *testing.T) {
 			}
 			b.writeAll(objectWrites(0, tt.attr0, 0, 0))
 			out := g.RunFrame(machine.Input{})
-			if got := out.Frame.RGBAAt(tt.x, 0); got != tt.want {
+			if got := out.Frame.RGBAAt(tt.x, tt.y); got != tt.want {
 				t.Errorf("wrong color\nwant:%v\ngot :%v", tt.want, got)
 			}
 		})

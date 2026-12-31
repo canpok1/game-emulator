@@ -2,7 +2,8 @@ package gba
 
 // 仕様: docs/spec/gba/ppu.md の「ウィンドウ」
 
-// windowEffect は、WININ・WINOUT のビットのうち、特殊効果を使うかの番号。その下は層の番号（layerOBJ など）と同じ。
+// windowEffect は、WININ・WINOUT の 6 ビットのうち、特殊効果を使うかのビットの番号。
+// 0〜4 は背景とスプライトを出すかで、BLDCNT と同じ並び。5 だけが BLDCNT（layerBackdrop）と違う。
 const windowEffect = 5
 
 // windows はウィンドウのレジスタ。
@@ -12,7 +13,8 @@ type windows struct {
 	inside, outside      uint16
 }
 
-// drawWindows は、今のラインのドットごとに、出してよい層を決める。objects は、スプライトを出しているか。
+// drawWindows は、今のラインのドットごとに、出してよい層を決める。
+// objects は、スプライトを出しているか（出していなければ、スプライトのウィンドウも無い）。
 func (p *ppu) drawWindows(objects bool) {
 	l, w := &p.lines, &p.windows
 	for x := range l.enable {

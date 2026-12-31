@@ -100,6 +100,7 @@ var bgKinds = [8][bgCount]bgKind{
 // drawBG は、背景 i の今のラインの色を返す。
 func (b *bus) drawBG(i int, kind bgKind) []uint16 {
 	p := &b.ppu
+	// width はモザイクのまとまりの幅、back は、まとまりのいちばん上のラインまでの距離
 	width, back := 1, 0
 	if p.bg[i].control&bgMosaic != 0 {
 		width = int(p.mosaic&0xF) + 1
@@ -112,7 +113,7 @@ func (b *bus) drawBG(i int, kind bgKind) []uint16 {
 		out = b.drawAffine(i, kind, back)
 	}
 	if width > 1 {
-		for x := range out {
+		for x := range out { // まとまりの左端の色を広げる
 			out[x] = out[x-x%width]
 		}
 	}
@@ -210,6 +211,7 @@ func (b *bus) drawTile8(out *[tileSize]uint16, addr, palette int, flip bool) {
 func (b *bus) drawAffine(i int, kind bgKind, back int) []uint16 {
 	p := &b.ppu
 	a := &p.affine[i-2]
+	// 1 ラインで (pb, pd) ずつ進んできたので、back ラインぶん戻す
 	x, y := a.x-int32(back)*int32(int16(a.pb)), a.y-int32(back)*int32(int16(a.pd))
 	dx, dy := int32(int16(a.pa)), int32(int16(a.pc))
 	out := p.lines.bg[:screenWidth]

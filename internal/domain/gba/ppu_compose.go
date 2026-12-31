@@ -9,10 +9,10 @@ var transparentTile = [tileSize]uint16{
 	transparent, transparent, transparent, transparent, transparent, transparent, transparent, transparent,
 }
 
-// 重ねるもの（層）の番号。ウィンドウ（WININ・WINOUT）と BLDCNT のビットの番号でもある。BG0〜BG3 は 0〜3。
+// 重ねるもの（層）の番号。BLDCNT のビットの番号でもある。BG0〜BG3 は 0〜3。
 const (
 	layerOBJ      = 4
-	layerBackdrop = 5 // BLDCNT だけ
+	layerBackdrop = 5
 )
 
 // lineBuffers は、1 ラインを描くあいだだけ使う場所。
@@ -22,11 +22,12 @@ type lineBuffers struct {
 	obj objLine
 	// top・below は、重ねた結果のいちばん上と、そのすぐ下のドット（色と、特殊効果の印）
 	top, below [screenWidth]uint32
-	// enable は、ドットごとの、出してよい層のビット（ウィンドウで決まる）
+	// enable は、ドットごとの、WININ・WINOUT の 6 ビット。ウィンドウを使うとき（windowed）だけ中身がある
 	enable [screenWidth]uint8
 }
 
-// composeLine は、今のラインの背景とスプライトを重ね、特殊効果を付けて返す。下位 15 ビットが色。
+// composeLine は、今のラインの背景とスプライトを重ね、特殊効果を付けて返す。
+// 下位 15 ビットが色で、上のビットには特殊効果の印が残っている。
 func (b *bus) composeLine() *[screenWidth]uint32 {
 	p := &b.ppu
 	l := &p.lines

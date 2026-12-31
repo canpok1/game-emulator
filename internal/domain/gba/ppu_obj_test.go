@@ -378,6 +378,7 @@ func TestPPUObjectCyclesPartial(t *testing.T) {
 	}{
 		{"when 1210 - 18 x 64 = 58 cycles are left, 58 dots", 0, 18, 58},
 		{"when affine and 1210 - 8 x 138 = 106 cycles are left, (106 - 10) / 2 dots", objAffine, 8, 48},
+		{"when mosaic and 58 cycles are left, do not spread to the end of the block", objMosaic, 18, 58},
 	}
 
 	for _, tt := range tests {
@@ -389,6 +390,7 @@ func TestPPUObjectCyclesPartial(t *testing.T) {
 			for i := range uint32(64 * 32 / 2) {
 				b.write16(testOBJTile+512*32+i*2, 0x1111)
 			}
+			b.write16(0x0400004C, 15<<8)
 			for i := range tt.count {
 				b.writeAll(objectWrites(i, tt.attr0, 3<<14, 0))
 			}

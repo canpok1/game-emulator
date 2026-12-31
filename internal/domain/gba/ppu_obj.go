@@ -162,13 +162,14 @@ func (b *bus) drawObject(o *object, dots int) {
 		}
 		v = row << 8
 	}
+	// モザイクの最後のまとまりは、範囲の外まで続く。サイクルが足りずに途中で切れるときは、そこで終わる
 	if over := (o.x + dots) % mosaicX; dots == o.boxWidth && over > 0 {
-		dots += mosaicX - over // モザイクの最後のひとまとまりは、範囲の外まで続く
+		dots += mosaicX - over
 	}
 	for i := max(0, -o.x); i < min(dots, screenWidth-o.x); i++ {
 		at := i
 		if mosaicX > 1 {
-			at = max(0, i-(o.x+i)%mosaicX)
+			at = max(0, i-(o.x+i)%mosaicX) // まとまりの左端の色。範囲より左なら、範囲の左端の色
 		}
 		b.putObjectDot(o, o.x+i, (u+du*at)>>8, (v+dv*at)>>8)
 	}

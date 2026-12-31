@@ -36,6 +36,15 @@ func TestPPUMosaic(t *testing.T) {
 		{"when text and dot is not at the left top, hide", dispBG0, mosaic4x3, []memoryWrite{
 			{0x04000008, 16<<8 | bgMosaic}, {testVRAM + 16*mapBlock, 1}, {testVRAM + 32, 1 << 4},
 		}, [4]int{}},
+		// ずらしたので、絵の (1, 1) が画面の (0, 0) に来る
+		{"when text is scrolled, blocks start at the screen corner", dispBG0, mosaic4x3, []memoryWrite{
+			{0x04000008, 16<<8 | bgMosaic}, {0x04000010, 1}, {0x04000012, 1},
+			{testVRAM + 16*mapBlock, 1}, {testVRAM + 32 + 4, 1 << 4},
+		}, [4]int{0, 0, 4, 3}},
+		// 1 ライン下がるごとに絵が 1 ドット左にずれる。ライン 6 では、絵の x = 14 が画面の x = 8 に来る
+		{"when bitmap is sheared, use the top line of the block", 3 | dispBG0<<2, mosaic4x3, append([]memoryWrite{
+			{0x0400000C, bgMosaic}, {0x04000022, 0x100}, {bitmapDot + 6*2, testRed},
+		}, bitmap...), [4]int{8, 6, 12, 9}},
 		{"when bitmap, spread the left top dot", 3 | dispBG0<<2, mosaic4x3, append([]memoryWrite{
 			{0x0400000C, bgMosaic}, {bitmapDot, testRed},
 		}, bitmap...), [4]int{8, 6, 12, 9}},
@@ -43,6 +52,10 @@ func TestPPUMosaic(t *testing.T) {
 		// スプライトの絵の左上（タイル 1）のドットだけが赤い
 		{"when object, spread the left top dot", objects, 2<<12 | 3<<8,
 			objectWrites(0, objMosaic|6, 8, 1), [4]int{8, 6, 12, 9}},
+		{"when affine object, spread the left top dot", objects, 2<<12 | 3<<8,
+			append(objectWrites(0, objMosaic|objAffine|6, 8, 1), affineWrites(0x100, 0, 0, 0x100)...), [4]int{8, 6, 12, 9}},
+		{"when object is upside down, spread the left bottom dot", objects, 2<<12 | 3<<8,
+			objectWrites(0, objMosaic|6, objFlipY|8, 3), [4]int{8, 6, 12, 9}},
 		{"when object and mosaic bit is 0, one dot", objects, 2<<12 | 3<<8,
 			objectWrites(0, 6, 8, 1), [4]int{8, 6, 9, 7}},
 		{"when object is not at the start of a block, cut at the object", objects, 2<<12 | 3<<8,
@@ -64,6 +77,7 @@ func TestPPUMosaic(t *testing.T) {
 				{0x0400004C, tt.mosaic},
 				{testOBJTile + 32, 1},
 				{testOBJTile + 64 + 2, 1 << 12},
+				{testOBJTile + 96 + 28, 1},
 			})
 			b.writeAll(tt.writes)
 			out := g.RunFrame(machine.Input{})
