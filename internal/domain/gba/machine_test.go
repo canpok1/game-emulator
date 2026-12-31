@@ -1,6 +1,7 @@
 package gba
 
 import (
+	"image"
 	"math"
 	"slices"
 	"testing"
@@ -92,6 +93,9 @@ func TestRunFrameOutput(t *testing.T) {
 		out := g.RunFrame(machine.Input{SkipFrame: i%2 == 1})
 		if got, want := out.Frame != nil, i%2 == 0; got != want {
 			t.Fatalf("wrong frame existence; frame: %d\nwant:%v\ngot :%v", i, want, got)
+		}
+		if want := image.Rect(0, 0, 240, 160); out.Frame != nil && out.Frame.Bounds() != want {
+			t.Fatalf("wrong frame size\nwant:%v\ngot :%v", want, out.Frame.Bounds())
 		}
 		samples += len(out.Audio)
 	}

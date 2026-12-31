@@ -93,6 +93,7 @@ func TestKeypad(t *testing.T) {
 		{"when A is pressed, bit 0 is 0", 0, press(machine.ButtonA), 0x3FE, false},
 		{"when directions are pressed, bits 4 to 7 are 0", 0, press(machine.ButtonRight, machine.ButtonLeft, machine.ButtonUp, machine.ButtonDown), 0x30F, false},
 		{"when others are pressed, their bits are 0", 0, press(machine.ButtonB, machine.ButtonSelect, machine.ButtonStart, machine.ButtonR, machine.ButtonL), 0x0F1, false},
+		{"when X and Y are pressed, ignore them", 0, press(machine.ButtonX, machine.ButtonY), 0x3FF, false},
 		{"when any of selected is pressed, request", keyIRQEnable | aAndL, press(machine.ButtonA), 0x3FE, true},
 		{"when all are required but one is pressed, no request", keyIRQEnable | keyIRQAll | aAndL, press(machine.ButtonA), 0x3FE, false},
 		{"when all are required and pressed, request", keyIRQEnable | keyIRQAll | aAndL, press(machine.ButtonA, machine.ButtonL), 0x1FE, true},
