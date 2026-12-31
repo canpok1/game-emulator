@@ -95,8 +95,8 @@ func TestRunFrameOutput(t *testing.T) {
 		}
 		samples += len(out.Audio)
 	}
-	// 600 フレーム × 280896 サイクル ÷ 16777216 Hz × 48000 Hz
-	if want := 482189; samples != want {
+	// (600 フレーム × 280896 サイクル − 1 フレーム目に無い VBlank の 68 ライン × 1232 サイクル) ÷ 16777216 Hz × 48000 Hz
+	if want := 481950; samples != want {
 		t.Errorf("wrong number of samples\nwant:%d\ngot :%d", want, samples)
 	}
 	if got, want := g.bus.clk.now/cyclesPerFrame, int64(frames-1); got != want {
@@ -147,13 +147,17 @@ func TestVBlankIntrWait(t *testing.T) {
 func TestStop(t *testing.T) {
 	t.Parallel()
 
-	g := newTestGBA()
+	g := newGBA(&cartridge{rom: newTestROM()}, 48000)
 	b := g.bus
 	b.write16(0x04000200, intKeypad)
 	b.write16(0x04000132, keyIRQEnable|1)
 	b.write8(0x04000301, 0x80)
 	before := b.clk.now
-	g.RunFrame(machine.Input{})
+	out := g.RunFrame(machine.Input{})
+	// ウィンドウ版は音のサンプルの数で速さを合わせるので、止まっていても 1 フレームぶん（48000 ÷ 約 59.73）を返す
+	if got, want := len(out.Audio), 803; got != want {
+		t.Errorf("wrong number of samples while stopped\nwant:%d\ngot :%d", want, got)
+	}
 	if got := b.clk.now; got != before {
 		t.Errorf("wrong time while stopped\nwant:%d\ngot :%d", before, got)
 	}

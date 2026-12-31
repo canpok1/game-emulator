@@ -16,9 +16,7 @@ const (
 
 // I/O レジスタの、先頭（$04000000）からの位置。
 const (
-	regSOUND = 0x060 // これより前は画面（ppu_io.go）
-	regFIFO  = 0x0A0
-
+	// $060 より前は画面（ppu_io.go）、$060〜$0A7 は音（apu.go）
 	regDMA0      = 0x0B0
 	regDMAEnd    = 0x0E0
 	regTimer0    = 0x100
@@ -40,7 +38,7 @@ const (
 
 // ioRegisters は、どの部品のものでもない I/O レジスタ。
 type ioRegisters struct {
-	// stored は、まだ作っていない部品（音・通信）のレジスタに書いた値。読むと同じ値を返す
+	// stored は、まだ作っていない部品（通信）のレジスタに書いた値。読むと同じ値を返す
 	stored  [ioSize / 2]uint16
 	waitcnt uint16
 	// postflg は POSTFLG（$300）。同じ 16 ビットの上位の HALTCNT（$301）は書くだけなので、値を持たない
@@ -66,6 +64,9 @@ func (b *bus) readIO16(off uint32) (v uint16, ok bool) {
 	switch {
 	case off < regPPUEnd:
 		return b.ppu.read(off)
+	case off >= regSOUND1CNTL && off < regSoundEnd:
+		b.overflowTimers()
+		return b.apu.read(off, b.clk.now)
 	case off >= regDMA0 && off < regDMAEnd:
 		return b.dma.read(off - regDMA0)
 	case off >= regTimer0 && off < regTimers:
@@ -94,8 +95,7 @@ func (b *bus) readIO16(off uint32) (v uint16, ok bool) {
 
 // isStoredReadable は、まだ作っていない部品のレジスタのうち、読めるものかを返す。
 func isStoredReadable(off uint32) bool {
-	return off >= regSOUND && off < regFIFO ||
-		off >= regSerial && off < regSerialEnd
+	return off >= regSerial && off < regSerialEnd
 }
 
 // writeIO16 は、addr にある 16 ビットのレジスタのうち、mask のビットに v を書く。
@@ -105,6 +105,9 @@ func (b *bus) writeIO16(addr uint32, v, mask uint16) {
 	case off < regPPUEnd:
 		b.ppu.write(off, v, mask)
 	case off == regKEYINPUT: // 読むだけ
+	case off >= regSOUND1CNTL && off < regSoundEnd:
+		b.overflowTimers()
+		b.apu.write(off, v, mask, b.clk.now)
 	case off >= regDMA0 && off < regDMAEnd:
 		if b.dma.write(off-regDMA0, v, mask) {
 			b.clk.yield()

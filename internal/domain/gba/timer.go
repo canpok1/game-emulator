@@ -8,6 +8,8 @@ const (
 	timerCount = 4
 	// timerPeriod はカウンタが 1 周する数
 	timerPeriod = 1 << 16
+	// soundTimers は、音の FIFO を進められるタイマー（0・1）の数
+	soundTimers = 2
 	// never は、起きないイベントの時刻
 	never = math.MaxInt64
 )
@@ -106,18 +108,21 @@ func (b *bus) overflowTimers() {
 				continue
 			}
 			t.since = t.overflowAt
-			b.reloadTimer(i)
+			b.reloadTimer(i, t.since)
 			t.schedule()
 		}
 	}
 }
 
-// reloadTimer は、あふれたタイマー i に値を入れ直し、割り込みを要求し、つながっている次のタイマーを進める。
-func (b *bus) reloadTimer(i int) {
+// reloadTimer は、時刻 at にあふれたタイマー i に値を入れ直し、割り込みを要求し、音の FIFO と、つながっている次のタイマーを進める。
+func (b *bus) reloadTimer(i int, at int64) {
 	t := &b.timers[i]
 	t.count = t.reload
 	if t.control&timerIRQ != 0 {
 		b.request(intTimer0 << i)
+	}
+	if i < soundTimers {
+		b.clockFIFO(i, at)
 	}
 	if i+1 == timerCount {
 		return
@@ -128,6 +133,6 @@ func (b *bus) reloadTimer(i int) {
 	}
 	next.count++
 	if next.count == 0 {
-		b.reloadTimer(i + 1)
+		b.reloadTimer(i+1, at)
 	}
 }

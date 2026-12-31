@@ -1,7 +1,7 @@
 // Package gba は GBA（ゲームボーイアドバンス）のハード。
 //
 // CPU（cpu*.go）は、次に何かが起きる時刻（clock.next）までまとめて命令を実行する。画面・タイマー・DMA は
-// bus がその時刻ごとに進める（processEvents・runDMA）。サイクルごとに全部品を進めないのは、CPU が速く、毎サイクル
+// bus がその時刻ごとに進める（processEvents・runDMA）。音は、レジスタを読み書きするときなどにまとめて進める（apu.catchUp）。サイクルごとに全部品を進めないのは、CPU が速く、毎サイクル
 // 進めると遅くなりすぎるため。
 package gba
 
@@ -63,19 +63,15 @@ func (Factory) New(rom []byte, opts machine.Options) (machine.Machine, error) {
 // gba は電源が入った GBA。
 type gba struct {
 	bus *bus
-
-	// sampleRate は音のサンプルレート。0 以下なら音を返さない
-	sampleRate int
-	// audioRest は、前のフレームまでに返しきれなかった音の端数（1 / clockHz サンプル単位）
-	audioRest int64
-	audio     []machine.StereoSample
 }
 
+// newGBA は電源を入れた GBA を作る。sampleRate は音のサンプルレートで、0 以下なら音を返さない。
 func newGBA(cart *cartridge, sampleRate int) *gba {
 	b := newBus(cart)
 	b.setButtons(0)
 	b.boot()
-	return &gba{bus: b, sampleRate: sampleRate}
+	b.apu.sampler.rate = sampleRate
+	return &gba{bus: b}
 }
 
 // RunFrame は machine.Machine を満たす。VBlank に入るまで進める。
@@ -95,26 +91,15 @@ func (g *gba) RunFrame(in machine.Input) machine.Output {
 		}
 		b.processEvents()
 	}
-	out := machine.Output{Audio: g.silence()}
+	b.overflowTimers()
+	if b.stopped {
+		b.apu.silence()
+	}
+	out := machine.Output{Audio: b.apu.takeSamples(b.clk.now)}
 	if !in.SkipFrame {
 		out.Frame = b.ppu.frame
 	}
 	return out
-}
-
-// silence は 1 フレームぶんの無音を返す。音はまだ作っていないが、ウィンドウ版は音のサンプルの数で速さを合わせるので、数だけはそろえる。
-// 返すスライスは次のフレームでも使い回す。
-func (g *gba) silence() []machine.StereoSample {
-	if g.sampleRate <= 0 {
-		return nil
-	}
-	total := g.audioRest + int64(g.sampleRate)*cyclesPerFrame
-	g.audioRest = total % clockHz
-	n := int(total / clockHz)
-	if cap(g.audio) < n {
-		g.audio = make([]machine.StereoSample, n)
-	}
-	return g.audio[:n]
 }
 
 // processEvents は、時刻が来た画面とタイマーの処理をして、次に何かが起きる時刻を決める。

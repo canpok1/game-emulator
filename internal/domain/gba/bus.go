@@ -33,6 +33,7 @@ type bus struct {
 
 	io     ioRegisters
 	ppu    ppu
+	apu    apu
 	timers timers
 	dma    dmaController
 	intr   interrupts
@@ -45,6 +46,7 @@ func newBus(cart *cartridge) *bus {
 	b := &bus{bios: biosImage, cart: cart, wait: newWaitStates()}
 	b.io.memoryControl = memoryControlInitial
 	b.ppu.powerOn()
+	b.apu.powerOn()
 	b.timers.powerOn()
 	b.cpu = newCPU(b, &b.clk, b.wait)
 	return b
