@@ -197,9 +197,8 @@ func TestBusStoredRegister(t *testing.T) {
 		write func(b *bus, addr uint32)
 		want  uint32
 	}{
-		{"when background control, keep 16bit", 0x04000008, func(b *bus, addr uint32) { b.write16(addr, 0x1234) }, 0x1234},
 		{"when sound, keep 16bit", 0x04000088, func(b *bus, addr uint32) { b.write16(addr, 0x0200) }, 0x0200},
-		{"when write upper byte, keep lower byte", 0x04000050, func(b *bus, addr uint32) {
+		{"when write upper byte, keep lower byte", 0x04000080, func(b *bus, addr uint32) {
 			b.write16(addr, 0x1234)
 			b.write8(addr+1, 0x56)
 		}, 0x5634},

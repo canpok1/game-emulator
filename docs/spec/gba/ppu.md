@@ -1,6 +1,6 @@
 # 画面（PPU）
 
-240×160 ドット、15 ビット色。この要約は、フレームのタイミングとビットマップのモードまで。
+240×160 ドット、15 ビット色。この要約は、フレームのタイミングと背景まで。
 
 ## フレームのタイミング
 
@@ -59,6 +59,81 @@
 - HBlank の割り込みが VBlank のあいだも起きるかは、GBATEK の中で書き方が分かれている。DISPSTAT の節は「VBlank の隠れたラインも含めて、1 ラインに 1 回起きる」、LCD Dimensions and Timings の節は「VBlank のあいだは起きない」。この要約は DISPSTAT の節に合わせる
 
 出典: [LCD I/O Interrupts and Status](https://problemkaputt.de/gbatek.htm#lcdiointerruptsandstatus)、[LCD Dimensions and Timings](https://problemkaputt.de/gbatek.htm#lcddimensionsandtimings)
+
+## 背景のレジスタ（`$04000008`〜`$0400001E`）
+
+BGxCNT（`$04000008` から 2 バイトずつ、BG0〜BG3。読み書き）：
+
+| bit | 内容 |
+|---|---|
+| 0〜1 | 優先度（0 がいちばん手前） |
+| 2〜3 | タイルの絵の置き場所（16KB 単位） |
+| 6 | モザイクを使う |
+| 7 | 色（0 = 16 色 × 16、1 = 256 色）。回転・拡大縮小のある背景は、いつも 256 色 |
+| 8〜12 | タイルの表の置き場所（2KB 単位） |
+| 13 | BG2・BG3 だけ：回転・拡大縮小で背景の外に出たとき（0 = 透明、1 = 反対側に続く） |
+| 14〜15 | 大きさ（下の表） |
+
+| 値 | 回転なし（ドット） | 回転・拡大縮小あり（ドット） |
+|---|---|---|
+| 0 | 256×256 | 128×128 |
+| 1 | 512×256 | 256×256 |
+| 2 | 256×512 | 512×512 |
+| 3 | 512×512 | 1024×1024 |
+
+BGxHOFS・BGxVOFS（`$04000010` から、BG0 の横・縦、BG1 の横・縦、…。書くだけ）は、画面の左上に出す背景の位置。bit 0〜8 だけを使う。回転なしの背景だけに効く。
+
+出典: [LCD I/O BG Control](https://problemkaputt.de/gbatek.htm#lcdiobgcontrol)、[LCD I/O BG Scrolling](https://problemkaputt.de/gbatek.htm#lcdiobgscrolling)
+
+## 重ねる順番
+
+優先度の値が小さいほど手前。背景どうしが同じ優先度なら、番号の小さいほうが手前（BG0 がいちばん手前）。
+
+出典: [LCD I/O BG Control](https://problemkaputt.de/gbatek.htm#lcdiobgcontrol)
+
+## タイル
+
+8×8 ドット。左上から、横に 1 行ぶん、次の行、の順に並ぶ。
+
+- 16 色：32 バイト。1 バイトに 2 ドットで、**下位 4 ビットが左**
+- 256 色：64 バイト。1 バイトに 1 ドット
+
+出典: [LCD VRAM Character Data](https://problemkaputt.de/gbatek.htm#lcdvramcharacterdata)
+
+## 回転なしの背景
+
+表の 1 マスは 2 バイト。
+
+| bit | 内容 |
+|---|---|
+| 0〜9 | タイルの番号（背景では、256 色でも 1 つで 1 タイル） |
+| 10・11 | 左右・上下を逆にする |
+| 12〜15 | 16 色のときのパレットの番号 |
+
+表は 32×32 マス（256×256 ドット、2KB）ごとに分かれる。512×256 では右、256×512 では下の表が後ろに続き、512×512 では左上・右上・左下・右下の順に並ぶ。背景の端を越えると反対側に続く。
+
+背景が使えるのは VRAM の先頭の 64KB。タイルの置き場所と番号を足して 64KB を越えたときの動きは GBATEK に無い。mGBA 0.10.2 で確かめると、越えたタイルは透明になる（画面の左右の端のタイルだけは出るが、mGBA の描き方のつごうとみて、透明とする）。
+
+出典: [LCD VRAM BG Screen Data Format](https://problemkaputt.de/gbatek.htm#lcdvrambgscreendataformatbgmap)、[LCD VRAM Overview](https://problemkaputt.de/gbatek.htm#lcdvramoverview)
+
+## 回転・拡大縮小のある背景
+
+表の 1 マスは 1 バイトで、タイルの番号（0〜255）だけ。パレットは 256 色が 1 つ。表は背景の大きさぶんの 1 枚で、横に並ぶマスの数は大きさで変わる（128 ドットなら 16 マス）。
+
+レジスタはどれも書くだけ。BG2 は `$04000020`〜`$0400002E`、BG3 は `$04000030`〜`$0400003E` に、同じ順で並ぶ。
+
+| 先頭からの位置 | 名前 | 内容 |
+|---|---|---|
+| `$0`・`$4` | PA・PC | 画面で右に 1 ドット進んだときに、背景の中で進む x・y |
+| `$2`・`$6` | PB・PD | 画面で下に 1 ライン進んだときに、背景の中で進む x・y |
+| `$8`・`$C` | BGxX・BGxY（32 ビット） | 画面の左上に出す背景の位置 |
+
+- PA〜PD は符号つき 16 ビット、BGxX・BGxY は符号つき 28 ビットで、どれも下位 8 ビットが小数
+- BGxX・BGxY は、VBlank のたびに内部のレジスタに写される。内部のレジスタはラインごとに PB・PD だけ進む
+- VBlank の外で BGxX・BGxY に書くと、すぐ内部のレジスタに写り、**今のライン**の左端の位置になる
+- 背景の外は、BGxCNT の bit 13 で透明か、反対側に続くかを選ぶ。ビットマップのモードでは、いつも透明
+
+出典: [LCD I/O BG Rotation/Scaling](https://problemkaputt.de/gbatek.htm#lcdiobgrotationscaling)、[LCD VRAM BG Screen Data Format](https://problemkaputt.de/gbatek.htm#lcdvrambgscreendataformatbgmap)
 
 ## ビットマップのモード
 

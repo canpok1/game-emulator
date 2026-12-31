@@ -29,6 +29,10 @@ func (b *bus) boot() {
 	c.spLR[bankSupervisor][0] = stackSupervisor
 	c.r[regSP] = stackUser
 	b.io.postflg = 1
+	// 回転・拡大縮小は等倍にしておく。設定しないで画面を出すプログラムがある
+	for i := range b.ppu.affine {
+		b.ppu.affine[i].pa, b.ppu.affine[i].pd = 1<<8, 1<<8
+	}
 	c.jump(romStart)
 	// 命令で飛んだのではなく、BIOS の命令も読んでいないので、jump が変えたものを起動の直後の値に直す
 	c.jumped = false

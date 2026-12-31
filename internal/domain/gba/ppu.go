@@ -25,7 +25,7 @@ const (
 	dispGBCMode     = 1 << 3
 	dispFrame1      = 1 << 4
 	dispForcedBlank = 1 << 7
-	dispBG2         = 1 << 10
+	dispBG0         = 1 << 8 // 背景 n は 8 + n ビット目
 )
 
 // DISPSTAT のビット。
@@ -40,9 +40,6 @@ const (
 )
 
 const (
-	bitmapFrame1 = 0xA000 // モード 4・5 のフレーム 1 の、VRAM の中の位置
-	mode5Width   = 160
-	mode5Height  = 128
 	colorMask    = 0x7FFF
 	colorWhite   = 0x7FFF
 	bytesPerRGBA = 4
@@ -66,6 +63,13 @@ func buildRGBATable() [colorMask + 1]uint32 {
 // ppu は画面。ラインごとに、HBlank に入るときにまとめて描く。
 type ppu struct {
 	dispcnt, dispstat uint16
+	bg                [bgCount]background
+	affine            [2]affineBG // BG2・BG3
+	windows           windows
+	mosaic            uint16
+	blend             blend
+	lines             lineBuffers
+
 	// line は今のライン（VCOUNT）
 	line int
 	// nextAt は、次に HBlank かラインの頭になる時刻
@@ -128,6 +132,7 @@ func (b *bus) enterHBlank() {
 		if !p.skip {
 			b.drawLine()
 		}
+		p.stepAffine()
 		b.dma.trigger(dmaAtHBlank)
 	}
 	if p.dispstat&statHBlankIRQ != 0 {
@@ -144,6 +149,7 @@ func (b *bus) nextLine() {
 	case screenHeight:
 		p.frameDone = true
 		p.dispstat |= statVBlank
+		p.reloadAffine()
 		b.dma.trigger(dmaAtVBlank)
 		if p.dispstat&statVBlankIRQ != 0 {
 			b.request(intVBlank)
@@ -163,55 +169,13 @@ func (b *bus) drawLine() {
 	p := &b.ppu
 	out := p.frame.Pix[p.line*p.frame.Stride:][:screenWidth*bytesPerRGBA]
 	if p.dispcnt&dispForcedBlank != 0 {
-		fillLine(out, colorWhite)
-		return
-	}
-	backdrop := b.color(0)
-	if p.dispcnt&dispBG2 == 0 { // ビットマップは BG2 として出る
-		fillLine(out, backdrop)
-		return
-	}
-	switch p.dispcnt & dispMode {
-	case 3:
-		b.drawDirect(out, b.vram[p.line*screenWidth*2:])
-	case 4:
-		row := b.vram[p.frameOffset()+p.line*screenWidth:]
 		for x := range screenWidth {
-			putPixel(out, x, b.color(int(row[x])))
+			putPixel(out, x, colorWhite)
 		}
-	case 5:
-		fillLine(out, backdrop)
-		if p.line < mode5Height {
-			b.drawDirect(out[:mode5Width*bytesPerRGBA], b.vram[p.frameOffset()+p.line*mode5Width*2:])
-		}
-	default: // タイルの背景はまだ描けない（docs/development/roadmap.md）
-		fillLine(out, backdrop)
+		return
 	}
-}
-
-// frameOffset は、モード 4・5 で出すフレームの、VRAM の中の位置を返す。
-func (p *ppu) frameOffset() int {
-	if p.dispcnt&dispFrame1 != 0 {
-		return bitmapFrame1
-	}
-	return 0
-}
-
-// drawDirect は、15 ビット色が並んだ row を out に描く。
-func (b *bus) drawDirect(out, row []byte) {
-	for x := range len(out) / bytesPerRGBA {
-		putPixel(out, x, binary.LittleEndian.Uint16(row[x*2:]))
-	}
-}
-
-// color はパレットの i 番の色を返す。
-func (b *bus) color(i int) uint16 {
-	return binary.LittleEndian.Uint16(b.palette[i*2:])
-}
-
-func fillLine(out []byte, color uint16) {
-	for x := range len(out) / bytesPerRGBA {
-		putPixel(out, x, color)
+	for x, c := range b.composeLine() {
+		putPixel(out, x, c)
 	}
 }
 
