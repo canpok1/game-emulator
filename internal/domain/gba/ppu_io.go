@@ -31,18 +31,6 @@ const (
 	blendAlphaMask = 0x1F1F
 )
 
-// windows はウィンドウのレジスタ。
-type windows struct {
-	// horizontal・vertical は WIN0・WIN1 の範囲（上位 8 ビットが始まり、下位が終わり）
-	horizontal, vertical [2]uint16
-	inside, outside      uint16
-}
-
-// blend は特殊効果のレジスタ（BLDCNT・BLDALPHA・BLDY）。
-type blend struct {
-	control, alpha, brightness uint16
-}
-
 // read は画面のレジスタを読む。書くだけのレジスタなら ok が false。
 func (p *ppu) read(off uint32) (v uint16, ok bool) {
 	switch {
