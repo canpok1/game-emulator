@@ -95,7 +95,7 @@ GB と同じく、ライセンスを確かめて同梱し、入手先とハッ�
 
 | ROM（`test/roms/` の下） | ライセンス | 見るもの | 合否の判定 |
 |---|---|---|---|
-| [jsmolka/gba-tests](https://github.com/jsmolka/gba-tests)（`gba-tests/`） | MIT | ARM 命令・Thumb 命令・メモリ。4 本だけ同梱 | 結果を画面に文字で出す。R12 が 0 なら合格、それ以外は不合格の番号 |
+| [jsmolka/gba-tests](https://github.com/jsmolka/gba-tests)（`gba-tests/`） | MIT | ARM 命令・Thumb 命令・メモリ。4 本だけ同梱 | 結果を画面に文字で出す。R12（`thumb.gba` は R7）が 0 なら合格、それ以外は不合格の番号 |
 | [SingleStepTests/ARM7TDMI](https://github.com/SingleStepTests/ARM7TDMI)（`arm7tdmi/`） | MIT | CPU の命令 1 つずつ（ROM ではなく、命令の種類ごとのバイナリ。命令の前後のレジスタと、メモリの読み書き） | データの状態から 1 命令実行し、あとの状態と読み書きの順番を比べる。全部で約 900MB あるので、種類ごとに先頭 100 ケースだけを gzip で同梱する |
 
 - 任天堂の BIOS は使えないので、任天堂の BIOS の中身を前提にしたテストは同梱しない。テストは代替の BIOS（`internal/domain/gba/bios/`）で動かす

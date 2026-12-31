@@ -4,7 +4,7 @@ GBA の CPU（ARM7TDMI）の命令を 1 つずつ確かめるテストデータ�
 
 - 入手先: https://github.com/SingleStepTests/ARM7TDMI の `main` ブランチの `v1/`（2026-12-31 に取得。作業した環境から上流のコミットの番号を調べられなかったので、`SHA256SUMS` で中身を決める）
 - 同梱したのは、命令の種類ごとのファイル（1 ファイル 50,000 ケース）の **先頭 100 ケースだけ** を gzip にしたもの（`v1/<種類>.json.bin.gz`、44 ファイル）。全部だと約 900MB になるため。全ケースでの確認は手元で上流のファイルを使って行い、結果を PR に書く
-- `thumb_undefined_bcc` は同梱しない。未定義の命令（`$DExx`）を、いつも成り立つ分岐として扱っていて、仕様（[GBATEK](https://problemkaputt.de/gbatek.htm#thumbopcodesjumpsandcalls)）と違うため
+- `thumb_undefined_bcc` は同梱しない。[GBATEK](https://problemkaputt.de/gbatek.htm#thumbopcodesjumpsandcalls) で未定義の命令（`$DExx`）を、いつも成り立つ分岐として扱っていて、実機の動きを確かめられないため
 - 各ファイルの SHA-256 は同じディレクトリの `SHA256SUMS`（`sha256sum -c SHA256SUMS` で確かめられる）
 - ライセンス: MIT（著作権表示と許諾文は同じディレクトリの `LICENSE`）
 
@@ -19,11 +19,11 @@ GBA の CPU（ARM7TDMI）の命令を 1 つずつ確かめるテストデータ�
     3. 読み書き: 数、続けて 1 回ごとに、種類（0 = 命令、1 = 読み出し、2 = 書き込み）・幅（バイト）・アドレス・値・サイクル・読み書きの種類
     4. 命令: 命令のコードとアドレス
 
-命令の読み出しは、4 のアドレスなら命令のコード、それ以外ならアドレスと同じ値を返す。サイクルの数は、上流の README に正しくないと書かれているので使わない（読み書きの順番は正しい）。
+命令の読み出しは、「4. 命令」のアドレスなら命令のコード、それ以外ならアドレスと同じ値を返す。サイクルの数は、[上流の README](https://github.com/SingleStepTests/ARM7TDMI#readme) に正しくないと書かれているので使わない（読み書きの順番は正しい）。
 
 ## 作り直しかた
 
-上流を `ARM7TDMI/` に clone し、リポジトリのルートで動かす。gzip のヘッダの時刻は 0 にして、作り直しても同じバイト列にする。
+上流を `ARM7TDMI/` に clone し、リポジトリのルートで動かす。gzip のヘッダの時刻は 0 にして、作り直しても同じバイト列にする。そのあと `test/roms/arm7tdmi/` で `sha256sum v1/* > SHA256SUMS` を動かす。
 
 ```python
 import gzip, pathlib, struct
