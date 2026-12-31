@@ -91,6 +91,9 @@ type Output struct {
 	// Frame は画面。各ハードが自分のパレットを RGBA に直して入れる。大きさはハードと画面モードで決まる。
 	// Input.SkipFrame が true のときは nil のことがある。
 	Frame *image.RGBA
+	// Waiting が true なら、通信の相手（Linker）を待っていて、まだフレームを終えていない。Frame と Audio は nil。
+	// 次の RunFrame は、このフレームの続きから進める。
+	Waiting bool
 	// Audio はこのフレームのぶんの音。Options.SampleRate のサンプルレートで並ぶ。
 	Audio []StereoSample
 }
@@ -176,4 +179,24 @@ type Battery interface {
 	LoadBatteryRAM(data []byte) error
 	// BatteryDirty は最後に BatteryRAM を呼んでから、電池付き RAM が書き換わったかを返す。
 	BatteryDirty() bool
+}
+
+// Linker は通信ケーブルを差せるハード。
+type Linker interface {
+	// SetLink は通信ケーブルを差す。nil なら抜く。2 台のハードは、差した瞬間を時刻 0 として、互いの時刻をそろえて進む。
+	// 相手がまだそこまで進んでいなければ、RunFrame は Output.Waiting を true にして途中で返る。
+	// 相手とのやり取りに失敗したときは、ハードは自分でケーブルを抜いて（相手がいないものとして）進み続ける。
+	SetLink(l Link)
+	// Linked は通信ケーブルを差しているかを返す（ハードが自分で抜いたら false になる）。
+	Linked() bool
+}
+
+// Link は通信ケーブル。相手のハードとメッセージをやり取りする。中身の形はハードが決める。
+type Link interface {
+	// Send はメッセージを相手に送る。相手が受け取るのを待たない。
+	Send(msg []byte) error
+	// Receive は相手からの次のメッセージを受け取る。まだ届いていなければ ok を false にして返す（短いあいだ待ってもよい）。
+	Receive() (msg []byte, ok bool, err error)
+	// Second は、2 台のうち 2 台目かを返す。片方だけが true になる。2 台で役を分けたいときに使う。
+	Second() bool
 }

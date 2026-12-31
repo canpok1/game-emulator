@@ -34,6 +34,10 @@ const (
 // maxFramesPerTick は等速のときに 1 回のティックで進める最大のフレーム数（倍速では、これに倍率を掛ける）。処理が遅れたときに追いつこうとして、さらに遅れるのを防ぐ。
 const maxFramesPerTick = 2
 
+// maxWaitedFrames は、通信の相手を待ってフレームを進められなかったときに、次のティックへ残しておくフレーム数の上限（倍速では、これに倍率を掛ける）。
+// 2 台のティックの時機はずれているので、1 回のティックで進めきれないことがよくある。残しておかないと、そのぶんずつ遅くなる。
+const maxWaitedFrames = 6
+
 // fastTickBudget は倍速のときに、1 回のティックでフレームを進める時間の目安。次の 1 フレームで過ぎそうなら、それを最後にする。
 // PC の処理が倍率に追いつかないときに、1 回のティックが長くなって画面が固まるのを防ぎ、出せる速さまでで進める。
 // 進め始めたフレームは途中でやめないので、ティックの間隔（約 16.7 ミリ秒）を少し超えることはある
@@ -56,7 +60,9 @@ type Pacer struct {
 	speed           int     // 実機の何倍の速さで進めるか（1 以上）
 
 	last time.Time // 経過時間で決めるとき、最後に Frames を呼んだ時刻。ゼロなら数え始めていない
-	owed float64   // 経過時間で決めるとき、まだ進めていないフレーム数（1 未満の端数と、Tick が時間切れで残したフレーム）
+	owed float64   // 経過時間で決めるとき、まだ進めていないフレーム数（1 未満の端数と、Tick が時間切れや通信の相手待ちで残したフレーム）
+	// waited は、Tick が通信の相手を待って途中でやめてから、残したフレームをまだ進め終えていないか
+	waited bool
 
 	frameTime time.Duration // 倍速のとき、最近のティックで 1 フレームを進めるのにかかった時間の平均。次のティックの最初の見積もりにも使う（外れてもそのティックの中で直る）
 }
@@ -110,6 +116,7 @@ func (p *Pacer) framesByClock() int {
 	if p.last.IsZero() {
 		p.last = now
 		p.owed = 0
+		p.waited = false
 		return 1
 	}
 	p.owed += now.Sub(p.last).Seconds() * p.fps * float64(p.speed)
@@ -117,10 +124,14 @@ func (p *Pacer) framesByClock() int {
 	// time.Duration はナノ秒で切り捨てるので、ちょうど 1 フレームの間隔でも 0.99999… になる。わずかに足してから切り捨てる
 	n := int(p.owed + owedEpsilon)
 	if limit := maxFramesPerTick * p.speed; n > limit {
-		// 大きく遅れたとき（ウィンドウを動かしていた・止まっていたなど）は追いつこうとせず、数え直す
+		// 大きく遅れたとき（ウィンドウを動かしていた・止まっていたなど）は追いつこうとせず、数え直す。通信の相手を待っていたときは、少しずつ追いつく
 		p.owed = 0
+		if p.waited {
+			p.owed = float64(min(n, maxWaitedFrames*p.speed) - limit)
+		}
 		return limit
 	}
+	p.waited = false
 	if n < 0 {
 		// 時計が戻ったときも数え直す
 		p.owed = 0
@@ -133,6 +144,7 @@ func (p *Pacer) framesByClock() int {
 // Tick は Frames が決めた回数だけ step（App.StepInTick を包んだもの）を呼び、各フレームの音を AudioOut に渡す。
 // 倍速のときは、次の 1 フレームで fastTickBudget を過ぎそうなら、それを最後にして、残りは次のティックへ回す（上限まで遅れていれば捨てる）。
 // step の seen は、そのフレームの画面がウィンドウに出るか。最後の 1 フレームだけ true になる。
+// 通信の相手を待っているとき（machine.Output.Waiting）も、そこでやめて残りを次のティックへ回す。
 // 最後のフレームの画面を返す。1 フレームも進めなかったときと、ハードが画面を返さなかったときは nil を返す。
 //
 // 音は再生が進んでいるときだけ渡す。止まっているあいだに渡すと列にたまり、再生が戻ったときにたまった分を鳴らし終えるまで
@@ -153,6 +165,12 @@ func (p *Pacer) Tick(step func(seen bool) machine.Output) *image.RGBA {
 			}
 		}
 		out := step(last)
+		if out.Waiting {
+			// 通信の相手を待っている。このフレームの続きと残りは、次のティックで進める（音で合わせているときは、たまった量を見て決め直す）
+			p.owed += float64(frames - i)
+			p.waited = true
+			break
+		}
 		if p.fast() {
 			p.frameTime = p.clock.Now().Sub(start) / time.Duration(i+1)
 		}

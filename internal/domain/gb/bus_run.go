@@ -18,9 +18,14 @@ func (b *bus) skip() {
 }
 
 // skipQuiet は quiet の残りを一度に進める。CPU が何もしないで待っている（HALT）ときに使う。
+// 通信ケーブルを差しているときは、相手と時刻をそろえるところ（linkState.next）を越えない。
 func (b *bus) skipQuiet() {
-	b.deferred += b.quiet
-	b.quiet = 0
+	n := b.quiet
+	if b.link != nil {
+		n = min(n, b.cyclesToLinkSync())
+	}
+	b.deferred += n
+	b.quiet -= n
 }
 
 // catchUp は先送りした分を計算し、部品の状態を今の時刻に合わせる。音はさらに先送りする（apu.catchUp）。

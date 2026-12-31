@@ -34,6 +34,7 @@ var (
 	_ machine.Factory      = Factory{}
 	_ machine.Machine      = (*gb)(nil)
 	_ machine.MemoryReader = (*gb)(nil)
+	_ machine.Linker       = (*gb)(nil)
 )
 
 // System は GB を返す。
@@ -198,19 +199,36 @@ func (g *gb) skipHalt() {
 	}
 }
 
+// SetLink は通信ケーブルを差す（machine.Linker）。nil なら抜く。
+func (g *gb) SetLink(l machine.Link) {
+	g.bus.setLink(l)
+}
+
+// Linked は通信ケーブルを差しているかを返す（machine.Linker）。
+func (g *gb) Linked() bool {
+	return g.bus.link != nil
+}
+
 // RunFrame は、画面が VBlank に入るまで（1 フレーム描き終えるまで）CPU を進める。命令の途中で VBlank に入ったら、
 // その命令を終えてから返す。LCD を切っているあいだと、白黒の GB が STOP で止まっているあいだは画面が進まないので、1 フレームぶんの時間（dotsPerFrame ドット。ふつうの速さで mCyclesPerFrame M サイクル）で 1 フレームとする。
+// 通信ケーブルを差しているときは、相手と時刻をそろえる。相手が追いついていなければ、フレームの途中で Output.Waiting を true にして返す（serial_link.go）。
 // ボタンは 1P（Pads[0]）だけを使う（GB はコントローラが 1 つ）。音は進めた M サイクルぶんのサンプルを返す。
 func (g *gb) RunFrame(in machine.Input) machine.Output {
 	g.bus.joypad.setButtons(in.Pads[0])
 	p := g.bus.ppu
 	for !p.frameReady && ((p.lcdc&lcdcEnable != 0 && !g.bus.ppuStopped()) || g.bus.frameDots < dotsPerFrame) {
+		if g.bus.link != nil && !g.bus.syncLink() {
+			return machine.Output{Waiting: true}
+		}
 		g.skipHalt()
 		g.cpu.step()
 	}
 	g.bus.catchUp()
 	g.bus.apu.catchUp()
 	p.frameReady = false
+	if g.bus.link != nil {
+		g.bus.link.base += int64(g.bus.frameDots)
+	}
 	g.bus.frameDots = 0
 	var audio []machine.StereoSample
 	if s := g.bus.apu.sampler; s != nil {

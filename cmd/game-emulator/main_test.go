@@ -260,6 +260,18 @@ func TestRun(t *testing.T) {
 			wantStdout: "",
 		},
 		{
+			name:       "when link cable address is not localhost, fail with usage error",
+			args:       []string{"-link-cable-addr", "example.com:8770", testROM},
+			wantCode:   2,
+			wantStdout: "",
+		},
+		{
+			name:       "when link cable is plugged without ROM, fail before opening window",
+			args:       []string{"-plug-link-cable"},
+			wantCode:   1,
+			wantStdout: "",
+		},
+		{
 			name:       "when flag comes after ROM, fail with usage error",
 			args:       []string{testROM, "-mcp-listen-addr", "localhost:8765"},
 			wantCode:   2,
@@ -657,7 +669,7 @@ func TestParseAddrRanges(t *testing.T) {
 	}
 }
 
-func TestCheckMCPAddr(t *testing.T) {
+func TestCheckLocalAddr(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -677,7 +689,7 @@ func TestCheckMCPAddr(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			if err := checkMCPAddr(tt.addr); (err != nil) != tt.wantErr {
+			if err := checkLocalAddr(tt.addr); (err != nil) != tt.wantErr {
 				t.Errorf("wrong error\nwant:%v\ngot :%v", tt.wantErr, err)
 			}
 		})

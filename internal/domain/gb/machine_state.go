@@ -315,6 +315,9 @@ func (g *gb) LoadState(data []byte) error {
 	}
 
 	// ここから先は失敗しない
+	if g.bus.link != nil {
+		g.bus.setLink(nil) // 相手の状態は戻せず、時刻もそろわなくなるので、通信ケーブルは抜く
+	}
 	g.cpu.setState(s.CPU)
 	g.bus.setState(s.Bus)
 	g.bus.ppu.setState(s.PPU)

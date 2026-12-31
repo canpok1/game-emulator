@@ -32,6 +32,13 @@ type Session struct {
 	programButtons machine.Buttons
 	// screen は最後に画面を出した Step の画面（Info.Visible の範囲）。電源を入れた直後とステートを読み込んだ直後は nil
 	screen image.Image
+	// waiting は、最後の Step が通信の相手を待って、フレームの途中で返ったか（machine.Output.Waiting）。次の Step はそのフレームの続きを進める
+	waiting bool
+	// waitingScript・waitingProgram・waitingUsed は、いま進めているフレームにスクリプトが入れたボタン（nil なら手の入力を使う）と、
+	// それがプログラム（Lua）のものか、このフレームの画面を Session が使うか（nextFrameUsed）。途中で返っても、続きを同じ条件で進めるために覚える
+	waitingScript  *machine.Buttons
+	waitingProgram bool
+	waitingUsed    bool
 	// scriptEnd は最後に終わった自動操作スクリプトの終わった理由。再生中か、まだ何も再生していなければ nil
 	scriptEnd *ScriptEnd
 }
@@ -41,7 +48,8 @@ func NewSession(m machine.Machine, rom []byte) *Session {
 	return &Session{m: m, rom: rom, poweredOn: true}
 }
 
-// Step は 1 フレーム進める。自動操作スクリプトを再生中ならスクリプトの入力を、そうでなければ hand を 1P に入れる。
+// Step は 1 フレーム進める。通信ケーブルを差していて相手を待ったときは、フレームの途中で返る（Output.Waiting）。そのときはもう一度呼ぶと続きを進める。
+// 自動操作スクリプトを再生中ならスクリプトの入力を、そうでなければ hand を 1P に入れる。
 // スクリプトを最後まで使うと再生を終え、次の Step からは hand に戻る。プログラムの自動操作スクリプトには、
 // フレームを出し終えたところで画面を渡して次のフレームのボタンを聞く。
 func (s *Session) Step(hand machine.Buttons) machine.Output {
@@ -50,16 +58,42 @@ func (s *Session) Step(hand machine.Buttons) machine.Output {
 
 // step は Step の中身。needsFrame が false なら、このフレームの画面を呼ぶ側が使わないので、Session も使わなければハードに省かせる（Output.Frame が nil になる）。
 func (s *Session) step(hand machine.Buttons, needsFrame bool) machine.Output {
-	in := machine.Input{SkipFrame: !needsFrame && !s.nextFrameUsed()}
+	if !s.waiting {
+		s.waitingUsed = s.nextFrameUsed() // スクリプトを進める前に見る
+		s.waitingScript, s.waitingProgram = s.takeScriptButtons()
+		s.frames++
+		s.poweredOn = false
+	}
+	in := machine.Input{SkipFrame: !needsFrame && !s.waitingUsed}
 	in.Pads[0] = hand
+	if s.waitingScript != nil {
+		in.Pads[0] = *s.waitingScript
+	}
+	out := s.m.RunFrame(in)
+	s.waiting = out.Waiting
+	if s.waiting {
+		return out
+	}
+	if out.Frame != nil {
+		s.screen = visibleFrame(out.Frame, s.m.Info().Visible)
+	}
+	if s.waitingProgram && s.program != nil {
+		// 次のフレームのボタンを、いま出した画面を見て決めておく。終わったなら、この Step のあとは Playing が false になる
+		s.nextProgramButtons()
+	}
+	return out
+}
+
+// takeScriptButtons は、これから進めるフレームに再生中の自動操作スクリプトが入れるボタンを取り出し、スクリプトを 1 フレームぶん進める。
+// 手の入力を使うなら nil を返す。program は、プログラムの自動操作スクリプト（Lua）のボタンか。
+func (s *Session) takeScriptButtons() (buttons *machine.Buttons, program bool) {
 	s.scriptButtons = 0
-	usedProgram := false
 	switch {
 	case s.scriptDelay > 0:
 		s.scriptDelay--
 	case s.script != nil:
 		if b, ok := s.script.ButtonsAt(s.scriptFrame); ok {
-			in.Pads[0] = b
+			buttons = &b
 			s.scriptButtons = b
 		}
 		s.scriptFrame++
@@ -68,22 +102,13 @@ func (s *Session) step(hand machine.Buttons, needsFrame bool) machine.Output {
 			s.scriptEnd = &ScriptEnd{Kind: ScriptFinished}
 		}
 	case s.program != nil:
-		in.Pads[0] = s.programButtons
-		s.scriptButtons = s.programButtons
+		b := s.programButtons
+		buttons = &b
+		s.scriptButtons = b
 		s.scriptFrame++
-		usedProgram = true
+		program = true
 	}
-	s.frames++
-	s.poweredOn = false
-	out := s.m.RunFrame(in)
-	if out.Frame != nil {
-		s.screen = visibleFrame(out.Frame, s.m.Info().Visible)
-	}
-	if usedProgram {
-		// 次のフレームのボタンを、いま出した画面を見て決めておく。終わったなら、この Step のあとは Playing が false になる
-		s.nextProgramButtons()
-	}
-	return out
+	return buttons, program
 }
 
 // nextFrameUsed は、次の Step の画面を Session かその利用者が使うか。プログラムの自動操作スクリプトは毎フレームの画面を見る。
@@ -163,6 +188,7 @@ func (s *Session) stopPlaying() {
 	s.programButtons = 0
 	s.scriptButtons = 0
 	s.scriptDelay = 0
+	s.waitingProgram = false // 途中のフレームを終えても、次に再生するプログラムのボタンを余分に聞かない
 }
 
 // ScriptButtons は、最後の Step で自動操作スクリプトが入れたボタンを返す（画面に出すため）。スクリプトを使わなかったなら 0。
@@ -231,6 +257,7 @@ func (s *Session) LoadState(data []byte) error {
 	}
 	s.frames = 0
 	s.poweredOn = false
+	s.waiting = false // 途中のフレームは、読み込んだ状態には無い
 	// 読み込んだ状態の画面はまだ描いていない。前の画面を残すと、画面を見る自動操作スクリプトの結果が読み込む前の様子で変わる
 	s.screen = nil
 	return nil

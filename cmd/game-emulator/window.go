@@ -12,12 +12,16 @@ import (
 
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
 	"github.com/canpok1/game-emulator/internal/domain/machine"
+	"github.com/canpok1/game-emulator/internal/infra/cable"
 	"github.com/canpok1/game-emulator/internal/infra/desktop"
 	"github.com/canpok1/game-emulator/internal/infra/dialog"
 	"github.com/canpok1/game-emulator/internal/infra/ffmpeg"
 	"github.com/canpok1/game-emulator/internal/infra/lua"
 	"github.com/canpok1/game-emulator/internal/infra/storage"
 )
+
+// defaultCableAddr は通信ケーブルでつなぐときに使うアドレスの既定。
+const defaultCableAddr = "localhost:8770"
 
 // errWindowArgs はウィンドウで動かすときの引数が正しくないときのエラー。
 var errWindowArgs = errors.New("invalid window args")
@@ -26,6 +30,8 @@ var errWindowArgs = errors.New("invalid window args")
 type windowOptions struct {
 	disableSound bool
 	mcpAddr      string // 空でなければ、このアドレスで MCP のサーバーを立てる
+	plugCable    bool   // 起動したらすぐ通信ケーブルを差す
+	cableAddr    string // 通信ケーブルでつなぐときに使うアドレス
 	// settings は設定の値を、この起動のあいだだけ上書きするもの（-window-scale・-always-record など）
 	settings settingsOverride
 }
@@ -39,7 +45,7 @@ func runWindow(st emulator.Storage, path string, wo windowOptions, logger *slog.
 		mo.SampleRate = 0
 	}
 	ao := emulator.AppOptions{Machine: mo, Controls: desktop.Controls, DefaultBindings: desktop.DefaultBindings(), InputNames: desktop.InputNames(), Keys: desktop.MenuShortcutKeys(), Clock: desktop.SystemClock{}, Video: ffmpeg.Encoder{},
-		ROMChooser: dialog.ROMChooser{}, Folders: desktop.FileManager{}, Display: wo.settings.display, AlwaysRecord: wo.settings.always, LoadScriptProgram: lua.LoadProgram}
+		Cables: cable.Network{Addr: wo.cableAddr}, ROMChooser: dialog.ROMChooser{}, Folders: desktop.FileManager{}, Display: wo.settings.display, AlwaysRecord: wo.settings.always, LoadScriptProgram: lua.LoadProgram}
 	// 設定のフォルダやホームが分からなくても遊べるように、ログに出して続ける
 	if configPath, err := storage.ConfigPath(); err != nil {
 		logger.Warn("failed to get config path, recent roms and rom folder are not remembered", slog.Any("error", err))
@@ -61,6 +67,11 @@ func runWindow(st emulator.Storage, path string, wo windowOptions, logger *slog.
 		}
 		if err := app.OpenPath(abs); err != nil {
 			return fmt.Errorf("failed to start window, path cannot be opened; path: %v: %w", path, err)
+		}
+	}
+	if wo.plugCable {
+		if err := app.PlugCable(); err != nil {
+			return fmt.Errorf("failed to start window, link cable needs a ROM of a console that supports it; path: %v: %w", path, err)
 		}
 	}
 	if err := app.TakeError(); err != nil {

@@ -32,6 +32,9 @@ func (a *App) SaveState() (string, error) {
 	if a.session == nil || a.opts.Clock == nil {
 		return "", nil
 	}
+	if a.Cable() == CableConnected {
+		return "", fmt.Errorf("failed to save state from app: %w", errStateLinked)
+	}
 	data, err := a.session.SaveState()
 	if err != nil {
 		return "", fmt.Errorf("failed to save state from app: %w", err)
@@ -87,6 +90,9 @@ func (a *App) newDatedPathIn(dir, ext string) (string, error) {
 func (a *App) LoadState(path string) error {
 	if a.session == nil {
 		return nil
+	}
+	if a.Cable() == CableConnected {
+		return fmt.Errorf("failed to load state from app; path: %v: %w", path, errStateLinked)
 	}
 	data, err := a.st.ReadFile(path)
 	if err != nil {
@@ -243,6 +249,8 @@ func (a *App) confirmLoadPage(path string) *menuPage {
 // stateErrorReason はステートを読み込めない理由を、画面に出す文にする。
 func stateErrorReason(err error) string {
 	switch {
+	case errors.Is(err, errStateLinked):
+		return fileErrorReason(err)
 	case errors.Is(err, errBatteryBackup):
 		return ".sav の控えを作れません"
 	case errors.Is(err, machine.ErrStateForAnotherROM), errors.Is(err, errStateForAnotherSystem):
@@ -261,6 +269,8 @@ func stateErrorReason(err error) string {
 // fileErrorReason はファイルを読み書きできない理由を、画面に出す文にする。
 func fileErrorReason(err error) string {
 	switch {
+	case errors.Is(err, errStateLinked):
+		return "通信ケーブルを抜いてください"
 	case errors.Is(err, fs.ErrNotExist):
 		return "ファイルがありません"
 	case errors.Is(err, fs.ErrPermission):

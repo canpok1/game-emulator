@@ -179,6 +179,7 @@ func (g *game) Update() error {
 	g.logError()
 	g.followROM()
 	g.app.CollectRecordings()
+	g.app.UpdateCable()
 	g.takeNotice()
 	if !g.app.Running() {
 		return nil
@@ -221,6 +222,9 @@ func (g *game) Update() error {
 	}
 	return nil
 }
+
+// waitingCablePeerText は、通信ケーブルの相手が止まっていて、ゲームを進められないときに右上に出す文。
+const waitingCablePeerText = "通信の相手を待っています"
 
 // noticeFrames は知らせ（録画を保存したなど）を画面の下に出しておくティック数（約 4 秒）。
 const noticeFrames = 240
@@ -293,7 +297,10 @@ func (g *game) Draw(screen *ebiten.Image) {
 			y = g.drawTopRight(screen, speedLabel(n), y, speedColor)
 		}
 		if t, ok := g.app.Recording(); ok {
-			g.drawRecording(screen, t, y)
+			y = g.drawRecording(screen, t, y)
+		}
+		if g.app.WaitingCablePeer() {
+			g.drawTopRight(screen, waitingCablePeerText, y, speedColor)
 		}
 	}
 }

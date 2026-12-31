@@ -34,12 +34,13 @@ const (
 	powerOnSerialClock = true
 )
 
-// serial は SB・SC。通信ケーブルの相手はいないので、受け取るビットはいつも 1。
+// serial は SB・SC。通信ケーブルを差していなければ相手がいないので、受け取るビットはいつも 1。
+// 差しているとき（linked）は 1 ビットずつ送らず、転送が終わる時刻に 1 バイトをまとめて入れ替える（serial_link.go）。
 //
 // 内部クロック（8192 Hz）は、システムカウンタのビットが 1 から 0 になるたびに入れ替わるクロックで作り、それが 0 になるたびに 1 ビット送る。
 // クロックは電源投入からのシステムカウンタで決まるので、SC に書いた時刻とは関係なくそろう（mooneye-test-suite の boot_sclk_align）。
 // どのビットを使うか、入れ替わるクロックを持つかは Pan Docs に無いので、SameBoy（MIT）の Core/timing.c に合わせた。
-// 外部クロックの転送は、相手がいないので進まない。
+// 外部クロックの転送は、相手がクロックを出すまで進まない。
 type serial struct {
 	sb byte
 	sc byte
@@ -49,6 +50,8 @@ type serial struct {
 	count     int // この転送で送ったビット数。SC に書くと 0 に戻る
 	// cgb は GBC（CGB モード）か。GBC だけ SC の bit 1 で速いクロックを選べる
 	cgb bool
+	// linked は通信ケーブルを差しているか（bus.link があるか）
+	linked bool
 
 	intr *interrupts
 }
@@ -99,9 +102,10 @@ func (s *serial) fastEdge() {
 	}
 }
 
-// transferring は、内部クロックで転送しているとき true を返す（外部クロックの転送は進まない）。
+// transferring は、内部クロックで 1 ビットずつ転送しているとき true を返す（外部クロックの転送は自分では進まない。
+// 通信ケーブルを差しているときの転送は serial_link.go が進める）。
 func (s *serial) transferring() bool {
-	return s.sc&(scTransfer|scInternal) == scTransfer|scInternal
+	return !s.linked && s.sc&(scTransfer|scInternal) == scTransfer|scInternal
 }
 
 // clock は内部クロックを入れ替え、低くなったら 1 ビット送る。
@@ -113,8 +117,14 @@ func (s *serial) clock() {
 	s.sb = s.sb<<1 | 1
 	s.count++
 	if s.count == serialBits {
-		s.count = 0
-		s.sc &^= scTransfer
-		s.intr.request(intSerial)
+		s.finish(s.sb)
 	}
+}
+
+// finish は、受け取ったバイト v を SB に入れて転送を終え、割り込みを要求する。
+func (s *serial) finish(v byte) {
+	s.sb = v
+	s.count = 0
+	s.sc &^= scTransfer
+	s.intr.request(intSerial)
 }

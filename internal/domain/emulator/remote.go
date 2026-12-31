@@ -61,6 +61,7 @@ var (
 	errRemoteReset        = errors.New("buttons were released because the game was restarted or a state was loaded")
 	errRemoteScriptLong   = errors.New("autoplay script is too long")
 	errRemoteSpeed        = errors.New("speed is not selectable")
+	errRemoteCableStuck   = errors.New("the other emulator on the link cable is not running (paused, or its menu is open), resume it so that both can go on")
 	errRemoteScriptWait   = errors.New("autoplay script is still playing after the longest wait, it keeps playing")
 )
 
@@ -103,6 +104,10 @@ type WindowStatus struct {
 	PausedByPerson bool
 	// Speed はゲームの速さ（実機の何倍か）。1 なら等速。
 	Speed int
+	// Cable は通信ケーブルの様子。
+	Cable CableStatus
+	// CablePeerWaiting は、通信の相手が止まっていて、ゲームを進められずに待っているか。
+	CablePeerWaiting bool
 	// MenuVisible はメニューを開いているか。
 	MenuVisible bool
 	// MenuTitle はメニューのいまのページの見出し。
@@ -156,9 +161,11 @@ type Remote struct {
 	playing atomic.Bool
 	// remoteScript は AI が始めた自動操作スクリプトを再生しているか（App.PlayingRemoteScript）。RunRemote のたびに更新する
 	remoteScript atomic.Bool
-	closed       atomic.Bool   // ウィンドウを閉じたか
-	closedCh     chan struct{} // ウィンドウを閉じたら閉じる（待っている依頼を断るため）
-	capture      atomic.Bool   // 画面を写すか（Enable）。外から操作しないときに、毎フレーム写さないため
+	// cableStuck は通信ケーブルの相手を長く待っているか（App.cableStuck）。RunRemote のたびに更新する
+	cableStuck atomic.Bool
+	closed     atomic.Bool   // ウィンドウを閉じたか
+	closedCh   chan struct{} // ウィンドウを閉じたら閉じる（待っている依頼を断るため）
+	capture    atomic.Bool   // 画面を写すか（Enable）。外から操作しないときに、毎フレーム写さないため
 
 	mu        sync.Mutex
 	frames    uint64            // 描いたフレームの数（mu で守る）
@@ -212,6 +219,7 @@ func (r *Remote) updateState() {
 	r.running.Store(r.app.Running())
 	r.personMenu.Store(r.app.personMenuOpen())
 	r.remoteScript.Store(r.app.PlayingRemoteScript())
+	r.cableStuck.Store(r.app.cableStuck())
 }
 
 // Step は開いている ROM を 1 フレーム進める。1P には、手の入力 hand と外から押しているボタンの両方を入れる（どちらかが押していれば押す。
@@ -243,6 +251,11 @@ func (a *App) step(hand machine.Buttons, needsFrame bool) machine.Output {
 	// Step のあと（remote.frame）で離し、AI が始めたスクリプトは最後のフレームの Step で再生が終わるので、あとからでは分からない
 	remote, remoteScript := a.remote.Buttons(), a.PlayingRemoteScript()
 	out := a.session.step(withoutOpposites(hand|remote), needsFrame)
+	a.noteCableStep(out.Waiting)
+	if out.Waiting {
+		// フレームの途中なので、録画も、押す長さを数えるのも、終えてから行う
+		return out
+	}
 	a.steppedRemote = remote
 	if remoteScript {
 		a.steppedRemote |= a.session.ScriptButtons()
@@ -514,6 +527,9 @@ func (r *Remote) waitFrames(ctx context.Context, n uint64) error {
 			}
 			return fmt.Errorf("failed to keep pressing buttons: %w", errRemotePaused)
 		}
+		if r.cableStuck.Load() {
+			return fmt.Errorf("failed to keep pressing buttons: %w", errRemoteCableStuck)
+		}
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("failed to keep pressing buttons: %w", ctx.Err())
@@ -593,6 +609,8 @@ func (a *App) windowStatus() WindowStatus {
 	st := WindowStatus{Running: a.session != nil, ROM: a.romPath, Speed: a.speed, MenuVisible: a.menu.visible()}
 	st.Paused = st.Running && st.MenuVisible
 	st.PausedByPerson = a.personMenuOpen()
+	st.Cable = a.Cable()
+	st.CablePeerWaiting = a.WaitingCablePeer()
 	st.RecordingTime, st.Recording = a.Recording()
 	st.RecordingByPerson = st.Recording && !a.rec.byRemote
 	if st.MenuVisible {
@@ -729,6 +747,33 @@ func (r *Remote) ListROMs(ctx context.Context) (ROMList, error) {
 	return list, err
 }
 
+// PlugCable は通信ケーブルを差す（App.PlugCable）。つながるのは待たない（つながったかは Status の Cable で分かる）。
+func (r *Remote) PlugCable(ctx context.Context) error {
+	return r.do(ctx, func(a *App) error {
+		if a.session == nil {
+			return fmt.Errorf("failed to plug link cable: %w", errRemoteNotRunning)
+		}
+		if err := a.checkNotPersonMenu(); err != nil {
+			return fmt.Errorf("failed to plug link cable: %w", err)
+		}
+		if err := a.PlugCable(); err != nil {
+			return fmt.Errorf("failed to plug link cable from remote: %w", err)
+		}
+		return nil
+	})
+}
+
+// UnplugCable は通信ケーブルを抜く。差していなければ何もしない。
+func (r *Remote) UnplugCable(ctx context.Context) error {
+	return r.do(ctx, func(a *App) error {
+		if err := a.checkNotPersonMenu(); err != nil {
+			return fmt.Errorf("failed to unplug link cable: %w", err)
+		}
+		a.unplugCable()
+		return nil
+	})
+}
+
 // PowerCycle は開いている ROM の電源を入れ直す。
 func (r *Remote) PowerCycle(ctx context.Context) error {
 	return r.do(ctx, func(a *App) error {
@@ -847,6 +892,9 @@ func (r *Remote) WaitScript(ctx context.Context) error {
 				return fmt.Errorf("failed to wait for autoplay script, it is still playing: %w", errRemotePersonMenu)
 			}
 			return fmt.Errorf("failed to wait for autoplay script, it is still playing: %w", errRemotePaused)
+		}
+		if r.cableStuck.Load() {
+			return fmt.Errorf("failed to wait for autoplay script, it is still playing: %w", errRemoteCableStuck)
 		}
 		select {
 		case <-ctx.Done():

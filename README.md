@@ -22,7 +22,7 @@ Go で書く、複数のゲーム機に対応したエミュレータ。いま�
 | ハード | 状況 | 備考 |
 |---|---|---|
 | NES（ファミコン） | 動く | マッパー0（NROM）とマッパー1（MMC1、PRG-ROM 512KB の SUROM を含む）。NES の精度を確かめるテスト ROM の AccuracyCoin は 147 項目すべてに合格（上の画像）。実機とのずれは[既知の課題](docs/development/roadmap.md#既知の課題) |
-| GB（ゲームボーイ、白黒とカラー） | 動く | `.gb`・`.gbc` を開くと GB と判定する。ROM のヘッダで GBC（ゲームボーイカラー）の機能を使うとしている ROM は、GBC 専用のものも白黒の GB でも動くものも GBC として色付きで動かす。GBC の機能を使わない ROM は白黒で動かす（実機の GBC がこうした ROM に自動で付ける色は付けない）。MBC1・MBC3（時計も）・MBC5 のカートリッジと電池付き RAM（`.sav`）、音、ステートに対応。シリアル転送は相手のいない形だけ。精度を確かめるテスト ROM の mooneye-test-suite で通らない項目と、実機とのずれは [testing.md](docs/development/testing.md#gb-のテスト用-rom) と[既知の課題](docs/development/roadmap.md#gb-の既知の課題)。GBC はメモリのバンク・カラーパレット・VRAM への DMA・倍速モードに対応し、テスト ROM の cgb-acid2 と SameSuite の同梱分が合格 |
+| GB（ゲームボーイ、白黒とカラー） | 動く | `.gb`・`.gbc` を開くと GB と判定する。ROM のヘッダで GBC（ゲームボーイカラー）の機能を使うとしている ROM は、GBC 専用のものも白黒の GB でも動くものも GBC として色付きで動かす。GBC の機能を使わない ROM は白黒で動かす（実機の GBC がこうした ROM に自動で付ける色は付けない）。MBC1・MBC3（時計も）・MBC5 のカートリッジと電池付き RAM（`.sav`）、音、ステートに対応。2 つ起動して[通信ケーブル](docs/usage/window.md#通信ケーブルgbgbc)でつなげる（交換や対戦）。精度を確かめるテスト ROM の mooneye-test-suite で通らない項目と、実機とのずれは [testing.md](docs/development/testing.md#gb-のテスト用-rom) と[既知の課題](docs/development/roadmap.md#gb-の既知の課題)。GBC はメモリのバンク・カラーパレット・VRAM への DMA・倍速モードに対応し、テスト ROM の cgb-acid2 と SameSuite の同梱分が合格 |
 | GBA（ゲームボーイアドバンス） | 動く | `.gba` を開くと GBA と判定する。画面・音・セーブ（SRAM・Flash・EEPROM の `.sav`）・ステートに対応。BIOS は一から書かれた代替のものを同梱しているので、用意しなくてよい（電源を入れたときのロゴの画面は出ない）。カートリッジの時計・振動・傾きや光のセンサーと、通信ケーブルには対応していない。CPU・メモリ・セーブのテスト ROM（jsmolka/gba-tests）の同梱分が合格。画面はラインごとにまとめて描くので、ラインの途中で絵を変える演出は出ない。ほかの実機とのずれは[既知の課題](docs/development/roadmap.md#gba-の既知の課題) |
 
 | OS | 配っているもの |
