@@ -10,7 +10,7 @@
 | インフラ層 | `internal/infra/<名前>/` | 外部のライブラリや OS を包む。外部依存ごとに1パッケージ |
 | ドメイン層 | `internal/domain/<名前>/` | エミュレータの機能すべて。ハード（`machine`・`nes`・`gb`・`gba`）と、エミュレータの機能（`emulator`） |
 
-いまあるのは `cmd/game-emulator`・`internal/infra/desktop`・`internal/infra/dialog`・`internal/infra/headless`・`internal/infra/storage`・`internal/infra/mcp`・`internal/infra/ffmpeg`・`internal/infra/lua`・`internal/domain/machine`・`internal/domain/nes`・`internal/domain/gba`（CPU とサイクル数だけ。`cmd/` には未登録）・`internal/domain/gb`（ROM の判定・ヘッダ・メモリマップ・CPU・タイマー・割り込み・OAM DMA・画面の背景・ウィンドウ・スプライト・ジョイパッド・MBC1・MBC3（時計）・MBC5 と電池付き RAM・音・シリアル転送（相手なし）・ステート）・`internal/domain/emulator`（ROM の判定・自動操作スクリプト・ステートのファイル・セッション・速さ合わせ・設定・ファイルの読み書きのポート・ウィンドウ版の `App`（ROM を選んで開く・フォルダで起動・メニュー・ステートの保存と読み込み・自動操作スクリプトの再生・表示の設定・人の入力の割り当て・電池付き RAM の .sav・録画・常時録画・終了）と、外（MCP）から人と同じ操作をする `Remote` まで）。下の表のパッケージは、進め方（[roadmap.md](./roadmap.md)）に沿って足していく。
+いまあるのは `cmd/game-emulator`・`internal/infra/desktop`・`internal/infra/dialog`・`internal/infra/headless`・`internal/infra/storage`・`internal/infra/mcp`・`internal/infra/ffmpeg`・`internal/infra/lua`・`internal/domain/machine`・`internal/domain/nes`・`internal/domain/gba`（CPU・メモリマップ・割り込み・タイマー・DMA・ボタン・ビットマップの画面。タイル・スプライト・音・セーブ・ステートはまだ無い）・`internal/domain/gb`（ROM の判定・ヘッダ・メモリマップ・CPU・タイマー・割り込み・OAM DMA・画面の背景・ウィンドウ・スプライト・ジョイパッド・MBC1・MBC3（時計）・MBC5 と電池付き RAM・音・シリアル転送（相手なし）・ステート）・`internal/domain/emulator`（ROM の判定・自動操作スクリプト・ステートのファイル・セッション・速さ合わせ・設定・ファイルの読み書きのポート・ウィンドウ版の `App`（ROM を選んで開く・フォルダで起動・メニュー・ステートの保存と読み込み・自動操作スクリプトの再生・表示の設定・人の入力の割り当て・電池付き RAM の .sav・録画・常時録画・終了）と、外（MCP）から人と同じ操作をする `Remote` まで）。下の表のパッケージは、進め方（[roadmap.md](./roadmap.md)）に沿って足していく。
 
 ### パッケージ
 
@@ -27,7 +27,7 @@
 | `internal/domain/machine` | ハードに共通の interface（`Machine`・`Factory`、任意の `Battery`・`MemoryReader`・`Tracer`）と入出力の型 |
 | `internal/domain/nes` | NES。CPU・PPU・APU・カートリッジはファイルで分ける |
 | `internal/domain/gb` | GB（白黒）と GBC（カラー）。NES と同じく部品ごとにファイルで分ける。GBC は同じパッケージの CGB モード（GBC として動かすときの呼び名）で、GBC だけの部品は `*_cgb.go`・`bus_vdma.go` に置く |
-| `internal/domain/gba` | GBA（作っている途中で、まだ `cmd/` に登録していない）。部品ごとにファイルで分ける。CPU は、次に何かが起きる時刻（`clock.next`）までまとめて命令を実行する。代替の BIOS は `bios/` に置く |
+| `internal/domain/gba` | GBA（作っている途中）。部品ごとにファイルで分ける。CPU は、次に何かが起きる時刻（`clock.next`）までまとめて命令を実行し、その時刻ごとに `bus` が画面とタイマーを進める。代替の BIOS は `bios/` に置く |
 | `internal/domain/emulator` | エミュレータの機能（ハードを回すセッション・ウィンドウ版の速さ合わせ（音の再生か経過時間に合わせて 1 ティックに 0〜2 フレーム進める。倍速ではその倍率を掛けた数まで。ウィンドウに出るのは最後の 1 フレームだけなので、`App.StepInTick` はほかのフレームの画面を描くのを省く。録画・外からの操作・自動操作スクリプトが画面を使うフレームは描く）・メニュー・ROM の判定と一覧・ROM を選ぶ画面（いつ出して結果をどう使うか。画面を出すのはポートの `ROMChooser`）・設定・人の入力の割り当て（設定のファイルの割り当てを既定に重ねる。入力の名前はインフラ層が決める。押している入力の様子はインフラ層が集めて `App.ShowInputs` で渡し、「入力を確かめる」のページに出す）・自動操作スクリプト（テキストの再生と、プログラム（Lua）のポート `ScriptProgram` と、それを読み込む `ScriptProgramLoader`。ウィンドウ版は `AppOptions` で受け取る）・ステートのファイル・電池付き RAM の `.sav`（書き込みと控え）・録画（いつ始めて止めるか・ファイル名。動画を書くのはポートの `VideoEncoder`。`App.Step` が進めたフレームを `videoQueue` にため、別の goroutine が `VideoEncoder` に書く）・常時録画（区切りの切り替えと古い区切りを消す。フォルダを開くのはポートの `FolderOpener`）・外からの操作（`Remote`。どの goroutine からも呼べ、App を変える操作はゲームループが `App.RunRemote` で順に行う。外から押すボタンは `App.Step` が手の入力と OR する））。ファイルで分ける |
 
 - 層の外に、開発用のパッケージが3つある。`tools/ruleguard`（golangci-lint の ruleguard のルール。ruleguard が dsl パッケージを go.mod から探すのでモジュールに含める）、`test/rules`（リポジトリの構成のテスト）、`test/it`（結合テスト。ハードは公開している `Factory` だけを使う）。macOS のアプリ（`.app`）を作る素材とスクリプトは `packaging/macos` に置く。テストの置き場所は [testing.md](./testing.md)、テスト用 ROM は `test/roms/` に置く

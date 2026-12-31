@@ -1,4 +1,3 @@
-// Package gba は GBA（ゲームボーイアドバンス）のハード。いまあるのは CPU だけ（docs/development/roadmap.md）。
 package gba
 
 import "encoding/binary"
@@ -27,6 +26,11 @@ type clock struct {
 	now int64
 	// next は CPU が止まって、ほかの部品を進める時刻（いちばん近いイベントの時刻）
 	next int64
+}
+
+// interrupt は、いまの命令が終わったら CPU を止めて、ほかの部品の処理（processEvents）をさせる。
+func (c *clock) interrupt() {
+	c.next = c.now
 }
 
 // CPSR のモード（bit 4〜0）。
@@ -486,4 +490,12 @@ func (c *cpu) condition(cond uint32) bool {
 	default:
 		return false
 	}
+}
+
+// peek16 は、時間を進めずに addr の命令を読む（先読みより先の命令が要るとき）。codeWindow の外なら 0。
+func (c *cpu) peek16(addr uint32) uint32 {
+	if off := uint64(addr - c.codeBase); off+2 <= uint64(len(c.code)) {
+		return uint32(binary.LittleEndian.Uint16(c.code[off:]))
+	}
+	return 0
 }

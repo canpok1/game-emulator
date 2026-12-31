@@ -36,6 +36,8 @@ iconutil -c icns "$iconset" -o "$contents/Resources/AppIcon.icns"
 # メニューのフォント（M PLUS 1p）は実行ファイルに埋め込んで配るので、OFL に従ってライセンス文を添える
 cp "$root/LICENSE" "$contents/Resources/licenses/LICENSE"
 cp "$root/internal/infra/desktop/fonts/mplus1p/OFL.txt" "$contents/Resources/licenses/M-PLUS-1p-OFL.txt"
+# GBA の代替の BIOS（Cult-of-GBA/BIOS）も実行ファイルに埋め込んで配る
+cp "$root/internal/domain/gba/bios/LICENSE" "$contents/Resources/licenses/Cult-of-GBA-BIOS-LICENSE.txt"
 
 # 開発者の証明書を使わない署名（ad-hoc）。アプリ全体の署名がそろっていないと、macOS は「壊れているため開けません」と出し、
 # 設定から許可することもできなくなる

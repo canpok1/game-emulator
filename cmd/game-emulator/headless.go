@@ -194,7 +194,7 @@ func parseFrameSet(s string) (map[int]bool, error) {
 }
 
 // parseAddrList は「0x0770,075F」をアドレスの並びにする（16 進、0x は付けても付けなくてもよい）。
-// いまのハード（NES・GB）の CPU のアドレスは 16 ビットなので、それを超える値は誤りにする。
+// NES・GB の CPU のアドレスは 16 ビットなので、それを超える値は誤りにする。GBA のアドレス（32 ビット）はまだ指定できない。
 func parseAddrList(s string) ([]uint32, error) {
 	var addrs []uint32
 	for _, f := range splitList(s) {
