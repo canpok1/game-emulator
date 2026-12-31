@@ -18,6 +18,7 @@ var (
 	wantRed   = color.RGBA{R: 0xFF, A: 0xFF}
 	wantGreen = color.RGBA{G: 0xFF, A: 0xFF}
 	wantBlue  = color.RGBA{B: 0xFF, A: 0xFF}
+	wantBlack = color.RGBA{A: 0xFF}
 	wantWhite = color.RGBA{R: 0xFF, G: 0xFF, B: 0xFF, A: 0xFF}
 )
 
@@ -35,17 +36,17 @@ func TestPPUBitmap(t *testing.T) {
 		x, y    int
 		want    color.RGBA
 	}{
-		{"when mode 3, direct color", 3 | dispBG2, (y*240 + x) * 2, testRed, x, y, wantRed},
-		{"when mode 4, palette color", 4 | dispBG2, y*240 + x, 1, x, y, wantGreen},
-		{"when mode 4 and index is 0, backdrop", 4 | dispBG2, 0, 0, x, y, wantBlue},
-		{"when mode 4 frame 1, use $A000", 4 | dispBG2 | dispFrame1, bitmapFrame1 + y*240 + x, 1, x, y, wantGreen},
-		{"when mode 5, 160 dots a line", 5 | dispBG2, (y*160 + x) * 2, testRed, x, y, wantRed},
-		{"when mode 5 frame 1, use $A000", 5 | dispBG2 | dispFrame1, bitmapFrame1 + (y*160+x)*2, testRed, x, y, wantRed},
-		{"when mode 5 and right of bitmap, backdrop", 5 | dispBG2, 0, testRed, 160, 0, wantBlue},
-		{"when mode 5 and below bitmap, backdrop", 5 | dispBG2, 0, testRed, 0, 128, wantBlue},
+		{"when mode 3, direct color", 3 | dispBG0<<2, (y*240 + x) * 2, testRed, x, y, wantRed},
+		{"when mode 4, palette color", 4 | dispBG0<<2, y*240 + x, 1, x, y, wantGreen},
+		{"when mode 4 and index is 0, backdrop", 4 | dispBG0<<2, 0, 0, x, y, wantBlue},
+		{"when mode 4 frame 1, use $A000", 4 | dispBG0<<2 | dispFrame1, bitmapFrame1 + y*240 + x, 1, x, y, wantGreen},
+		{"when mode 5, 160 dots a line", 5 | dispBG0<<2, (y*160 + x) * 2, testRed, x, y, wantRed},
+		{"when mode 5 frame 1, use $A000", 5 | dispBG0<<2 | dispFrame1, bitmapFrame1 + (y*160+x)*2, testRed, x, y, wantRed},
+		{"when mode 5 and right of bitmap, backdrop", 5 | dispBG0<<2, 0, testRed, 160, 0, wantBlue},
+		{"when mode 5 and below bitmap, backdrop", 5 | dispBG0<<2, 0, testRed, 0, 128, wantBlue},
 		{"when BG2 is off, backdrop", 3, (y*240 + x) * 2, testRed, x, y, wantBlue},
-		{"when tile mode is not supported yet, backdrop", dispBG2, 0, testRed, x, y, wantBlue},
-		{"when forced blank, white", 3 | dispBG2 | dispForcedBlank, (y*240 + x) * 2, testRed, x, y, wantWhite},
+		{"when prohibited mode 6, backdrop", 6 | dispBG0<<2, 0, testRed, x, y, wantBlue},
+		{"when forced blank, white", 3 | dispBG0<<2 | dispForcedBlank, (y*240 + x) * 2, testRed, x, y, wantWhite},
 	}
 
 	for _, tt := range tests {
