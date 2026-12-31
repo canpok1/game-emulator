@@ -939,6 +939,8 @@ func (r *Remote) LoadState(ctx context.Context, path, scriptPath string) error {
 			a.startScript(script, false)
 			a.scriptByRemote = true
 			a.remoteScriptName = filepath.Base(scriptPath)
+			// PlayScript と同じ理由で、再生を始めたことをここで写す
+			r.updateState()
 		}
 		return nil
 	})
