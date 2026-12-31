@@ -23,6 +23,7 @@ Go で書く、複数のゲーム機に対応したエミュレータ。いま�
 |---|---|---|
 | NES（ファミコン） | 動く | マッパー0（NROM）とマッパー1（MMC1、PRG-ROM 512KB の SUROM を含む）。NES の精度を確かめるテスト ROM の AccuracyCoin は 147 項目すべてに合格（上の画像）。実機とのずれは[既知の課題](docs/development/roadmap.md#既知の課題) |
 | GB（ゲームボーイ、白黒とカラー） | 動く | `.gb`・`.gbc` を開くと GB と判定する。ROM のヘッダで GBC（ゲームボーイカラー）の機能を使うとしている ROM は、GBC 専用のものも白黒の GB でも動くものも GBC として色付きで動かす。GBC の機能を使わない ROM は白黒で動かす（実機の GBC がこうした ROM に自動で付ける色は付けない）。MBC1・MBC3（時計も）・MBC5 のカートリッジと電池付き RAM（`.sav`）、音、ステートに対応。シリアル転送は相手のいない形だけ。精度を確かめるテスト ROM の mooneye-test-suite で通らない項目と、実機とのずれは [testing.md](docs/development/testing.md#gb-のテスト用-rom) と[既知の課題](docs/development/roadmap.md#gb-の既知の課題)。GBC はメモリのバンク・カラーパレット・VRAM への DMA・倍速モードに対応し、テスト ROM の cgb-acid2 と SameSuite の同梱分が合格 |
+| GBA（ゲームボーイアドバンス） | 作っている途中 | `.gba` を開くと動きだすが、画面はビットマップのモード（3〜5）だけで、タイルの背景・スプライト・音・セーブ・ステートが無いので、ほとんどのゲームは遊べない。CPU のテスト ROM は画面に合格を出す。残りは[進め方](docs/development/roadmap.md) |
 
 | OS | 配っているもの |
 |---|---|
@@ -128,4 +129,4 @@ make test
 
 ## ライセンス
 
-[MIT](LICENSE)。ただし、リポジトリのテスト用 ROM は `test/roms/` の各フォルダのライセンスに、GBA の代替の BIOS は `internal/domain/gba/bios/` の MIT ライセンスに、メニューのフォント（M PLUS 1p）は OFL（リポジトリでは `internal/infra/desktop/fonts/mplus1p/`、配布物では `licenses/`、macOS のアプリでは中の `Contents/Resources/licenses/`）に従う。
+[MIT](LICENSE)。ただし、リポジトリのテスト用 ROM は `test/roms/` の各フォルダのライセンスに、GBA の代替の BIOS は MIT（リポジトリでは `internal/domain/gba/bios/`、配布物ではフォントと同じ `licenses/`）に、メニューのフォント（M PLUS 1p）は OFL（リポジトリでは `internal/infra/desktop/fonts/mplus1p/`、配布物では `licenses/`、macOS のアプリでは中の `Contents/Resources/licenses/`）に従う。

@@ -19,6 +19,7 @@ type System string
 const (
 	SystemNES System = "nes"
 	SystemGB  System = "gb"
+	SystemGBA System = "gba"
 )
 
 // Machine は電源が入った1台のハード。ROM を替えるときも電源を入れ直すときも、

@@ -20,6 +20,7 @@ import (
 
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
 	"github.com/canpok1/game-emulator/internal/domain/gb"
+	"github.com/canpok1/game-emulator/internal/domain/gba"
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 	"github.com/canpok1/game-emulator/internal/domain/nes"
 	"github.com/canpok1/game-emulator/internal/infra/dialog"
@@ -137,7 +138,7 @@ func parseErrorCode(err error) int {
 
 // newCatalog は対応するハードを登録した Catalog を作る。ハードを足すときはここに 1 行足す。
 func newCatalog() *emulator.Catalog {
-	return emulator.NewCatalog(nes.Factory{}, gb.Factory{})
+	return emulator.NewCatalog(nes.Factory{}, gb.Factory{}, gba.Factory{})
 }
 
 // openSession は ROM のファイルを読み、ハードを判定して電源を入れた Session を作る。

@@ -22,6 +22,9 @@ const testROM = "../../test/roms/accuracycoin/AccuracyCoin.nes"
 // ヘッダの入口 $0101 にある JP のオペコード $C3（common.inc の header で置く）を読んで確かめる。
 const gbTestROM = "../../test/roms/gb-cpu-test/nop.gb"
 
+// gbaTestROM は GBA と判定して開けるかを確かめる ROM。
+const gbaTestROM = "../../test/roms/gba-tests/arm.gba"
+
 // ウィンドウを開く場合（引数なし・ROM を開けたとき）は画面が要るので、ここでは確かめない。ウィンドウを開く前に失敗する場合だけを確かめる。
 func TestRun(t *testing.T) {
 	t.Parallel()
@@ -50,6 +53,13 @@ func TestRun(t *testing.T) {
 			args:       []string{"headless", "-stop-frame", "2", "-print-memory", "0x0101", gbTestROM},
 			wantCode:   0,
 			wantStdout: "frame 2: done 0101=C3\n",
+		},
+		{
+			// $0003 は BIOS の場所で、外から読むと起動の直後の命令（$E129F000）の上位の 1 バイトが返る
+			name:       "when headless opens GBA ROM, detect GBA and read BIOS latch",
+			args:       []string{"headless", "-stop-frame", "2", "-print-memory", "0x0003", gbaTestROM},
+			wantCode:   0,
+			wantStdout: "frame 2: done 0003=E1\n",
 		},
 		{
 			name:       "when headless has no ROM, fail",
