@@ -18,6 +18,7 @@ type settingsFlags struct {
 	scale         *int
 	fullscreen    *bool
 	showFPS       *bool
+	infoPanel     *bool
 	alwaysRecord  *bool
 	alwaysMinutes *int
 	alwaysKeep    *int
@@ -38,7 +39,8 @@ func addSettingsFlags(fs *flag.FlagSet) settingsFlags {
 	return settingsFlags{
 		scale:         fs.Int("window-scale", 0, fmt.Sprintf("ウィンドウの大きさを、ハードの画面の何倍にするか（1〜%d。省略すると設定のファイルの値）", emulator.MaxWindowScale)),
 		fullscreen:    fs.Bool("fullscreen", false, "フルスクリーンで表示する（-fullscreen=false でしない。省略すると設定のファイルの値）"),
-		showFPS:       fs.Bool("show-fps", false, "画面の右上に FPS を出す（-show-fps=false で出さない。省略すると設定のファイルの値）"),
+		showFPS:       fs.Bool("show-fps", false, "FPS を出す（-show-fps=false で出さない。省略すると設定のファイルの値）"),
+		infoPanel:     fs.Bool("info-panel", false, "FPS・録画中などをゲームの画面に重ねずに出す情報パネルを、画面の下に足す（-info-panel=false で足さない。省略すると設定のファイルの値。-mcp-listen-addr を付けたときは常に足す）"),
 		alwaysRecord:  fs.Bool("always-record", false, "常時録画をする（-always-record=false でしない。省略すると設定のファイルの値）"),
 		alwaysMinutes: fs.Int("always-record-minutes", 0, fmt.Sprintf("常時録画の 1 ファイルの長さ（分。%s のどれか。省略すると設定のファイルの値）", strings.Join(minutes, "・"))),
 		alwaysKeep:    fs.Int("always-record-keep", 0, fmt.Sprintf("常時録画の動画を新しいものからいくつ残すか（1〜%d。省略すると設定のファイルの値）", emulator.MaxAlwaysRecordKeep)),
@@ -62,6 +64,8 @@ func (f settingsFlags) override(fs *flag.FlagSet) (settingsOverride, error) {
 			o.display.Fullscreen = f.fullscreen
 		case "show-fps":
 			o.display.ShowFPS = f.showFPS
+		case "info-panel":
+			o.display.InfoPanel = f.infoPanel
 		case "always-record":
 			o.always.On = f.alwaysRecord
 		case "always-record-minutes":

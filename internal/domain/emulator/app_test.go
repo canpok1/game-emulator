@@ -418,7 +418,7 @@ func TestMenuPages(t *testing.T) {
 
 	down := func(n int) []MenuKey { return slices.Repeat([]MenuKey{MenuKeyDown}, n) }
 	settings := append(down(3), MenuKeyEnter)
-	bindings := append(append(slices.Clone(settings), down(6)...), MenuKeyEnter)
+	bindings := append(append(slices.Clone(settings), down(7)...), MenuKeyEnter)
 	tests := []struct {
 		name         string
 		keys         []MenuKey
@@ -441,10 +441,10 @@ func TestMenuPages(t *testing.T) {
 			keys:         settings,
 			wantTitle:    "設定",
 			wantParents:  []string{"メニュー"},
-			wantItems:    []string{"ウィンドウの大きさ", "フルスクリーン", "FPS を表示", "常時録画", "1ファイルの長さ", "残す世代", "保存先:", "  ~/always", "ボタンの割り当て...", "保存する", "戻る"},
-			wantValues:   []string{"2 倍", "オフ", "オフ", "オフ", "5 分", "3", "", "", "", "", ""},
+			wantItems:    []string{"ウィンドウの大きさ", "フルスクリーン", "FPS を表示", "情報パネルを表示", "常時録画", "1ファイルの長さ", "残す世代", "保存先:", "  ~/always", "ボタンの割り当て...", "保存する", "戻る"},
+			wantValues:   []string{"2 倍", "オフ", "オフ", "オフ", "オフ", "5 分", "3", "", "", "", "", ""},
 			wantNotes:    []string{"  ~/always"},
-			wantContents: []string{"ウィンドウの大きさ: 2 倍", "フルスクリーン: オフ", "FPS を表示: オフ", "常時録画: オフ", "1ファイルの長さ: 5 分", "残す世代: 3", "保存先:", "  ~/always", "ボタンの割り当て...", "保存する", "戻る"},
+			wantContents: []string{"ウィンドウの大きさ: 2 倍", "フルスクリーン: オフ", "FPS を表示: オフ", "情報パネルを表示: オフ", "常時録画: オフ", "1ファイルの長さ: 5 分", "残す世代: 3", "保存先:", "  ~/always", "ボタンの割り当て...", "保存する", "戻る"},
 		},
 		{
 			name:         "when bindings, parents are menu and settings and guide is note",

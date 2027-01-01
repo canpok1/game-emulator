@@ -19,22 +19,22 @@ func TestSettingsFlagsOverride(t *testing.T) {
 	}{
 		{
 			name: "when no flags, override nothing",
-			want: "scale=- fullscreen=- fps=- always=- minutes=- keep=-",
+			want: "scale=- fullscreen=- fps=- panel=- always=- minutes=- keep=-",
 		},
 		{
 			name: "when window scale is given, override scale only",
 			args: []string{"-window-scale", "3"},
-			want: "scale=3 fullscreen=- fps=- always=- minutes=- keep=-",
+			want: "scale=3 fullscreen=- fps=- panel=- always=- minutes=- keep=-",
 		},
 		{
 			name: "when bool flags are given, override them",
-			args: []string{"-fullscreen", "-show-fps=false", "-always-record"},
-			want: "scale=- fullscreen=true fps=false always=true minutes=- keep=-",
+			args: []string{"-fullscreen", "-show-fps=false", "-info-panel", "-always-record"},
+			want: "scale=- fullscreen=true fps=false panel=true always=true minutes=- keep=-",
 		},
 		{
 			name: "when always record minutes and keep are given, override them",
 			args: []string{"-always-record=false", "-always-record-minutes", "10", "-always-record-keep", "6"},
-			want: "scale=- fullscreen=- fps=- always=false minutes=10 keep=6",
+			want: "scale=- fullscreen=- fps=- panel=- always=false minutes=10 keep=6",
 		},
 		{
 			name:    "when window scale is over max, fail",
@@ -92,8 +92,8 @@ func TestSettingsFlagsOverride(t *testing.T) {
 
 // describeOverride は上書きする値を、比べやすい 1 行の文にする。上書きしない項目は - にする。
 func describeOverride(o settingsOverride) string {
-	return fmt.Sprintf("scale=%s fullscreen=%s fps=%s always=%s minutes=%s keep=%s",
-		deref(o.display.Scale), deref(o.display.Fullscreen), deref(o.display.ShowFPS),
+	return fmt.Sprintf("scale=%s fullscreen=%s fps=%s panel=%s always=%s minutes=%s keep=%s",
+		deref(o.display.Scale), deref(o.display.Fullscreen), deref(o.display.ShowFPS), deref(o.display.InfoPanel),
 		deref(o.always.On), deref(o.always.Minutes), deref(o.always.Keep))
 }
 

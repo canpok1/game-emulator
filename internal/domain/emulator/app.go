@@ -39,6 +39,8 @@ type AppOptions struct {
 	// Display は設定のファイルの表示の設定を、この起動のあいだだけ上書きする値（起動オプションで指定したもの）。
 	// 上書きした値は設定のファイルに書かない（設定のページで「保存する」を選んだときだけ書く）。
 	Display DisplayOverride
+	// InfoPanelAlways は、情報パネルを設定（Display の InfoPanel）に関わらず出しているか（MCP のサーバーを立てるとき）。設定のページの項目を選べなくする。
+	InfoPanelAlways bool
 	// AlwaysRecordDir は常時録画の動画を置くフォルダ。空なら常時録画しない（設定のページに項目を出さない）。
 	AlwaysRecordDir string
 	// AlwaysRecord は設定のファイルの常時録画の設定を、この起動のあいだだけ上書きする値（起動オプションで指定したもの）。
