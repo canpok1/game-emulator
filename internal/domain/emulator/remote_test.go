@@ -1538,7 +1538,7 @@ func TestRemoteActiveWhileRemoteScriptPlays(t *testing.T) {
 	if !r.Active() {
 		t.Error("wrong active long after call while AI's script is playing\nwant:true\ngot :false")
 	}
-	// メニューで止めているあいだは、最後に頼まれた時刻で決める
+	// ゲームを止めているあいだは、最後に頼まれた時刻で決める
 	if err := r.do(t.Context(), func(a *App) error {
 		a.OpenMenu()
 		r.updateState() // do は RunRemote が状態を写すより先に戻りうるので、ここで写す

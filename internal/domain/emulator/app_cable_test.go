@@ -485,25 +485,43 @@ func TestAppSaveStateAfterUnplug(t *testing.T) {
 	})
 }
 
-// TestAppCableStalledAfterPause は、メニューで止めていた長さを、相手を待った長さに数えないかを確かめる。
+// TestAppCableStalledAfterPause は、自分が止めていた長さを、相手を待った長さに数えないかを確かめる。
 func TestAppCableStalledAfterPause(t *testing.T) {
 	t.Parallel()
 
-	synctest.Test(t, func(t *testing.T) {
-		a, cables := newCableApp(t)
-		_, m := connectCable(t, a, cables)
-		now := time.Unix(0, 0)
-		a.remote.now = func() time.Time { return now }
-		m.waits = 1
-		a.Step(0)
-		a.OpenMenu()
-		a.UpdateCable()
-		now = now.Add(cableStuckAfter)
-		a.menu.close()
-		if a.cableStuck() || a.CableStalled() {
-			t.Error("wrong waiting after pause\nwant:not waiting\ngot :waiting")
-		}
-	})
+	tests := []struct {
+		name   string
+		pause  func(a *App)
+		resume func(a *App)
+	}{
+		{name: "when paused by menu, do not count", pause: (*App).OpenMenu, resume: func(a *App) { a.menu.close() }},
+		{name: "when paused by remote, do not count", pause: (*App).pauseByRemote, resume: func(a *App) { a.remotePausedAt = time.Time{} }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				a, cables := newCableApp(t)
+				_, m := connectCable(t, a, cables)
+				now := time.Unix(0, 0)
+				a.remote.now = func() time.Time { return now }
+				m.waits = 1
+				a.Step(0)
+				tt.pause(a)
+				a.UpdateCable()
+				now = now.Add(cableStuckAfter)
+				if a.cableStuck() || a.CableStalled() {
+					t.Error("wrong waiting while paused\nwant:not waiting\ngot :waiting")
+				}
+				tt.resume(a)
+				if a.cableStuck() || a.CableStalled() {
+					t.Error("wrong waiting after pause\nwant:not waiting\ngot :waiting")
+				}
+			})
+		})
+	}
 }
 
 // TestRemotePressWhileFrameWaiting は、途中で返ったフレームの残りを、押す長さに数えないかを確かめる。

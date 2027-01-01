@@ -3,7 +3,6 @@ package emulator
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
@@ -33,7 +32,7 @@ func TestRemotePauseAfterScript(t *testing.T) {
 		during     func(ctx context.Context, r *Remote) error // 1 ティック進めたあとに行うこと
 		wantFrames int                                        // 再生を始めてから進んだフレーム数。during があれば、そのあとに進んだフレーム数
 		wantPaused bool
-		wantPerson bool   // 人のメニューで止まっているか（そうでなければ、メニューは閉じている）
+		wantPerson bool   // 人のメニューで止まっているか。メニューを開くのは人だけなので、メニューが開いているかとも一致する
 		wantNotice string // ゲームの画面に出す知らせ
 	}{
 		{
@@ -238,56 +237,5 @@ func TestRemoteWaitScriptWithPauseAfter(t *testing.T) {
 		if !st.Paused || st.PausedByPerson || st.ScriptEnd != "finished" {
 			t.Errorf("wrong status\nwant:paused by remote, finished\ngot :%#v", st)
 		}
-	}
-}
-
-// TestShowsRemotePause は、AI がゲームを止めたことを画面に出す時機と、人がメニューを開いて閉じるとゲームに戻ることを確かめる。
-func TestShowsRemotePause(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name        string
-		noPause     bool
-		after       time.Duration // 止めてから過ぎた時間
-		during      func(a *App)  // 時間が過ぎたあとに行うこと
-		want        bool
-		wantRunning bool
-		wantMenu    bool
-	}{
-		{name: "when not paused, hide", noPause: true, after: time.Hour, wantRunning: true},
-		{name: "when just paused, hide not to flicker between scripts", after: remotePauseShownAfter - time.Millisecond},
-		{name: "when paused for a while, show", after: remotePauseShownAfter, want: true},
-		{name: "when paused again, keep showing", after: remotePauseShownAfter, during: func(a *App) { a.pauseByRemote() }, want: true},
-		{name: "when person opens menu, hide and stay paused by menu", after: time.Hour, during: func(a *App) { a.OpenMenu() }, wantMenu: true},
-		{
-			name:        "when person opens and closes menu, go back to game",
-			after:       time.Hour,
-			during:      func(a *App) { a.ToggleMenu(); a.ToggleMenu() },
-			wantRunning: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			a := newTestApp(t, true)
-			now := testClock().now
-			a.remote.now = func() time.Time { return now }
-			if !tt.noPause {
-				a.pauseByRemote()
-			}
-			now = now.Add(tt.after)
-			if tt.during != nil {
-				tt.during(a)
-			}
-
-			if got := a.ShowsRemotePause(); got != tt.want {
-				t.Errorf("wrong shown\nwant:%v\ngot :%v", tt.want, got)
-			}
-			if a.Running() != tt.wantRunning || a.MenuVisible() != tt.wantMenu {
-				t.Errorf("wrong state\nwant:running %v, menu %v\ngot :running %v, menu %v", tt.wantRunning, tt.wantMenu, a.Running(), a.MenuVisible())
-			}
-		})
 	}
 }

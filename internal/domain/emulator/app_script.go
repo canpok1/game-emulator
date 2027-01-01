@@ -126,7 +126,8 @@ func (a *App) playScript(script autoplay, opts PlayScriptOptions) error {
 			return fmt.Errorf("failed to power cycle: %w", err)
 		}
 	}
-	// 始める前にゲームを進める状態にする。読み込んだだけで終わる再生では、startScript が PauseAfter でゲームを止めるので、あとでは止めたのを戻してしまう
+	// startScript より前に、ゲームを進める状態にする。読み込んだだけで終わる再生では startScript の中で PauseAfter がゲームを止めるので、
+	// 後ろに置くと、止めたばかりのゲームを進めてしまう
 	a.remotePausedAt = time.Time{}
 	a.menu.close()
 	a.startScript(script, opts.PauseAfter)

@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"reflect"
 	"strings"
 	"testing"
@@ -70,6 +71,7 @@ type fakeClock struct{ now time.Time }
 func (c *fakeClock) Now() time.Time { return c.now }
 
 // pauseLongAgo は、AI がゲームを止めてから、止めていることを画面に出すだけの時間がたったことにする。
+// Pause はゲームループに頼んで終わるまで待つので、別の goroutine から呼び、ここでゲームループの代わりに RunRemote を呼び続ける。
 func pauseLongAgo(t *testing.T, app *emulator.App, clock *fakeClock) {
 	t.Helper()
 
@@ -127,6 +129,7 @@ func TestGameMessage(t *testing.T) {
 		menu       bool
 		script     bool // 人が始めた自動操作スクリプトを再生している
 		hintLeft   int
+		notice     string // 空なら「録画を保存しました」
 		noticeLeft int
 		want       string
 		wantNotice bool
@@ -134,6 +137,7 @@ func TestGameMessage(t *testing.T) {
 		{name: "when nothing to tell, empty"},
 		{name: "when power is just turned on, show how to open menu", hintLeft: 1, want: hintText},
 		{name: "when notice and hint, show notice", hintLeft: 1, noticeLeft: 1, want: "録画を保存しました", wantNotice: true},
+		{name: "when notice has line break, show it in one line", notice: "a\nb", noticeLeft: 1, want: "a?b", wantNotice: true},
 		{name: "when script is playing, show it before hint", script: true, hintLeft: 1, want: playingText},
 		{name: "when remote paused during script, show pause before script and hint", paused: true, script: true, hintLeft: 1, want: pausedText},
 		{name: "when remote paused and notice, show notice", paused: true, noticeLeft: 1, want: "録画を保存しました", wantNotice: true},
@@ -145,7 +149,7 @@ func TestGameMessage(t *testing.T) {
 			t.Parallel()
 
 			clock := &fakeClock{now: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)}
-			g := &game{app: newPlayingApp(t, clock), hintLeft: tt.hintLeft, notice: "録画を保存しました", noticeLeft: tt.noticeLeft}
+			g := &game{app: newPlayingApp(t, clock), hintLeft: tt.hintLeft, notice: cmp.Or(tt.notice, "録画を保存しました"), noticeLeft: tt.noticeLeft}
 			if tt.script {
 				script, err := emulator.ParseScript(strings.NewReader("10 A\n"))
 				if err != nil {

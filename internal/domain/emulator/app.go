@@ -88,7 +88,8 @@ type App struct {
 	// メニューを開いているときだけ意味を持つ。false なら AI（MCP）が開いて、人はまだ触っていない。AI は人のメニューを閉じられない（checkNotPersonMenu）
 	menuByPerson bool
 	// remotePausedAt は、AI（MCP）がメニューを開かずにゲームを止めた時刻（pauseByRemote）。止めていなければゼロ。
-	// メニューを開くとゼロに戻し、そこからはメニューで止める（メニューを閉じればゲームに戻る）ので、メニューと同時には使わない
+	// ゼロに戻すのは、ゲームを進める操作（Resume・playScript・LoadState・switchSession）と、OpenMenu。メニューを開いたあとは
+	// メニューで止める（メニューを閉じればゲームに戻る）ので、メニューと同時には使わない
 	remotePausedAt time.Time
 	// scriptByRemote は、再生している自動操作スクリプトを外から（AI が MCP で）始めたか。再生しているときだけ意味を持つ。
 	// AI が始めた再生では、画面の下に「再生中」の案内を出さない（AI の様子は帯に出す。PlayingRemoteScript）。人が始める再生（playScript）は false に、
@@ -292,8 +293,8 @@ func (a *App) OpenMenu() {
 	}
 }
 
-// remotePauseShownAfter は、AI がゲームを止めてから、止めていることを画面に出すまでの長さ。AI が短いスクリプトを続けて
-// 再生すると、そのあいだに少しずつ止まるので、止まるたびに出して画面がちらつかないようにする。
+// remotePauseShownAfter は、AI がゲームを止めてから、止めていることを画面に出すまでの長さ。AI が短いスクリプトを
+// PauseAfter で続けて再生すると、1 つ終わるごとに少しだけ止まる。そのたびに出したり消したりして、ちらつかないようにする。
 const remotePauseShownAfter = time.Second
 
 // pauseByRemote は、AI の操作として、メニューを開かずにゲームを止める（ゲームの画面は出したまま）。
