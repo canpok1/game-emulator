@@ -34,8 +34,8 @@ type Options struct {
 	// DisableSound が true なら音を鳴らさず、オーディオデバイスも開かない。速さは経過時間で合わせる。
 	// オーディオデバイスが無い環境では、ebiten がゲームループをエラーで止めるので、これで避ける。
 	DisableSound bool
-	// AIPanel が true なら、ゲームの画面の下に、AI（MCP）が操作しているか・押している入力・考えていることを出す帯を足す
-	// （ウィンドウがそのぶん縦に伸びる）。MCP のサーバーを立てるときに使う。
+	// AIPanel が true なら、ゲームの画面の下の情報パネルに、AI（MCP）が操作しているか・押している入力・考えていることを出す帯を足す
+	// （ウィンドウがそのぶん縦に伸びる）。情報パネルは、表示の設定（emulator.Display の InfoPanel）に関わらず出す。MCP のサーバーを立てるときに使う。
 	AIPanel bool
 	// Quit は終わらせたいときに close されるチャネル。Update（1 秒に 60 回）ごとに close されたかを見て、されていれば
 	// ウィンドウを閉じたときと同じように、.sav を書き、録画を保存してから終わる。cmd/ が終了のシグナル（Ctrl+C・kill）を
@@ -62,6 +62,7 @@ func Run(app *emulator.App, opts Options) error {
 		aiPanel: opts.AIPanel,
 		quit:    opts.Quit,
 	}
+	g.display = app.Display() // 倍率の上限は情報パネルを出すかで変わるので、先に入れておく
 	g.setMaxWindowScale()
 	if opts.AIPanel {
 		// AI の様子を出す帯も動画に入れる
@@ -115,7 +116,7 @@ type game struct {
 	pixels []byte        // frame が SubImage のとき、画素を詰め直す先（packedPixels）。毎フレーム作らないよう使い回す
 	width  int           // 出す画面（App.Step が返す、Info.Visible で切ったあとの画面）の大きさ
 	height int
-	// aiPanel は、ハードの画面の下に AI の様子を出す帯を足すか（Options.AIPanel）
+	// aiPanel は、情報パネルに AI の様子を出す帯を足すか（Options.AIPanel）
 	aiPanel      bool
 	thoughtLines thoughtLines // 帯に出す考えを折り返した行
 
@@ -266,42 +267,21 @@ func (g *game) followROM() {
 }
 
 func (g *game) Draw(screen *ebiten.Image) {
-	gameArea, panelArea := g.areas()
+	a := g.areas()
 	if g.frame != nil {
-		g.drawFrame(screen, gameArea)
+		g.drawFrame(screen, a.game)
+	}
+	if g.showsPanel() {
+		// メニューは情報パネルの上までに描くので、メニューを開いていてもパネルは見える（AI がメニューを開いたことも分かるように）
+		g.drawStatusRow(screen, a.status)
+	} else {
+		g.drawOverlay(screen)
 	}
 	if g.aiPanel {
-		// メニューは帯の上までに描くので、メニューを開いていても AI の様子は見える（AI がメニューを開いたことも分かるように）
-		g.drawAIPanel(screen, panelArea, g.aiPanelState(), &g.thoughtLines)
+		g.drawAIPanel(screen, a.ai, g.aiPanelState(), &g.thoughtLines)
 	}
-	s := g.app.Session()
-	switch {
-	case g.app.MenuVisible():
+	if g.app.MenuVisible() {
 		g.drawMenu(screen)
-	case s == nil:
-	case g.noticeLeft > 0:
-		g.drawHint(screen, g.notice)
-	case s.Playing() && !g.app.PlayingRemoteScript():
-		// AI が始めた再生では案内を出さない。AI の帯に、スクリプトの名前と時間と、スクリプトが入れているボタンを出すため
-		// （Draw は Update と同じ goroutine で呼ばれるので、App を直接読んでよい）
-		g.drawHint(screen, playingText)
-	case g.hintLeft > 0:
-		g.drawHint(screen, hintText)
-	}
-	if !g.app.MenuVisible() {
-		y := 0.0
-		if g.display.ShowFPS {
-			y = g.drawFPS(screen)
-		}
-		if n := g.app.Speed(); n > 1 {
-			y = g.drawTopRight(screen, speedLabel(n), y, speedColor)
-		}
-		if t, ok := g.app.Recording(); ok {
-			y = g.drawRecording(screen, t, y)
-		}
-		if g.app.CableStalled() {
-			g.drawTopRight(screen, waitingCablePeerText, y, speedColor)
-		}
 	}
 }
 
@@ -310,17 +290,36 @@ type area struct {
 	x, y, w, h float64
 }
 
-// areas はハードの画面を描く場所と、AI の様子を出す帯の場所を返す。帯を足さないときは帯の大きさは 0。
-func (g *game) areas() (gameArea, panelArea area) {
-	panelH := 0
-	if g.aiPanel {
-		panelH = aiPanelHeight(g.height)
-	}
-	return splitScreen(g.width, g.height, panelH, int(g.screenW), int(g.screenH))
+// screenAreas は画面の中の、ハードの画面と、その下の情報パネル（状態の行と AI の様子を出す帯）の場所。出さないものの高さは 0。
+type screenAreas struct {
+	game, status, ai area
 }
 
-// splitScreen は、w×h のハードの画面と、その下に足す高さ panelH の帯を合わせたものを、縦横の比を保って outW×outH に収まる
-// 最大の大きさで真ん中に置いたときの、ハードの画面の場所と帯の場所を返す。
+// areas はいまの画面での、ハードの画面と情報パネルの場所を返す。
+func (g *game) areas() screenAreas {
+	statusH, aiH := g.panelHeights()
+	gameArea, panel := splitScreen(g.width, g.height, statusH+aiH, int(g.screenW), int(g.screenH))
+	scale := gameArea.h / float64(g.height)
+	status, ai := panel, panel
+	status.h = float64(statusH) * scale
+	ai.y += status.h
+	ai.h = float64(aiH) * scale
+	return screenAreas{game: gameArea, status: status, ai: ai}
+}
+
+// panelHeights は情報パネルの、状態の行と AI の様子を出す帯の高さ（ハードの画素の数）を返す。出さないものは 0。
+func (g *game) panelHeights() (statusH, aiH int) {
+	if g.showsPanel() {
+		statusH = statusRowHeight(g.height)
+	}
+	if g.aiPanel {
+		aiH = aiPanelHeight(g.height)
+	}
+	return statusH, aiH
+}
+
+// splitScreen は、w×h のハードの画面と、その下に足す高さ panelH の情報パネルを合わせたものを、縦横の比を保って outW×outH に収まる
+// 最大の大きさで真ん中に置いたときの、ハードの画面の場所とパネルの場所を返す。
 func splitScreen(w, h, panelH, outW, outH int) (gameArea, panelArea area) {
 	scale, x, y := fitRect(w, h+panelH, outW, outH)
 	gameArea = area{x: x, y: y, w: float64(w) * scale, h: float64(h) * scale}
@@ -328,17 +327,15 @@ func splitScreen(w, h, panelH, outW, outH int) (gameArea, panelArea area) {
 	return gameArea, panelArea
 }
 
-// windowSize は倍率 scale のときのウィンドウの大きさを返す。AI の様子を出す帯を足すときは、そのぶん縦に伸ばす。
+// windowSize は倍率 scale のときのウィンドウの大きさを返す。情報パネルを出すときは、そのぶん縦に伸ばす。
 func (g *game) windowSize(scale int) (int, int) {
 	return g.width * scale, g.windowHeight() * scale
 }
 
-// windowHeight は倍率 1 のときのウィンドウの高さ（ハードの画面と、AI の様子を出す帯を合わせた高さ。ハードの画素の数）を返す。
+// windowHeight は倍率 1 のときのウィンドウの高さ（ハードの画面と、情報パネルを合わせた高さ。ハードの画素の数）を返す。
 func (g *game) windowHeight() int {
-	if g.aiPanel {
-		return g.height + aiPanelHeight(g.height)
-	}
-	return g.height
+	statusH, aiH := g.panelHeights()
+	return g.height + statusH + aiH
 }
 
 // drawFrame はハードの画面を、gameArea（areas が縦横の比を保って真ん中に置いた場所）いっぱいに拡大して描く。
@@ -380,10 +377,15 @@ func (g *game) logError() {
 
 // applyDisplay は App の表示の設定が変わっていたら、ウィンドウに映す。
 func (g *game) applyDisplay() {
+	// 倍率の上限は情報パネルを出すかで変わるので、上限を決め直す前に映す
+	panel := g.app.Display().InfoPanel
+	panelChanged := panel != g.display.InfoPanel
+	g.display.InfoPanel = panel
 	// ウィンドウを別のモニタへ移したときのために、毎ティック上限を決め直す
 	g.setMaxWindowScale()
 	d := g.app.Display()
-	if d.Scale != g.display.Scale {
+	// AI の帯があるときは、設定に関わらずパネルを出しているので、切り替えても大きさは変わらない
+	if d.Scale != g.display.Scale || (panelChanged && !g.aiPanel) {
 		ebiten.SetWindowSize(g.windowSize(d.Scale))
 	}
 	if d.Fullscreen != g.display.Fullscreen {

@@ -5,6 +5,8 @@ import (
 	"image"
 	"math"
 	"testing"
+
+	"github.com/canpok1/game-emulator/internal/domain/emulator"
 )
 
 func TestPackedPixels(t *testing.T) {
@@ -125,30 +127,51 @@ func TestSplitScreen(t *testing.T) {
 	}
 }
 
-func TestGameWindowSizeAndMenuHeight(t *testing.T) {
+func TestGamePanelLayout(t *testing.T) {
 	t.Parallel()
 
+	// 256×240 の画面では、状態の行は 12、AI の帯は 72 の高さになる。画面は、ウィンドウの倍率を 2 にしたちょうどの大きさ
 	tests := []struct {
-		name           string
-		aiPanel        bool
-		wantW, wantH   int
-		wantMenuHeight float64
+		name         string
+		aiPanel      bool
+		infoPanel    bool
+		wantW, wantH int
+		want         screenAreas
 	}{
-		{name: "when no panel, window is screen times scale and menu uses whole screen", aiPanel: false, wantW: 512, wantH: 480, wantMenuHeight: 624},
-		{name: "when panel is added, window is taller and menu stops above panel", aiPanel: true, wantW: 512, wantH: 624, wantMenuHeight: 480},
+		{
+			name: "when no panel, window is only game", wantW: 512, wantH: 480,
+			want: screenAreas{game: area{w: 512, h: 480}, status: area{y: 480, w: 512}, ai: area{y: 480, w: 512}},
+		},
+		{
+			name: "when info panel is on, add status row only", infoPanel: true, wantW: 512, wantH: 504,
+			want: screenAreas{game: area{w: 512, h: 480}, status: area{y: 480, w: 512, h: 24}, ai: area{y: 504, w: 512}},
+		},
+		{
+			name: "when AI panel is added, status row is shown above it regardless of setting", aiPanel: true, wantW: 512, wantH: 648,
+			want: screenAreas{game: area{w: 512, h: 480}, status: area{y: 480, w: 512, h: 24}, ai: area{y: 504, w: 512, h: 144}},
+		},
+		{
+			name: "when AI panel is added and info panel is on, same as AI panel only", aiPanel: true, infoPanel: true, wantW: 512, wantH: 648,
+			want: screenAreas{game: area{w: 512, h: 480}, status: area{y: 480, w: 512, h: 24}, ai: area{y: 504, w: 512, h: 144}},
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			g := &game{width: 256, height: 240, aiPanel: tt.aiPanel, screenW: 512, screenH: 624}
+			g := &game{width: 256, height: 240, aiPanel: tt.aiPanel, display: emulator.Display{InfoPanel: tt.infoPanel}}
 			w, h := g.windowSize(2)
 			if w != tt.wantW || h != tt.wantH {
 				t.Errorf("wrong window size\nwant:%vx%v\ngot :%vx%v", tt.wantW, tt.wantH, w, h)
 			}
-			if got := g.menuLayout().height; got != tt.wantMenuHeight {
-				t.Errorf("wrong menu height\nwant:%v\ngot :%v", tt.wantMenuHeight, got)
+			g.screenW, g.screenH = float64(w), float64(h)
+			if got := g.areas(); got != tt.want {
+				t.Errorf("wrong areas\nwant:%+v\ngot :%+v", tt.want, got)
+			}
+			// メニューは情報パネルの上まで（ゲームの画面の高さ）に描く
+			if got := g.menuLayout().height; got != tt.want.game.h {
+				t.Errorf("wrong menu height\nwant:%v\ngot :%v", tt.want.game.h, got)
 			}
 		})
 	}
@@ -166,8 +189,8 @@ func TestGameMenuLayoutFollowsGameArea(t *testing.T) {
 	}{
 		{name: "when screen fits game, menu spans whole width", screenW: 480, screenH: 480, wantLeft: 0, wantW: 480, wantH: 480},
 		{name: "when screen is wider than game, menu stays over game", screenW: 1920, screenH: 1080, wantLeft: 420, wantW: 1080, wantH: 1080},
-		// 帯の高さは 72 なので、ハードの画面と帯を合わせた 240×312 を 1080 の高さに収めると 1 ドットは 1080/312 倍
-		{name: "when panel is added and screen is wider, menu stays over game and above panel", aiPanel: true, screenW: 1920, screenH: 1080, wantLeft: 960 - 120*1080.0/312, wantW: 240 * 1080.0 / 312, wantH: 240 * 1080.0 / 312},
+		// 状態の行の高さは 12、AI の帯の高さは 72 なので、ハードの画面と合わせた 240×324 を 1080 の高さに収めると 1 ドットは 1080/324 倍
+		{name: "when panel is added and screen is wider, menu stays over game and above panel", aiPanel: true, screenW: 1920, screenH: 1080, wantLeft: 960 - 120*1080.0/324, wantW: 240 * 1080.0 / 324, wantH: 240 * 1080.0 / 324},
 	}
 
 	for _, tt := range tests {

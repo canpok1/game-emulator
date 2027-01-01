@@ -22,8 +22,10 @@ type Config struct {
 	WindowScale int `json:"window_scale,omitempty"`
 	// Fullscreen はフルスクリーンで表示するか。
 	Fullscreen bool `json:"fullscreen,omitempty"`
-	// ShowFPS は画面の右上に FPS（1 秒あたりの描画回数）を出すか。
+	// ShowFPS は FPS（1 秒あたりの描画回数）を出すか。
 	ShowFPS bool `json:"show_fps,omitempty"`
+	// InfoPanel は画面の下に情報パネルを出すか。
+	InfoPanel bool `json:"info_panel,omitempty"`
 	// AlwaysRecord は常時録画をするか。
 	AlwaysRecord bool `json:"always_record,omitempty"`
 	// AlwaysRecordMinutes は常時録画の 1 つの区切りの長さ（分）。0 なら決めていない（DefaultAlwaysRecordMinutes）。

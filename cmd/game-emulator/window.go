@@ -45,7 +45,7 @@ func runWindow(st emulator.Storage, path string, wo windowOptions, logger *slog.
 		mo.SampleRate = 0
 	}
 	ao := emulator.AppOptions{Machine: mo, Controls: desktop.Controls, DefaultBindings: desktop.DefaultBindings(), InputNames: desktop.InputNames(), Keys: desktop.MenuShortcutKeys(), Clock: desktop.SystemClock{}, Video: ffmpeg.Encoder{},
-		Cables: cable.Network{Addr: wo.cableAddr}, ROMChooser: dialog.ROMChooser{}, Folders: desktop.FileManager{}, Display: wo.settings.display, AlwaysRecord: wo.settings.always, LoadScriptProgram: lua.LoadProgram}
+		Cables: cable.Network{Addr: wo.cableAddr}, ROMChooser: dialog.ROMChooser{}, Folders: desktop.FileManager{}, Display: wo.settings.display, InfoPanelAlways: wo.mcpAddr != "", AlwaysRecord: wo.settings.always, LoadScriptProgram: lua.LoadProgram}
 	// 設定のフォルダやホームが分からなくても遊べるように、ログに出して続ける
 	if configPath, err := storage.ConfigPath(); err != nil {
 		logger.Warn("failed to get config path, recent roms and rom folder are not remembered", slog.Any("error", err))
@@ -85,7 +85,7 @@ func runWindow(st emulator.Storage, path string, wo windowOptions, logger *slog.
 		defer stop()
 	}
 
-	// MCP のサーバーを立てるときは、AI の様子（操作しているか・押している入力・考えていること）を画面の下の帯に出す
+	// MCP のサーバーを立てるときは、AI の様子（操作しているか・押している入力・考えていること）を画面の下の情報パネルに出す
 	opts := desktop.Options{Title: "game-emulator", DisableSound: wo.disableSound, AIPanel: wo.mcpAddr != "", Quit: quitSignal(logger)}
 	if err := desktop.Run(app, opts); err != nil {
 		return fmt.Errorf("failed to run window: %w", err)

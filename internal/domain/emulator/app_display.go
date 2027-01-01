@@ -14,8 +14,10 @@ type Display struct {
 	Scale int
 	// Fullscreen はフルスクリーンで表示するか。
 	Fullscreen bool
-	// ShowFPS は画面の右上に FPS を出すか。
+	// ShowFPS は FPS を出すか（情報パネルがあればその中、無ければ画面の右上）。
 	ShowFPS bool
+	// InfoPanel は、FPS・録画中などの状態をゲームの画面に重ねずに出す情報パネルを、画面の下に足すか。
+	InfoPanel bool
 }
 
 // DisplayOverride は表示の設定のうち、上書きするもの。nil の項目は上書きしない。
@@ -24,8 +26,10 @@ type DisplayOverride struct {
 	Scale *int
 	// Fullscreen はフルスクリーンで表示するか。
 	Fullscreen *bool
-	// ShowFPS は画面の右上に FPS を出すか。
+	// ShowFPS は FPS を出すか（情報パネルがあればその中、無ければ画面の右上）。
 	ShowFPS *bool
+	// InfoPanel は画面の下に情報パネルを足すか。
+	InfoPanel *bool
 }
 
 // apply は d を o で上書きした表示の設定を返す。
@@ -39,12 +43,15 @@ func (o DisplayOverride) apply(d Display) Display {
 	if o.ShowFPS != nil {
 		d.ShowFPS = *o.ShowFPS
 	}
+	if o.InfoPanel != nil {
+		d.InfoPanel = *o.InfoPanel
+	}
 	return d
 }
 
 // displayFromConfig は設定から表示の設定を作る。倍率が範囲外なら DefaultWindowScale にする。
 func displayFromConfig(c *Config) Display {
-	d := Display{Scale: c.WindowScale, Fullscreen: c.Fullscreen, ShowFPS: c.ShowFPS}
+	d := Display{Scale: c.WindowScale, Fullscreen: c.Fullscreen, ShowFPS: c.ShowFPS, InfoPanel: c.InfoPanel}
 	if d.Scale < 1 || d.Scale > MaxWindowScale {
 		d.Scale = DefaultWindowScale
 	}
