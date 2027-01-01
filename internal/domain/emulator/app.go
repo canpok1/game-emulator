@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
@@ -86,6 +87,9 @@ type App struct {
 	// menuByPerson は、開いているメニューを人が開いたか、人が操作したか（キーボード・ゲームパッド・マウス・ドラッグ&ドロップ・OS 標準のファイルを選ぶ画面）。
 	// メニューを開いているときだけ意味を持つ。false なら AI（MCP）が開いて、人はまだ触っていない。AI は人のメニューを閉じられない（checkNotPersonMenu）
 	menuByPerson bool
+	// remotePausedAt は、AI（MCP）がメニューを開かずにゲームを止めた時刻（pauseByRemote）。止めていなければゼロ。
+	// メニューを開くとゼロに戻し、そこからはメニューで止める（メニューを閉じればゲームに戻る）ので、メニューと同時には使わない
+	remotePausedAt time.Time
 	// scriptByRemote は、再生している自動操作スクリプトを外から（AI が MCP で）始めたか。再生しているときだけ意味を持つ。
 	// AI が始めた再生では、画面の下に「再生中」の案内を出さない（AI の様子は帯に出す。PlayingRemoteScript）。人が始める再生（playScript）は false に、
 	// AI が始める再生（Remote の PlayScript・PlayScriptText・LoadState）は始めたあとで true にする
@@ -93,7 +97,7 @@ type App struct {
 	// remoteScriptName は、AI が始めた再生の自動操作スクリプトのファイル名（帯に出すため）。文字列で渡されたときは空。
 	// scriptByRemote が true のときだけ意味を持つ
 	remoteScriptName string
-	// pauseAfterScript は、再生している自動操作スクリプトが終わったら、AI のメニューを開いてゲームを止めるか（PlayScriptOptions.PauseAfter）。
+	// pauseAfterScript は、再生している自動操作スクリプトが終わったら、ゲームを止めるか（PlayScriptOptions.PauseAfter）。
 	// 再生を始めるたびに startScript が決め直すので、再生しているときだけ意味を持つ
 	pauseAfterScript bool
 	// remoteRecordEnd は、AI が始めた録画が StopRecording のほかで終わったときの、その理由（AI が次に止めようとしたときに伝える）。無ければ nil
@@ -266,9 +270,9 @@ func (a *App) ROMPath() string {
 	return a.romPath
 }
 
-// Running はゲームを進めるか（ROM を開いていて、メニューを閉じている）を返す。
+// Running はゲームを進めるか（ROM を開いていて、メニューを閉じていて、AI が止めていない）を返す。
 func (a *App) Running() bool {
-	return a.session != nil && !a.menu.visible()
+	return a.session != nil && !a.menu.visible() && a.remotePausedAt.IsZero()
 }
 
 // MenuVisible はメニューを開いているかを返す。
@@ -277,22 +281,33 @@ func (a *App) MenuVisible() bool {
 }
 
 // OpenMenu はメニューを開く（ゲームは止まる）。開いていれば何もしない。
+// AI が止めているあいだに開いたときは、メニューで止めていることに替える（人がメニューを閉じれば、ゲームに戻れるように）。
 func (a *App) OpenMenu() {
 	if !a.menu.visible() {
+		a.remotePausedAt = time.Time{}
 		a.message = ""
 		a.menu.open(a.mainPage())
-		// 人のメニューとして開く。AI が開いたとき（openMenuByRemote・Remote.OpenPath）は、呼んだ側が開いたあとで false にする
+		// 人のメニューとして開く。AI が開いたとき（Remote.OpenPath）は、呼んだ側が開いたあとで false にする
 		a.menuByPerson = true
 	}
 }
 
-// openMenuByRemote は、AI のメニューとして（AI が閉じられるように）メニューを開く。開いていれば何もしない
-// （人がもう開いているメニューは、人のメニューのままにする）。
-func (a *App) openMenuByRemote() {
-	if !a.menu.visible() {
-		a.OpenMenu()
-		a.menuByPerson = false
+// remotePauseShownAfter は、AI がゲームを止めてから、止めていることを画面に出すまでの長さ。AI が短いスクリプトを続けて
+// 再生すると、そのあいだに少しずつ止まるので、止まるたびに出して画面がちらつかないようにする。
+const remotePauseShownAfter = time.Second
+
+// pauseByRemote は、AI の操作として、メニューを開かずにゲームを止める（ゲームの画面は出したまま）。
+// もう止めているときと、メニューを開いているときは何もしない（人が開いたメニューは、人のメニューのままにする）。
+// Remote.Resume のほか、電源の入れ直し・ROM を開く・スクリプトの再生・ステートの読み込みで、またゲームを進める。
+func (a *App) pauseByRemote() {
+	if a.Running() {
+		a.remotePausedAt = a.remote.now()
 	}
+}
+
+// ShowsRemotePause は、AI がゲームを止めていることを画面に出すか（止めてから remotePauseShownAfter が過ぎたか）を返す。
+func (a *App) ShowsRemotePause() bool {
+	return !a.remotePausedAt.IsZero() && a.remote.now().Sub(a.remotePausedAt) >= remotePauseShownAfter
 }
 
 // ToggleMenu は閉じていればメニューを開き、開いていれば閉じる（ゲームパッドのホームボタンなど）。

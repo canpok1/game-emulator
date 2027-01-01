@@ -154,7 +154,7 @@ func (a *App) UpdateCable() {
 		return
 	}
 	if !a.Running() {
-		// メニューで止めていた長さを、戻ってから相手を待った長さに数えない
+		// 自分が止めていた長さを、戻ってから相手を待った長さに数えない
 		c.stalledAt = time.Time{}
 	}
 	if c.conn != nil {
@@ -214,7 +214,7 @@ func (a *App) noteCableStep(waiting bool) {
 	}
 }
 
-// cableStalledFor は、通信の相手を待ってゲームが進んでいない長さを返す。メニューで自分が止めているあいだは数えない。
+// cableStalledFor は、通信の相手を待ってゲームが進んでいない長さを返す。自分が止めているあいだは数えない。
 func (a *App) cableStalledFor() time.Duration {
 	if a.cable == nil || a.cable.stalledAt.IsZero() || !a.Running() {
 		return 0
@@ -222,7 +222,7 @@ func (a *App) cableStalledFor() time.Duration {
 	return a.remote.now().Sub(a.cable.stalledAt)
 }
 
-// CableStalled は、通信の相手（メニューを開いて止めているなど）を待ってゲームが止まっていることを、画面に出すかを返す。
+// CableStalled は、通信の相手（メニューや AI の操作で止めているなど）を待ってゲームが止まっていることを、画面に出すかを返す。
 func (a *App) CableStalled() bool {
 	return a.cableStalledFor() >= cableWaitingAfter
 }

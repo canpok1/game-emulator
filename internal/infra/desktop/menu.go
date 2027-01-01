@@ -361,6 +361,9 @@ func (g *game) drawMenuTitle(screen *ebiten.Image, l menuLayout, v emulator.Menu
 // playingText は自動操作スクリプトを再生しているあいだ、画面の下に出す文。
 const playingText = "自動操作スクリプトを再生中（メニュー: Esc / ホームボタン / SELECT+START）"
 
+// pausedText は、AI（MCP）がゲームを止めているあいだ、画面の下に出す文。固まったのではないことと、人がゲームに戻る手がかりを伝える。
+const pausedText = "一時停止中（メニュー: Esc / ホームボタン / SELECT+START）"
+
 // drawHint は画面の下に、案内の文 hint（メニューの開き方など）を 1 行描く。
 func (g *game) drawHint(screen *ebiten.Image, hint string) {
 	l := g.menuLayout()

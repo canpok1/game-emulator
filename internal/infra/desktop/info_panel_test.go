@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
 	"github.com/canpok1/game-emulator/internal/domain/machine"
@@ -53,14 +54,39 @@ type fakeStorage struct{ emulator.Storage }
 func (fakeStorage) ReadFile(string) ([]byte, error) { return nil, nil }
 
 // newPlayingApp は ROM を開いて遊んでいる App を作る。
-func newPlayingApp(t *testing.T) *emulator.App {
+func newPlayingApp(t *testing.T, clock emulator.Clock) *emulator.App {
 	t.Helper()
 
-	app := emulator.NewApp(emulator.NewCatalog(fakeFactory{}), fakeStorage{}, emulator.AppOptions{Clock: SystemClock{}})
+	app := emulator.NewApp(emulator.NewCatalog(fakeFactory{}), fakeStorage{}, emulator.AppOptions{Clock: clock})
 	if err := app.Open("/roms/a.nes"); err != nil {
 		t.Fatalf("failed to open: %v", err)
 	}
 	return app
+}
+
+// fakeClock は、進めるまで同じ時刻を返す時計（emulator.Clock の偽物）。
+type fakeClock struct{ now time.Time }
+
+func (c *fakeClock) Now() time.Time { return c.now }
+
+// pauseLongAgo は、AI がゲームを止めてから、止めていることを画面に出すだけの時間がたったことにする。
+func pauseLongAgo(t *testing.T, app *emulator.App, clock *fakeClock) {
+	t.Helper()
+
+	done := make(chan error, 1)
+	go func() { done <- app.Remote().Pause(t.Context()) }()
+	for {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("failed to pause: %v", err)
+			}
+			clock.now = clock.now.Add(time.Minute)
+			return
+		default:
+			app.RunRemote()
+		}
+	}
 }
 
 func TestGameIndicators(t *testing.T) {
@@ -81,7 +107,7 @@ func TestGameIndicators(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			g := &game{app: newPlayingApp(t), display: emulator.Display{ShowFPS: tt.showFPS}}
+			g := &game{app: newPlayingApp(t, SystemClock{}), display: emulator.Display{ShowFPS: tt.showFPS}}
 			if tt.speedUp {
 				g.app.CycleSpeed()
 			}
@@ -97,6 +123,7 @@ func TestGameMessage(t *testing.T) {
 
 	tests := []struct {
 		name       string
+		paused     bool // AI が止めてから、しばらくたっている
 		menu       bool
 		script     bool // 人が始めた自動操作スクリプトを再生している
 		hintLeft   int
@@ -108,19 +135,26 @@ func TestGameMessage(t *testing.T) {
 		{name: "when power is just turned on, show how to open menu", hintLeft: 1, want: hintText},
 		{name: "when notice and hint, show notice", hintLeft: 1, noticeLeft: 1, want: "録画を保存しました", wantNotice: true},
 		{name: "when script is playing, show it before hint", script: true, hintLeft: 1, want: playingText},
+		{name: "when remote paused during script, show pause before script and hint", paused: true, script: true, hintLeft: 1, want: pausedText},
+		{name: "when remote paused and notice, show notice", paused: true, noticeLeft: 1, want: "録画を保存しました", wantNotice: true},
+		{name: "when menu is open over remote pause, empty", paused: true, menu: true},
 		{name: "when menu is open, empty", menu: true, hintLeft: 1, noticeLeft: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			g := &game{app: newPlayingApp(t), hintLeft: tt.hintLeft, notice: "録画を保存しました", noticeLeft: tt.noticeLeft}
+			clock := &fakeClock{now: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)}
+			g := &game{app: newPlayingApp(t, clock), hintLeft: tt.hintLeft, notice: "録画を保存しました", noticeLeft: tt.noticeLeft}
 			if tt.script {
 				script, err := emulator.ParseScript(strings.NewReader("10 A\n"))
 				if err != nil {
 					t.Fatalf("failed to parse script: %v", err)
 				}
 				g.app.Session().PlayScript(script)
+			}
+			if tt.paused {
+				pauseLongAgo(t, g.app, clock)
 			}
 			if tt.menu {
 				g.app.OpenMenu()

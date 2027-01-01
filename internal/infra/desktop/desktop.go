@@ -144,7 +144,7 @@ func (g *game) Update() error {
 	}
 	hand := pressedButtons(g.inputs.keys, ebiten.IsKeyPressed) | g.gamepads.pressedButtons(g.inputs.gamepad)
 	if g.aiPanel {
-		// メニューを開いてゲームを止めているあいだも、離したボタンは消えていく
+		// ゲームを止めているあいだも、離したボタンは消えていく
 		g.shownButtons.tick(g.app.RemoteButtons())
 	}
 
@@ -272,7 +272,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 		g.drawFrame(screen, a.game)
 	}
 	if g.showsPanel() {
-		// メニューは情報パネルの上までに描くので、メニューを開いていてもパネルは見える（AI がメニューを開いたことも分かるように）
+		// メニューは情報パネルの上までに描くので、メニューを開いていてもパネルは見える（AI の様子も分かるように）
 		g.drawStatusRow(screen, a.status)
 	} else {
 		g.drawOverlay(screen)
