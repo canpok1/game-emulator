@@ -36,14 +36,51 @@ func BatteryPath(romPath string) string {
 	return strings.TrimSuffix(romPath, filepath.Ext(romPath)) + batteryExt
 }
 
+// lockBattery は、romPath の ROM を s で動かすあいだ .sav を守るロックを返す。電池付き RAM が無ければ nil。
+// いま開いている ROM と同じ .sav なら、かけてあるロックをそのまま返す。ほかの game-emulator が使っていれば ErrFileLocked を返す。
+// 開けないときに前のゲームをそのまま続けられるように、switchSession で前のゲームを片付けるより先に呼ぶ。
+// 書けないフォルダやロックの使えないファイルシステムでは、ロックせずに遊べるように、エラーをログ用に残して nil を返す。
+func (a *App) lockBattery(romPath string, s *Session) (FileLock, error) {
+	if b, ok := s.Machine().(machine.Battery); !ok || !b.HasBattery() {
+		return nil, nil
+	}
+	path := BatteryPath(romPath)
+	if a.batteryLock != nil && a.batteryLock.Holds(path) {
+		return a.batteryLock, nil
+	}
+	lock, err := a.st.LockFile(path)
+	if errors.Is(err, ErrFileLocked) {
+		return nil, fmt.Errorf("failed to lock battery file, close the other one or copy the rom to another folder; path: %v: %w", path, err)
+	}
+	if err != nil {
+		a.addErr(fmt.Errorf("failed to lock battery file, it is not protected from another game-emulator; path: %v: %w", path, err))
+		return nil, nil
+	}
+	return lock, nil
+}
+
+// setBatteryLock は .sav のロックを lock に替え、前のロックを外す。前の .sav に書き終えてから呼ぶ。
+func (a *App) setBatteryLock(lock FileLock) {
+	old := a.batteryLock
+	a.batteryLock = lock
+	if old == nil || old == lock {
+		return
+	}
+	if err := old.Unlock(); err != nil {
+		a.addErr(fmt.Errorf("failed to unlock battery file: %w", err))
+	}
+}
+
 // switchSession は開いている ROM と Session を替える。前の Session の電池付き RAM を .sav に書いてから、新しい Session の
 // 電池付き RAM を .sav から戻す（ROM を開いたとき・電源を入れ直したとき）。再生していた自動操作スクリプトは止め、その記録も消す。
 // 別の ROM に替えるときは、録画していれば止めて保存する。
-func (a *App) switchSession(romPath string, rom []byte, s *Session) {
+// lock は新しい .sav を守るロック（lockBattery）。前の .sav のロックは、書き終えてから外す。
+func (a *App) switchSession(romPath string, rom []byte, s *Session, lock FileLock) {
 	// ROM を選ぶ画面を出したまま別の方法で始めたゲームが、あとで選んだ ROM に替わらないようにする
 	a.cancelChoosing()
 	a.unplugCable()
 	a.flushBatteryOrLog()
+	a.setBatteryLock(lock)
 	if romPath != a.romPath {
 		// 別の ROM に替えるときは、そこまでの録画を保存する（電源の入れ直しでは続ける）
 		a.stopRecording()
@@ -121,13 +158,17 @@ func (a *App) SaveBattery() {
 	a.flushBatteryOrLog()
 }
 
-// Close は終わるとき（ウィンドウを閉じた・メニューで終了した）に呼ぶ。書き換わった電池付き RAM を .sav に書き、録画していれば止めて、
+// Close は終わるとき（ウィンドウを閉じた・メニューで終了した）に呼ぶ。書き換わった電池付き RAM を .sav に書いてロックを外し、録画していれば止めて、
 // 保存している動画がすべて保存し終えるまで待つ。
 // 外からの操作（Remote）も、これからは断る。何度呼んでもよい（書き換わっていなければ何もしない）。
 func (a *App) Close() {
 	a.remote.close()
 	a.unplugCable()
 	a.flushBatteryOrLog()
+	if !a.battery.pending {
+		// 書けなかったときは、次の Close で書き直すかもしれないので外さない（外さなくても、プロセスが終われば OS が外す）
+		a.setBatteryLock(nil)
+	}
 	a.stopRecording()
 	a.stopAlwaysSegment()
 	a.closeChooser()

@@ -11,18 +11,21 @@ import (
 
 // fakeStorage はテスト用の、メモリに置くファイル。パスは / 区切りで、/ で終わらない。
 type fakeStorage struct {
-	files      map[string][]byte
-	readErr    error    // あれば ReadFile で返す
-	readDirErr error    // あれば ReadDir で返す
-	isDirErr   error    // あれば IsDir で返す
-	writeErr   error    // あれば WriteFile で返す
-	removeErr  error    // あれば Remove で返す
-	mkdirErr   error    // あれば MkdirAll で返す
-	madeDirs   []string // MkdirAll で作ったフォルダ（フォルダはファイルのパスから決まるので、覚えるだけ）
+	files          map[string][]byte
+	readErr        error           // あれば ReadFile で返す
+	readDirErr     error           // あれば ReadDir で返す
+	isDirErr       error           // あれば IsDir で返す
+	writeErr       error           // あれば WriteFile で返す
+	removeErr      error           // あれば Remove で返す
+	mkdirErr       error           // あれば MkdirAll で返す
+	lockErr        error           // あれば LockFile で返す
+	locked         map[string]bool // LockFile でロックしているパス
+	unlockedWrites []string        // ロックせずに WriteFile で書いた .sav
+	madeDirs       []string        // MkdirAll で作ったフォルダ（フォルダはファイルのパスから決まるので、覚えるだけ）
 }
 
 func newFakeStorage(files map[string]string) *fakeStorage {
-	st := &fakeStorage{files: map[string][]byte{}}
+	st := &fakeStorage{files: map[string][]byte{}, locked: map[string]bool{}}
 	for p, s := range files {
 		st.files[p] = []byte(s)
 	}
@@ -45,6 +48,9 @@ func (st *fakeStorage) WriteFile(p string, data []byte) error {
 		return st.writeErr
 	}
 	st.files[p] = bytes.Clone(data)
+	if strings.HasSuffix(p, batteryExt) && !st.locked[p] {
+		st.unlockedWrites = append(st.unlockedWrites, p)
+	}
 	return nil
 }
 
@@ -103,5 +109,29 @@ func (st *fakeStorage) MkdirAll(dir string) error {
 		return st.mkdirErr
 	}
 	st.madeDirs = append(st.madeDirs, dir)
+	return nil
+}
+
+func (st *fakeStorage) LockFile(p string) (FileLock, error) {
+	if st.lockErr != nil {
+		return nil, st.lockErr
+	}
+	if st.locked[p] {
+		return nil, fmt.Errorf("fake file is locked; path: %v: %w", p, ErrFileLocked)
+	}
+	st.locked[p] = true
+	return &fakeLock{st: st, path: p}, nil
+}
+
+// fakeLock は fakeStorage のロック。
+type fakeLock struct {
+	st   *fakeStorage
+	path string
+}
+
+func (l *fakeLock) Holds(p string) bool { return p == l.path }
+
+func (l *fakeLock) Unlock() error {
+	delete(l.st.locked, l.path)
 	return nil
 }

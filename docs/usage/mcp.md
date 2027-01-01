@@ -56,7 +56,7 @@ AI ができるのは、人がウィンドウを見てキーボードやメニ�
 
 ## 2 台をつなぐ
 
-エミュレータを 2 つ、別の MCP のポートで起動し（`-mcp-listen-addr localhost:8765` と `localhost:8766`）、両方で `plug_link_cable` を呼ぶと、[通信ケーブル](window.md#通信ケーブルgbgbc)でつながる。つながるのは待たずに返るので、`screenshot` が返す様子の `link cable: connected` で確かめる。
+エミュレータを 2 つ、別の MCP のポートで起動し（`-mcp-listen-addr localhost:8765` と `localhost:8766`）、両方で `plug_link_cable` を呼ぶと、[通信ケーブル](window.md#通信ケーブルgbgbc)でつながる。つながるのは待たずに返るので、`screenshot` が返す様子の `link cable: connected` で確かめる。同じゲームどうしでも、ROM はコピーしてフォルダを分ける（セーブのある ROM は、[同じファイルを 2 つで開けない](window.md#同じゲームを-2-つで開いたとき)）。
 
 - つないでいるあいだ、2 台は時刻をそろえて進む。片方を `pause` で止めると、もう片方も止まる。1 つの AI が 2 台を操作するときは、どちらも止めず（`pause_after` も使わず）、`play_script` は `wait` を付けずに両方へ送ってから様子を見るか、2 台へ同時に送る
 - 相手が 5 秒止まったままだと、`press_buttons` と `wait` を付けた `play_script` は、相手が止まっていることを失敗として返す（スクリプトは再生の途中のまま残る）

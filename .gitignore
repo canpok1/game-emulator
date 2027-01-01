@@ -60,6 +60,7 @@ go.work.sum
 # ROM と同じフォルダに作るセーブデータ・ステート
 *.sav
 *.sav.bak
+*.sav.lock
 *.state
 
 # 自作のテスト ROM のビルドの途中のファイル（make roms・make gb-roms）
