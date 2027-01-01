@@ -5,6 +5,7 @@ package storage
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"syscall"
 
@@ -21,8 +22,11 @@ var errLockFileReplaced = errors.New("lock file is replaced repeatedly")
 // openLocked は path のファイルを（無ければ作って）開き、flock でロックする。ロックされていれば emulator.ErrFileLocked を返す。
 func openLocked(path string) (*os.File, error) {
 	for range openTries {
-		// ほかのユーザーが作ったファイルもロックできるように、読むだけで開く
-		f, err := os.OpenFile(path, os.O_RDONLY|os.O_CREATE, newFileMode)
+		// NFS では、書けるように開かないと排他ロックがかからない。ほかのユーザーが作ったファイルは書けないので、読むだけで開く
+		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, newFileMode)
+		if errors.Is(err, fs.ErrPermission) {
+			f, err = os.Open(path)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("failed to open lock file: %w", err)
 		}
