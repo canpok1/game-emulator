@@ -11,10 +11,18 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
 )
 
+// openTries は、ロックしたファイルが path のファイルと違ったときに、開き直す回数の上限。同じファイルでも違うと答える
+// ファイルシステムで、いつまでも繰り返さないようにする。
+const openTries = 10
+
+// errLockFileReplaced は、何度開き直しても、ロックしたファイルが path のファイルと違うときのエラー。
+var errLockFileReplaced = errors.New("lock file is replaced repeatedly")
+
 // openLocked は path のファイルを（無ければ作って）開き、flock でロックする。ロックされていれば emulator.ErrFileLocked を返す。
 func openLocked(path string) (*os.File, error) {
-	for {
-		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, newFileMode)
+	for range openTries {
+		// ほかのユーザーが作ったファイルもロックできるように、読むだけで開く
+		f, err := os.OpenFile(path, os.O_RDONLY|os.O_CREATE, newFileMode)
 		if err != nil {
 			return nil, fmt.Errorf("failed to open lock file: %w", err)
 		}
@@ -32,6 +40,7 @@ func openLocked(path string) (*os.File, error) {
 		}
 		_ = f.Close()
 	}
+	return nil, fmt.Errorf("failed to lock; path: %v: %w", path, errLockFileReplaced)
 }
 
 // flock は f を待たずにロックする。シグナルで途切れたらやり直す。
@@ -49,11 +58,11 @@ func flock(f *os.File) error {
 func (l *fileLock) Unlock() error {
 	var removeErr error
 	// 人が消して、別の game-emulator が作り直したファイルは消さない
-	if isSameFile(l.f, l.path) {
-		removeErr = os.Remove(l.path)
+	if isSameFile(l.f, l.lockPath) {
+		removeErr = os.Remove(l.lockPath)
 	}
 	if err := errors.Join(removeErr, l.f.Close()); err != nil {
-		return fmt.Errorf("failed to unlock file; path: %v: %w", l.path, err)
+		return fmt.Errorf("failed to unlock file; path: %v: %w", l.lockPath, err)
 	}
 	return nil
 }

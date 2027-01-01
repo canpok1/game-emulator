@@ -13,21 +13,21 @@ const lockExt = ".lock"
 
 // fileLock は開いているあいだロックがかかるファイル。開き方と外し方は OS ごとに違う（lock_unix.go・lock_windows.go）。
 type fileLock struct {
-	f    *os.File
-	path string // ロック用のファイルのパス
+	f        *os.File
+	lockPath string // ロック用のファイル（.lock）のパス
 }
 
 var _ emulator.FileLock = (*fileLock)(nil)
 
 // LockFile は path のとなりにロック用のファイル（path に .lock を付けた名前）を作り、OS の機能でロックする。Unlock で消す。
-// 異常終了でファイルが残っても、ロックは OS が外しているので、次の LockFile はそのファイルを使ってロックできる。
+// 異常終了でファイルが残っても（Windows では残らない）、ロックは OS が外しているので、次の LockFile はそのファイルを使ってロックできる。
 func (OS) LockFile(path string) (emulator.FileLock, error) {
 	lockPath := path + lockExt
 	f, err := openLocked(lockPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to lock file; path: %v: %w", path, err)
 	}
-	return &fileLock{f: f, path: lockPath}, nil
+	return &fileLock{f: f, lockPath: lockPath}, nil
 }
 
 // Holds は path のロック用のファイルが、このロックのファイルと同じかを返す。

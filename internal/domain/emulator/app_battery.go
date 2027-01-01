@@ -38,6 +38,7 @@ func BatteryPath(romPath string) string {
 
 // lockBattery は、romPath の ROM を s で動かすあいだ .sav を守るロックを返す。電池付き RAM が無ければ nil。
 // いま開いている ROM と同じ .sav なら、かけてあるロックをそのまま返す。ほかの game-emulator が使っていれば ErrFileLocked を返す。
+// 開けないときに前のゲームをそのまま続けられるように、switchSession で前のゲームを片付けるより先に呼ぶ。
 // 書けないフォルダやロックの使えないファイルシステムでは、ロックせずに遊べるように、エラーをログ用に残して nil を返す。
 func (a *App) lockBattery(romPath string, s *Session) (FileLock, error) {
 	if b, ok := s.Machine().(machine.Battery); !ok || !b.HasBattery() {
@@ -164,7 +165,10 @@ func (a *App) Close() {
 	a.remote.close()
 	a.unplugCable()
 	a.flushBatteryOrLog()
-	a.setBatteryLock(nil)
+	if !a.battery.pending {
+		// 書けなかったときは、次の Close で書き直すかもしれないので外さない（外さなくても、プロセスが終われば OS が外す）
+		a.setBatteryLock(nil)
+	}
 	a.stopRecording()
 	a.stopAlwaysSegment()
 	a.closeChooser()

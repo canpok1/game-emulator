@@ -8,8 +8,8 @@ import (
 	"github.com/canpok1/game-emulator/internal/domain/machine"
 )
 
-// errLockFake は fakeStorage.LockFile に返させる、ロックの使えないフォルダのエラー。
-var errLockFake = errors.New("fake lock is not supported")
+// errLockFake は fakeStorage に返させる、ロックや書き込みのできないフォルダのエラー。
+var errLockFake = errors.New("fake folder is not writable")
 
 // newLockApp は st を使う App を作る。.nes は電池付き RAM のあるハード、.gb は無いハードで動く。
 // 同じ st で 2 つ作ると、2 つの game-emulator を同時に動かしたのと同じになる。
@@ -157,5 +157,48 @@ func TestAppBatteryLockUnavailable(t *testing.T) {
 	a.Close()
 	if got, want := st.files["/r/game.sav"], []byte{1, 0, 0, 0}; !reflect.DeepEqual(got, want) {
 		t.Errorf("wrong sav\nwant:%v\ngot :%v", want, got)
+	}
+}
+
+// .sav は、ロックしているあいだにだけ書く（外してから書くと、ほかの game-emulator のセーブを消しうる）。
+func TestAppBatteryWriteWhileLocked(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		end  func(a *App, st *fakeStorage)
+	}{
+		{name: "when switched to another ROM, write before unlock", end: func(a *App, _ *fakeStorage) { a.Drop([]string{"/r/other.nes"}) }},
+		{name: "when closed, write before unlock", end: func(a *App, _ *fakeStorage) { a.Close() }},
+		{
+			name: "when first close cannot write, keep lock until next close writes",
+			end: func(a *App, st *fakeStorage) {
+				st.writeErr = errLockFake
+				a.Close()
+				st.writeErr = nil
+				a.Close()
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			st := newFakeStorage(map[string]string{"/r/game.nes": "rom", "/r/other.nes": "rom"})
+			a := newLockApp(st)
+			a.Drop([]string{"/r/game.nes"})
+			a.Session().Machine().RunFrame(machine.Input{})
+			tt.end(a, st)
+			if got, want := st.files["/r/game.sav"], []byte{1, 0, 0, 0}; !reflect.DeepEqual(got, want) {
+				t.Errorf("wrong sav\nwant:%v\ngot :%v", want, got)
+			}
+			if len(st.unlockedWrites) != 0 {
+				t.Errorf("wrong writes without lock\nwant:none\ngot :%v", st.unlockedWrites)
+			}
+			if st.locked["/r/game.sav"] {
+				t.Errorf("wrong lock after end\nwant:unlocked\ngot :locked")
+			}
+		})
 	}
 }
