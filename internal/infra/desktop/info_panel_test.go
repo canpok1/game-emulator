@@ -50,7 +50,7 @@ type fakeMachine struct{ machine.Machine }
 
 func (fakeMachine) Info() machine.Info { return machine.Info{System: machine.SystemNES, FPS: 60} }
 
-// fakeStorage は、どのファイルも空で読める（emulator.Storage の偽物）。
+// fakeStorage は、どのファイルも空で読め、どのフォルダも空に見える（emulator.Storage の偽物）。
 type fakeStorage struct{ emulator.Storage }
 
 func (fakeStorage) ReadFile(string) ([]byte, error)             { return nil, nil }
@@ -65,7 +65,7 @@ func (fakeVideo) Start(string, emulator.VideoOptions) (emulator.VideoSink, error
 	return fakeVideoSink{}, nil
 }
 
-// fakeVideoSink は何も書かない（emulator.VideoSink の偽物）。
+// fakeVideoSink は、始めるだけでフレームを書かないテストに使う（emulator.VideoSink の偽物。メソッドは呼べない）。
 type fakeVideoSink struct{ emulator.VideoSink }
 
 // newPlayingApp は ROM を開いて遊んでいる App を作る。

@@ -120,8 +120,8 @@ type alwaysSegment struct {
 	maxFrames int // この数のフレームを書いたら保存して次の区切りにする
 }
 
-// AlwaysRecording は、常時録画をしているか（オンで、撮れる状態か。ゲームが進むフレームを書くか）を返す。
-// 区切りを替えるあいだ（撮っている区切りが無いフレーム）も true のままにする。失敗して止まったら false。
+// AlwaysRecording は、常時録画をしているか（オンで、ROM を開いていて、失敗して止まっていないか）を返す。F9 の録画は Recording。
+// 区切りを替えるあいだ（撮っている区切りが無いフレーム）も true のままにする。
 func (a *App) AlwaysRecording() bool {
 	return a.always.On && a.CanAlwaysRecord() && a.session != nil && !a.alwaysFailed
 }
