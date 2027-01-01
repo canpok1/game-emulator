@@ -224,7 +224,7 @@ func (g *game) Update() error {
 	return nil
 }
 
-// waitingCablePeerText は、通信ケーブルの相手が止まっていて、ゲームを進められないときに右上に出す文。
+// waitingCablePeerText は、通信ケーブルの相手が止まっていて、ゲームを進められないときに出す印の文。
 const waitingCablePeerText = "通信の相手を待っています"
 
 // noticeFrames は知らせ（録画を保存したなど）を画面の下に出しておくティック数（約 4 秒）。
@@ -378,20 +378,24 @@ func (g *game) logError() {
 // applyDisplay は App の表示の設定が変わっていたら、ウィンドウに映す。
 func (g *game) applyDisplay() {
 	// 倍率の上限は情報パネルを出すかで変わるので、上限を決め直す前に映す
-	panel := g.app.Display().InfoPanel
-	panelChanged := panel != g.display.InfoPanel
-	g.display.InfoPanel = panel
+	old := g.display
+	g.display.InfoPanel = g.app.Display().InfoPanel
 	// ウィンドウを別のモニタへ移したときのために、毎ティック上限を決め直す
 	g.setMaxWindowScale()
 	d := g.app.Display()
-	// AI の帯があるときは、設定に関わらずパネルを出しているので、切り替えても大きさは変わらない
-	if d.Scale != g.display.Scale || (panelChanged && !g.aiPanel) {
+	if needsResize(old, d, g.aiPanel) {
 		ebiten.SetWindowSize(g.windowSize(d.Scale))
 	}
 	if d.Fullscreen != g.display.Fullscreen {
 		ebiten.SetFullscreen(d.Fullscreen)
 	}
 	g.display = d
+}
+
+// needsResize は、表示の設定が old から d に変わったときに、ウィンドウの大きさを合わせ直すかを返す。倍率が変わったときと、情報パネルを
+// 出すかが変わったときに合わせ直す。AI の帯を出すとき（aiPanel）は、設定に関わらずパネルを出していて高さが変わらないので、後者は見ない。
+func needsResize(old, d emulator.Display, aiPanel bool) bool {
+	return d.Scale != old.Scale || (d.InfoPanel != old.InfoPanel && !aiPanel)
 }
 
 // setMaxWindowScale は、いまのモニタに収まる倍率の上限を app に知らせる。モニタが分からない（nil）ときは何もしない。

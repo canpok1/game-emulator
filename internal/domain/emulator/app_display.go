@@ -70,8 +70,16 @@ func (a *App) limitScale(d Display) Display {
 }
 
 // SetMaxWindowScale はモニタに収まる倍率の上限を決める（インフラ層がモニタの大きさから決める）。1 未満なら 1 にする。
+// 上限が変わったときに設定のページを開いていれば、項目を作り直して、絞ったあとの倍率を出す。
 func (a *App) SetMaxWindowScale(n int) {
-	a.maxWindowScale = max(1, n)
+	n = max(1, n)
+	if n == a.maxWindowScale {
+		return
+	}
+	a.maxWindowScale = n
+	if a.menu.visible() {
+		a.menu.top().rebuild()
+	}
 }
 
 // maxScale は選べる倍率の上限。

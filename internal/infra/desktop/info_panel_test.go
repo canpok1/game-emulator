@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/canpok1/game-emulator/internal/domain/emulator"
@@ -97,6 +98,7 @@ func TestGameMessage(t *testing.T) {
 	tests := []struct {
 		name       string
 		menu       bool
+		script     bool // 人が始めた自動操作スクリプトを再生している
 		hintLeft   int
 		noticeLeft int
 		want       string
@@ -105,6 +107,7 @@ func TestGameMessage(t *testing.T) {
 		{name: "when nothing to tell, empty"},
 		{name: "when power is just turned on, show how to open menu", hintLeft: 1, want: hintText},
 		{name: "when notice and hint, show notice", hintLeft: 1, noticeLeft: 1, want: "録画を保存しました", wantNotice: true},
+		{name: "when script is playing, show it before hint", script: true, hintLeft: 1, want: playingText},
 		{name: "when menu is open, empty", menu: true, hintLeft: 1, noticeLeft: 1},
 	}
 	for _, tt := range tests {
@@ -112,6 +115,13 @@ func TestGameMessage(t *testing.T) {
 			t.Parallel()
 
 			g := &game{app: newPlayingApp(t), hintLeft: tt.hintLeft, notice: "録画を保存しました", noticeLeft: tt.noticeLeft}
+			if tt.script {
+				script, err := emulator.ParseScript(strings.NewReader("10 A\n"))
+				if err != nil {
+					t.Fatalf("failed to parse script: %v", err)
+				}
+				g.app.Session().PlayScript(script)
+			}
 			if tt.menu {
 				g.app.OpenMenu()
 			}

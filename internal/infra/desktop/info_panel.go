@@ -92,7 +92,8 @@ func (g *game) drawOverlay(screen *ebiten.Image) {
 // drawStatusRow は情報パネルの状態の行 a に、案内や知らせの文を左に、印を右にそろえて描く。
 func (g *game) drawStatusRow(screen *ebiten.Image, a area) {
 	vector.FillRect(screen, float32(a.x), float32(a.y), float32(a.w), float32(a.h), statusRowColor, false)
-	g.face.Size = a.h / menuLineRatio
+	// GB の画面を 1 倍で出すときなど、行が低くても、読める大きさより小さくしない（行の高さには収まる）
+	g.face.Size = max(menuMinFontSize, a.h/menuLineRatio)
 	margin := g.face.Size / 2
 	width := a.w - margin*2
 	y := textTop(a.y, a.h, g.face)

@@ -177,6 +177,32 @@ func TestGamePanelLayout(t *testing.T) {
 	}
 }
 
+func TestNeedsResize(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		old, d  emulator.Display
+		aiPanel bool
+		want    bool
+	}{
+		{name: "when nothing changed, keep size", old: emulator.Display{Scale: 2}, d: emulator.Display{Scale: 2}},
+		{name: "when scale changed, resize", old: emulator.Display{Scale: 2}, d: emulator.Display{Scale: 3}, want: true},
+		{name: "when info panel is turned on, resize", old: emulator.Display{Scale: 2}, d: emulator.Display{Scale: 2, InfoPanel: true}, want: true},
+		{name: "when info panel is turned on with AI panel, keep size", old: emulator.Display{Scale: 2}, d: emulator.Display{Scale: 2, InfoPanel: true}, aiPanel: true},
+		{name: "when only FPS changed, keep size", old: emulator.Display{Scale: 2}, d: emulator.Display{Scale: 2, ShowFPS: true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := needsResize(tt.old, tt.d, tt.aiPanel); got != tt.want {
+				t.Errorf("wrong result\nwant:%v\ngot :%v", tt.want, got)
+			}
+		})
+	}
+}
+
 func TestGameMenuLayoutFollowsGameArea(t *testing.T) {
 	t.Parallel()
 

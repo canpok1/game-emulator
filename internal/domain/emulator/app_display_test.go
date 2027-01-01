@@ -106,7 +106,7 @@ func TestAppDisplay(t *testing.T) {
 			wantMsg:    "設定を保存しました",
 		},
 		{
-			name:       "when info panel is always shown, item cannot be chosen and setting is kept",
+			name:       "when info panel is always shown, item cannot be chosen",
 			config:     `{"window_scale":2}`,
 			always:     true,
 			keys:       []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown},
@@ -114,6 +114,15 @@ func TestAppDisplay(t *testing.T) {
 			wantItems:  []string{"ウィンドウの大きさ: 2 倍", "フルスクリーン: オフ", "FPS を表示: オフ", "情報パネルを表示: 常にオン", "ボタンの割り当て...", "保存する", "戻る"},
 			wantCursor: 4, // 「情報パネルを表示」を飛ばして「ボタンの割り当て...」
 			keepConfig: true,
+		},
+		{
+			name:       "when info panel is always shown and saved, setting is kept",
+			config:     `{"window_scale":2,"info_panel":true}`,
+			always:     true,
+			keys:       []MenuKey{MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter},
+			want:       Display{Scale: DefaultWindowScale, InfoPanel: true},
+			wantConfig: "{\n  \"window_scale\": 2,\n  \"info_panel\": true,\n  \"always_record_minutes\": 5,\n  \"always_record_keep\": 3\n}\n",
+			wantMsg:    "設定を保存しました",
 		},
 		{
 			name:       "when changed and saved, write shown values",
@@ -231,6 +240,33 @@ func TestAppDisplay(t *testing.T) {
 				}
 			case ok:
 				t.Errorf("config is written: %q", got)
+			}
+		})
+	}
+}
+
+func TestAppSetMaxWindowScaleUpdatesSettingsPage(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		maxScale int
+		want     string
+	}{
+		{name: "when limit gets smaller than scale, page shows limited scale", maxScale: 1, want: "ウィンドウの大きさ: 1 倍"},
+		{name: "when limit is still enough, page keeps scale", maxScale: 3, want: "ウィンドウの大きさ: 2 倍"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a, _ := newROMApp(t, nil)
+			a.SetMaxWindowScale(4)
+			a.MenuView(20)
+			press(a, keysToSettings...)
+			a.SetMaxWindowScale(tt.maxScale)
+			if got := itemTexts(a.MenuView(20))[0]; got != tt.want {
+				t.Errorf("wrong item\nwant:%q\ngot :%q", tt.want, got)
 			}
 		})
 	}
