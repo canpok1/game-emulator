@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"cmp"
+	"io/fs"
 	"reflect"
 	"strings"
 	"testing"
@@ -52,13 +53,41 @@ func (fakeMachine) Info() machine.Info { return machine.Info{System: machine.Sys
 // fakeStorage は、どのファイルも空で読める（emulator.Storage の偽物）。
 type fakeStorage struct{ emulator.Storage }
 
-func (fakeStorage) ReadFile(string) ([]byte, error) { return nil, nil }
+func (fakeStorage) ReadFile(string) ([]byte, error)             { return nil, nil }
+func (fakeStorage) ReadDir(string) ([]emulator.DirEntry, error) { return nil, nil }
+func (fakeStorage) IsDir(string) (bool, error)                  { return false, fs.ErrNotExist }
+func (fakeStorage) MkdirAll(string) error                       { return nil }
+
+// fakeVideo は何も書かない（emulator.VideoEncoder の偽物）。
+type fakeVideo struct{}
+
+func (fakeVideo) Start(string, emulator.VideoOptions) (emulator.VideoSink, error) {
+	return fakeVideoSink{}, nil
+}
+
+// fakeVideoSink は何も書かない（emulator.VideoSink の偽物）。
+type fakeVideoSink struct{ emulator.VideoSink }
 
 // newPlayingApp は ROM を開いて遊んでいる App を作る。
 func newPlayingApp(t *testing.T, clock emulator.Clock) *emulator.App {
 	t.Helper()
+	return openFakeROM(t, emulator.AppOptions{Clock: clock})
+}
 
-	app := emulator.NewApp(emulator.NewCatalog(fakeFactory{}), fakeStorage{}, emulator.AppOptions{Clock: clock})
+// newRecordableApp は、録画と常時録画ができる App で ROM を開く。always は常時録画をオンにするか。
+func newRecordableApp(t *testing.T, always bool) *emulator.App {
+	t.Helper()
+	return openFakeROM(t, emulator.AppOptions{
+		Clock: SystemClock{}, Video: fakeVideo{}, AlwaysRecordDir: "/always",
+		AlwaysRecord: emulator.AlwaysRecordOverride{On: &always},
+	})
+}
+
+// openFakeROM は opts で App を作り、ROM を開く。
+func openFakeROM(t *testing.T, opts emulator.AppOptions) *emulator.App {
+	t.Helper()
+
+	app := emulator.NewApp(emulator.NewCatalog(fakeFactory{}), fakeStorage{}, opts)
 	if err := app.Open("/roms/a.nes"); err != nil {
 		t.Fatalf("failed to open: %v", err)
 	}
@@ -98,18 +127,25 @@ func TestGameIndicators(t *testing.T) {
 		name    string
 		showFPS bool
 		speedUp bool
+		always  bool // 常時録画をオンにする
+		record  bool // 録画を始める
 		want    []string
 	}{
 		{name: "when nothing to tell, show nothing"},
 		// ゲームループを回していないので FPS は 0
 		{name: "when FPS is on and speed is doubled, show FPS first", showFPS: true, speedUp: true, want: []string{"FPS 0.0", "▶▶ 2 倍速"}},
 		{name: "when FPS is off, show speed only", speedUp: true, want: []string{"▶▶ 2 倍速"}},
+		{name: "when always recording is on, show it", always: true, want: []string{"● 常時録画中"}},
+		{name: "when both recordings are on, show both", always: true, record: true, want: []string{"● 常時録画中", "● 録画中 0:00"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			g := &game{app: newPlayingApp(t, SystemClock{}), display: emulator.Display{ShowFPS: tt.showFPS}}
+			g := &game{app: newRecordableApp(t, tt.always), display: emulator.Display{ShowFPS: tt.showFPS}}
+			if tt.record {
+				g.app.ToggleRecording()
+			}
 			if tt.speedUp {
 				g.app.CycleSpeed()
 			}

@@ -383,6 +383,12 @@ func recordingLabel(t time.Duration) string {
 	return fmt.Sprintf("● 録画中 %d:%02d", sec/60, sec%60)
 }
 
+// alwaysRecordingText は常時録画中の印の文。区切りごとに別の動画になるので、録画中の印と違って長さは出さない。この印は動画には入らない。
+const alwaysRecordingText = "● 常時録画中"
+
+// alwaysRecordingColor は常時録画中の印の色。同時に出ることのある録画中の印（赤）と見分けられる色にする。
+var alwaysRecordingColor = color.RGBA{R: 0x60, G: 0xc0, B: 0xff, A: 0xff}
+
 // speedColor は倍速の印の色。
 var speedColor = color.RGBA{R: 0xff, G: 0xd0, B: 0x40, A: 0xff}
 

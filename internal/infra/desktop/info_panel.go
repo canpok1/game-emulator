@@ -46,6 +46,9 @@ func (g *game) indicators() []indicator {
 	if n := g.app.Speed(); n > 1 {
 		parts = append(parts, indicator{speedLabel(n), speedColor})
 	}
+	if g.app.AlwaysRecording() {
+		parts = append(parts, indicator{alwaysRecordingText, alwaysRecordingColor})
+	}
 	if t, ok := g.app.Recording(); ok {
 		parts = append(parts, indicator{recordingLabel(t), recordingColor})
 	}
