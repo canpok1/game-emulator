@@ -34,7 +34,7 @@ func (a *App) saveSettings() {
 		return
 	}
 	err := UpdateConfig(a.st, a.opts.ConfigPath, func(c *Config) {
-		c.WindowScale, c.Fullscreen, c.ShowFPS = d.Scale, d.Fullscreen, d.ShowFPS
+		c.WindowScale, c.Fullscreen, c.ShowFPS, c.InfoPanel = d.Scale, d.Fullscreen, d.ShowFPS, d.InfoPanel
 		c.AlwaysRecord, c.AlwaysRecordMinutes, c.AlwaysRecordKeep = r.On, r.Minutes, r.Keep
 		// 割り当ては、変えた種類だけ書く（設定のファイルを手で書き換えた割り当てを、ほかの設定の保存で消さないように）
 		if !a.bindings.Keyboard.equal(a.savedBindings.Keyboard) {
@@ -76,6 +76,12 @@ func (a *App) settingsPage() *menuPage {
 		})
 		p.addValue("フルスクリーン", onOff(now.Fullscreen), a.opts.Keys.Fullscreen, a.ToggleFullscreen)
 		p.addValue("FPS を表示", onOff(now.ShowFPS), "", func() { a.setDisplay(func(d *Display) { d.ShowFPS = !d.ShowFPS }) })
+		if a.opts.InfoPanelAlways {
+			// 設定に関わらず出しているので、選べない行にする
+			p.addValue("情報パネルを表示", "常にオン", "", nil)
+		} else {
+			p.addValue("情報パネルを表示", onOff(now.InfoPanel), "", func() { a.setDisplay(func(d *Display) { d.InfoPanel = !d.InfoPanel }) })
+		}
 		if a.CanAlwaysRecord() {
 			a.addAlwaysRecordItems(p)
 		}

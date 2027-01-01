@@ -20,7 +20,7 @@ import (
 const hintFrames = 300
 
 // hintText は遊び始めに出す、メニューの開き方の案内。
-const hintText = "Esc / ホームボタン / SELECT+START: メニュー"
+const hintText = "メニュー: Esc / ホームボタン / SELECT+START"
 
 // MenuShortcutKeys はメニューの項目の右端に添える、同じことをするキーの表記。emulator.NewApp に渡す。
 // キーの割り当て（game.Update の F8・F9・F11、menuInput と inputCheck の Esc）を変えたら、ここと Controls も合わせる。
@@ -148,13 +148,13 @@ func (l menuLayout) row(x, y float64, separated []bool) int {
 }
 
 // menuLayout はいまの画面でのメニューの位置と大きさを返す。横はハードの画面と同じ範囲に描く（フルスクリーンなどで左右に余白があっても、
-// 文字が余白へはみ出さないように）。AI の様子を出す帯を足しているときは、帯の上までに描く。
+// 文字が余白へはみ出さないように）。情報パネルを出しているときは、パネルの上までに描く。
 func (g *game) menuLayout() menuLayout {
-	gameArea, panel := g.areas()
-	if !g.aiPanel {
-		return newMenuLayout(gameArea.x, gameArea.w, g.screenH)
+	a := g.areas()
+	if !g.showsPanel() {
+		return newMenuLayout(a.game.x, a.game.w, g.screenH)
 	}
-	return newMenuLayout(gameArea.x, gameArea.w, panel.y)
+	return newMenuLayout(a.game.x, a.game.w, a.status.y)
 }
 
 // menuInput はキーボード・ゲームパッド・マウスの操作をメニューの操作に直す。
@@ -359,7 +359,7 @@ func (g *game) drawMenuTitle(screen *ebiten.Image, l menuLayout, v emulator.Menu
 }
 
 // playingText は自動操作スクリプトを再生しているあいだ、画面の下に出す文。
-const playingText = "自動操作スクリプトを再生中（Esc / ホームボタン / SELECT+START: メニュー）"
+const playingText = "自動操作スクリプトを再生中（メニュー: Esc / ホームボタン / SELECT+START）"
 
 // drawHint は画面の下に、案内の文 hint（メニューの開き方など）を 1 行描く。
 func (g *game) drawHint(screen *ebiten.Image, hint string) {
@@ -371,21 +371,10 @@ func (g *game) drawHint(screen *ebiten.Image, hint string) {
 	g.drawText(screen, truncateRight(hint, l.width-l.margin, g.face), l.left+l.margin/2, textTop(float64(sh-h), float64(h), g.face), menuTextColor)
 }
 
-// drawFPS は画面の右上に、1 秒あたりの描画回数（ebiten.ActualFPS）を描き、描いた行の下端を返す。
-// メニューを開いているあいだは見出しと重なるので呼ばない。
-func (g *game) drawFPS(screen *ebiten.Image) float64 {
-	return g.drawTopRight(screen, fmt.Sprintf("FPS %.1f", ebiten.ActualFPS()), 0, menuTextColor)
-}
-
 // recordingColor は録画中の印の色。
 var recordingColor = color.RGBA{R: 0xff, G: 0x40, B: 0x40, A: 0xff}
 
-// drawRecording は画面の右上の y の高さに、録画していることと録画した長さを描き、描いた行の下端を返す。この印は動画には入らない。
-func (g *game) drawRecording(screen *ebiten.Image, t time.Duration, y float64) float64 {
-	return g.drawTopRight(screen, recordingLabel(t), y, recordingColor)
-}
-
-// recordingLabel は録画中の印の文（「● 録画中 1:23」）。
+// recordingLabel は録画中の印の文（「● 録画中 1:23」）。この印は動画には入らない。
 func recordingLabel(t time.Duration) string {
 	sec := int(t / time.Second)
 	return fmt.Sprintf("● 録画中 %d:%02d", sec/60, sec%60)
@@ -394,7 +383,7 @@ func recordingLabel(t time.Duration) string {
 // speedColor は倍速の印の色。
 var speedColor = color.RGBA{R: 0xff, G: 0xd0, B: 0x40, A: 0xff}
 
-// speedLabel は、ゲームの速さが実機の n 倍のときに画面の右上に出す印の文（「▶▶ 2 倍速」）。この印は動画には入らない。
+// speedLabel は、ゲームの速さが実機の n 倍のときに出す印の文（「▶▶ 2 倍速」）。この印は動画には入らない。
 func speedLabel(n int) string {
 	return fmt.Sprintf("▶▶ %d 倍速", n)
 }

@@ -12,7 +12,7 @@ import (
 // 割り当てのページへ動かすキー（ROM を選ぶ画面から。常時録画の項目は出さない）。
 var (
 	// keysToBindings は「設定...」→「ボタンの割り当て...」
-	keysToBindings = []MenuKey{MenuKeyDown, MenuKeyEnter, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter}
+	keysToBindings = []MenuKey{MenuKeyDown, MenuKeyEnter, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter}
 	// keysToKeyboardA は「ボタンの割り当て」から「キーボード...」→「A」（入力を待ち始める）
 	keysToKeyboardA = []MenuKey{MenuKeyEnter, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter}
 	// keysToGamepadA は「ボタンの割り当て」から「ゲームパッド...」→「A」（入力を待ち始める）
@@ -379,7 +379,7 @@ func TestAppSaveSettingsKeepsUnchangedBindings(t *testing.T) {
 	// 起動中に設定のファイルの割り当てを手で書き換えてから、FPS の表示だけを変えて保存する
 	st.files[testConfigPath] = []byte(`{"key_bindings":{"A":["K"]}}`)
 	press(a, keysToSettings...)
-	press(a, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyDown, MenuKeyDown, MenuKeyEnter)
+	press(a, MenuKeyDown, MenuKeyDown, MenuKeyEnter, MenuKeyDown, MenuKeyDown, MenuKeyDown, MenuKeyEnter)
 	want := "{\n  \"window_scale\": 2,\n  \"show_fps\": true,\n  \"always_record_minutes\": 5,\n  \"always_record_keep\": 3,\n" +
 		"  \"key_bindings\": {\n    \"A\": [\n      \"K\"\n    ]\n  }\n}\n"
 	if got := string(st.files[testConfigPath]); got != want {
