@@ -20,7 +20,7 @@ import (
 const hintFrames = 300
 
 // hintText は遊び始めに出す、メニューの開き方の案内。
-const hintText = "Esc / ホームボタン / SELECT+START: メニュー"
+const hintText = "メニュー: Esc / ホームボタン / SELECT+START"
 
 // MenuShortcutKeys はメニューの項目の右端に添える、同じことをするキーの表記。emulator.NewApp に渡す。
 // キーの割り当て（game.Update の F8・F9・F11、menuInput と inputCheck の Esc）を変えたら、ここと Controls も合わせる。
@@ -359,7 +359,7 @@ func (g *game) drawMenuTitle(screen *ebiten.Image, l menuLayout, v emulator.Menu
 }
 
 // playingText は自動操作スクリプトを再生しているあいだ、画面の下に出す文。
-const playingText = "自動操作スクリプトを再生中（Esc / ホームボタン / SELECT+START: メニュー）"
+const playingText = "自動操作スクリプトを再生中（メニュー: Esc / ホームボタン / SELECT+START）"
 
 // drawHint は画面の下に、案内の文 hint（メニューの開き方など）を 1 行描く。
 func (g *game) drawHint(screen *ebiten.Image, hint string) {
