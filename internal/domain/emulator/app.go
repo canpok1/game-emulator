@@ -120,7 +120,8 @@ type App struct {
 	inputCheck    *menuPage   // 最後に開いた「入力を確かめる」のページ（閉じても残す。出しているかは CheckingInputs で見る）。nil なら開いたことがない
 	inputStatus   InputStatus // 「入力を確かめる」のページに出す、人の入力の様子
 
-	battery batteryFile // 開いている ROM の電池付き RAM と .sav
+	battery     batteryFile // 開いている ROM の電池付き RAM と .sav
+	batteryLock FileLock    // 開いている ROM の .sav を守るロック。nil ならロックしていない
 
 	remote *Remote // 外（MCP など）から操作する窓口
 
@@ -209,6 +210,7 @@ func (a *App) OpenFolder(dir string) error {
 }
 
 // Open は romPath の ROM を読み、ハードを判定して電源を入れる。最近使った ROM に覚え、メニューは閉じる。
+// 電池付き RAM の .sav をほかの game-emulator が使っていれば、ErrFileLocked を返して開かない。
 // 失敗したときは前の状態のまま。
 func (a *App) Open(romPath string) error {
 	rom, err := a.st.ReadFile(romPath)
@@ -219,7 +221,11 @@ func (a *App) Open(romPath string) error {
 	if err != nil {
 		return err
 	}
-	a.switchSession(romPath, rom, s)
+	lock, err := a.lockBattery(romPath, s)
+	if err != nil {
+		return err
+	}
+	a.switchSession(romPath, rom, s, lock)
 	a.menu.close()
 	a.message = ""
 	a.updateConfig(func(c *Config) { c.AddRecentROM(romPath) })
@@ -243,7 +249,7 @@ func (a *App) PowerCycle() error {
 	if err != nil {
 		return err
 	}
-	a.switchSession(a.romPath, a.rom, s)
+	a.switchSession(a.romPath, a.rom, s, a.batteryLock)
 	a.menu.close()
 	return nil
 }
@@ -613,6 +619,8 @@ func romErrorReason(err error) string {
 		return "ファイルがありません"
 	case errors.Is(err, fs.ErrPermission):
 		return "読む権限がありません"
+	case errors.Is(err, ErrFileLocked):
+		return "ほかの game-emulator で開いています"
 	case IsUnknownROM(err):
 		return "どのハードの ROM か分かりません"
 	default:
