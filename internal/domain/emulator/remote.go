@@ -239,7 +239,7 @@ func (a *App) StepInTick(hand machine.Buttons, seen bool) machine.Output {
 	if !a.Running() {
 		return machine.Output{}
 	}
-	return a.step(hand, seen || a.rec != nil || a.alwaysRecording() || a.remote.nextFrameUsed())
+	return a.step(hand, seen || a.rec != nil || a.AlwaysRecording() || a.remote.nextFrameUsed())
 }
 
 // step は Step と StepInTick の中身。needsFrame が false なら、画面を省いてよい。

@@ -289,6 +289,39 @@ func TestAppAlwaysRecordStartFailure(t *testing.T) {
 	}
 }
 
+func TestAppAlwaysRecording(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		startErr error
+		off      bool
+		do       func(a *App)
+		want     bool
+	}{
+		{name: "when on and game is running, true", do: func(a *App) { stepN(a, 1) }, want: true},
+		{name: "when segment has just been saved, still true", do: func(a *App) { stepN(a, framesPerMinute) }, want: true},
+		{name: "when off, false", off: true, do: func(a *App) { stepN(a, 1) }},
+		{name: "when turned off while recording, false", do: func(a *App) {
+			stepN(a, 1)
+			a.setAlwaysRecord(func(r *AlwaysRecord) { r.On = false })
+		}},
+		{name: "when it cannot start, false", startErr: ErrVideoEncoderNotFound, do: func(a *App) { stepN(a, 1) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a, _ := newAlwaysApp(t, &fakeVideo{startErr: tt.startErr}, nil, AlwaysRecord{On: !tt.off, Minutes: 1, Keep: 3})
+			tt.do(a)
+			if got := a.AlwaysRecording(); got != tt.want {
+				t.Errorf("wrong always recording\nwant:%v\ngot :%v", tt.want, got)
+			}
+			a.waitRecordings()
+		})
+	}
+}
+
 func TestAppAlwaysRecordAvoidsSavingPath(t *testing.T) {
 	t.Parallel()
 
