@@ -125,8 +125,8 @@ func NewServer(c Controller, version string) *sdk.Server {
 	sdk.AddTool(s, &sdk.Tool{Name: "press_buttons", Description: "Press controller buttons together for a while, then release them. The duration is converted to frames of the console (about 16.7 ms per frame on NES; at least 1 frame) and the buttons are pressed for exactly that many frames. Shows what you are thinking (thought, required unless no_thought is true) before pressing. Returns the screen after releasing (with scale, made larger); with snapshot_interval_ms, also the screens while pressing. Fails while the game is paused or an autoplay script is playing."}, h.press)
 	sdk.AddTool(s, &sdk.Tool{Name: "hold_buttons", Description: "Keep controller buttons pressed until the next hold_buttons or press_buttons. An empty list releases all buttons (thought is not required to release). Shows what you are thinking (thought, required unless no_thought is true, except when releasing all)."}, h.hold)
 	sdk.AddTool(s, &sdk.Tool{Name: "show_thought", Description: "Show what you are thinking to the person watching, below the game screen, without pressing buttons. It stays for up to 30 seconds or until the next thought. press_buttons and hold_buttons can also show a thought."}, h.showThought)
-	sdk.AddTool(s, &sdk.Tool{Name: "pause", Description: "Open the menu and pause the game (same as pressing Esc while the menu is closed)."}, h.pause)
-	sdk.AddTool(s, &sdk.Tool{Name: "resume", Description: "Close the menu and resume the game. Fails when the person watching opened the menu (wait until they close it)."}, h.resume)
+	sdk.AddTool(s, &sdk.Tool{Name: "pause", Description: "Pause the game. The game screen stays visible and the menu is not opened. Does nothing when the game is already paused."}, h.pause)
+	sdk.AddTool(s, &sdk.Tool{Name: "resume", Description: "Resume the paused game. Also closes the ROM list opened by open_rom. Fails when the person watching opened the menu (wait until they close it)."}, h.resume)
 	sdk.AddTool(s, &sdk.Tool{Name: "set_speed", Description: "Change the game speed (same as the speed item in the menu): 1 is the real console speed, 2, 4, 8 and 20 are faster and play no sound (a computer that cannot keep up runs as fast as it can). Good for long walks, level grinding, long messages and scripts. Durations in milliseconds of the other tools stay in game time, so inputs work the same and only the real time gets shorter. The game also runs faster while you think, so set it back to 1 (or pause) where standing still is dangerous, such as action games. It stays until changed, and the person can change it too; the status shows it when it is not 1. Fails when the person watching opened the menu."}, h.setSpeed)
 	sdk.AddTool(s, &sdk.Tool{Name: "start_recording", Description: "Start recording the game to a video file (MP4 with sound) next to the ROM (same as pressing F9). Returns the path. The video plays at the real console speed even if the game runs faster with set_speed, but recording makes fast speeds slower, so record only the scenes worth keeping. The status shows it while recording. Recording also stops and is saved when another ROM is opened. Fails when already recording, when ffmpeg is not installed, and when the person watching opened the menu."}, h.startRecording)
 	sdk.AddTool(s, &sdk.Tool{Name: "stop_recording", Description: "Stop the recording started with start_recording, wait until the video is saved, and return its path and length. If nothing was recorded or the video cannot be saved, it fails but the recording is stopped. Fails when not recording (if your recording has already ended, tells why), when the person watching started the recording (only they can stop it), and when they opened the menu."}, h.stopRecording)
@@ -180,8 +180,10 @@ func FormatStatus(st emulator.WindowStatus) string {
 		switch {
 		case st.PausedByPerson:
 			sb.WriteString("game: paused (the person watching opened the menu; wait until they close it, you cannot close it)\n")
-		case st.Paused:
+		case st.Paused && st.MenuVisible:
 			sb.WriteString("game: paused (menu is open)\n")
+		case st.Paused:
+			sb.WriteString("game: paused\n")
 		default:
 			sb.WriteString("game: running\n")
 		}

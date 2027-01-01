@@ -94,6 +94,7 @@ func (a *App) switchSession(romPath string, rom []byte, s *Session, lock FileLoc
 	// 終わった理由は新しい Session では空になるので、記録もそろえて消す
 	a.scriptLogs = nil
 	a.romPath, a.rom, a.session = romPath, rom, s
+	a.remotePausedAt = time.Time{}
 	// 外から押したままのボタンと前の画面は、新しく電源を入れたゲームには持ち込まない
 	a.remote.reset()
 	a.battery = batteryFile{}

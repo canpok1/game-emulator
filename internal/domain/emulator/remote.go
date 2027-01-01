@@ -51,7 +51,7 @@ var ErrRemoteTimeout = errors.New("game loop did not respond in time, the operat
 var (
 	errRemoteClosed       = errors.New("window is closed")
 	errRemoteNotRunning   = errors.New("no rom is running")
-	errRemotePaused       = errors.New("game is paused (menu is open), resume first")
+	errRemotePaused       = errors.New("game is paused, resume first")
 	errRemotePersonMenu   = errors.New("the person watching opened the menu, wait until they close it (you cannot close it)")
 	errRemoteScript       = errors.New("autoplay script is playing, stop the script first")
 	errRemoteNoButton     = errors.New("no button is given")
@@ -98,7 +98,7 @@ type WindowStatus struct {
 	Running bool
 	// ROM は開いている ROM のパス。
 	ROM string
-	// Paused はゲームを止めているか（ROM を開いていて、メニューを開いている）。
+	// Paused はゲームを止めているか（ROM を開いていて、メニューを開いているか、AI がメニューを開かずに止めている）。
 	Paused bool
 	// PausedByPerson は、ゲームを止めているメニューを人が開いたか（AI はそのメニューを閉じられない）。
 	PausedByPerson bool
@@ -234,7 +234,7 @@ func (a *App) Step(hand machine.Buttons) machine.Output {
 // seen が false なら画面がウィンドウに出ないので、ほかに画面を使うもの（録画・MCP に返す画面・自動操作スクリプト）が無ければ、
 // ハードに画面を描くのを省かせて nil で返す。スクリプトが使うかは Session.step が見る。
 // ゲームを進めないとき（Running が false）は、進めずに空を返す。呼ぶ側はティックの初めに Running を確かめるが、同じティックの前の
-// フレームで自動操作スクリプトが終わってメニューを開くことがあり（PlayScriptOptions.PauseAfter）、倍速ではそのあとまで進めてしまうため。
+// フレームで自動操作スクリプトが終わってゲームを止めることがあり（PlayScriptOptions.PauseAfter）、倍速ではそのあとまで進めてしまうため。
 func (a *App) StepInTick(hand machine.Buttons, seen bool) machine.Output {
 	if !a.Running() {
 		return machine.Output{}
@@ -389,7 +389,7 @@ func (r *Remote) reset() {
 // ウィンドウに「AI 操作中」と出すのに使う。
 func (r *Remote) Active() bool {
 	// AI が始めたスクリプトを再生している（ゲームを進めている）あいだも、AI が操作している。
-	// メニューで止めているあいだは、最後に頼まれた時刻で決める（AI がいなくなったまま出し続けないため）
+	// ゲームを止めているあいだは、最後に頼まれた時刻で決める（AI がいなくなったまま出し続けないため）
 	if r.Buttons() != 0 || (r.remoteScript.Load() && r.running.Load()) {
 		return true
 	}
@@ -439,8 +439,8 @@ func (r *Remote) release() {
 }
 
 // Hold は bs を押したままにする（0 なら全部離す）。キーボードやゲームパッドで押しているボタンとは別に数え、どちらかが押していれば押していることになる。
-// ゲームを進めていない（ROM が無い・メニューを開いている）ときと、自動操作スクリプトを再生しているとき（ボタンがゲームに届かない）は
-// 押さずにエラーを返す。離すのはいつでもできる。押したままメニューを開いても離さない（閉じると、また押していることになる）。
+// ゲームを進めていない（ROM が無い・メニューを開いている・AI が止めている）ときと、自動操作スクリプトを再生しているとき（ボタンがゲームに届かない）は
+// 押さずにエラーを返す。離すのはいつでもできる。押したままゲームを止めても離さない（戻ると、また押していることになる）。
 // 電源を入れ直したときと、ステートを読み込んだときは離す。
 func (r *Remote) Hold(ctx context.Context, bs machine.Buttons) error {
 	if bs == 0 {
@@ -449,7 +449,7 @@ func (r *Remote) Hold(ctx context.Context, bs machine.Buttons) error {
 		return nil
 	}
 	return r.do(ctx, func(a *App) error {
-		// メニューを開いているあいだに押すと、閉じた瞬間からゲームに入るので断る（人の手の入力も、閉じたあと一度離すまで入れない）
+		// ゲームを止めているあいだに押すと、戻った瞬間からゲームに入るので断る（人の手の入力も、メニューを閉じたあと一度離すまで入れない）
 		if err := a.checkPlaying(); err != nil {
 			return fmt.Errorf("failed to hold buttons: %w", err)
 		}
@@ -461,9 +461,9 @@ func (r *Remote) Hold(ctx context.Context, bs machine.Buttons) error {
 	})
 }
 
-// Press は bs を d のあいだ押してから離し、離すまで待つ。ゲームを進めていない（ROM が無い・メニューを開いている）ときと、
+// Press は bs を d のあいだ押してから離し、離すまで待つ。ゲームを進めていない（ROM が無い・メニューを開いている・AI が止めている）ときと、
 // 自動操作スクリプトを再生しているときは、押さずにエラーを返す（人もメニューを開いたままゲームは操作できない）。
-// 押しているあいだにメニューが開かれたら、離してエラーを返す。
+// 押しているあいだにゲームが止められたら、離してエラーを返す。
 func (r *Remote) Press(ctx context.Context, bs machine.Buttons, d time.Duration) error {
 	if bs == 0 {
 		return fmt.Errorf("failed to press buttons: %w", errRemoteNoButton)
@@ -502,7 +502,7 @@ func (r *Remote) Press(ctx context.Context, bs machine.Buttons, d time.Duration)
 		return fmt.Errorf("failed to keep pressing buttons: %w", errRemoteReset)
 	}
 	if r.releaseAt == releaseAt {
-		// 待つのをやめたとき（メニューを開いた・キャンセル）も離す
+		// 待つのをやめたとき（ゲームを止めた・キャンセル）も離す
 		r.releaseAt = 0
 		r.buttons.Store(0)
 	}
@@ -611,7 +611,7 @@ func (r *Remote) Status(ctx context.Context) (WindowStatus, error) {
 
 func (a *App) windowStatus() WindowStatus {
 	st := WindowStatus{Running: a.session != nil, ROM: a.romPath, Speed: a.speed, MenuVisible: a.menu.visible()}
-	st.Paused = st.Running && st.MenuVisible
+	st.Paused = st.Running && !a.Running()
 	st.PausedByPerson = a.personMenuOpen()
 	st.Cable = a.Cable()
 	st.CableStalled = a.CableStalled()
@@ -647,7 +647,7 @@ func (a *App) checkNotPersonMenu() error {
 	return nil
 }
 
-// checkPlaying はボタンがゲームに届くか（ROM を開いていて、メニューを閉じていて、自動操作スクリプトを再生していない）を確かめる。
+// checkPlaying はボタンがゲームに届くか（ROM を開いていて、ゲームを止めていなくて、自動操作スクリプトを再生していない）を確かめる。
 func (a *App) checkPlaying() error {
 	switch {
 	case a.session == nil:
@@ -655,7 +655,7 @@ func (a *App) checkPlaying() error {
 	case a.personMenuOpen():
 		// 人のメニューかを先に見る（AI には resume ではなく、人が閉じるのを待つよう伝える）
 		return errRemotePersonMenu
-	case a.menu.visible():
+	case !a.Running():
 		return errRemotePaused
 	case a.session.Playing():
 		return errRemoteScript
@@ -663,18 +663,18 @@ func (a *App) checkPlaying() error {
 	return nil
 }
 
-// Pause はメニューを開いてゲームを止める（閉じているときに Esc を押したのと同じ）。開いていれば何もしない。
+// Pause はゲームを止める。人が Esc で止めるのと違い、ゲームの画面が見えるようにメニューは開かない。もう止まっていれば何もしない。
 func (r *Remote) Pause(ctx context.Context) error {
 	return r.do(ctx, func(a *App) error {
 		if a.session == nil {
 			return fmt.Errorf("failed to pause: %w", errRemoteNotRunning)
 		}
-		a.openMenuByRemote()
+		a.pauseByRemote()
 		return nil
 	})
 }
 
-// Resume はメニューを閉じてゲームに戻る（「ゲームに戻る」を選んだのと同じ）。
+// Resume は Pause などで止めたゲームに戻る。AI が開いたメニュー（OpenPath の ROM の一覧）も閉じる。
 func (r *Remote) Resume(ctx context.Context) error {
 	return r.do(ctx, func(a *App) error {
 		if a.session == nil {
@@ -684,6 +684,7 @@ func (r *Remote) Resume(ctx context.Context) error {
 			return fmt.Errorf("failed to resume: %w", err)
 		}
 		a.message = ""
+		a.remotePausedAt = time.Time{}
 		a.menu.close()
 		return nil
 	})
@@ -870,7 +871,7 @@ func (r *Remote) PlayScriptText(ctx context.Context, text string, lua bool, opts
 
 // WaitScript は自動操作スクリプトの再生が終わるまで待つ。最後まで再生したときのほか、止められたとき（stop_script・メニューで止めた・
 // 電源の入れ直し・ステートの読み込み・別の ROM）も戻る。どちらかは画面の様子（Status）では分からない。
-// メニューが開かれてゲームが止まったときと、maxScriptWait を過ぎたときは、再生の途中のまま待つのをやめてエラーを返す。
+// 再生の途中でゲームが止められたとき（メニューを開いた・pause）と、maxScriptWait を過ぎたときは、再生の途中のまま待つのをやめてエラーを返す。
 // 再生しているかは、ゲームループが毎ティック RunRemote で写す playing を見る（ゲームループに頼まずに待つため）。
 func (r *Remote) WaitScript(ctx context.Context) error {
 	ticker := time.NewTicker(2 * time.Millisecond)
@@ -918,7 +919,7 @@ func (r *Remote) StopScript(ctx context.Context) error {
 		pause := a.pauseAfterScript && a.session.Playing()
 		a.session.StopScript()
 		if pause {
-			a.openMenuByRemote()
+			a.pauseByRemote()
 		}
 		return nil
 	})

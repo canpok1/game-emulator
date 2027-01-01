@@ -26,14 +26,14 @@ func TestRemotePauseAfterScript(t *testing.T) {
 	stopped := ScriptEnd{Kind: ScriptStopped, Reason: "done", Where: "script.lua:1"}
 
 	tests := []struct {
-		name        string
-		program     fakeProgram // Lua のスクリプトの代わりに再生するもの
-		play        func(ctx context.Context, r *Remote) error
-		during      func(ctx context.Context, r *Remote) error // 1 ティック進めたあとに行うこと
-		wantFrames  int                                        // 再生を始めてから進んだフレーム数。during があれば、そのあとに進んだフレーム数
-		wantPaused  bool
-		wantPerson  bool   // 人のメニューで止まっているか
-		wantMessage string // メニューの下の知らせ
+		name       string
+		program    fakeProgram // Lua のスクリプトの代わりに再生するもの
+		play       func(ctx context.Context, r *Remote) error
+		during     func(ctx context.Context, r *Remote) error // 1 ティック進めたあとに行うこと
+		wantFrames int                                        // 再生を始めてから進んだフレーム数。during があれば、そのあとに進んだフレーム数
+		wantPaused bool
+		wantPerson bool   // 人のメニューで止まっているか。メニューを開くのは人だけなので、メニューが開いているかとも一致する
+		wantNotice string // ゲームの画面に出す知らせ
 	}{
 		{
 			name:       "when text script ends, pause at its last frame",
@@ -55,28 +55,28 @@ func TestRemotePauseAfterScript(t *testing.T) {
 			wantFrames: tick,
 		},
 		{
-			name:        "when lua script stops by itself, pause and show reason in menu",
-			program:     fakeProgram{buttons: make([]machine.Buttons, 3), end: stopped},
-			play:        lua,
-			wantFrames:  3,
-			wantPaused:  true,
-			wantMessage: "自動操作スクリプトが止めました: done（script.lua:1）",
+			name:       "when lua script stops by itself, pause and tell reason",
+			program:    fakeProgram{buttons: make([]machine.Buttons, 3), end: stopped},
+			play:       lua,
+			wantFrames: 3,
+			wantPaused: true,
+			wantNotice: "自動操作スクリプトが止めました: done（script.lua:1）",
 		},
 		{
-			name:        "when lua script fails, pause and show error in menu",
-			program:     fakeProgram{buttons: make([]machine.Buttons, 3), end: ScriptEnd{Kind: ScriptFailed, Err: errEmptyScript}},
-			play:        lua,
-			wantFrames:  3,
-			wantPaused:  true,
-			wantMessage: "自動操作スクリプトの誤りで止まりました: " + errEmptyScript.Error(),
+			name:       "when lua script fails, pause and tell error",
+			program:    fakeProgram{buttons: make([]machine.Buttons, 3), end: ScriptEnd{Kind: ScriptFailed, Err: errEmptyScript}},
+			play:       lua,
+			wantFrames: 3,
+			wantPaused: true,
+			wantNotice: "自動操作スクリプトの誤りで止まりました: " + errEmptyScript.Error(),
 		},
 		{
-			name:        "when lua script ends without any frame, pause at once",
-			program:     fakeProgram{end: stopped},
-			play:        lua,
-			wantFrames:  0,
-			wantPaused:  true,
-			wantMessage: "自動操作スクリプトが止めました: done（script.lua:1）",
+			name:       "when lua script ends without any frame, pause at once",
+			program:    fakeProgram{end: stopped},
+			play:       lua,
+			wantFrames: 0,
+			wantPaused: true,
+			wantNotice: "自動操作スクリプトが止めました: done（script.lua:1）",
 		},
 		{
 			name:       "when remote stops script, pause at once",
@@ -189,8 +189,11 @@ func TestRemotePauseAfterScript(t *testing.T) {
 				t.Errorf("wrong frames\nwant:%d\ngot :%d", tt.wantFrames, got)
 			}
 			st := a.windowStatus()
-			if st.Paused != tt.wantPaused || st.PausedByPerson != tt.wantPerson || st.Message != tt.wantMessage || st.Script {
-				t.Errorf("wrong status\nwant:paused %v, by person %v, message %q, no script\ngot :%#v", tt.wantPaused, tt.wantPerson, tt.wantMessage, st)
+			if st.Paused != tt.wantPaused || st.PausedByPerson != tt.wantPerson || st.MenuVisible != tt.wantPerson || st.Script {
+				t.Errorf("wrong status\nwant:paused %v, by person (menu is open) %v, no script\ngot :%#v", tt.wantPaused, tt.wantPerson, st)
+			}
+			if got := a.TakeNotice(); got != tt.wantNotice {
+				t.Errorf("wrong notice\nwant:%q\ngot :%q", tt.wantNotice, got)
 			}
 		})
 	}

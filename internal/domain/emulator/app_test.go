@@ -694,3 +694,54 @@ func TestMenuPageMoveEdges(t *testing.T) {
 func testClock() *fakeClock {
 	return &fakeClock{now: time.Date(2026, 12, 11, 12, 3, 4, 0, time.UTC)}
 }
+
+// TestShowsRemotePause は、AI がゲームを止めたことを画面に出す時機と、人がメニューを開いて閉じるとゲームに戻ることを確かめる。
+func TestShowsRemotePause(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		noPause     bool
+		after       time.Duration // 止めてから過ぎた時間
+		during      func(a *App)  // 時間が過ぎたあとに行うこと
+		want        bool
+		wantRunning bool
+		wantMenu    bool
+	}{
+		{name: "when not paused, hide", noPause: true, after: time.Hour, wantRunning: true},
+		{name: "when just paused, hide not to flicker between scripts", after: remotePauseShownAfter - time.Millisecond},
+		{name: "when paused for a while, show", after: remotePauseShownAfter, want: true},
+		{name: "when paused again, keep showing", after: remotePauseShownAfter, during: func(a *App) { a.pauseByRemote() }, want: true},
+		{name: "when person opens menu, hide and stay paused by menu", after: time.Hour, during: func(a *App) { a.OpenMenu() }, wantMenu: true},
+		{
+			name:        "when person opens and closes menu, go back to game",
+			after:       time.Hour,
+			during:      func(a *App) { a.ToggleMenu(); a.ToggleMenu() },
+			wantRunning: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			a := newTestApp(t, true)
+			now := testClock().now
+			a.remote.now = func() time.Time { return now }
+			if !tt.noPause {
+				a.pauseByRemote()
+			}
+			now = now.Add(tt.after)
+			if tt.during != nil {
+				tt.during(a)
+			}
+
+			if got := a.ShowsRemotePause(); got != tt.want {
+				t.Errorf("wrong shown\nwant:%v\ngot :%v", tt.want, got)
+			}
+			if a.Running() != tt.wantRunning || a.MenuVisible() != tt.wantMenu {
+				t.Errorf("wrong state\nwant:running %v, menu %v\ngot :running %v, menu %v", tt.wantRunning, tt.wantMenu, a.Running(), a.MenuVisible())
+			}
+		})
+	}
+}

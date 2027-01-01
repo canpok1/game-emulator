@@ -63,7 +63,10 @@ func (g *game) message() (s string, notice bool) {
 	case g.app.MenuVisible(), session == nil:
 		return "", false
 	case g.noticeLeft > 0:
-		return g.notice, true
+		// 自動操作スクリプトが渡した文（stop の理由など）には、改行が入っていることがある
+		return printable(g.notice), true
+	case g.app.ShowsRemotePause():
+		return pausedText, false
 	case session.Playing() && !g.app.PlayingRemoteScript():
 		// AI が始めた再生では案内を出さない。AI の帯に、スクリプトの名前と時間と、スクリプトが入れているボタンを出すため
 		// （Draw は Update と同じ goroutine で呼ばれるので、App を直接読んでよい）

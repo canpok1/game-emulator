@@ -267,7 +267,7 @@ func TestRemotePressStopsWhenMenuOpens(t *testing.T) {
 		wantErr error
 	}{
 		{
-			name:    "when remote opens menu, release and tell to resume",
+			name:    "when remote pauses, release and tell to resume",
 			open:    func(ctx context.Context, r *Remote) error { return r.Pause(ctx) },
 			wantErr: errRemotePaused,
 		},
@@ -323,7 +323,7 @@ func TestRemoteWaitScript(t *testing.T) {
 			during: func(ctx context.Context, r *Remote) error { return r.StopScript(ctx) },
 		},
 		{
-			name:    "when remote opens menu while playing, stop waiting and tell it is paused",
+			name:    "when remote pauses while playing, stop waiting and tell it is paused",
 			script:  "30000 A",
 			during:  func(ctx context.Context, r *Remote) error { return r.Pause(ctx) },
 			wantErr: errRemotePaused,
@@ -489,26 +489,66 @@ func TestRemoteOperations(t *testing.T) {
 			check: wantSpeed(2),
 		},
 		{
-			name: "when pause, open menu",
+			name: "when pause, stop game without opening menu",
 			op:   func(ctx context.Context, r *Remote) error { return r.Pause(ctx) },
 			check: func(t *testing.T, a *App) {
 				t.Helper()
-				st := a.windowStatus()
-				if !st.Paused || st.MenuTitle != "メニュー - fake.nes" || len(st.MenuItems) == 0 || st.MenuItems[0] != "ゲームに戻る" {
+				if st := a.windowStatus(); !st.Paused || st.PausedByPerson || st.MenuVisible || a.Running() {
 					t.Errorf("wrong status after pause\ngot :%#v", st)
 				}
 			},
 		},
 		{
-			name:  "when resume, close menu",
+			name:  "when resume while menu opened by remote is open, close menu",
 			setup: openRemoteMenu,
 			op:    func(ctx context.Context, r *Remote) error { return r.Resume(ctx) },
+			check: wantRunning,
+		},
+		{
+			name:    "when hold while paused by remote, fail",
+			setup:   pauseByRemote,
+			op:      func(ctx context.Context, r *Remote) error { return r.Hold(ctx, held) },
+			wantErr: errRemotePaused,
+		},
+		{
+			name:  "when set speed while paused by remote, change it and stay paused",
+			setup: pauseByRemote,
+			op:    func(ctx context.Context, r *Remote) error { return r.SetSpeed(ctx, 2) },
 			check: func(t *testing.T, a *App) {
 				t.Helper()
-				if !a.Running() {
-					t.Error("wrong running\nwant:true\ngot :false")
+				wantSpeed(2)(t, a)
+				if a.Running() {
+					t.Error("wrong running\nwant:false\ngot :true")
 				}
 			},
+		},
+		{
+			name:  "when open ROM while paused by remote, run it",
+			setup: pauseByRemote,
+			op:    func(ctx context.Context, r *Remote) error { return r.OpenPath(ctx, "/r/fake.nes") },
+			check: wantRunning,
+		},
+		{
+			name:  "when power cycle while paused by remote, run it",
+			setup: pauseByRemote,
+			op:    func(ctx context.Context, r *Remote) error { return r.PowerCycle(ctx) },
+			check: wantRunning,
+		},
+		{
+			name:  "when play script while paused by remote, run it",
+			setup: pauseByRemote,
+			op: func(ctx context.Context, r *Remote) error {
+				return r.PlayScript(ctx, "/r/play.txt", PlayScriptOptions{})
+			},
+			check: wantRunning,
+		},
+		{
+			name:  "when load state while paused by remote, run it",
+			setup: func(t *testing.T, a *App) { t.Helper(); saveStates(1)(t, a); pauseByRemote(t, a) },
+			op: func(ctx context.Context, r *Remote) error {
+				return r.LoadState(ctx, "/r/fake-20261211-120304.state", "")
+			},
+			check: wantRunning,
 		},
 		{
 			name:    "when hold while menu opened by remote is open, fail",
@@ -568,19 +608,14 @@ func TestRemoteOperations(t *testing.T) {
 			check: wantPersonMenu,
 		},
 		{
-			name: "when pause then resume, close menu opened by remote",
+			name: "when pause then resume, go back to game",
 			op: func(ctx context.Context, r *Remote) error {
 				if err := r.Pause(ctx); err != nil {
 					return err
 				}
 				return r.Resume(ctx)
 			},
-			check: func(t *testing.T, a *App) {
-				t.Helper()
-				if a.MenuVisible() {
-					t.Error("wrong menu visible\nwant:false\ngot :true")
-				}
-			},
+			check: wantRunning,
 		},
 		{
 			name:    "when hold while autoplay script is playing, fail",
@@ -1036,10 +1071,23 @@ func openPersonMenu(_ *testing.T, a *App) {
 	a.OpenMenu()
 }
 
-// openRemoteMenu は AI がメニューを開いたことにする（Remote.Pause と同じことをする。ゲームループを回す前に使う）。
+// openRemoteMenu は AI がメニューを開いたことにする（Remote.OpenPath でフォルダの ROM の一覧を出したとき。ゲームループを回す前に使う）。
 func openRemoteMenu(_ *testing.T, a *App) {
 	a.OpenMenu()
 	a.menuByPerson = false
+}
+
+// pauseByRemote は AI がゲームを止めたことにする（Remote.Pause と同じことをする。ゲームループを回す前に使う）。
+func pauseByRemote(_ *testing.T, a *App) {
+	a.pauseByRemote()
+}
+
+// wantRunning はゲームを進めているかを確かめる。
+func wantRunning(t *testing.T, a *App) {
+	t.Helper()
+	if !a.Running() {
+		t.Error("wrong running\nwant:true\ngot :false")
+	}
 }
 
 // wantPersonMenu は人が開いたメニューでゲームを止めたままかを確かめる。
@@ -1490,7 +1538,7 @@ func TestRemoteActiveWhileRemoteScriptPlays(t *testing.T) {
 	if !r.Active() {
 		t.Error("wrong active long after call while AI's script is playing\nwant:true\ngot :false")
 	}
-	// メニューで止めているあいだは、最後に頼まれた時刻で決める
+	// ゲームを止めているあいだは、最後に頼まれた時刻で決める
 	if err := r.do(t.Context(), func(a *App) error {
 		a.OpenMenu()
 		r.updateState() // do は RunRemote が状態を写すより先に戻りうるので、ここで写す

@@ -95,7 +95,7 @@ func (a *App) newDatedPathIn(dir, ext string) (string, error) {
 	return "", fmt.Errorf("failed to name file; base: %v, ext: %v: %w", base, ext, errDatedNameTaken)
 }
 
-// LoadState は path のステートを読み込み、再生中の自動操作スクリプトを止め、メニューを閉じる。失敗したときは状態を変えない。ROM を開いていなければ何もしない。
+// LoadState は path のステートを読み込み、再生中の自動操作スクリプトを止め、メニューを閉じてゲームを進める。失敗したときは状態を変えない。ROM を開いていなければ何もしない。
 func (a *App) LoadState(path string) error {
 	if a.session == nil {
 		return nil
@@ -131,6 +131,7 @@ func (a *App) LoadState(path string) error {
 	// 再生中の自動操作スクリプトと、外から押したままのボタン・前の画面は、読み込んだ状態には合わないので止める（電源を入れ直したときと同じ）
 	a.session.StopScript()
 	a.remote.reset()
+	a.remotePausedAt = time.Time{}
 	a.menu.close()
 	return nil
 }

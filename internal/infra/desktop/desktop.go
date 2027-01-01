@@ -128,8 +128,8 @@ type game struct {
 	screenW, screenH float64 // 描く画面の大きさ（LayoutF が決めた実際の画素数）
 
 	menuInput menuInput // メニューを動かす入力
-	// holdUntilRelease はメニューを閉じたあと、ボタンをすべて離すまでゲームに入力を渡さないか。
-	// メニューで「ゲームに戻る」を選んだ A ボタンが、そのままゲームに入らないようにする
+	// holdUntilRelease は、止めていたゲームに戻ったあと、ボタンをすべて離すまでゲームに入力を渡さないか。
+	// メニューで「ゲームに戻る」を選んだ A ボタンや、AI が止めているあいだに人が押していたボタンが、そのままゲームに入らないようにする
 	holdUntilRelease bool
 
 	// shownButtons は AI の帯に出す、AI が入れたボタン（離したあとも少し残す）
@@ -144,11 +144,11 @@ func (g *game) Update() error {
 	}
 	hand := pressedButtons(g.inputs.keys, ebiten.IsKeyPressed) | g.gamepads.pressedButtons(g.inputs.gamepad)
 	if g.aiPanel {
-		// メニューを開いてゲームを止めているあいだも、離したボタンは消えていく
+		// ゲームを止めているあいだも、離したボタンは消えていく
 		g.shownButtons.tick(g.app.RemoteButtons())
 	}
 
-	wasMenu := g.app.MenuVisible()
+	wasStopped := !g.app.Running()
 	if paths := droppedPaths(ebiten.DroppedFiles()); len(paths) > 0 {
 		g.app.Drop(paths)
 	}
@@ -185,7 +185,7 @@ func (g *game) Update() error {
 	if !g.app.Running() {
 		return nil
 	}
-	if wasMenu {
+	if wasStopped {
 		g.holdUntilRelease = true
 	}
 	if g.holdUntilRelease {
@@ -272,7 +272,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 		g.drawFrame(screen, a.game)
 	}
 	if g.showsPanel() {
-		// メニューは情報パネルの上までに描くので、メニューを開いていてもパネルは見える（AI がメニューを開いたことも分かるように）
+		// メニューは情報パネルの上までに描くので、メニューを開いていてもパネルは見える（AI の様子も分かるように）
 		g.drawStatusRow(screen, a.status)
 	} else {
 		g.drawOverlay(screen)

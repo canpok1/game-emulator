@@ -13,7 +13,7 @@ import (
 
 // 録画の流れ:
 //   - 始める: F9（ToggleRecording）かメニューの「録画を始める」（recordAction）、AI の操作（Remote.StartRecording）。ROM と同じフォルダの「ROM名-日時.mp4」に書く
-//   - 書く: Step が進めたフレームごとに recordFrame が videoQueue にため、別の goroutine が書く（メニューを開いて止めているあいだは書かない）
+//   - 書く: Step が進めたフレームごとに recordFrame が videoQueue にため、別の goroutine が書く（ゲームを止めているあいだは書かない）
 //   - 止める: F9・メニューの「録画を止めて保存する」・AI の操作（Remote.StopRecording。AI が始めた録画だけ）・別の ROM を開く（switchSession）・終了（Close）。電源の入れ直しとステートの読み込みでは止めない
 //   - 保存: 書き終えるのに時間がかかる（たまっているフレームと、音の AAC への変換など）ので、ゲームを止めないよう別の goroutine で行い、
 //     終わったら CollectRecordings で結果を知らせる。Close は保存が終わるまで待つ
